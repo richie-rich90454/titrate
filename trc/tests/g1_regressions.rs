@@ -185,6 +185,32 @@ public fn main(): void {
 }
 
 #[test]
+fn three_arg_string_index_of_uses_module_overload_not_two_arg_native() {
+    let result = compile_ir(
+        "g1_string_index_of_three_arg",
+        r#"
+import tt::lang::String;
+public fn main(): void {
+    let s: string = "a,b,c";
+    let i: int = String.indexOf(s, ",", 2);
+    io::println(Integer.toString(i));
+}
+"#,
+    );
+    assert!(result.ok, "compile failed: {}", result.output);
+    assert!(
+        result.ir.contains("call i32 @indexOf("),
+        "three-arg String.indexOf must call the module overload:\n{}",
+        result.ir
+    );
+    assert!(
+        !result.ir.contains("String_indexOf"),
+        "three-arg String.indexOf must not lower to the two-arg native:\n{}",
+        result.ir
+    );
+}
+
+#[test]
 fn nested_closure_captures_transitive_outer_parameter() {
     let result = compile_ir(
         "g1_nested_capture",

@@ -195,6 +195,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             return self.compile_array_get_string(&args[0], &args[1]);
         }
 
+        // A user-defined module function with the same arity wins over a
+        // same-named native that only accepts fewer arguments. For example,
+        // `String.indexOf(s, sub, start)` must not lower to the 2-argument
+        // `String_indexOf` native (which ignores `start` and loops forever).
+        let module_overload_arity = self.module_fn_typed.keys().any(|(m, n, keys)| {
+            n == method
+                && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+                && keys.len() == args.len()
+        });
+        if module_overload_arity {
+            let saved = self.call_module_hint.replace(class_name.to_string());
+            let result = self.compile_call(
+                &Expr::Identifier(method.to_string(), crate::ast::Span::unknown()),
+                args,
+            );
+            self.call_module_hint = saved;
+            return result;
+        }
+
         // Construct the native function name: ClassMethod
         let native_name = format!("{}_{}", class_name, method);
         if native_bridge::is_native_function(&native_name) {
