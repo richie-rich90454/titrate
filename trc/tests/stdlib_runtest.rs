@@ -615,7 +615,6 @@ fn stdlib_runtest_native() {
     let mut last_dumped = 0usize;
 
     for file in &files {
-        eprintln!("DBG next file: {}", file.display());
         let stem = file
             .file_stem()
             .and_then(|s| s.to_str())
