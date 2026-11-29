@@ -86,11 +86,6 @@ jobs:
         run: |
           cargo build -p titrate_native --release
           TITRATE_STDLIB_SHARD=skip cargo test --all
-          # Run the 610-file corpus in shards so each process releases its
-          # memory before the next one (the Linux runner has a tight cgroup).
-          for shard in 0/3 1/3 2/3; do
-            TITRATE_STDLIB_SHARD="$shard" cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
-          done
 
       # The full native stdlib parity report takes ~17 min and is non-gating.
       # It runs nightly on main (nightly-native-stdlib.yml) and on demand here,
@@ -110,3 +105,62 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/capture_demos.ps1 -Check
+
+  stdlib-corpus:
+    name: Stdlib corpus (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_BUILD_JOBS: ${{ matrix.os == 'windows-latest' && '1' || '4' }}
+      TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM 22.1 (Windows)
+        if: runner.os == 'Windows'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "22.1"
+          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.0/LLVM-22.1.0-win64.exe
+
+      - name: Export Windows LLVM prefix
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"LLVM_SYS_221_PREFIX=$env:LLVM_PATH" >> $env:GITHUB_ENV'
+
+      - name: Install LLVM 22 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22
+          src=$(find /usr/lib/llvm-22/lib -maxdepth 1 -name 'libLLVM*.so*' 2>/dev/null | head -n 1)
+          if [ -z "$src" ]; then
+            echo "No shared LLVM library in /usr/lib/llvm-22/lib" >&2
+            exit 1
+          fi
+          sudo ln -sf "$src" /usr/lib/llvm-22/lib/libLLVM-C.so
+          echo "LLVM_SYS_221_PREFIX=/usr/lib/llvm-22" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
+
+      # Each shard is a fresh process, so peak memory stays bounded. Running
+      # this in its own job also keeps the main verify job short enough that
+      # hosted runners do not reclaim it mid-step.
+      - name: Run stdlib corpus in shards
+        shell: bash
+        run: |
+          cargo build -p trc --tests
+          for shard in 0/3 1/3 2/3; do
+            TITRATE_STDLIB_SHARD="$shard" cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
+          done
