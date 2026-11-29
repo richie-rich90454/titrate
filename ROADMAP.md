@@ -100,7 +100,7 @@ Verified gates: `cargo build --all --jobs 1`, `cargo clippy --all --jobs 1 -- -D
 
 **Status now:** phases 2-14 are written out and wired in; Phase 15 types landed.
 G1 PASSED on `feat/g1-no-p0-defects` (2026-11-28): native hard crashes 65 → 0,
-`cargo test --all --jobs 1` 1,805 passed / 0 failed. The numbers above are the
+`cargo test --all --jobs 1` 1,806 passed / 0 failed. The numbers above are the
 first-pass baseline from 2026-11-25, superseded by `HANDOFF.md` §9-§10.
 Full native stdlib parity and the published benchmark targets remain G2+ work.
 
@@ -186,7 +186,7 @@ null-vtable AVs, container/Variant coercion, function-value marshalling,
 cross-function throw, try/catch IR terminators, generic self-call arity,
 overload/constructor resolution, vtable dispatch, missing natives, i32/ptr
 coercion; plus C-ABI deserialization bounds and poisoned-lock reset). Native hard
-crashes fell 65 → 0; local gates green: `cargo test --all --jobs 1` 1,805 passed /
+crashes fell 65 → 0; local gates green: `cargo test --all --jobs 1` 1,806 passed /
 0 failures, clippy clean, build pass. See `HANDOFF.md` §10. Full native stdlib
 parity (598/598) is the G2 gate, not G1.
 

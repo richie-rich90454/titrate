@@ -144,13 +144,22 @@ fn handoff_ground_truth_gates_are_declared_in_ci() {
 fn ci_declares_workspace_build_test_and_clippy_umbrellas() {
     let source = fs::read_to_string(workspace_root().join(".github/workflows/ci.yml"))
         .expect("ci.yml should be readable");
+    // Windows pins one job through CARGO_BUILD_JOBS (page-file limit) while
+    // Linux uses four. Accept that env-driven form as equivalent to the
+    // literal `--jobs 1` gate, but still require every umbrella command.
+    let jobs_env = source.contains("CARGO_BUILD_JOBS");
     for gate in [
         "cargo build --all --jobs 1",
         "cargo test --all --jobs 1",
         "cargo clippy --all -- -D warnings",
         "cargo build -p titrate_native --release --jobs 1",
     ] {
-        assert!(source.contains(gate), "ci.yml does not declare '{}'", gate);
+        let jobs_free = gate.replace(" --jobs 1", "");
+        assert!(
+            source.contains(gate) || (jobs_env && source.contains(&jobs_free)),
+            "ci.yml does not declare '{}' (or its CARGO_BUILD_JOBS equivalent)",
+            gate
+        );
     }
 }
 

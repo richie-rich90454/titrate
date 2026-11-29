@@ -1,0 +1,85 @@
+// Worked example: the six ROADMAP section 21 tasks as one readable expression each.
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::datastruct::CollectionHelpers;
+
+fn check(task: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + task);
+    } else {
+        io::println("FAIL: " + task);
+    }
+}
+
+fn countFrequenciesExample(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+    let counts: HashMap<string, int> = CollectionHelpers.countFrequencies(words);
+    check("countFrequencies", counts.size() == 2 && counts.get("apple") == 2
+            && counts.get("pear") == 1);
+}
+
+fn groupByExample(): void {
+    let items: ArrayList<string> = new ArrayList<string>();
+    items.add("apple");
+    items.add("banana");
+    items.add("apricot");
+    let groups: HashMap<string, ArrayList<string>> = CollectionHelpers.groupBy(items,
+            fn(s: string): string { return String.substring(s, 0, 1); });
+    check("groupBy", groups.size() == 2 && groups.get("a").size() == 2
+            && groups.get("a").get(0) == "apple" && groups.get("a").get(1) == "apricot");
+}
+
+fn topKExample(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    values.add(7);
+    let top: ArrayList<int> = CollectionHelpers.topK(values, 2);
+    check("topK", top.size() == 2 && top.get(0) == 9 && top.get(1) == 7);
+}
+
+fn dedupeExample(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("a");
+    words.add("b");
+    words.add("a");
+    let unique: ArrayList<string> = CollectionHelpers.dedupe(words);
+    check("dedupe", unique.size() == 2 && unique.get(0) == "a" && unique.get(1) == "b");
+}
+
+fn mergeMapsExample(): void {
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    left.put("b", 2);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("b", 20);
+    right.put("c", 3);
+    let merged: HashMap<string, int> = CollectionHelpers.mergeMaps<string, int>(left, right);
+    check("mergeMaps", merged.size() == 3 && merged.get("a") == 1
+            && merged.get("b") == 20 && merged.get("c") == 3);
+}
+
+fn windowExample(): void {
+    let data: ArrayList<int> = new ArrayList<int>();
+    data.add(1);
+    data.add(2);
+    data.add(3);
+    let windows: ArrayList<ArrayList<int>> = CollectionHelpers.window<int>(data, 2);
+    check("window", windows.size() == 2 && windows.get(0).get(0) == 1
+            && windows.get(0).get(1) == 2 && windows.get(1).get(0) == 2
+            && windows.get(1).get(1) == 3);
+}
+
+public fn main(): void {
+    countFrequenciesExample();
+    groupByExample();
+    topKExample();
+    dedupeExample();
+    mergeMapsExample();
+    windowExample();
+}

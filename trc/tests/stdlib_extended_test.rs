@@ -983,6 +983,7 @@ public fn main(): void {
 fn test_stdlib_expansion_aggregators() {
     let source = r#"
 import tt::util::Pair;
+import tt::util::Vec;
 import tt::util::Range;
 import tt::util::Lazy;
 import tt::util::StringView;
@@ -1046,6 +1047,7 @@ import tt::datastruct::BinaryHeap;
 import tt::datastruct::CapabilityList;
 import tt::datastruct::CapabilityMap;
 import tt::datastruct::CapabilitySet;
+import tt::datastruct::CollectionHelpers;
 import tt::datastruct::ConcurrentSet;
 import tt::datastruct::DeterministicMap;
 import tt::datastruct::IntervalMap;
@@ -1297,6 +1299,7 @@ import tt::audio::Voice;
 
 public fn main(): void {
     Pair.run_all_pair_tests();
+    Vec.run_all_vec_capacity_tests();
     Range.run_all_range_tests();
     Lazy.run_all_lazy_tests();
     StringView.run_all_stringview_tests();
@@ -1360,6 +1363,7 @@ public fn main(): void {
     CapabilityList.run_all_capabilitylist_tests();
     CapabilityMap.run_all_capabilitymap_tests();
     CapabilitySet.run_all_capabilityset_tests();
+    CollectionHelpers.run_all_collectionhelpers_tests();
     ConcurrentSet.run_all_concurrentset_tests();
     DeterministicMap.run_all_deterministicmap_tests();
     IntervalMap.run_all_intervalmap_tests();

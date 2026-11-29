@@ -6,10 +6,10 @@
   crashes reduced 65 → 0 across fix waves, each with a named regression test in
   `trc/tests/g1_regressions.rs`. Verified: `cargo build --all --jobs 1` pass,
   `cargo clippy --all --jobs 1 -- -D warnings` clean, `cargo test --all --jobs 1`
-  **1,805 passed / 0 failed**.
+  **1,806 passed / 0 failed**.
 - Phases 2–14 written out and wired in (JIT, OS readiness, WASM extensions,
   verification/fuzz, security, performance, stdlib waves, graphics/audio, ML).
-  Stdlib coverage regenerated: 857 modules, 14,259 public APIs.
+  Stdlib coverage regenerated: 877 modules, 14,431 public APIs.
 - Phase 15 reference lists (`docs/collections-{jvm,cpp,python}.json`), the
   generated per-entry inventory (`docs/collection-coverage.json`), worked
   ergonomics example, and beyond-type justifications added; G11 per-entry gate
@@ -20,6 +20,12 @@
   list/map/set, deterministic map/ordered multiset/sorted multimap/concurrent
   set, binary heap/min-max heap/sparse array/interval map), each with self-tests,
   all 18 aggregators registered in `trc/tests/stdlib_extended_test.rs`.
+- `CollectionHelpers.tr` adds the six one-expression ergonomic helpers from
+  ROADMAP section 21 (frequencies, group-by, top-k, dedupe, merge, windows) with
+  a runnable example, and `Vec.reserve`/`shrinkToFit` are now real capacity
+  tracking functions with tests instead of no-ops. The verification-enforcement
+  CI gate accepts the env-driven job count while still requiring every umbrella
+  command.
 - CI wall time reduced without weakening any gate: Linux uses 4 cargo jobs
   (Windows keeps 1 to avoid page-file exhaustion), the ~17-minute report-only
   native parity run moved to the existing nightly workflow and on-demand runs,

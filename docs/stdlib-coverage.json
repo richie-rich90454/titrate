@@ -4,8 +4,8 @@
   "sourceRoot": "lib/tt",
   "disclaimer": "Source-derived inventory of public declarations under lib/tt. Status 'implemented' means a declaration exists in source; it is not evidence of behavioral correctness, test coverage, cross-backend parity, or parity with any reference list. No Java, Python, or NumPy parity is claimed.",
   "totals": {
-    "modules": 857,
-    "apis": 14259
+    "modules": 877,
+    "apis": 14431
   },
   "domains": [
     {
@@ -49818,8 +49818,8 @@
       "id": "collections",
       "name": "Collections",
       "referenceList": "Java Collections Framework + Python collections/itertools/functools",
-      "moduleCount": 219,
-      "apiCount": 3079,
+      "moduleCount": 239,
+      "apiCount": 3251,
       "apis": [
         {
           "name": "bisectLeft",
@@ -49966,6 +49966,87 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "ArenaList",
+          "kind": "class",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 28,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "capacity",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "reset",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_arenalist",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_arenalist_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaList",
+          "source": "lib/tt/datastruct/ArenaList.tr",
+          "line": 72,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "ArenaMap",
           "kind": "class",
           "module": "tt::datastruct::ArenaMap",
@@ -50097,6 +50178,150 @@
           "module": "tt::datastruct::ArenaMap",
           "source": "lib/tt/datastruct/ArenaMap.tr",
           "line": 156,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "ArenaQueue",
+          "kind": "class",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "offer",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 17,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "poll",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "reset",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 45,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_arenaqueue",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 53,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_arenaqueue_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaQueue",
+          "source": "lib/tt/datastruct/ArenaQueue.tr",
+          "line": 87,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "ArenaSet",
+          "kind": "class",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "reset",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 31,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_arenaset",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 38,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_arenaset_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::ArenaSet",
+          "source": "lib/tt/datastruct/ArenaSet.tr",
+          "line": 69,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -51069,6 +51294,105 @@
           "module": "tt::datastruct::BTreeSet",
           "source": "lib/tt/datastruct/BTreeSet.tr",
           "line": 101,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "summary",
+          "kind": "fn",
+          "module": "tt::datastruct::BeyondTypes",
+          "source": "lib/tt/datastruct/BeyondTypes.tr",
+          "line": 44,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_beyond_types_summary",
+          "kind": "fn",
+          "module": "tt::datastruct::BeyondTypes",
+          "source": "lib/tt/datastruct/BeyondTypes.tr",
+          "line": 50,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_beyondtypes_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::BeyondTypes",
+          "source": "lib/tt/datastruct/BeyondTypes.tr",
+          "line": 87,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "BinaryHeap",
+          "kind": "class",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 8,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "push",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 19,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peek",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 30,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "pop",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 35,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 55,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_binaryheap",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 62,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_binaryheap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::BinaryHeap",
+          "source": "lib/tt/datastruct/BinaryHeap.tr",
+          "line": 99,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -52486,6 +52810,213 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "CapabilityList",
+          "kind": "class",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 8,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 13,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 18,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 24,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "capabilityAt",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 28,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_capabilitylist",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_capabilitylist_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityList",
+          "source": "lib/tt/datastruct/CapabilityList.tr",
+          "line": 58,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "CapabilityMap",
+          "kind": "class",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 8,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 13,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 18,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "capabilityOf",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 24,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 29,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_capabilitymap",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_capabilitymap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilityMap",
+          "source": "lib/tt/datastruct/CapabilityMap.tr",
+          "line": 58,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "CapabilitySet",
+          "kind": "class",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 11,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 20,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_capabilityset",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_capabilityset_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::CapabilitySet",
+          "source": "lib/tt/datastruct/CapabilitySet.tr",
+          "line": 45,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "CharArray",
           "kind": "class",
           "module": "tt::datastruct::CharArray",
@@ -52572,6 +53103,78 @@
           "module": "tt::datastruct::CharArray",
           "source": "lib/tt/datastruct/CharArray.tr",
           "line": 78,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "countFrequencies",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "groupBy",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "topK",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "dedupe",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 55,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "mergeMaps",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 70,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "window",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 90,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_collectionhelpers",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 103,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_collectionhelpers_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::CollectionHelpers",
+          "source": "lib/tt/datastruct/CollectionHelpers.tr",
+          "line": 174,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -53373,6 +53976,78 @@
           "module": "tt::datastruct::ConcurrentLinkedQueue",
           "source": "lib/tt/datastruct/ConcurrentLinkedQueue.tr",
           "line": 103,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "ConcurrentSet",
+          "kind": "class",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 6,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 13,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 17,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "snapshot",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 25,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_concurrentset",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_concurrentset_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::ConcurrentSet",
+          "source": "lib/tt/datastruct/ConcurrentSet.tr",
+          "line": 57,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -55344,6 +56019,105 @@
           "module": "tt::datastruct::DequeView",
           "source": "lib/tt/datastruct/DequeView.tr",
           "line": 83,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "DeterministicMap",
+          "kind": "class",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 22,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "containsKey",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 29,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 33,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "keys",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 45,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "values",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 49,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_deterministicmap",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 62,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_deterministicmap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::DeterministicMap",
+          "source": "lib/tt/datastruct/DeterministicMap.tr",
+          "line": 96,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -57895,6 +58669,78 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "IntervalMap",
+          "kind": "class",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 16,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "clear",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_intervalmap",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 56,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_intervalmap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::IntervalMap",
+          "source": "lib/tt/datastruct/IntervalMap.tr",
+          "line": 94,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "IntervalTree",
           "kind": "class",
           "module": "tt::datastruct::IntervalTree",
@@ -60343,6 +61189,87 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "MinMaxHeap",
+          "kind": "class",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "push",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 22,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peekMin",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 26,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peekMax",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 31,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "popMin",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_minmaxheap",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 48,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_minmaxheap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::MinMaxHeap",
+          "source": "lib/tt/datastruct/MinMaxHeap.tr",
+          "line": 82,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "MonotonicBuffer",
           "kind": "class",
           "module": "tt::datastruct::MonotonicBuffer",
@@ -61360,6 +62287,321 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "OrderedMultiSet",
+          "kind": "class",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 14,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "count",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 30,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "elements",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 44,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 60,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_orderedmultiset",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 67,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_orderedmultiset_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::OrderedMultiSet",
+          "source": "lib/tt/datastruct/OrderedMultiSet.tr",
+          "line": 106,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "PersistentQueue",
+          "kind": "class",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "enqueue",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "dequeue",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peek",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 38,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isEmpty",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_persistentqueue",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 54,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_persistentqueue_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentQueue",
+          "source": "lib/tt/datastruct/PersistentQueue.tr",
+          "line": 84,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "PersistentSet",
+          "kind": "class",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 8,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 11,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "add",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 25,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 48,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "toList",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 52,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_persistentset",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 59,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_persistentset_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentSet",
+          "source": "lib/tt/datastruct/PersistentSet.tr",
+          "line": 92,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "PersistentStack",
+          "kind": "class",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "push",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "pop",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peek",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 38,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_persistentstack",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 50,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_persistentstack_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentStack",
+          "source": "lib/tt/datastruct/PersistentStack.tr",
+          "line": 80,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "PersistentTrie",
           "kind": "class",
           "module": "tt::datastruct::PersistentTrie",
@@ -61446,6 +62688,78 @@
           "module": "tt::datastruct::PersistentTrie",
           "source": "lib/tt/datastruct/PersistentTrie.tr",
           "line": 177,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "PersistentVector",
+          "kind": "class",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "set",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 26,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "append",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_persistentvector",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 54,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_persistentvector_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::PersistentVector",
+          "source": "lib/tt/datastruct/PersistentVector.tr",
+          "line": 85,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -64344,6 +65658,168 @@
           "module": "tt::datastruct::SortedKeyList",
           "source": "lib/tt/datastruct/SortedKeyList.tr",
           "line": 140,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "SortedMultiMap",
+          "kind": "class",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 6,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "keys",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 39,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_sortedmultimap",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 50,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_sortedmultimap_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::SortedMultiMap",
+          "source": "lib/tt/datastruct/SortedMultiMap.tr",
+          "line": 76,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "SparseArray",
+          "kind": "class",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 14,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 26,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 30,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "indices",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 40,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_sparsearray",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_sparsearray_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::SparseArray",
+          "source": "lib/tt/datastruct/SparseArray.tr",
+          "line": 87,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77006,7 +78482,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 6,
+          "line": 7,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77015,7 +78491,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 10,
+          "line": 12,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77024,7 +78500,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 14,
+          "line": 20,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77033,7 +78509,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 18,
+          "line": 24,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77042,7 +78518,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 22,
+          "line": 28,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77051,7 +78527,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 26,
+          "line": 32,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77060,7 +78536,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 30,
+          "line": 36,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77069,7 +78545,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 37,
+          "line": 43,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77078,7 +78554,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 46,
+          "line": 52,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77087,7 +78563,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 58,
+          "line": 64,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77096,7 +78572,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 69,
+          "line": 75,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77105,7 +78581,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 73,
+          "line": 79,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77114,7 +78590,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 77,
+          "line": 83,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77123,7 +78599,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 87,
+          "line": 93,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77132,7 +78608,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 97,
+          "line": 103,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77141,7 +78617,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 101,
+          "line": 111,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77150,7 +78626,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 107,
+          "line": 117,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77159,7 +78635,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 111,
+          "line": 121,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77168,7 +78644,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 117,
+          "line": 127,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77177,7 +78653,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 125,
+          "line": 135,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77186,7 +78662,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 135,
+          "line": 145,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77195,7 +78671,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 143,
+          "line": 153,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77204,7 +78680,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 148,
+          "line": 159,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77213,7 +78689,16 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 151,
+          "line": 165,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "capacity",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 169,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77222,7 +78707,7 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 154,
+          "line": 173,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -77231,7 +78716,70 @@
           "kind": "fn",
           "module": "tt::util::Vec",
           "source": "lib/tt/util/Vec.tr",
-          "line": 162,
+          "line": 181,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_initial",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 196,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_reserve_grows",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 205,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_reserve_no_shrink",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 216,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_push_grows",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 227,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_shrink_to_fit",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 245,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_vec_capacity_invariant",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 267,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_vec_capacity_tests",
+          "kind": "fn",
+          "module": "tt::util::Vec",
+          "source": "lib/tt/util/Vec.tr",
+          "line": 289,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
