@@ -80,7 +80,7 @@ test coverage or reference-list parity.
 
 ## Phase 15 collection coverage (G11)
 
-The reference lists for Phase 15 live in `docs/collections-java.json`,
+The reference lists for Phase 15 live in `docs/collections-jvm.json`,
 `docs/collections-cpp.json`, and `docs/collections-python.json`. Their
 per-entry source-vs-reference inventory is `docs/collection-coverage.json`:
 each Java, C++, and Python entry is mapped to a concrete Titrate class file,

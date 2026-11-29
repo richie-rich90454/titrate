@@ -2,9 +2,9 @@
   "generated": "scripts/gen-collection-coverage.ps1",
   "reference_lists": [
     {
-      "family": "java",
-      "source": "Java Collections Framework (ROADMAP.md §21)",
-      "file": "docs/collections-java.json",
+      "family": "jvm",
+      "source": "JVM platform collection framework reference (ROADMAP.md §21)",
+      "file": "docs/collections-jvm.json",
       "count": 32
     },
     {
@@ -23,224 +23,224 @@
   "entries": [
     {
       "name": "List",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/List.tr",
       "reason": ""
     },
     {
       "name": "ArrayList",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/ArrayList.tr",
       "reason": ""
     },
     {
       "name": "LinkedList",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/LinkedList.tr",
       "reason": ""
     },
     {
       "name": "Deque",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/Deque.tr",
       "reason": ""
     },
     {
       "name": "ArrayDeque",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/ArrayDeque.tr",
       "reason": ""
     },
     {
       "name": "Queue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/Queue.tr",
       "reason": ""
     },
     {
       "name": "PriorityQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/PriorityQueue.tr",
       "reason": ""
     },
     {
       "name": "Set",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/Set.tr",
       "reason": ""
     },
     {
       "name": "HashSet",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/HashSet.tr",
       "reason": ""
     },
     {
       "name": "LinkedHashSet",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/LinkedHashSet.tr",
       "reason": ""
     },
     {
       "name": "TreeSet",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/TreeSet.tr",
       "reason": ""
     },
     {
       "name": "Map",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/Map.tr",
       "reason": ""
     },
     {
       "name": "HashMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/HashMap.tr",
       "reason": ""
     },
     {
       "name": "LinkedHashMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/LinkedHashMap.tr",
       "reason": ""
     },
     {
       "name": "TreeMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/TreeMap.tr",
       "reason": ""
     },
     {
       "name": "BitSet",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/BitSet.tr",
       "reason": ""
     },
     {
       "name": "EnumMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/EnumMap.tr",
       "reason": ""
     },
     {
       "name": "EnumSet",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/EnumSet.tr",
       "reason": ""
     },
     {
       "name": "WeakHashMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/WeakHashMap.tr",
       "reason": ""
     },
     {
       "name": "IdentityHashMap",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/IdentityHashMap.tr",
       "reason": ""
     },
     {
       "name": "LinkedBlockingQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/LinkedBlockingQueue.tr",
       "reason": ""
     },
     {
       "name": "ArrayBlockingQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/ArrayBlockingQueue.tr",
       "reason": ""
     },
     {
       "name": "PriorityBlockingQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/PriorityBlockingQueue.tr",
       "reason": ""
     },
     {
       "name": "DelayQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/DelayQueue.tr",
       "reason": ""
     },
     {
       "name": "LinkedTransferQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/LinkedTransferQueue.tr",
       "reason": ""
     },
     {
       "name": "SynchronousQueue",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/SynchronousQueue.tr",
       "reason": ""
     },
     {
       "name": "Properties",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/Properties.tr",
       "reason": ""
     },
     {
       "name": "Vector",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/Vector.tr",
       "reason": ""
     },
     {
       "name": "Stack",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/Stack.tr",
       "reason": ""
     },
     {
       "name": "Hashtable",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/datastruct/Hashtable.tr",
       "reason": ""
     },
     {
       "name": "Iterator",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/util/ArrayListIterator.tr",
       "reason": "alias: Iterator represented by Titrate class ArrayListIterator"
     },
     {
       "name": "Comparator",
-      "family": "java",
+      "family": "jvm",
       "status": "implemented",
       "file": "lib/tt/functools/Functools.tr",
       "reason": "alias: Comparator represented by Titrate class CmpKey"

@@ -10,7 +10,7 @@
 - Phases 2–14 written out and wired in (JIT, OS readiness, WASM extensions,
   verification/fuzz, security, performance, stdlib waves, graphics/audio, ML).
   Stdlib coverage regenerated: 857 modules, 14,259 public APIs.
-- Phase 15 reference lists (`docs/collections-{java,cpp,python}.json`), the
+- Phase 15 reference lists (`docs/collections-{jvm,cpp,python}.json`), the
   generated per-entry inventory (`docs/collection-coverage.json`), worked
   ergonomics example, and beyond-type justifications added; G11 per-entry gate
   enforced by `trc/tests/collection_coverage.rs`.
