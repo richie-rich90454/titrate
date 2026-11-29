@@ -1,0 +1,114 @@
+// RandomExt2 — deterministic seeded LCG (Park-Miller) helpers over doubles.
+
+import tt::util::ArrayList;
+import tt::math::Math;
+
+// One Park-Miller step modulo 2^31 - 1.
+public fn lcgNext(state: long): long {
+    return (state * 48271L) % 2147483647L;
+}
+
+// Map any seed into the valid 1..2147483646 range.
+public fn normalizeSeed(seed: long): long {
+    var s: long = seed % 2147483647L;
+    if (s <= 0L) { s = s + 2147483646L; }
+    return s;
+}
+
+// Next uniform value in (0, 1) for the given state.
+public fn lcgDouble(state: long): double {
+    return (lcgNext(state) as double) / 2147483647.0;
+}
+
+// Uniform integer in [0, bound) for the given state.
+public fn lcgInt(state: long, bound: int): int {
+    if (bound <= 0) { return 0; }
+    return (lcgDouble(state) * (bound as double)) as int;
+}
+
+// Generate count successive uniform values in (0, 1) from a seed.
+public fn lcgSeries(seed: long, count: int): ArrayList<double> {
+    let result: ArrayList<double> = new ArrayList<double>();
+    var state: long = normalizeSeed(seed);
+    var i: int = 0;
+    while (i < count) {
+        state = lcgNext(state);
+        result.add((state as double) / 2147483647.0);
+        i = i + 1;
+    }
+    return result;
+}
+
+// ---- Tests ----
+
+fn randomApprox(a: double, b: double, tol: double): bool {
+    let d: double = Math.abs(a - b);
+    return d <= tol;
+}
+
+fn test_lcg_empty(): void {
+    let empty: ArrayList<double> = lcgSeries(42L, 0);
+    if (empty.size() == 0) {
+        io::println("PASS test_lcg_empty: zero draws yields empty sample");
+    } else {
+        io::println("FAIL test_lcg_empty");
+    }
+}
+
+fn test_lcg_singleton(): void {
+    let one: ArrayList<double> = lcgSeries(42L, 1);
+    let direct: double = lcgDouble(normalizeSeed(42L));
+    if (one.size() == 1 && randomApprox(one.get(0), direct, 1e-15)
+        && one.get(0) > 0.0 && one.get(0) < 1.0) {
+        io::println("PASS test_lcg_singleton: one draw matches direct step");
+    } else {
+        io::println("FAIL test_lcg_singleton");
+    }
+}
+
+fn test_lcg_multi(): void {
+    let values: ArrayList<double> = lcgSeries(1L, 8);
+    var inRange: bool = true;
+    var i: int = 0;
+    while (i < values.size()) {
+        let v: double = values.get(i);
+        if (v <= 0.0 || v >= 1.0) { inRange = false; }
+        i = i + 1;
+    }
+    let bounded: int = lcgInt(normalizeSeed(1L), 10);
+    if (values.size() == 8 && inRange && bounded >= 0 && bounded < 10) {
+        io::println("PASS test_lcg_multi: sequence range and bounded integer");
+    } else {
+        io::println("FAIL test_lcg_multi");
+    }
+}
+
+fn test_lcg_reproducible(): void {
+    let a: ArrayList<double> = lcgSeries(12345L, 5);
+    let b: ArrayList<double> = lcgSeries(12345L, 5);
+    let c: ArrayList<double> = lcgSeries(54321L, 5);
+    var same: bool = a.size() == b.size();
+    var diff: bool = false;
+    var i: int = 0;
+    while (i < a.size()) {
+        if (!randomApprox(a.get(i), b.get(i), 1e-15)) { same = false; }
+        if (!randomApprox(a.get(i), c.get(i), 1e-15)) { diff = true; }
+        i = i + 1;
+    }
+    let ok: bool = same && diff && normalizeSeed(0L) == 2147483646L
+        && normalizeSeed(2147483647L) == 2147483646L
+        && normalizeSeed(1L) == 1L;
+    if (ok) {
+        io::println("PASS test_lcg_reproducible: same seed repeats, different seeds diverge");
+    } else {
+        io::println("FAIL test_lcg_reproducible");
+    }
+}
+
+public fn run_all_randomext2_tests(): void {
+    io::println("=== RandomExt2 tests ===");
+    test_lcg_empty();
+    test_lcg_singleton();
+    test_lcg_multi();
+    test_lcg_reproducible();
+}

@@ -1,0 +1,236 @@
+// ArgsExt.tr — pure command-line argument flag parsing.
+// Tokenises an ArrayList<string> into long/short options, boolean flags and
+// positional arguments without reading the process argv or any native API.
+// An option with an inline '=' takes that value; otherwise it consumes the
+// next token when that token is not itself an option, else it is a bool flag.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// ==================== parse result ====================
+
+public class ArgParse {
+    public HashMap<string, string> options;
+    public ArrayList<string> flags;
+    public ArrayList<string> positionals;
+
+    public fn init() {
+        this.options = new HashMap<string, string>();
+        this.flags = new ArrayList<string>();
+        this.positionals = new ArrayList<string>();
+    }
+
+    public fn hasOption(key: string): bool {
+        return this.options.containsKey(key);
+    }
+
+    public fn getOption(key: string): string {
+        return this.options.getOrDefault(key, "");
+    }
+
+    public fn getOptionOr(key: string, fallback: string): string {
+        return this.options.getOrDefault(key, fallback);
+    }
+
+    public fn hasFlag(name: string): bool {
+        return this.flags.contains(name);
+    }
+
+    public fn getPositionals(): ArrayList<string> {
+        return this.positionals;
+    }
+
+    public fn getOptions(): HashMap<string, string> {
+        return this.options;
+    }
+
+    public fn getFlags(): ArrayList<string> {
+        return this.flags;
+    }
+
+    public fn clone(): ArgParse {
+        let result: ArgParse = new ArgParse();
+        result.options = this.options.clone();
+        result.flags = this.flags.clone();
+        result.positionals = this.positionals.clone();
+        return result;
+    }
+}
+
+// ==================== pure parsing helpers ====================
+
+// A token is an option when it starts with '-' and is longer than one char.
+public fn isOption(token: string): bool {
+    return String.length(token) > 1 && String.charAt(token, 0) == "-";
+}
+
+fn optionBody(token: string): string {
+    var start: int = 1;
+    if (String.length(token) > 2 && String.charAt(token, 1) == "-") {
+        start = 2;
+    }
+    return String.substring(token, start, String.length(token));
+}
+
+public fn hasInlineValue(token: string): bool {
+    if (!isOption(token)) { return false; }
+    return String.indexOf(optionBody(token), "=") >= 0;
+}
+
+// Split an option token into its name and inline value. Non-options and
+// options without '=' return an empty value.
+public fn parseOptionToken(token: string): (string, string) {
+    if (!isOption(token)) { return ("", ""); }
+    let body: string = optionBody(token);
+    let eq: int = String.indexOf(body, "=");
+    if (eq >= 0) {
+        return (String.substring(body, 0, eq), String.substring(body, eq + 1, String.length(body)));
+    }
+    return (body, "");
+}
+
+public fn parse(argv: ArrayList<string>): ArgParse {
+    let result: ArgParse = new ArgParse();
+    var i: int = 0;
+    while (i < argv.size()) {
+        let token: string = argv.get(i);
+        if (isOption(token)) {
+            let (key, value) = parseOptionToken(token);
+            if (String.length(key) > 0) {
+                if (hasInlineValue(token)) {
+                    result.options.put(key, value);
+                } else if (i + 1 < argv.size() && !isOption(argv.get(i + 1))) {
+                    result.options.put(key, argv.get(i + 1));
+                    i = i + 1;
+                } else {
+                    result.flags.add(key);
+                }
+            }
+        } else {
+            result.positionals.add(token);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+public fn hasFlag(argv: ArrayList<string>, name: string): bool {
+    return parse(argv).hasFlag(name);
+}
+
+public fn valueOf(argv: ArrayList<string>, key: string, fallback: string): string {
+    return parse(argv).getOptionOr(key, fallback);
+}
+
+// ==================== tests ====================
+
+public fn test_args_is_option(): void {
+    if (isOption("--name") && isOption("-n")
+            && !isOption("-") && !isOption("name") && !isOption("")) {
+        io::println("PASS: args isOption");
+    } else {
+        io::println("FAIL: args isOption");
+    }
+}
+
+public fn test_args_parse_option_token(): void {
+    let (k1, v1) = parseOptionToken("--key=value");
+    let (k2, v2) = parseOptionToken("--flag");
+    let (k3, v3) = parseOptionToken("-n");
+    let (k4, v4) = parseOptionToken("plain");
+    if (k1 == "key" && v1 == "value" && k2 == "flag" && v2 == ""
+            && k3 == "n" && v3 == "" && k4 == "" && v4 == "") {
+        io::println("PASS: args parseOptionToken");
+    } else {
+        io::println("FAIL: args parseOptionToken");
+    }
+}
+
+public fn test_args_has_inline_value(): void {
+    if (hasInlineValue("--k=v") && hasInlineValue("-k=v")
+            && !hasInlineValue("--flag") && !hasInlineValue("plain")) {
+        io::println("PASS: args hasInlineValue");
+    } else {
+        io::println("FAIL: args hasInlineValue");
+    }
+}
+
+public fn test_args_parse(): void {
+    let argv: ArrayList<string> = new ArrayList<string>();
+    argv.add("prog");
+    argv.add("input.txt");
+    argv.add("--name=alice");
+    argv.add("--count");
+    argv.add("3");
+    argv.add("--verbose");
+    argv.add("-v");
+    let p: ArgParse = parse(argv);
+    if (p.getOption("name") == "alice" && p.getOption("count") == "3"
+            && p.hasFlag("verbose") && p.hasFlag("v")
+            && p.getPositionals().size() == 2
+            && p.getPositionals().get(0) == "prog"
+            && p.getPositionals().get(1) == "input.txt"
+            && p.getOptions().size() == 2 && p.getFlags().size() == 2) {
+        io::println("PASS: args parse");
+    } else {
+        io::println("FAIL: args parse");
+    }
+}
+
+public fn test_args_accessors(): void {
+    let argv: ArrayList<string> = new ArrayList<string>();
+    argv.add("--missing-case");
+    argv.add("--port");
+    argv.add("8080");
+    let p: ArgParse = parse(argv);
+    let a: string = p.getOption("port");
+    let b: string = p.getOptionOr("absent", "default");
+    let c: string = p.getOptionOr("missing-case", "default");
+    if (a == "8080" && b == "default" && c == "default"
+            && p.hasOption("port") && !p.hasOption("absent")
+            && p.hasFlag("missing-case")) {
+        io::println("PASS: args accessors");
+    } else {
+        io::println("FAIL: args accessors");
+    }
+}
+
+public fn test_args_clone(): void {
+    let argv: ArrayList<string> = new ArrayList<string>();
+    argv.add("--x=1");
+    argv.add("pos");
+    let p: ArgParse = parse(argv);
+    let c: ArgParse = p.clone();
+    c.options.put("x", "2");
+    if (p.getOption("x") == "1" && c.getOption("x") == "2"
+            && c.getPositionals().size() == 1) {
+        io::println("PASS: args clone");
+    } else {
+        io::println("FAIL: args clone");
+    }
+}
+
+public fn test_args_helpers(): void {
+    let argv: ArrayList<string> = new ArrayList<string>();
+    argv.add("--debug");
+    argv.add("--mode");
+    argv.add("fast");
+    if (hasFlag(argv, "debug") && !hasFlag(argv, "mode")
+            && valueOf(argv, "mode", "slow") == "fast"
+            && valueOf(argv, "absent", "fallback") == "fallback") {
+        io::println("PASS: args helpers");
+    } else {
+        io::println("FAIL: args helpers");
+    }
+}
+
+public fn run_all_args_ext_tests(): void {
+    io::println("=== os/ArgsExt.tr Tests ===");
+    test_args_is_option();
+    test_args_parse_option_token();
+    test_args_has_inline_value();
+    test_args_parse();
+    test_args_accessors();
+    test_args_clone();
+    test_args_helpers();
+}

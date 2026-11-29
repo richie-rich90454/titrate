@@ -1,0 +1,303 @@
+// EnvExt.tr — pure environment-map abstraction built on a HashMap.
+// This module does NOT read the real process environment. It models a set of
+// "KEY=VALUE" entries so parsing and ${VAR} expansion stay deterministic and
+// can be reused by callers that supply their own key/value source.
+// shortcut: in-memory env model only, no native getenv; swap in a native-backed
+// adapter at the call site if a real environment snapshot is ever needed.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// ==================== environment map ====================
+
+public class EnvMap {
+    private HashMap<string, string> vars;
+
+    public fn init() {
+        this.vars = new HashMap<string, string>();
+    }
+
+    public fn get(key: string): string {
+        return this.vars.getOrDefault(key, "");
+    }
+
+    public fn getOrDefault(key: string, fallback: string): string {
+        return this.vars.getOrDefault(key, fallback);
+    }
+
+    public fn contains(key: string): bool {
+        return this.vars.containsKey(key);
+    }
+
+    public fn set(key: string, value: string): void {
+        this.vars.put(key, value);
+    }
+
+    public fn unset(key: string): void {
+        this.vars.remove(key);
+    }
+
+    public fn size(): int {
+        return this.vars.size();
+    }
+
+    public fn keys(): ArrayList<string> {
+        let result: ArrayList<string> = this.vars.keys();
+        result.sort();
+        return result;
+    }
+
+    public fn expand(text: string): string {
+        return expandVars(text, this);
+    }
+
+    public fn merge(other: EnvMap): void {
+        let keys: ArrayList<string> = other.keys();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            this.set(key, other.get(key));
+            i = i + 1;
+        }
+    }
+
+    public fn clone(): EnvMap {
+        let result: EnvMap = new EnvMap();
+        result.merge(this);
+        return result;
+    }
+
+    public fn filterPrefix(prefix: string): HashMap<string, string> {
+        let result: HashMap<string, string> = new HashMap<string, string>();
+        let keys: ArrayList<string> = this.keys();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            if (String.startsWith(key, prefix)) {
+                result.put(key, this.get(key));
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn toList(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        let keys: ArrayList<string> = this.keys();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            result.add(key + "=" + this.get(key));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// ==================== pure parsing helpers ====================
+
+fn isIdentStart(c: string): bool {
+    return (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c == "_";
+}
+
+fn isIdentChar(c: string): bool {
+    return isIdentStart(c) || (c >= "0" && c <= "9");
+}
+
+// Split one "KEY=VALUE" line into a trimmed key and value. A line with no
+// '=' is treated as a key with an empty value.
+public fn parseAssignment(line: string): (string, string) {
+    let s: string = String.strip(line);
+    let idx: int = String.indexOf(s, "=");
+    if (idx < 0) {
+        return (s, "");
+    }
+    let key: string = String.strip(String.substring(s, 0, idx));
+    let value: string = String.strip(String.substring(s, idx + 1, String.length(s)));
+    return (key, value);
+}
+
+public fn parseAssignments(lines: ArrayList<string>): EnvMap {
+    let env: EnvMap = new EnvMap();
+    var i: int = 0;
+    while (i < lines.size()) {
+        let (key, value) = parseAssignment(lines.get(i));
+        if (String.length(key) > 0) {
+            env.set(key, value);
+        }
+        i = i + 1;
+    }
+    return env;
+}
+
+public fn parseText(text: string): EnvMap {
+    return parseAssignments(String.lines(text));
+}
+
+// Expand ${KEY} and $KEY references using the supplied map. Unknown names
+// expand to the empty string; a dangling '$' or unterminated '${' is kept.
+public fn expandVars(text: string, env: EnvMap): string {
+    var result: string = "";
+    var i: int = 0;
+    let n: int = String.length(text);
+    while (i < n) {
+        let c: string = String.charAt(text, i);
+        if (c != "$") {
+            result = result + c;
+            i = i + 1;
+            continue;
+        }
+        if (i + 1 >= n) {
+            result = result + "$";
+            i = i + 1;
+            continue;
+        }
+        let next: string = String.charAt(text, i + 1);
+        if (next == "{") {
+            let close: int = String.indexOf(text, "}", i + 2);
+            if (close < 0) {
+                result = result + "$";
+                i = i + 1;
+                continue;
+            }
+            let bracedKey: string = String.substring(text, i + 2, close);
+            result = result + env.get(bracedKey);
+            i = close + 1;
+            continue;
+        }
+        if (isIdentStart(next)) {
+            var j: int = i + 1;
+            while (j < n && isIdentChar(String.charAt(text, j))) {
+                j = j + 1;
+            }
+            let bareKey: string = String.substring(text, i + 1, j);
+            result = result + env.get(bareKey);
+            i = j;
+            continue;
+        }
+        result = result + "$";
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_env_parse_assignment(): void {
+    let (k1, v1) = parseAssignment("FOO=bar");
+    let (k2, v2) = parseAssignment("EMPTY=");
+    let (k3, v3) = parseAssignment("  SPACED = value  ");
+    let (k4, v4) = parseAssignment("BARE");
+    if (k1 == "FOO" && v1 == "bar" && k2 == "EMPTY" && v2 == ""
+            && k3 == "SPACED" && v3 == "value" && k4 == "BARE" && v4 == "") {
+        io::println("PASS: env parse_assignment");
+    } else {
+        io::println("FAIL: env parse_assignment");
+    }
+}
+
+public fn test_env_parse_assignments(): void {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    lines.add("A=1");
+    lines.add("B=two");
+    lines.add("   ");
+    lines.add("NOEQ");
+    let env: EnvMap = parseAssignments(lines);
+    if (env.size() == 3 && env.get("A") == "1" && env.get("B") == "two"
+            && env.contains("NOEQ") && !env.contains("   ")) {
+        io::println("PASS: env parse_assignments");
+    } else {
+        io::println("FAIL: env parse_assignments");
+    }
+}
+
+public fn test_env_parse_text(): void {
+    let env: EnvMap = parseText("X=10\nY=20\n");
+    if (env.size() == 2 && env.get("X") == "10" && env.get("Y") == "20") {
+        io::println("PASS: env parse_text");
+    } else {
+        io::println("FAIL: env parse_text");
+    }
+}
+
+public fn test_env_accessors(): void {
+    let env: EnvMap = new EnvMap();
+    env.set("K", "v");
+    let got: string = env.get("K");
+    let def: string = env.getOrDefault("MISS", "fallback");
+    let has: bool = env.contains("K");
+    env.unset("K");
+    let gone: bool = !env.contains("K");
+    if (got == "v" && def == "fallback" && has && gone && env.size() == 0) {
+        io::println("PASS: env accessors");
+    } else {
+        io::println("FAIL: env accessors");
+    }
+}
+
+public fn test_env_expand(): void {
+    let env: EnvMap = parseText("NAME=world\nNUM=42\n");
+    let braceOpen: string = "$" + "{";
+    let a: string = expandVars("hello " + braceOpen + "NAME}", env);
+    let b: string = expandVars("$NAME!", env);
+    let c: string = expandVars(braceOpen + "MISSING}/$MISSING", env);
+    let d: string = expandVars("100$ and " + braceOpen + "UNTERMINATED", env);
+    let e: string = expandVars("tail$", env);
+    let m: string = env.expand("$NAME");
+    if (a == "hello world" && b == "world!" && c == "/" && m == "world"
+            && d == "100$ and " + braceOpen + "UNTERMINATED" && e == "tail$") {
+        io::println("PASS: env expand");
+    } else {
+        io::println("FAIL: env expand");
+    }
+}
+
+public fn test_env_keys_sorted(): void {
+    let env: EnvMap = parseText("Z=1\nA=2\nM=3\n");
+    let keys: ArrayList<string> = env.keys();
+    if (keys.size() == 3 && keys.get(0) == "A" && keys.get(1) == "M" && keys.get(2) == "Z") {
+        io::println("PASS: env keys sorted");
+    } else {
+        io::println("FAIL: env keys sorted");
+    }
+}
+
+public fn test_env_merge_clone(): void {
+    let a: EnvMap = parseText("A=1\nB=2\n");
+    let b: EnvMap = parseText("B=9\nC=3\n");
+    let c: EnvMap = a.clone();
+    c.set("A", "100");
+    let aUnchanged: bool = a.get("A") == "1";
+    a.merge(b);
+    if (c.get("A") == "100" && aUnchanged && a.size() == 3
+            && a.get("B") == "9" && a.get("C") == "3") {
+        io::println("PASS: env merge/clone");
+    } else {
+        io::println("FAIL: env merge/clone");
+    }
+}
+
+public fn test_env_filter_and_list(): void {
+    let env: EnvMap = parseText("APP_HOST=x\nAPP_PORT=80\nOTHER=z\n");
+    let filtered: HashMap<string, string> = env.filterPrefix("APP_");
+    let lines: ArrayList<string> = env.toList();
+    if (filtered.size() == 2 && filtered.get("APP_HOST") == "x"
+            && lines.size() == 3 && lines.get(0) == "APP_HOST=x"
+            && lines.get(1) == "APP_PORT=80" && lines.get(2) == "OTHER=z") {
+        io::println("PASS: env filter/list");
+    } else {
+        io::println("FAIL: env filter/list");
+    }
+}
+
+public fn run_all_env_ext_tests(): void {
+    io::println("=== os/EnvExt.tr Tests ===");
+    test_env_parse_assignment();
+    test_env_parse_assignments();
+    test_env_parse_text();
+    test_env_accessors();
+    test_env_expand();
+    test_env_keys_sorted();
+    test_env_merge_clone();
+    test_env_filter_and_list();
+}

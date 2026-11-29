@@ -1,0 +1,193 @@
+// RFC 6901 JSON Pointer get/set over JsonValue (pure functions).
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::lang::Integer;
+
+// Get the value addressed by a JSON Pointer string ("" returns data itself).
+public fn pointerGet(data: JsonValue, pointer: string): JsonValue {
+    let tokens: ArrayList<string> = _tokens(pointer);
+    let current: JsonValue = data;
+    let i: int = 0;
+    while (i < tokens.size()) {
+        let token: string = tokens.get(i);
+        if (current.isObject()) {
+            if (!current.hasKey(token)) {
+                return JsonValue.ofNull();
+            }
+            current = current.get(token);
+        } else if (current.isArray()) {
+            let idx: int = _parseIndex(token);
+            if (idx < 0 || idx >= current.size()) {
+                return JsonValue.ofNull();
+            }
+            current = current.getAt(idx);
+        } else {
+            return JsonValue.ofNull();
+        }
+        i = i + 1;
+    }
+    return current;
+}
+
+// Return a copy of data with the value at pointer replaced by value ("" returns value).
+public fn pointerSet(data: JsonValue, pointer: string, value: JsonValue): JsonValue {
+    let tokens: ArrayList<string> = _tokens(pointer);
+    if (tokens.size() == 0) {
+        return value;
+    }
+    return _set(data, tokens, 0, value);
+}
+
+// Split a pointer into unescaped tokens; invalid/empty pointers yield no tokens.
+fn _tokens(pointer: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    if (String.length(pointer) == 0) {
+        return result;
+    }
+    if (String.charAt(pointer, 0) != "/") {
+        return result;
+    }
+    let rest: string = String.substring(pointer, 1, String.length(pointer));
+    let parts: ArrayList<string> = String.split(rest, "/");
+    let i: int = 0;
+    while (i < parts.size()) {
+        result.add(_unescape(parts.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Unescape a pointer token: ~1 -> /, ~0 -> ~.
+fn _unescape(token: string): string {
+    let result: string = String.replace(token, "~1", "/");
+    result = String.replace(result, "~0", "~");
+    return result;
+}
+
+// Parse a non-negative decimal array index, or -1 if the token is not one.
+fn _parseIndex(token: string): int {
+    let len: int = String.length(token);
+    if (len == 0) {
+        return -1;
+    }
+    let i: int = 0;
+    while (i < len) {
+        let c: string = String.charAt(token, i);
+        if (c < "0" || c > "9") {
+            return -1;
+        }
+        i = i + 1;
+    }
+    return Integer.parseInt(token);
+}
+
+fn _set(current: JsonValue, tokens: ArrayList<string>, depth: int, value: JsonValue): JsonValue {
+    let token: string = tokens.get(depth);
+    let last: bool = depth == tokens.size() - 1;
+
+    if (current.isObject()) {
+        let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+        let keys: ArrayList<string> = current.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            obj.put(key, current.get(key).deepCopy());
+            i = i + 1;
+        }
+        if (last) {
+            obj.put(token, value);
+        } else {
+            obj.put(token, _set(current.get(token), tokens, depth + 1, value));
+        }
+        return JsonValue.ofObject(obj);
+    }
+
+    if (current.isArray()) {
+        let arr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+        let i: int = 0;
+        while (i < current.size()) {
+            arr.add(current.getAt(i).deepCopy());
+            i = i + 1;
+        }
+        let idx: int = _parseIndex(token);
+        if (idx >= 0 && idx < arr.size()) {
+            if (last) {
+                arr.set(idx, value);
+            } else {
+                arr.set(idx, _set(arr.get(idx), tokens, depth + 1, value));
+            }
+        }
+        return JsonValue.ofArray(arr);
+    }
+
+    return current;
+}
+
+// ==================== tests ====================
+
+fn _pointerSample(): JsonValue {
+    let arr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    arr.add(JsonValue.ofNum(10.0));
+    arr.add(JsonValue.ofNum(20.0));
+    let inner: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    inner.put("b", JsonValue.ofArray(arr));
+    let root: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    root.put("a", JsonValue.ofObject(inner));
+    root.put("x", JsonValue.ofStr("hi"));
+    return JsonValue.ofObject(root);
+}
+
+public fn test_pointer_get(): void {
+    let data: JsonValue = _pointerSample();
+    let nested: JsonValue = pointerGet(data, "/a/b/1");
+    let scalar: JsonValue = pointerGet(data, "/x");
+    let missing: JsonValue = pointerGet(data, "/a/missing");
+    let whole: JsonValue = pointerGet(data, "");
+    if (nested.isNumber() && nested.asNumber() == 20.0
+            && scalar.isString() && scalar.asString() == "hi"
+            && missing.isNull()
+            && whole.isObject()) {
+        io::println("PASS: json pointer get");
+    } else {
+        io::println("FAIL: json pointer get");
+    }
+}
+
+public fn test_pointer_set(): void {
+    let data: JsonValue = _pointerSample();
+    let updated: JsonValue = pointerSet(data, "/a/b/0", JsonValue.ofNum(99.0));
+    let changed: JsonValue = pointerGet(updated, "/a/b/0");
+    let original: JsonValue = pointerGet(data, "/a/b/0");
+    let replaced: JsonValue = pointerSet(data, "", JsonValue.ofBool(true));
+    if (changed.isNumber() && changed.asNumber() == 99.0
+            && original.isNumber() && original.asNumber() == 10.0
+            && replaced.isBool() && replaced.asBool()) {
+        io::println("PASS: json pointer set");
+    } else {
+        io::println("FAIL: json pointer set");
+    }
+}
+
+public fn test_pointer_escape(): void {
+    let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    obj.put("a/b", JsonValue.ofNum(1.0));
+    obj.put("m~n", JsonValue.ofNum(2.0));
+    let data: JsonValue = JsonValue.ofObject(obj);
+    let slash: JsonValue = pointerGet(data, "/a~1b");
+    let tilde: JsonValue = pointerGet(data, "/m~0n");
+    if (slash.isNumber() && slash.asNumber() == 1.0
+            && tilde.isNumber() && tilde.asNumber() == 2.0) {
+        io::println("PASS: json pointer escape");
+    } else {
+        io::println("FAIL: json pointer escape");
+    }
+}
+
+public fn run_all_json_pointer_tests(): void {
+    io::println("=== json/JsonPointer.tr Tests ===");
+    test_pointer_get();
+    test_pointer_set();
+    test_pointer_escape();
+}

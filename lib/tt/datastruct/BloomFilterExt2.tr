@@ -1,0 +1,129 @@
+// Generic counting bloom filter: a key function maps T to a string, counters allow removal.
+import tt::util::ArrayList;
+
+public class BloomFilterExt2<T> {
+    private ArrayList<int> counters;
+    private fn(item: T): string keyOf;
+    private int hashes;
+    private int capacityCount;
+
+    public fn init(capacity: int, numHashes: int, keyFn: fn(T): string) {
+        var c: int = capacity;
+        if (c < 1) { c = 1; }
+        var h: int = numHashes;
+        if (h < 1) { h = 1; }
+        this.capacityCount = c;
+        this.hashes = h;
+        this.keyOf = keyFn;
+        this.counters = new ArrayList<int>();
+        var i: int = 0;
+        while (i < c) {
+            this.counters.add(0);
+            i = i + 1;
+        }
+    }
+
+    private fn hash(s: string, hashIndex: int): int {
+        var sum: int = 0;
+        var i: int = 0;
+        let n: int = String_length(s);
+        while (i < n) {
+            sum = sum + (i + 1) * (String_charAt(s, i) as int);
+            i = i + 1;
+        }
+        return (sum + hashIndex * 17) % this.capacityCount;
+    }
+
+    private fn index(item: T, hashIndex: int): int {
+        return this.hash(this.keyOf(item), hashIndex);
+    }
+
+    public fn add(item: T): void {
+        var i: int = 0;
+        while (i < this.hashes) {
+            let idx: int = this.index(item, i);
+            this.counters.set(idx, this.counters.get(idx) + 1);
+            i = i + 1;
+        }
+    }
+
+    public fn remove(item: T): void {
+        var i: int = 0;
+        while (i < this.hashes) {
+            let idx: int = this.index(item, i);
+            if (this.counters.get(idx) > 0) {
+                this.counters.set(idx, this.counters.get(idx) - 1);
+            }
+            i = i + 1;
+        }
+    }
+
+    public fn contains(item: T): bool {
+        var i: int = 0;
+        while (i < this.hashes) {
+            if (this.counters.get(this.index(item, i)) <= 0) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    public fn estimateCount(item: T): int {
+        var best: int = -1;
+        var i: int = 0;
+        while (i < this.hashes) {
+            let value: int = this.counters.get(this.index(item, i));
+            if (best < 0 || value < best) { best = value; }
+            i = i + 1;
+        }
+        return best;
+    }
+
+    public fn capacity(): int {
+        return this.capacityCount;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_bloomfilterext2(): void {
+    let id: fn(string): string = fn(s: string): string { return s; };
+    let f: BloomFilterExt2<string> = new BloomFilterExt2<string>(16, 3, id);
+    let emptyOk: bool = f.capacity() == 16 && !f.contains("alpha")
+            && f.estimateCount("alpha") == 0;
+
+    f.add("alpha");
+    let singleOk: bool = f.contains("alpha") && f.estimateCount("alpha") == 1;
+
+    f.add("alpha");
+    f.add("alpha");
+    let dupOk: bool = f.contains("alpha") && f.estimateCount("alpha") == 3;
+
+    f.add("beta");
+    let boundsOk: bool = f.contains("beta") && f.estimateCount("beta") == 1
+            && !f.contains("gamma") && f.estimateCount("gamma") == 0;
+    f.remove("alpha");
+    f.remove("alpha");
+    f.remove("alpha");
+    if (f.contains("alpha") || f.estimateCount("alpha") != 0) { boundsOk = false; }
+    f.remove("beta");
+    f.remove("beta");
+    if (f.contains("beta") || f.estimateCount("beta") != 0) { boundsOk = false; }
+
+    let tiny: BloomFilterExt2<string> = new BloomFilterExt2<string>(0, 0, id);
+    tiny.add("x");
+    let clampOk: bool = tiny.capacity() == 1 && tiny.contains("x");
+    tiny.remove("x");
+    tiny.remove("x");
+    if (tiny.contains("x")) { clampOk = false; }
+
+    if (emptyOk && singleOk && dupOk && boundsOk && clampOk) {
+        io::println("PASS: bloomfilterext2");
+    } else {
+        io::println("FAIL: bloomfilterext2");
+    }
+}
+
+public fn run_all_bloomfilterext2_tests(): void {
+    io::println("=== datastruct/BloomFilterExt2.tr Tests ===");
+    test_bloomfilterext2();
+}

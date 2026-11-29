@@ -1,0 +1,174 @@
+// Radix-compressed prefix tree (Patricia trie) over string keys with generic values.
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class PatriciaTrie<T> {
+    private HashMap<int, string> labels;
+    private HashMap<int, ArrayList<int>> children;
+    private HashMap<int, T> values;
+    private int nextId;
+    private int count;
+
+    public fn init() {
+        this.labels = new HashMap<int, string>();
+        this.children = new HashMap<int, ArrayList<int>>();
+        this.values = new HashMap<int, T>();
+        this.labels.put(0, "");
+        this.nextId = 1;
+        this.count = 0;
+    }
+
+    private fn commonLen(a: string, b: string): int {
+        var i: int = 0;
+        let la: int = String.length(a);
+        let lb: int = String.length(b);
+        while (i < la && i < lb) {
+            if (String.substring(a, i, i + 1) != String.substring(b, i, i + 1)) { break; }
+            i = i + 1;
+        }
+        return i;
+    }
+
+    private fn childWith(node: int, ch: string): int {
+        let kids: ArrayList<int> = this.children.get(node);
+        if (kids == null) { return -1; }
+        var i: int = 0;
+        while (i < kids.size()) {
+            let id: int = kids.get(i);
+            let lbl: string = this.labels.get(id);
+            if (String.length(lbl) > 0 && String.substring(lbl, 0, 1) == ch) { return id; }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    public fn put(key: string, value: T): void {
+        var node: int = 0;
+        var rest: string = key;
+        while (true) {
+            if (String.length(rest) == 0) {
+                if (!this.values.containsKey(node)) { this.count = this.count + 1; }
+                this.values.put(node, value);
+                return;
+            }
+            let ch: string = String.substring(rest, 0, 1);
+            let kids: ArrayList<int> = this.children.get(node);
+            if (kids == null) {
+                kids = new ArrayList<int>();
+                this.children.put(node, kids);
+            }
+            let found: int = this.childWith(node, ch);
+            if (found < 0) {
+                let leaf: int = this.nextId;
+                this.nextId = this.nextId + 1;
+                this.labels.put(leaf, rest);
+                kids.add(leaf);
+                this.values.put(leaf, value);
+                this.count = this.count + 1;
+                return;
+            }
+            let lbl: string = this.labels.get(found);
+            let common: int = this.commonLen(lbl, rest);
+            if (common == String.length(lbl)) {
+                rest = String.substring(rest, common);
+                node = found;
+                continue;
+            }
+            let mid: int = this.nextId;
+            this.nextId = this.nextId + 1;
+            this.labels.put(mid, String.substring(lbl, 0, common));
+            kids.set(kids.indexOf(found), mid);
+            let midKids: ArrayList<int> = new ArrayList<int>();
+            midKids.add(found);
+            this.children.put(mid, midKids);
+            this.labels.put(found, String.substring(lbl, common));
+            if (common == String.length(rest)) {
+                this.values.put(mid, value);
+                this.count = this.count + 1;
+                return;
+            }
+            let leaf: int = this.nextId;
+            this.nextId = this.nextId + 1;
+            this.labels.put(leaf, String.substring(rest, common));
+            midKids.add(leaf);
+            this.values.put(leaf, value);
+            this.count = this.count + 1;
+            return;
+        }
+    }
+
+    private fn nodeFor(key: string): int {
+        var node: int = 0;
+        var rest: string = key;
+        while (true) {
+            if (String.length(rest) == 0) { return node; }
+            let ch: string = String.substring(rest, 0, 1);
+            let found: int = this.childWith(node, ch);
+            if (found < 0) { return -1; }
+            let lbl: string = this.labels.get(found);
+            let common: int = this.commonLen(lbl, rest);
+            if (common != String.length(lbl)) { return -1; }
+            rest = String.substring(rest, common);
+            node = found;
+        }
+    }
+
+    public fn get(key: string): T {
+        let node: int = this.nodeFor(key);
+        if (node < 0) { return null; }
+        return this.values.get(node);
+    }
+
+    public fn contains(key: string): bool {
+        let node: int = this.nodeFor(key);
+        if (node < 0) { return false; }
+        return this.values.containsKey(node);
+    }
+
+    public fn remove(key: string): bool {
+        let node: int = this.nodeFor(key);
+        if (node < 0 || !this.values.containsKey(node)) { return false; }
+        this.values.remove(node);
+        this.count = this.count - 1;
+        return true;
+    }
+
+    public fn size(): int {
+        return this.count;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_patriciatrie(): void {
+    let t: PatriciaTrie<int> = new PatriciaTrie<int>();
+    let emptyOk: bool = t.size() == 0 && t.get("cat") == null
+            && !t.contains("cat") && !t.remove("cat");
+
+    t.put("cat", 1);
+    let singleOk: bool = t.size() == 1 && t.get("cat") == 1 && t.contains("cat");
+
+    t.put("cat", 2);
+    let dupOk: bool = t.size() == 1 && t.get("cat") == 2;
+
+    t.put("", 0);
+    t.put("car", 3);
+    t.put("cart", 4);
+    t.put("dog", 5);
+    let boundsOk: bool = t.size() == 5 && t.get("") == 0 && t.get("car") == 3
+            && t.get("cart") == 4 && t.get("dog") == 5 && !t.contains("ca")
+            && t.get("carpet") == null && t.remove("cat") && !t.remove("cat")
+            && t.size() == 4;
+
+    if (emptyOk && singleOk && dupOk && boundsOk) {
+        io::println("PASS: patriciatrie");
+    } else {
+        io::println("FAIL: patriciatrie");
+    }
+}
+
+public fn run_all_patriciatrie_tests(): void {
+    io::println("=== datastruct/PatriciaTrie.tr Tests ===");
+    test_patriciatrie();
+}

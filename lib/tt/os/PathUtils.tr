@@ -1,0 +1,285 @@
+// PathUtils.tr — pure, lexical path manipulation (no filesystem access).
+// Both '/' and '\' are accepted as separators and normalised to '/'.
+// Every result is computed from the input string only: no I/O, no native calls.
+// shortcut: purely lexical, so symlinks and filesystem state are not resolved;
+// add an OS-backed resolver at the call site if realpath semantics are needed.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+fn isSeparator(c: string): bool {
+    return c == "/" || c == "\\";
+}
+
+// Collapse duplicate separators, drop '.' segments and resolve '..' lexically.
+// A leading separator (or drive prefix such as "C:") is preserved.
+public fn normalize(path: string): string {
+    let n: int = String.length(path);
+    if (n == 0) { return "."; }
+    var prefix: string = "";
+    var start: int = 0;
+    if (n >= 2 && String.charAt(path, 1) == ":") {
+        prefix = String.substring(path, 0, 2);
+        start = 2;
+    }
+    var absolute: bool = false;
+    if (start < n && isSeparator(String.charAt(path, start))) {
+        absolute = true;
+    }
+    let stack: ArrayList<string> = new ArrayList<string>();
+    var i: int = start;
+    while (i < n) {
+        while (i < n && isSeparator(String.charAt(path, i))) {
+            i = i + 1;
+        }
+        if (i >= n) { break; }
+        var j: int = i;
+        while (j < n && !isSeparator(String.charAt(path, j))) {
+            j = j + 1;
+        }
+        let segment: string = String.substring(path, i, j);
+        if (segment == ".") {
+            // drop
+        } else if (segment == "..") {
+            if (stack.size() > 0 && !(stack.get(stack.size() - 1) == "..")) {
+                stack.remove(stack.size() - 1);
+            } else if (!absolute) {
+                stack.add("..");
+            }
+        } else {
+            stack.add(segment);
+        }
+        i = j;
+    }
+    var result: string = prefix;
+    if (absolute) {
+        result = result + "/";
+    }
+    var k: int = 0;
+    while (k < stack.size()) {
+        let part: string = stack.get(k);
+        if (String.length(result) == 0 || (k == 0 && String.length(prefix) > 0 && !absolute)) {
+            result = result + part;
+        } else {
+            let last: string = String.charAt(result, String.length(result) - 1);
+            if (!isSeparator(last)) {
+                result = result + "/";
+            }
+            result = result + part;
+        }
+        k = k + 1;
+    }
+    if (String.length(result) == 0) { result = "."; }
+    return result;
+}
+
+// Join parts with '/'. An absolute part resets the accumulator; duplicates
+// and stray separators are cleaned by normalize. Empty list yields "".
+public fn join(parts: ArrayList<string>): string {
+    var acc: string = "";
+    var i: int = 0;
+    while (i < parts.size()) {
+        let part: string = parts.get(i);
+        if (String.length(part) == 0) {
+            i = i + 1;
+            continue;
+        }
+        if (isAbsolute(part)) {
+            acc = part;
+        } else if (String.length(acc) == 0) {
+            acc = part;
+        } else {
+            let last: string = String.charAt(acc, String.length(acc) - 1);
+            if (isSeparator(last)) {
+                acc = acc + part;
+            } else {
+                acc = acc + "/" + part;
+            }
+        }
+        i = i + 1;
+    }
+    if (String.length(acc) == 0) { return ""; }
+    return normalize(acc);
+}
+
+public fn join2(a: string, b: string): string {
+    let parts: ArrayList<string> = new ArrayList<string>();
+    parts.add(a);
+    parts.add(b);
+    return join(parts);
+}
+
+public fn dirname(path: string): string {
+    let p: string = normalize(path);
+    if (p == ".") { return ""; }
+    if (p == "/") { return "/"; }
+    let idx: int = String.lastIndexOf(p, "/");
+    if (idx < 0) { return ""; }
+    if (idx == 0) { return "/"; }
+    return String.substring(p, 0, idx);
+}
+
+public fn basename(path: string): string {
+    if (String.length(path) == 0) { return ""; }
+    let p: string = normalize(path);
+    if (p == "." || p == "/") { return ""; }
+    let idx: int = String.lastIndexOf(p, "/");
+    if (idx < 0) { return p; }
+    return String.substring(p, idx + 1, String.length(p));
+}
+
+public fn extension(path: string): string {
+    let b: string = basename(path);
+    let idx: int = String.lastIndexOf(b, ".");
+    if (idx <= 0) { return ""; }
+    return String.substring(b, idx, String.length(b));
+}
+
+public fn stem(path: string): string {
+    let b: string = basename(path);
+    let ext: string = extension(path);
+    if (String.length(ext) == 0) { return b; }
+    return String.substring(b, 0, String.length(b) - String.length(ext));
+}
+
+public fn isAbsolute(path: string): bool {
+    let n: int = String.length(path);
+    if (n == 0) { return false; }
+    if (isSeparator(String.charAt(path, 0))) { return true; }
+    if (n >= 2 && String.charAt(path, 1) == ":") { return true; }
+    return false;
+}
+
+public fn components(path: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    let p: string = normalize(path);
+    if (p == "." || p == "/") { return result; }
+    let raw: ArrayList<string> = String.split(p, "/");
+    var i: int = 0;
+    while (i < raw.size()) {
+        let seg: string = raw.get(i);
+        if (String.length(seg) > 0 && seg != ".") {
+            result.add(seg);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+public fn withExtension(path: string, ext: string): string {
+    let dir: string = dirname(path);
+    let base: string = stem(path);
+    var e: string = ext;
+    if (String.length(e) > 0 && String.charAt(e, 0) != ".") {
+        e = "." + e;
+    }
+    let name: string = base + e;
+    if (String.length(dir) == 0) { return name; }
+    if (dir == "/") { return "/" + name; }
+    return dir + "/" + name;
+}
+
+// ==================== tests ====================
+
+public fn test_path_normalize(): void {
+    if (normalize("") == "." && normalize("a//b/./c") == "a/b/c"
+            && normalize("a/b/../c") == "a/c" && normalize("/../x") == "/x"
+            && normalize("../a/../../b") == "../../b" && normalize("/") == "/") {
+        io::println("PASS: path normalize");
+    } else {
+        io::println("FAIL: path normalize");
+    }
+}
+
+public fn test_path_join(): void {
+    let parts: ArrayList<string> = new ArrayList<string>();
+    let empty: ArrayList<string> = new ArrayList<string>();
+    parts.add("a");
+    parts.add("b");
+    parts.add("c");
+    let second: ArrayList<string> = new ArrayList<string>();
+    second.add("a");
+    second.add("/b");
+    let third: ArrayList<string> = new ArrayList<string>();
+    third.add("a//");
+    third.add("/b/../c");
+    if (join(parts) == "a/b/c" && join(empty) == "" && join(second) == "/b"
+            && join(third) == "/c" && join2("a/b", "../c") == "a/c") {
+        io::println("PASS: path join");
+    } else {
+        io::println("FAIL: path join");
+    }
+}
+
+public fn test_path_dirname_basename(): void {
+    if (dirname("a/b/c") == "a/b" && dirname("/a/b") == "/a"
+            && dirname("a") == "" && dirname("/") == "/"
+            && basename("a/b/c") == "c" && basename("a/b/") == "b"
+            && basename("/") == "" && basename("a") == "a") {
+        io::println("PASS: path dirname/basename");
+    } else {
+        io::println("FAIL: path dirname/basename");
+    }
+}
+
+public fn test_path_extension_stem(): void {
+    if (extension("a/b.txt") == ".txt" && extension("a/b") == ""
+            && extension(".bashrc") == "" && extension("a.tar.gz") == ".gz"
+            && stem("a/b.txt") == "b" && stem(".bashrc") == ".bashrc") {
+        io::println("PASS: path extension/stem");
+    } else {
+        io::println("FAIL: path extension/stem");
+    }
+}
+
+public fn test_path_is_absolute(): void {
+    if (isAbsolute("/a") && isAbsolute("\\a") && isAbsolute("C:/a")
+            && !isAbsolute("a/b") && !isAbsolute("")) {
+        io::println("PASS: path isAbsolute");
+    } else {
+        io::println("FAIL: path isAbsolute");
+    }
+}
+
+public fn test_path_components(): void {
+    let a: ArrayList<string> = components("a/b/../c");
+    let b: ArrayList<string> = components("/a/b");
+    let c: ArrayList<string> = components("/");
+    if (a.size() == 2 && a.get(0) == "a" && a.get(1) == "c"
+            && b.size() == 2 && b.get(0) == "a" && b.get(1) == "b"
+            && c.size() == 0) {
+        io::println("PASS: path components");
+    } else {
+        io::println("FAIL: path components");
+    }
+}
+
+public fn test_path_with_extension(): void {
+    if (withExtension("a/b.txt", "md") == "a/b.md"
+            && withExtension("a/b", "txt") == "a/b.txt"
+            && withExtension("/a/b.txt", ".md") == "/a/b.md") {
+        io::println("PASS: path withExtension");
+    } else {
+        io::println("FAIL: path withExtension");
+    }
+}
+
+public fn test_path_separators(): void {
+    if (normalize("C:\\temp\\..\\x") == "C:/x"
+            && basename("C:\\dir\\file.txt") == "file.txt") {
+        io::println("PASS: path separators");
+    } else {
+        io::println("FAIL: path separators");
+    }
+}
+
+public fn run_all_path_utils_tests(): void {
+    io::println("=== os/PathUtils.tr Tests ===");
+    test_path_normalize();
+    test_path_join();
+    test_path_dirname_basename();
+    test_path_extension_stem();
+    test_path_is_absolute();
+    test_path_components();
+    test_path_with_extension();
+    test_path_separators();
+}

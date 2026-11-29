@@ -1,0 +1,158 @@
+// Simple structural diff over JsonValue: the JSON Pointer paths that differ.
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::lang::Integer;
+
+// Return JSON Pointer paths at which a and b differ (empty when equal).
+public fn structuralDiff(a: JsonValue, b: JsonValue): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    _diff(a, b, "", result);
+    return result;
+}
+
+fn _diff(a: JsonValue, b: JsonValue, path: string, result: ArrayList<string>): void {
+    if (a.kind != b.kind) {
+        result.add(path);
+        return;
+    }
+    if (a.isNull()) {
+        return;
+    }
+    if (a.isBool()) {
+        if (a.asBool() != b.asBool()) {
+            result.add(path);
+        }
+        return;
+    }
+    if (a.isNumber()) {
+        if (a.asNumber() != b.asNumber()) {
+            result.add(path);
+        }
+        return;
+    }
+    if (a.isString()) {
+        if (a.asString() != b.asString()) {
+            result.add(path);
+        }
+        return;
+    }
+    if (a.isArray()) {
+        let n: int = a.size();
+        if (b.size() > n) {
+            n = b.size();
+        }
+        let i: int = 0;
+        while (i < n) {
+            let childPath: string = path + "/" + Integer.toString(i);
+            if (i >= a.size() || i >= b.size()) {
+                result.add(childPath);
+            } else {
+                _diff(a.getAt(i), b.getAt(i), childPath, result);
+            }
+            i = i + 1;
+        }
+        return;
+    }
+    if (a.isObject()) {
+        let allKeys: HashMap<string, bool> = new HashMap<string, bool>();
+        let keysA: ArrayList<string> = a.keys();
+        let i: int = 0;
+        while (i < keysA.size()) {
+            allKeys.put(keysA.get(i), true);
+            i = i + 1;
+        }
+        let keysB: ArrayList<string> = b.keys();
+        let j: int = 0;
+        while (j < keysB.size()) {
+            allKeys.put(keysB.get(j), true);
+            j = j + 1;
+        }
+        let all: ArrayList<string> = allKeys.keys();
+        let k: int = 0;
+        while (k < all.size()) {
+            let key: string = all.get(k);
+            let childPath: string = path + "/" + _escape(key);
+            if (!a.hasKey(key) || !b.hasKey(key)) {
+                result.add(childPath);
+            } else {
+                _diff(a.get(key), b.get(key), childPath, result);
+            }
+            k = k + 1;
+        }
+        return;
+    }
+}
+
+// Escape a pointer token: ~ -> ~0, / -> ~1.
+fn _escape(key: string): string {
+    let result: string = String.replace(key, "~", "~0");
+    result = String.replace(result, "/", "~1");
+    return result;
+}
+
+fn _contains(list: ArrayList<string>, value: string): bool {
+    let i: int = 0;
+    while (i < list.size()) {
+        if (list.get(i) == value) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+// ==================== tests ====================
+
+public fn test_diff_scalars(): void {
+    let same: ArrayList<string> = structuralDiff(JsonValue.ofNum(1.0), JsonValue.ofNum(1.0));
+    let changed: ArrayList<string> = structuralDiff(JsonValue.ofNum(1.0), JsonValue.ofNum(2.0));
+    let typeChange: ArrayList<string> = structuralDiff(JsonValue.ofNum(1.0), JsonValue.ofStr("1"));
+    if (same.size() == 0
+            && changed.size() == 1 && changed.get(0) == ""
+            && typeChange.size() == 1 && typeChange.get(0) == "") {
+        io::println("PASS: json diff scalars");
+    } else {
+        io::println("FAIL: json diff scalars");
+    }
+}
+
+public fn test_diff_object_keys(): void {
+    let aObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    aObj.put("a", JsonValue.ofNum(1.0));
+    aObj.put("b", JsonValue.ofNum(2.0));
+    let bObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    bObj.put("a", JsonValue.ofNum(5.0));
+    bObj.put("b", JsonValue.ofNum(2.0));
+    bObj.put("c", JsonValue.ofNum(3.0));
+    let paths: ArrayList<string> = structuralDiff(JsonValue.ofObject(aObj), JsonValue.ofObject(bObj));
+    if (paths.size() == 2 && _contains(paths, "/a") && _contains(paths, "/c")) {
+        io::println("PASS: json diff object keys");
+    } else {
+        io::println("FAIL: json diff object keys");
+    }
+}
+
+public fn test_diff_array(): void {
+    let aArr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    aArr.add(JsonValue.ofNum(1.0));
+    aArr.add(JsonValue.ofNum(2.0));
+    aArr.add(JsonValue.ofNum(3.0));
+    let bArr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    bArr.add(JsonValue.ofNum(1.0));
+    bArr.add(JsonValue.ofNum(9.0));
+    let paths: ArrayList<string> = structuralDiff(JsonValue.ofArray(aArr), JsonValue.ofArray(bArr));
+    if (paths.size() == 2 && _contains(paths, "/1") && _contains(paths, "/2")) {
+        io::println("PASS: json diff array");
+    } else {
+        io::println("FAIL: json diff array");
+    }
+}
+
+public fn run_all_json_diff_tests(): void {
+    io::println("=== json/JsonDiff.tr Tests ===");
+    test_diff_scalars();
+    test_diff_object_keys();
+    test_diff_array();
+}

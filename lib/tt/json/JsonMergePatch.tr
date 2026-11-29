@@ -1,0 +1,127 @@
+// RFC 7386 JSON Merge Patch over JsonValue (pure functions).
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Apply a merge patch to target and return a new JsonValue.
+// An object patch updates/removes keys recursively; a non-object patch replaces target.
+public fn applyMergePatch(target: JsonValue, patch: JsonValue): JsonValue {
+    if (!patch.isObject()) {
+        return patch.deepCopy();
+    }
+
+    let result: HashMap<string, JsonValue> = _copyObject(target);
+    let keys: ArrayList<string> = patch.keys();
+    let i: int = 0;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        let val: JsonValue = patch.get(key);
+        if (val.isNull()) {
+            if (result.containsKey(key)) {
+                result.remove(key);
+            }
+        } else {
+            let existing: JsonValue = result.get(key);
+            if (existing == null) {
+                result.put(key, val.deepCopy());
+            } else {
+                result.put(key, applyMergePatch(existing, val));
+            }
+        }
+        i = i + 1;
+    }
+    return JsonValue.ofObject(result);
+}
+
+// Copy the object fields of val, or return an empty map when val is not an object.
+fn _copyObject(val: JsonValue): HashMap<string, JsonValue> {
+    let result: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    if (!val.isObject()) {
+        return result;
+    }
+    let keys: ArrayList<string> = val.keys();
+    let i: int = 0;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        result.put(key, val.get(key).deepCopy());
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _mergeTarget(): JsonValue {
+    let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    obj.put("a", JsonValue.ofNum(1.0));
+    obj.put("b", JsonValue.ofNum(2.0));
+    return JsonValue.ofObject(obj);
+}
+
+public fn test_merge_patch_update(): void {
+    let patch: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    patch.put("a", JsonValue.ofNum(9.0));
+    let result: JsonValue = applyMergePatch(_mergeTarget(), JsonValue.ofObject(patch));
+    let a: JsonValue = result.get("a");
+    let b: JsonValue = result.get("b");
+    if (a.isNumber() && a.asNumber() == 9.0
+            && b.isNumber() && b.asNumber() == 2.0) {
+        io::println("PASS: json merge patch update");
+    } else {
+        io::println("FAIL: json merge patch update");
+    }
+}
+
+public fn test_merge_patch_remove(): void {
+    let patch: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    patch.put("b", JsonValue.ofNull());
+    let result: JsonValue = applyMergePatch(_mergeTarget(), JsonValue.ofObject(patch));
+    let a: JsonValue = result.get("a");
+    if (!result.hasKey("b") && a.isNumber() && a.asNumber() == 1.0) {
+        io::println("PASS: json merge patch remove");
+    } else {
+        io::println("FAIL: json merge patch remove");
+    }
+}
+
+public fn test_merge_patch_recursive(): void {
+    let inner: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    inner.put("x", JsonValue.ofNum(1.0));
+    inner.put("y", JsonValue.ofNum(2.0));
+    let targetObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    targetObj.put("a", JsonValue.ofObject(inner));
+    let patchInner: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    patchInner.put("x", JsonValue.ofNum(5.0));
+    let patchObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    patchObj.put("a", JsonValue.ofObject(patchInner));
+
+    let result: JsonValue = applyMergePatch(JsonValue.ofObject(targetObj), JsonValue.ofObject(patchObj));
+    let a: JsonValue = result.get("a");
+    let x: JsonValue = a.get("x");
+    let y: JsonValue = a.get("y");
+    if (x.isNumber() && x.asNumber() == 5.0
+            && y.isNumber() && y.asNumber() == 2.0) {
+        io::println("PASS: json merge patch recursive");
+    } else {
+        io::println("FAIL: json merge patch recursive");
+    }
+}
+
+public fn test_merge_patch_replace_scalar(): void {
+    let result: JsonValue = applyMergePatch(_mergeTarget(), JsonValue.ofNum(7.0));
+    let scalar: JsonValue = applyMergePatch(JsonValue.ofNum(3.0), JsonValue.ofBool(false));
+    if (result.isNumber() && result.asNumber() == 7.0
+            && scalar.isBool() && !scalar.asBool()) {
+        io::println("PASS: json merge patch replace scalar");
+    } else {
+        io::println("FAIL: json merge patch replace scalar");
+    }
+}
+
+public fn run_all_json_merge_patch_tests(): void {
+    io::println("=== json/JsonMergePatch.tr Tests ===");
+    test_merge_patch_update();
+    test_merge_patch_remove();
+    test_merge_patch_recursive();
+    test_merge_patch_replace_scalar();
+}

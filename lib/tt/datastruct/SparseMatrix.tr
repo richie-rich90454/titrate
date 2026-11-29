@@ -1,0 +1,95 @@
+// Sparse matrix storing only explicitly assigned cells, keyed by row and column.
+import tt::util::HashMap;
+
+public class SparseMatrix<T> {
+    private HashMap<string, T> cells;
+    private int rows;
+    private int cols;
+    private int count;
+
+    public fn init(rows: int, cols: int) {
+        var r: int = rows;
+        if (r < 1) { r = 1; }
+        var c: int = cols;
+        if (c < 1) { c = 1; }
+        this.rows = r;
+        this.cols = c;
+        this.cells = new HashMap<string, T>();
+        this.count = 0;
+    }
+
+    private fn valid(row: int, col: int): bool {
+        return row >= 0 && row < this.rows && col >= 0 && col < this.cols;
+    }
+
+    private fn keyFor(row: int, col: int): string {
+        return row + ":" + col;
+    }
+
+    public fn set(row: int, col: int, value: T): void {
+        if (!this.valid(row, col)) { return; }
+        let key: string = this.keyFor(row, col);
+        if (!this.cells.containsKey(key)) { this.count = this.count + 1; }
+        this.cells.put(key, value);
+    }
+
+    public fn get(row: int, col: int): T {
+        if (!this.valid(row, col)) { return null; }
+        return this.cells.get(this.keyFor(row, col));
+    }
+
+    public fn remove(row: int, col: int): bool {
+        if (!this.valid(row, col)) { return false; }
+        let key: string = this.keyFor(row, col);
+        if (!this.cells.containsKey(key)) { return false; }
+        this.cells.remove(key);
+        this.count = this.count - 1;
+        return true;
+    }
+
+    public fn nonZeroCount(): int {
+        return this.count;
+    }
+
+    public fn rowCount(): int {
+        return this.rows;
+    }
+
+    public fn colCount(): int {
+        return this.cols;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_sparsematrix(): void {
+    let m: SparseMatrix<int> = new SparseMatrix<int>(3, 4);
+    let emptyOk: bool = m.rowCount() == 3 && m.colCount() == 4
+            && m.nonZeroCount() == 0 && m.get(1, 2) == null && !m.remove(1, 2);
+
+    m.set(1, 2, 9);
+    let singleOk: bool = m.nonZeroCount() == 1 && m.get(1, 2) == 9;
+
+    m.set(1, 2, 8);
+    let dupOk: bool = m.nonZeroCount() == 1 && m.get(1, 2) == 8;
+
+    m.set(-1, 0, 100);
+    m.set(0, -1, 100);
+    m.set(3, 0, 100);
+    m.set(0, 4, 100);
+    let boundsOk: bool = m.nonZeroCount() == 1 && m.get(-1, 0) == null
+            && m.get(0, -1) == null && m.get(3, 0) == null && m.get(0, 4) == null
+            && !m.remove(-1, 0) && !m.remove(3, 0) && m.remove(1, 2)
+            && !m.remove(1, 2) && m.nonZeroCount() == 0;
+
+    if (emptyOk && singleOk && dupOk && boundsOk) {
+        io::println("PASS: sparsematrix");
+    } else {
+        io::println("FAIL: sparsematrix");
+    }
+}
+
+public fn run_all_sparsematrix_tests(): void {
+    io::println("=== datastruct/SparseMatrix.tr Tests ===");
+    test_sparsematrix();
+}

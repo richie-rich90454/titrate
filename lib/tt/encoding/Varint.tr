@@ -1,0 +1,166 @@
+// LEB128 variable-length integers written in pure Titrate -- no native calls.
+// Encoded values are byte strings (one character per byte, values 0..255).
+
+import tt::util::ArrayList;
+
+// Encode one non-negative int. Negative values yield the empty string.
+public fn encode(value: int): string {
+    if (value < 0) { return ""; }
+    var v: int = value;
+    var low: int = v % 128;
+    v = v / 128;
+    var result: string = "";
+    while (v > 0) {
+        result = result + String.fromCharCode(low + 128);
+        low = v % 128;
+        v = v / 128;
+    }
+    return result + String.fromCharCode(low);
+}
+
+// Decode one value; returns -1 for empty, truncated, or out-of-range input.
+public fn decode(data: string): int {
+    var value: long = 0L;
+    var multiplier: long = 1L;
+    var count: int = 0;
+    var i: int = 0;
+    while (i < String.length(data)) {
+        if (count >= 5) { return -1; }
+        let b: int = String.charAt(data, i) as int;
+        if (b < 0 || b > 255) { return -1; }
+        value = value + ((b % 128) as long) * multiplier;
+        if ((b & 128) == 0) {
+            if (value > 2147483647L) { return -1; }
+            return value as int;
+        }
+        multiplier = multiplier * 128L;
+        count = count + 1;
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Encode a list; returns the empty string if any value is negative.
+public fn encodeList(values: ArrayList<int>): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < values.size()) {
+        let part: string = encode(values.get(i));
+        if (part == "") { return ""; }
+        result = result + part;
+        i = i + 1;
+    }
+    return result;
+}
+
+// Decode a concatenated list; an invalid tail yields an empty list.
+public fn decodeList(data: string): ArrayList<int> {
+    let result: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < String.length(data)) {
+        var j: int = i;
+        while (j < String.length(data) && ((String.charAt(data, j) as int) & 128) != 0) {
+            j = j + 1;
+        }
+        if (j >= String.length(data)) { return new ArrayList<int>(); }
+        let part: string = String.substring(data, i, j + 1);
+        let value: int = decode(part);
+        if (value < 0) { return new ArrayList<int>(); }
+        result.add(value);
+        i = j + 1;
+    }
+    return result;
+}
+
+public fn isValid(data: string): bool {
+    var i: int = 0;
+    while (i < String.length(data)) {
+        var j: int = i;
+        while (j < String.length(data) && ((String.charAt(data, j) as int) & 128) != 0) {
+            j = j + 1;
+        }
+        if (j >= String.length(data)) { return false; }
+        if (decode(String.substring(data, i, j + 1)) < 0) { return false; }
+        i = j + 1;
+    }
+    return true;
+}
+
+// ==================== tests ====================
+
+public fn test_varint_encode(): void {
+    let z: string = encode(0);
+    let one: string = encode(1);
+    let big: string = encode(128);
+    let bigger: string = encode(300);
+    if (String.length(z) == 1 && (String.charAt(z, 0) as int) == 0
+            && String.length(one) == 1 && (String.charAt(one, 0) as int) == 1
+            && String.length(big) == 2 && (String.charAt(big, 0) as int) == 128 && (String.charAt(big, 1) as int) == 1
+            && String.length(bigger) == 2 && (String.charAt(bigger, 0) as int) == 172 && (String.charAt(bigger, 1) as int) == 2
+            && encode(-1) == "") {
+        io::println("PASS: varint encode");
+    } else {
+        io::println("FAIL: varint encode");
+    }
+}
+
+public fn test_varint_decode(): void {
+    if (decode(encode(0)) == 0
+            && decode(encode(1)) == 1
+            && decode(encode(127)) == 127
+            && decode(encode(128)) == 128
+            && decode(encode(300)) == 300
+            && decode(encode(2147483647)) == 2147483647
+            && decode("") == -1) {
+        io::println("PASS: varint decode");
+    } else {
+        io::println("FAIL: varint decode");
+    }
+}
+
+public fn test_varint_roundtrip(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let single: ArrayList<int> = new ArrayList<int>();
+    single.add(300);
+    let multi: ArrayList<int> = new ArrayList<int>();
+    multi.add(0);
+    multi.add(1);
+    multi.add(127);
+    multi.add(128);
+    multi.add(300);
+    let a: ArrayList<int> = decodeList(encodeList(empty));
+    let b: ArrayList<int> = decodeList(encodeList(single));
+    let c: ArrayList<int> = decodeList(encodeList(multi));
+    if (a.size() == 0
+            && b.size() == 1 && b.get(0) == 300
+            && c.size() == 5
+            && c.get(0) == 0 && c.get(1) == 1 && c.get(2) == 127 && c.get(3) == 128 && c.get(4) == 300) {
+        io::println("PASS: varint roundtrip");
+    } else {
+        io::println("FAIL: varint roundtrip");
+    }
+}
+
+public fn test_varint_invalid(): void {
+    let truncated: string = String.fromCharCode(128);
+    let negative: ArrayList<int> = new ArrayList<int>();
+    negative.add(-1);
+    if (!isValid(truncated)
+            && decode(truncated) == -1
+            && decodeList(truncated).size() == 0
+            && encodeList(negative) == ""
+            && isValid("")
+            && isValid(encode(300))) {
+        io::println("PASS: varint invalid");
+    } else {
+        io::println("FAIL: varint invalid");
+    }
+}
+
+public fn run_all_varint_tests(): void {
+    io::println("=== encoding/Varint.tr Tests ===");
+    test_varint_encode();
+    test_varint_decode();
+    test_varint_roundtrip();
+    test_varint_invalid();
+}

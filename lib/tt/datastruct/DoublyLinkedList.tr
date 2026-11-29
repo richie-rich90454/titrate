@@ -1,0 +1,128 @@
+// Doubly linked list using parallel ArrayList index storage for nodes.
+import tt::util::ArrayList;
+
+public class DoublyLinkedList<T> {
+    private ArrayList<T> values;
+    private ArrayList<int> prev;
+    private ArrayList<int> next;
+    private int head;
+    private int tail;
+    private int count;
+
+    public fn init() {
+        this.values = new ArrayList<T>();
+        this.prev = new ArrayList<int>();
+        this.next = new ArrayList<int>();
+        this.head = -1;
+        this.tail = -1;
+        this.count = 0;
+    }
+
+    public fn addLast(value: T): void {
+        let idx: int = this.values.size();
+        this.values.add(value);
+        this.prev.add(this.tail);
+        this.next.add(-1);
+        if (this.tail >= 0) {
+            this.next.set(this.tail, idx);
+        } else {
+            this.head = idx;
+        }
+        this.tail = idx;
+        this.count = this.count + 1;
+    }
+
+    public fn addFirst(value: T): void {
+        let idx: int = this.values.size();
+        this.values.add(value);
+        this.prev.add(-1);
+        this.next.add(this.head);
+        if (this.head >= 0) {
+            this.prev.set(this.head, idx);
+        } else {
+            this.tail = idx;
+        }
+        this.head = idx;
+        this.count = this.count + 1;
+    }
+
+    public fn removeFirst(): T {
+        if (this.head < 0) { return null; }
+        let idx: int = this.head;
+        let value: T = this.values.get(idx);
+        this.head = this.next.get(idx);
+        if (this.head >= 0) {
+            this.prev.set(this.head, -1);
+        } else {
+            this.tail = -1;
+        }
+        this.count = this.count - 1;
+        return value;
+    }
+
+    public fn removeLast(): T {
+        if (this.tail < 0) { return null; }
+        let idx: int = this.tail;
+        let value: T = this.values.get(idx);
+        this.tail = this.prev.get(idx);
+        if (this.tail >= 0) {
+            this.next.set(this.tail, -1);
+        } else {
+            this.head = -1;
+        }
+        this.count = this.count - 1;
+        return value;
+    }
+
+    public fn size(): int {
+        return this.count;
+    }
+
+    public fn toList(): ArrayList<T> {
+        let result: ArrayList<T> = new ArrayList<T>();
+        var i: int = this.head;
+        while (i >= 0) {
+            result.add(this.values.get(i));
+            i = this.next.get(i);
+        }
+        return result;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_doublylinkedlist(): void {
+    let l: DoublyLinkedList<int> = new DoublyLinkedList<int>();
+    let emptyOk: bool = l.size() == 0 && l.removeFirst() == null
+            && l.removeLast() == null && l.toList().size() == 0;
+
+    l.addLast(1);
+    let singleOk: bool = l.size() == 1 && l.toList().get(0) == 1
+            && l.removeLast() == 1 && l.size() == 0;
+
+    l.addFirst(2);
+    l.addLast(2);
+    l.addFirst(3);
+    let dupOk: bool = l.size() == 3 && l.removeFirst() == 3
+            && l.removeLast() == 2 && l.removeLast() == 2 && l.size() == 0;
+
+    l.addLast(10);
+    l.addLast(20);
+    l.addFirst(5);
+    let boundsOk: bool = l.size() == 3 && l.toList().size() == 3
+            && l.toList().get(0) == 5 && l.toList().get(1) == 10
+            && l.toList().get(2) == 20 && l.removeFirst() == 5
+            && l.removeFirst() == 10 && l.removeFirst() == 20
+            && l.removeFirst() == null && l.size() == 0;
+
+    if (emptyOk && singleOk && dupOk && boundsOk) {
+        io::println("PASS: doublylinkedlist");
+    } else {
+        io::println("FAIL: doublylinkedlist");
+    }
+}
+
+public fn run_all_doublylinkedlist_tests(): void {
+    io::println("=== datastruct/DoublyLinkedList.tr Tests ===");
+    test_doublylinkedlist();
+}

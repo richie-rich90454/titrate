@@ -1,0 +1,119 @@
+// Composable helpers for tt::foundation::Validated. Errors accumulate rather
+// than short-circuit, so each helper carries the existing error list forward.
+import tt::foundation::Validated;
+import tt::util::ArrayList;
+import tt::lang::Result;
+
+// O(1): maps a valid value, carrying the error list through unchanged.
+public fn mapValidated<T, R>(v: Validated<T>, f: fn(T): R): Validated<R> {
+    if (v.isValid()) { return new Validated<R>(f(v.get()), v.getErrors()); }
+    return new Validated<R>(null, v.getErrors());
+}
+
+// O(1): chains a Validated-producing function; invalid inputs skip f.
+public fn flatMapValidated<T, R>(v: Validated<T>, f: fn(T): Validated<R>): Validated<R> {
+    if (v.isValid()) { return f(v.get()); }
+    return new Validated<R>(null, v.getErrors());
+}
+
+// O(n): keeps a valid value only when the predicate holds, else appends an error (n = existing errors).
+public fn filterValidated<T>(v: Validated<T>, predicate: fn(T): bool, message: string): Validated<T> {
+    if (!v.isValid()) { return v; }
+    if (predicate(v.get())) { return v; }
+    let errors: ArrayList<string> = new ArrayList<string>();
+    let existing: ArrayList<string> = v.getErrors();
+    var i: int = 0;
+    while (i < existing.size()) {
+        errors.add(existing.get(i));
+        i = i + 1;
+    }
+    errors.add(message);
+    return new Validated<T>(v.get(), errors);
+}
+
+// O(1): returns the value or computes a fallback from a thunk.
+public fn getOrElseValidated<T>(v: Validated<T>, fallback: fn(): T): T {
+    if (v.isValid()) { return v.get(); }
+    return fallback();
+}
+
+// O(1): converts a Validated to a Result using its first accumulated error.
+public fn toResultValidated<T>(v: Validated<T>): Result<T, string> {
+    if (v.isValid()) { return Ok(v.get()); }
+    if (v.errorCount() > 0) { return Err(v.getErrors().get(0)); }
+    return Err("invalid");
+}
+
+// ==================== tests ====================
+
+public fn test_validatedext_map(): void {
+    let v: Validated<int> = valid<int>(10);
+    let mapped: Validated<int> = mapValidated<int, int>(v, fn(x: int): int { return x + 5; });
+    let e: Validated<int> = invalid<int>("bad");
+    let kept: Validated<int> = mapValidated<int, int>(e, fn(x: int): int { return x + 5; });
+    if (mapped.isValid() && mapped.get() == 15 && v.get() == 10
+            && !kept.isValid() && kept.errorCount() == 1) {
+        io::println("PASS: validatedext map");
+    } else {
+        io::println("FAIL: validatedext map");
+    }
+}
+
+public fn test_validatedext_flat_map(): void {
+    let v: Validated<int> = valid<int>(21);
+    let doubled: Validated<int> = flatMapValidated<int, int>(v, fn(x: int): Validated<int> { return valid<int>(x * 2); });
+    let failed: Validated<int> = flatMapValidated<int, int>(v, fn(x: int): Validated<int> { return invalid<int>("boom"); });
+    let e: Validated<int> = invalid<int>("orig");
+    let untouched: Validated<int> = flatMapValidated<int, int>(e, fn(x: int): Validated<int> { return valid<int>(x); });
+    if (doubled.isValid() && doubled.get() == 42 && failed.errorCount() == 1
+            && !untouched.isValid() && untouched.getErrors().get(0) == "orig") {
+        io::println("PASS: validatedext flatMap");
+    } else {
+        io::println("FAIL: validatedext flatMap");
+    }
+}
+
+public fn test_validatedext_filter(): void {
+    let v: Validated<int> = valid<int>(5);
+    let kept: Validated<int> = filterValidated<int>(v, fn(x: int): bool { return x > 3; }, "too small");
+    let dropped: Validated<int> = filterValidated<int>(v, fn(x: int): bool { return x > 10; }, "too small");
+    let e: Validated<int> = invalid<int>("bad");
+    let untouched: Validated<int> = filterValidated<int>(e, fn(x: int): bool { return true; }, "ignored");
+    if (kept.isValid() && kept.get() == 5 && dropped.errorCount() == 1
+            && dropped.getErrors().get(0) == "too small"
+            && untouched.errorCount() == 1 && untouched.getErrors().get(0) == "bad") {
+        io::println("PASS: validatedext filter");
+    } else {
+        io::println("FAIL: validatedext filter");
+    }
+}
+
+public fn test_validatedext_get_or_else(): void {
+    let v: Validated<int> = valid<int>(7);
+    let e: Validated<int> = invalid<int>("bad");
+    if (getOrElseValidated<int>(v, fn(): int { return 99; }) == 7
+            && getOrElseValidated<int>(e, fn(): int { return 99; }) == 99) {
+        io::println("PASS: validatedext getOrElse");
+    } else {
+        io::println("FAIL: validatedext getOrElse");
+    }
+}
+
+public fn test_validatedext_to_result(): void {
+    let r: Result<int, string> = toResultValidated<int>(valid<int>(8));
+    let e: Result<int, string> = toResultValidated<int>(invalid<int>("nope"));
+    if (r.isOk() && r.unwrap() == 8 && e.isErr() && e.unwrapErr() == "nope") {
+        io::println("PASS: validatedext toResult");
+    } else {
+        io::println("FAIL: validatedext toResult");
+    }
+}
+
+public fn run_all_validatedext_tests(): void {
+    io::println("=== foundation/ValidatedExt.tr Tests ===");
+    test_validatedext_map();
+    test_validatedext_flat_map();
+    test_validatedext_filter();
+    test_validatedext_get_or_else();
+    test_validatedext_to_result();
+}

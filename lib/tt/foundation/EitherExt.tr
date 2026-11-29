@@ -1,0 +1,107 @@
+// Composable helpers for tt::foundation::Either<L, R>. All helpers are pure:
+// they build a new Either and leave the input untouched.
+import tt::foundation::Either;
+import tt::lang::Result;
+
+// O(1): chains a Right-producing function; a Left is passed through unchanged.
+public fn flatMapRight<L, R, R2>(e: Either<L, R>, f: fn(R): Either<L, R2>): Either<L, R2> {
+    if (e.isRight()) { return f(e.getRight()); }
+    return new Either<L, R2>(e.getLeft(), null);
+}
+
+// O(1): turns a Right failing the predicate into a Left built by ifFalse.
+public fn filterRight<L, R>(e: Either<L, R>, predicate: fn(R): bool, ifFalse: fn(R): L): Either<L, R> {
+    if (!e.isRight()) { return e; }
+    if (predicate(e.getRight())) { return e; }
+    return new Either<L, R>(ifFalse(e.getRight()), null);
+}
+
+// O(1): returns the Right value or computes one from the Left value.
+public fn getOrElseWith<L, R>(e: Either<L, R>, fallback: fn(L): R): R {
+    if (e.isRight()) { return e.getRight(); }
+    return fallback(e.getLeft());
+}
+
+// O(1): maps both sides in a single pass, preserving which side is present.
+public fn mapBoth<L, R, L2, R2>(e: Either<L, R>, fl: fn(L): L2, fr: fn(R): R2): Either<L2, R2> {
+    if (e.isRight()) { return new Either<L2, R2>(null, fr(e.getRight())); }
+    return new Either<L2, R2>(fl(e.getLeft()), null);
+}
+
+// O(1): converts an Either to a Result, keeping the Right value or Left error.
+public fn toResultEither<L, R>(e: Either<L, R>): Result<R, L> {
+    if (e.isRight()) { return Ok(e.getRight()); }
+    return Err(e.getLeft());
+}
+
+// ==================== tests ====================
+
+public fn test_eitherext_flat_map(): void {
+    let r: Either<string, int> = right<string, int>(21);
+    let mapped: Either<string, int> = flatMapRight<string, int, int>(r, fn(x: int): Either<string, int> { return right<string, int>(x * 2); });
+    let failed: Either<string, int> = flatMapRight<string, int, int>(r, fn(x: int): Either<string, int> { return left<string, int>("boom"); });
+    let l: Either<string, int> = left<string, int>("orig");
+    let untouched: Either<string, int> = flatMapRight<string, int, int>(l, fn(x: int): Either<string, int> { return right<string, int>(x); });
+    if (mapped.isRight() && mapped.getRight() == 42 && failed.isLeft() && failed.getLeft() == "boom"
+            && untouched.isLeft() && untouched.getLeft() == "orig") {
+        io::println("PASS: eitherext flatMapRight");
+    } else {
+        io::println("FAIL: eitherext flatMapRight");
+    }
+}
+
+public fn test_eitherext_filter(): void {
+    let r: Either<string, int> = right<string, int>(5);
+    let kept: Either<string, int> = filterRight<string, int>(r, fn(x: int): bool { return x > 3; }, fn(x: int): string { return "small"; });
+    let dropped: Either<string, int> = filterRight<string, int>(r, fn(x: int): bool { return x > 10; }, fn(x: int): string { return "small"; });
+    let l: Either<string, int> = left<string, int>("orig");
+    let untouched: Either<string, int> = filterRight<string, int>(l, fn(x: int): bool { return true; }, fn(x: int): string { return "small"; });
+    if (kept.isRight() && kept.getRight() == 5 && dropped.isLeft() && dropped.getLeft() == "small"
+            && untouched.isLeft() && untouched.getLeft() == "orig") {
+        io::println("PASS: eitherext filterRight");
+    } else {
+        io::println("FAIL: eitherext filterRight");
+    }
+}
+
+public fn test_eitherext_get_or_else(): void {
+    let r: Either<string, int> = right<string, int>(7);
+    let l: Either<string, int> = left<string, int>("bad");
+    let fallback: fn(string): int = fn(s: string): int { return 99; };
+    if (getOrElseWith<string, int>(r, fallback) == 7 && getOrElseWith<string, int>(l, fallback) == 99) {
+        io::println("PASS: eitherext getOrElseWith");
+    } else {
+        io::println("FAIL: eitherext getOrElseWith");
+    }
+}
+
+public fn test_eitherext_map_both(): void {
+    let r: Either<string, int> = right<string, int>(21);
+    let mappedR: Either<string, int> = mapBoth<string, int, string, int>(r, fn(s: string): string { return "L" + s; }, fn(x: int): int { return x * 2; });
+    let l: Either<string, int> = left<string, int>("bad");
+    let mappedL: Either<string, int> = mapBoth<string, int, string, int>(l, fn(s: string): string { return "L" + s; }, fn(x: int): int { return x * 2; });
+    if (mappedR.isRight() && mappedR.getRight() == 42 && mappedL.isLeft() && mappedL.getLeft() == "Lbad") {
+        io::println("PASS: eitherext mapBoth");
+    } else {
+        io::println("FAIL: eitherext mapBoth");
+    }
+}
+
+public fn test_eitherext_to_result(): void {
+    let okResult: Result<int, string> = toResultEither<string, int>(right<string, int>(8));
+    let errResult: Result<int, string> = toResultEither<string, int>(left<string, int>("nope"));
+    if (okResult.isOk() && okResult.unwrap() == 8 && errResult.isErr() && errResult.unwrapErr() == "nope") {
+        io::println("PASS: eitherext toResult");
+    } else {
+        io::println("FAIL: eitherext toResult");
+    }
+}
+
+public fn run_all_eitherext_tests(): void {
+    io::println("=== foundation/EitherExt.tr Tests ===");
+    test_eitherext_flat_map();
+    test_eitherext_filter();
+    test_eitherext_get_or_else();
+    test_eitherext_map_both();
+    test_eitherext_to_result();
+}
