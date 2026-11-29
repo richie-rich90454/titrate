@@ -20,7 +20,7 @@ jobs:
     # Windows needs --jobs 1 or the page file is exhausted (see HANDOFF §0).
     # Linux has no such limit; 4 jobs cut the build/test wall time.
     env:
-      CARGO_BUILD_JOBS: ${{ runner.os == 'Windows' && '1' || '4' }}
+      CARGO_BUILD_JOBS: ${{ matrix.os == 'windows-latest' && '1' || '4' }}
     strategy:
       fail-fast: false
       matrix:
