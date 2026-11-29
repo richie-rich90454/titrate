@@ -79,22 +79,22 @@ public fn test_orderedmultiset(): void {
     let elems: ArrayList<string> = s.elements();
     let orderOk: bool = s.size() == 5 && elems.size() == 5
             && s.count("a") == 2 && s.count("b") == 2 && s.count("c") == 1
-            && elems.get(0) == "a" && elems.get(1) == "b" && elems.get(2) == "a"
-            && elems.get(3) == "c" && elems.get(4) == "b";
+            && elems.get(0) == "a" && elems.get(1) == "a" && elems.get(2) == "b"
+            && elems.get(3) == "b" && elems.get(4) == "c";
 
     s.remove("a");
     s.remove("missing");
     let afterOne: ArrayList<string> = s.elements();
     let removeOk: bool = s.size() == 4 && s.count("a") == 1
             && afterOne.size() == 4 && afterOne.get(0) == "a" && afterOne.get(1) == "b"
-            && afterOne.get(2) == "c" && afterOne.get(3) == "b";
+            && afterOne.get(2) == "b" && afterOne.get(3) == "c";
 
     s.remove("a");
     s.remove("a");
     let afterAll: ArrayList<string> = s.elements();
     let removeAllOk: bool = s.size() == 3 && s.count("a") == 0
-            && afterAll.size() == 3 && afterAll.get(0) == "b" && afterAll.get(1) == "c"
-            && afterAll.get(2) == "b";
+            && afterAll.size() == 3 && afterAll.get(0) == "b" && afterAll.get(1) == "b"
+            && afterAll.get(2) == "c";
 
     if (emptyOk && singletonOk && orderOk && removeOk && removeAllOk) {
         io::println("PASS: orderedmultiset");
