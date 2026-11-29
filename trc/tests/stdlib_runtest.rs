@@ -279,10 +279,16 @@ fn stdlib_runtest_all() {
     // Run test files in parallel to speed up the suite. Each file is independent
     // (own VM instance, own working dir), so N workers is safe. Results are
     // collected and sorted by path for deterministic reporting.
-    let num_workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .min(8);
+    let num_workers = std::env::var("TITRATE_STDLIB_WORKERS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .min(8)
+        });
     let files = Arc::new(files);
     let (tx, rx) = mpsc::channel::<(PathBuf, Result<String, String>)>();
 

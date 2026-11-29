@@ -21,6 +21,10 @@ jobs:
     # Linux has no such limit; 4 jobs cut the build/test wall time.
     env:
       CARGO_BUILD_JOBS: ${{ matrix.os == 'windows-latest' && '1' || '4' }}
+      # Linux runners have less memory; keep the stdlib corpus harness from
+      # spawning too many workers at once.
+      TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '2' }}
+      RUST_TEST_THREADS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
     strategy:
       fail-fast: false
       matrix:
