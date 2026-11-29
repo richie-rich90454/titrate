@@ -1,0 +1,54 @@
+// Additive Phase 15 collection types and the one-line reason each is outside
+// the Java/C++/Python union. Names and justifications mirror
+// docs/collections-beyond.md; see that page for the .tr source paths.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+var _beyondTypeLines: ArrayList<string> = _beyondTypeInitLines();
+
+fn _beyondTypeInitLines(): ArrayList<string> {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    lines.add("PersistentMap | Java/C++/Python unmodifiable maps freeze one instance; none returns a new version from put/remove that leaves the old map intact.");
+    lines.add("PersistentTrie | Java/C++/Python maps mutate in place; none shares untouched subtrees so an update preserves every earlier version.");
+    lines.add("ImmutableList | Java/C++/Python read-only views can still observe edits to the source; this list snapshots the input so cross-module use is safe.");
+    lines.add("ImmutableSet | Java/C++/Python frozen sets are language built-ins with no Titrate snapshot-from-ArrayList constructor for cross-module values.");
+    lines.add("ImmutableDict | Java/C++/Python unmodifiable maps wrap a live map; this dict copies entries so later source puts cannot be observed.");
+    lines.add("ArenaMap | Java/C++/Python maps allocate each entry independently; none bounds all entries by one owned, resettable arena with explicit exhaustion.");
+    lines.add("CapabilityCollection | Java/C++/Python collections guard the container, not each element; none makes every read require that element's own capability.");
+    lines.add("OrderedMultiDict | Java/C++/Python multi-maps either drop duplicate keys or lose insertion order; none keeps every duplicate value in insertion order.");
+    lines.add("SequencedMap | Java/C++/Python dicts have no putFirst/putLast with a live reversed view; no standard type exposes sequencing as a first-class map operation.");
+    lines.add("LinkedHashMap | Java/C++/Python split insertion-order and access-order behavior across different types; this map exposes both in one deterministic container.");
+    return lines;
+}
+
+// One line per beyond type: name, a separator, and the one-line justification.
+// Lines are newline-separated with no trailing newline.
+public fn summary(): string {
+    return String.join(_beyondTypeLines, "\n");
+}
+
+// ==================== tests ====================
+
+public fn test_beyond_types_summary(): void {
+    let expected: string = "PersistentMap | Java/C++/Python unmodifiable maps freeze one instance; none returns a new version from put/remove that leaves the old map intact.\n"
+            + "PersistentTrie | Java/C++/Python maps mutate in place; none shares untouched subtrees so an update preserves every earlier version.\n"
+            + "ImmutableList | Java/C++/Python read-only views can still observe edits to the source; this list snapshots the input so cross-module use is safe.\n"
+            + "ImmutableSet | Java/C++/Python frozen sets are language built-ins with no Titrate snapshot-from-ArrayList constructor for cross-module values.\n"
+            + "ImmutableDict | Java/C++/Python unmodifiable maps wrap a live map; this dict copies entries so later source puts cannot be observed.\n"
+            + "ArenaMap | Java/C++/Python maps allocate each entry independently; none bounds all entries by one owned, resettable arena with explicit exhaustion.\n"
+            + "CapabilityCollection | Java/C++/Python collections guard the container, not each element; none makes every read require that element's own capability.\n"
+            + "OrderedMultiDict | Java/C++/Python multi-maps either drop duplicate keys or lose insertion order; none keeps every duplicate value in insertion order.\n"
+            + "SequencedMap | Java/C++/Python dicts have no putFirst/putLast with a live reversed view; no standard type exposes sequencing as a first-class map operation.\n"
+            + "LinkedHashMap | Java/C++/Python split insertion-order and access-order behavior across different types; this map exposes both in one deterministic container.";
+    let actual: string = summary();
+    if (actual == expected && String.length(actual) > 0) {
+        io::println("PASS: beyond types summary");
+    } else {
+        io::println("FAIL: beyond types summary");
+    }
+}
+
+public fn run_all_beyondtypes_tests(): void {
+    io::println("=== datastruct/BeyondTypes.tr Tests ===");
+    test_beyond_types_summary();
+}

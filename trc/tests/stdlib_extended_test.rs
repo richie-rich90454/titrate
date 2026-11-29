@@ -1039,6 +1039,7 @@ import tt::datastruct::ArrayBlockingQueue;
 import tt::datastruct::ArrayDeque;
 import tt::datastruct::AtomicCounterMap;
 import tt::datastruct::AvlTree;
+import tt::datastruct::BeyondTypes;
 import tt::datastruct::BTree;
 import tt::datastruct::BTreeMap;
 import tt::datastruct::BTreeSet;
@@ -1334,6 +1335,7 @@ public fn main(): void {
     ArrayDeque.run_all_arraydeque_tests();
     AtomicCounterMap.run_all_atomiccountermap_tests();
     AvlTree.run_all_avltree_tests();
+    BeyondTypes.run_all_beyondtypes_tests();
     BTree.run_all_btree_tests();
     BTreeMap.run_all_btreemap_tests();
     BTreeSet.run_all_btreeset_tests();

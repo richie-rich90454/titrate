@@ -1,0 +1,178 @@
+// Worked examples for the six common collection tasks in ROADMAP section 21.
+// Each task is a readable sequence over stdlib types that already exist.
+
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::Counter;
+import tt::util::HashMap;
+import tt::util::HashSet;
+import tt::util::Pair;
+import tt::util::PriorityQueue;
+
+// Count frequencies with Counter.
+fn countFrequencies(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("pear");
+    words.add("apple");
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+
+    let counter: Counter = new Counter();
+    var i: int = 0;
+    while (i < words.size()) {
+        counter.add(words.get(i), 1);
+        i = i + 1;
+    }
+    let top: ArrayList<Pair<string, int>> = counter.mostCommon(1);
+    let topPair: Pair<string, int> = top.get(0);
+    if (counter.get("apple") == 3 && counter.get("pear") == 2
+            && counter.get("missing") == 0 && counter.total() == 5
+            && top.size() == 1 && topPair.first == "apple"
+            && topPair.second == 3) {
+        io::println("PASS: countFrequencies");
+    } else {
+        io::println("FAIL: countFrequencies");
+    }
+}
+
+// Group items by their first letter with HashMap.computeIfAbsent.
+fn groupByKey(): void {
+    let items: ArrayList<string> = new ArrayList<string>();
+    items.add("apple");
+    items.add("apricot");
+    items.add("banana");
+    items.add("blueberry");
+    items.add("avocado");
+
+    let groups: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    var i: int = 0;
+    while (i < items.size()) {
+        let item: string = items.get(i);
+        let key: string = String.substring(item, 0, 1);
+        groups.computeIfAbsent(key, fn(k: string): ArrayList<string> {
+            return new ArrayList<string>();
+        }).add(item);
+        i = i + 1;
+    }
+    let a: ArrayList<string> = groups.get("a");
+    let b: ArrayList<string> = groups.get("b");
+    if (groups.size() == 2 && a.size() == 3 && b.size() == 2
+            && a.get(0) == "apple" && a.get(1) == "apricot" && a.get(2) == "avocado"
+            && b.get(0) == "banana" && b.get(1) == "blueberry") {
+        io::println("PASS: groupByKey");
+    } else {
+        io::println("FAIL: groupByKey");
+    }
+}
+
+// Take the three largest values with a max-heap PriorityQueue.
+fn takeTopK(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    values.add(7);
+    values.add(5);
+
+    let pq: PriorityQueue<int> = new PriorityQueue<int>();
+    pq.initWithComparator(fn(a: int, b: int): int { return b - a; });
+    var i: int = 0;
+    while (i < values.size()) {
+        pq.push(values.get(i));
+        i = i + 1;
+    }
+    let top: ArrayList<int> = new ArrayList<int>();
+    i = 0;
+    while (i < 3 && !pq.isEmpty()) {
+        top.add(pq.pop());
+        i = i + 1;
+    }
+    if (top.size() == 3 && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 5
+            && pq.size() == 2) {
+        io::println("PASS: takeTopK");
+    } else {
+        io::println("FAIL: takeTopK");
+    }
+}
+
+// Deduplicate, preserving first occurrence, with HashSet.add's return value.
+fn deduplicate(): void {
+    let values: ArrayList<string> = new ArrayList<string>();
+    values.add("a");
+    values.add("b");
+    values.add("a");
+    values.add("c");
+    values.add("b");
+    values.add("a");
+
+    let seen: HashSet<string> = new HashSet<string>();
+    let unique: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < values.size()) {
+        let value: string = values.get(i);
+        if (seen.add(value)) {
+            unique.add(value);
+        }
+        i = i + 1;
+    }
+    if (unique.size() == 3 && unique.get(0) == "a" && unique.get(1) == "b"
+            && unique.get(2) == "c" && seen.size() == 3
+            && seen.contains("a") && !seen.contains("z")) {
+        io::println("PASS: deduplicate");
+    } else {
+        io::println("FAIL: deduplicate");
+    }
+}
+
+// Merge two maps with HashMap.update (right side wins).
+fn mergeMaps(): void {
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    left.put("b", 2);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("b", 20);
+    right.put("c", 3);
+
+    left.update(right);
+    if (left.size() == 3 && left.get("a") == 1 && left.get("b") == 20
+            && left.get("c") == 3) {
+        io::println("PASS: mergeMaps");
+    } else {
+        io::println("FAIL: mergeMaps");
+    }
+}
+
+// Sliding windows over a sequence using ArrayList.subList.
+fn windowSequence(): void {
+    let data: ArrayList<int> = new ArrayList<int>();
+    data.add(1);
+    data.add(2);
+    data.add(3);
+    data.add(4);
+    data.add(5);
+    let width: int = 3;
+
+    let windows: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    var start: int = 0;
+    while (start + width <= data.size()) {
+        windows.add(data.subList(start, start + width));
+        start = start + 1;
+    }
+    if (windows.size() == 3 && windows.get(0).get(0) == 1
+            && windows.get(0).get(2) == 3 && windows.get(1).get(0) == 2
+            && windows.get(2).get(0) == 3 && windows.get(2).get(2) == 5) {
+        io::println("PASS: windowSequence");
+    } else {
+        io::println("FAIL: windowSequence");
+    }
+}
+
+public fn main(): void {
+    countFrequencies();
+    groupByKey();
+    takeTopK();
+    deduplicate();
+    mergeMaps();
+    windowSequence();
+}
