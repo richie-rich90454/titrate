@@ -330,12 +330,18 @@ mod tests {
 
     #[test]
     fn unsupported_signal_raise_does_not_call_crt() {
-        // SIGUSR1 (10) has no CRT handler on Windows; raise(10) used to
-        // terminate the process. The native must record it and return ok.
+        // Pick a number the host OS cannot deliver: SIGUSR1 (10) on Windows,
+        // out-of-range 64 on Unix (where 10 is real SIGBUS and would kill the
+        // test process). The native must acknowledge it without raise().
+        #[cfg(windows)]
+        let signum: i32 = 10;
+        #[cfg(not(windows))]
+        let signum: i32 = 64;
         assert!(matches!(
-            native_signal_raise(&[Value::Int(10)]),
+            native_signal_raise(&[Value::Int(signum)]),
             Ok(Value::Int(0))
         ));
+        #[cfg(windows)]
         assert!(SIGNAL_RECEIVED[10].load(std::sync::atomic::Ordering::SeqCst));
     }
 

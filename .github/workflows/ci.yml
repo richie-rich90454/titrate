@@ -74,11 +74,6 @@ jobs:
       # Native integration tests now detect LLVM and the runtime library at
       # runtime. Build the release library so they actually compile, link and
       # execute here instead of printing a skip warning.
-      - name: Diagnose lib tests serially (Linux)
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        run: cargo test -p trc --lib -- --test-threads=1 --nocapture
-
       - name: Verify native codegen end to end
         run: |
           cargo build -p titrate_native --release
