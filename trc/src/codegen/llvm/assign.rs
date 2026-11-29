@@ -1379,7 +1379,7 @@ mod tests {
     use crate::ast::{Literal, Span};
 
     fn backend_with_block<'ctx>(context: &'ctx Context) -> LlvmBackend<'ctx> {
-        let mut backend = LlvmBackend::new(context, "assign_test");
+        let backend = LlvmBackend::new(context, "assign_test");
         let fn_ty = context.void_type().fn_type(&[], false);
         let f = backend.module.add_function("assign_test_fn", fn_ty, None);
         let entry = context.append_basic_block(f, "entry");
@@ -1399,7 +1399,6 @@ mod tests {
 
     fn box_bits_and_code<'ctx>(
         backend: &LlvmBackend<'ctx>,
-        context: &Context,
         boxed: BasicValueEnum<'ctx>,
     ) -> (u64, u64) {
         let sv = boxed.into_struct_value();
@@ -1548,7 +1547,7 @@ mod tests {
         let boxed = backend
             .cast_value_to_type(value.into(), numeric_slot_ty(&context).into())
             .expect("double should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x400c_0000_0000_0000);
         assert_eq!(code, FLOAT_BOX_DOUBLE);
     }
@@ -1599,7 +1598,7 @@ mod tests {
                 numeric_slot_ty(&context).into(),
             )
             .expect("float should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x4020_0000, "raw f32 bits must be preserved");
         assert_eq!(code, FLOAT_BOX_FLOAT, "box must record the f32 width");
 
@@ -1656,7 +1655,7 @@ mod tests {
         let boxed = backend
             .cast_value_to_type(context.f32_type().const_float(2.5).into(), slot.into())
             .expect("float should box into an i32 tag slot");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x4020_0000);
         assert_eq!(code, FLOAT_BOX_FLOAT);
         let back = unboxed_text(&backend, boxed, context.f64_type());
@@ -1673,7 +1672,7 @@ mod tests {
                 numeric_slot_ty(&context).into(),
             )
             .expect("half should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x3e00, "raw f16 bits must be preserved");
         assert_eq!(code, FLOAT_BOX_HALF);
         let back = unboxed_text(&backend, boxed, context.f16_type());

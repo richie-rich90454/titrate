@@ -26,6 +26,11 @@
   tracking functions with tests instead of no-ops. The verification-enforcement
   CI gate accepts the env-driven job count while still requiring every umbrella
   command.
+- Fixed benchmark compilation (`bytecode::execute` now returns `Vec<String>`,
+  so the benchmark joins it; timing closures return unit), removed ignored
+  `Result`s in benchmark bodies, removed ignored per-package profile sections
+  that Cargo warned about, and cleaned unused imports/variables in tests. All
+  targets now compile with zero warnings.
 - CI wall time reduced without weakening any gate: Linux uses 4 cargo jobs
   (Windows keeps 1 to avoid page-file exhaustion), the ~17-minute report-only
   native parity run moved to the existing nightly workflow and on-demand runs,

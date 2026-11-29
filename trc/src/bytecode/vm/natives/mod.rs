@@ -340,7 +340,6 @@ pub(crate) fn context_native_by_name(name: &str) -> Option<ContextNativeFn> {
 
 #[cfg(test)]
 mod safety_tests {
-    use super::*;
     use crate::bytecode::value::Value;
     use std::cell::RefCell;
     use std::collections::HashMap;

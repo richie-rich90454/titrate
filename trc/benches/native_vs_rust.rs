@@ -210,7 +210,9 @@ fn run_native_once(path: &Path) -> String {
 }
 
 fn bytecode_output(source: &str) -> String {
-    bytecode::execute(&compile_source(source)).expect("execute kernel on the bytecode VM")
+    bytecode::execute(&compile_source(source))
+        .expect("execute kernel on the bytecode VM")
+        .join("\n")
 }
 
 fn compile_source(source: &str) -> trc::ast::Program {
@@ -278,7 +280,9 @@ fn print_losses(verified: &[(Kernel, Option<PathBuf>)]) {
                 continue;
             }
         };
-        let rust = median(&sample(|| black_box((kernel.rust)())));
+        let rust = median(&sample(|| {
+            black_box((kernel.rust)());
+        }));
         let native = median(&sample(|| {
             let output = Command::new(path).output().expect("run native kernel");
             black_box(output);
@@ -341,7 +345,7 @@ fn benchmark(c: &mut Criterion) {
                         let start = Instant::now();
                         let output = Command::new(path).output();
                         elapsed += start.elapsed();
-                        black_box(output);
+                        let _ = black_box(output);
                     }
                     elapsed
                 });

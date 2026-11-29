@@ -146,20 +146,20 @@ fn benchmark(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new("lex", workload.name), |b| {
             b.iter(|| {
                 let result = lexer::tokenize(black_box(workload.source.as_str()));
-                black_box(result);
+                let _ = black_box(result);
             });
         });
         group.bench_function(BenchmarkId::new("parse", workload.name), |b| {
             b.iter(|| {
                 let result = parser::parse(black_box(tokens.clone()));
-                black_box(result);
+                let _ = black_box(result);
             });
         });
         let ast = parser::parse(tokens).expect("parse benchmark workload");
         group.bench_function(BenchmarkId::new("analyze", workload.name), |b| {
             b.iter(|| {
                 let result = analyzer::analyze(black_box(&ast));
-                black_box(result);
+                let _ = black_box(result);
             });
         });
         let typed = analyzer::analyze(&ast)
@@ -168,7 +168,7 @@ fn benchmark(c: &mut Criterion) {
             b.iter(|| {
                 let mut compiler = bytecode::Compiler::new();
                 let result = compiler.compile(black_box(&typed));
-                black_box(result);
+                let _ = black_box(result);
             });
         });
     }

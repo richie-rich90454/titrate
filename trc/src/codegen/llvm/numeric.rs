@@ -550,7 +550,7 @@ mod tests {
     use inkwell::context::Context;
 
     fn backend_with_block<'ctx>(context: &'ctx Context) -> LlvmBackend<'ctx> {
-        let mut backend = LlvmBackend::new(context, "unary-test");
+        let backend = LlvmBackend::new(context, "unary-test");
         let f = backend
             .module
             .add_function("unary_test_fn", context.void_type().fn_type(&[], false), None);

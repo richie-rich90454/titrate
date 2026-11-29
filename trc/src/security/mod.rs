@@ -21,9 +21,15 @@ pub mod diagnostic;
 pub mod path;
 pub mod policy;
 
+// This module is also included by path in security_policy.rs, where only a
+// subset of the re-exports is used; the unused warnings there are expected.
+#[allow(unused_imports)]
 pub use audit::{AuditDecision, AuditEvent, AuditLog};
+#[allow(unused_imports)]
 pub use capability::{classify_native, Capability, CapabilityRegistry, CapabilitySet};
+#[allow(unused_imports)]
 pub use diagnostic::{CapabilityDenied, NativeCallSite, SECURITY_DENIAL_CODE};
+#[allow(unused_imports)]
 pub use path::{confine_path, PathEscape};
 pub use policy::{ResourceBudget, SecurityEnforcer, SecurityPolicy};
 

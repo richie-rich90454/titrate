@@ -71,11 +71,5 @@ libc = "0.2"
 winapi = { version = "0.3", features = ["utilapiset", "winuser", "playsoundapi"] }
 winreg = "0.55"
 
-[profile.lto]
-inherits = "release"
-lto = "fat"
-codegen-units = 1
-
-[profile.pgo]
-inherits = "release"
-# Instrumentation and profile-use flags are supplied through RUSTFLAGS; see docs/guide/release-profiles.md.
+# Release profiles (including lto and pgo) are defined at the workspace root;
+# per-package profile sections are ignored by Cargo.

@@ -318,7 +318,7 @@ mod tests {
     #[cfg(not(feature = "jit"))]
     #[test]
     fn no_jit_error_paths_are_byte_identical() {
-        let mut engine = JitEngine::new();
+        let engine = JitEngine::new();
         assert!(!engine.is_available());
         assert_eq!(engine.compile("main").expect_err("no compiler"), UNAVAILABLE_ERROR);
         assert_eq!(engine.invoke("main").expect_err("no compiler"), UNAVAILABLE_ERROR);
