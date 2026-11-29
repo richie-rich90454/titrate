@@ -2,7 +2,7 @@ name: Nightly benchmark compile/smoke
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,6 +15,8 @@ jobs:
   bench-smoke:
     name: Benchmark smoke run (nightly, archived)
     runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo bench -p trc --jobs 1 -- --test 2>&1 | tee bench-smoke.log
+          cargo bench -p trc -- --test 2>&1 | tee bench-smoke.log
 
       # Archive the raw output only; no numbers are posted to the job summary.
       - name: Archive benchmark output

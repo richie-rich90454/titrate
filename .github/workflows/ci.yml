@@ -17,6 +17,10 @@ jobs:
   verify:
     name: Build, test, and lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Windows needs --jobs 1 or the page file is exhausted (see HANDOFF §0).
+    # Linux has no such limit; 4 jobs cut the build/test wall time.
+    env:
+      CARGO_BUILD_JOBS: ${{ runner.os == 'Windows' && '1' || '4' }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,21 +69,24 @@ jobs:
           echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
 
       - name: Build all crates
-        run: cargo build --all --jobs 1
+        run: cargo build --all
 
       # Native integration tests now detect LLVM and the runtime library at
       # runtime. Build the release library so they actually compile, link and
       # execute here instead of printing a skip warning.
       - name: Verify native codegen end to end
         run: |
-          cargo build -p titrate_native --release --jobs 1
-          cargo test --all --jobs 1
+          cargo build -p titrate_native --release
+          cargo test --all
 
-      # Report-only: native stdlib parity is known incomplete. Keep this visible
-      # in CI without blocking the gate; see HANDOFF.md section 6 for status.
-      - name: Native stdlib parity report (non-gating)
+      # The full native stdlib parity report takes ~17 min and is non-gating.
+      # It runs nightly on main (nightly-native-stdlib.yml) and on demand here,
+      # so PR checks are fast. G1's zero-P0 status is enforced by the named
+      # regression tests in `cargo test --all` above; see HANDOFF.md §10.
+      - name: Native stdlib parity report (non-gating, on demand)
+        if: github.event_name == 'workflow_dispatch'
         continue-on-error: true
-        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native --jobs 1 -- --ignored --exact
+        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --ignored --exact
 
       - name: Clippy
         run: cargo clippy --all -- -D warnings
