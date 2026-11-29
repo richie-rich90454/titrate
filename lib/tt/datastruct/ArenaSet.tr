@@ -1,0 +1,72 @@
+// Additive Phase 15 "beyond" type. Standard sets grow without a single explicit,
+// bounded release point.
+import tt::util::ArrayList;
+
+public class ArenaSet<E> {
+    private ArrayList<E> elements;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        if (capacity < 1) { throw "IllegalArgumentException: capacity must be >= 1"; }
+        this.capacity = capacity;
+        this.elements = new ArrayList<E>();
+    }
+
+    public fn add(value: E): bool {
+        if (this.elements.size() >= this.capacity || this.elements.contains(value)) {
+            return false;
+        }
+        this.elements.add(value);
+        return true;
+    }
+
+    public fn contains(value: E): bool {
+        return this.elements.contains(value);
+    }
+
+    public fn size(): int {
+        return this.elements.size();
+    }
+
+    public fn reset(): void {
+        this.elements.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_arenaset(): void {
+    var ok: bool = true;
+    let set: ArenaSet<string> = new ArenaSet<string>(3);
+    if (set.size() != 0) { ok = false; }
+
+    let a: bool = set.add("a");
+    let b: bool = set.add("b");
+    let c: bool = set.add("c");
+    if (!a || !b || !c || set.size() != 3
+            || !set.contains("a") || !set.contains("c") || set.contains("z")) { ok = false; }
+    let duplicate: bool = set.add("a");
+    let extra: bool = set.add("d");
+    if (duplicate || extra || set.size() != 3) { ok = false; }
+
+    set.reset();
+    if (set.size() != 0 || set.contains("a") || set.contains("c")) { ok = false; }
+    let x: bool = set.add("x");
+    let dupX: bool = set.add("x");
+    let y: bool = set.add("y");
+    let z: bool = set.add("z");
+    let extraAfterReset: bool = set.add("w");
+    if (!x || dupX || !y || !z || extraAfterReset || set.size() != 3
+            || !set.contains("x") || !set.contains("y") || !set.contains("z")) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: arenaset");
+    } else {
+        io::println("FAIL: arenaset");
+    }
+}
+
+public fn run_all_arenaset_tests(): void {
+    io::println("=== datastruct/ArenaSet.tr Tests ===");
+    test_arenaset();
+}

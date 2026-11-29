@@ -1,0 +1,97 @@
+// Standard maps cannot key by a range and answer point lookups directly.
+import tt::util::ArrayList;
+
+public class IntervalMap<V> {
+    private ArrayList<int> starts;
+    private ArrayList<int> ends;
+    private ArrayList<V> values;
+
+    public fn init() {
+        this.starts = new ArrayList<int>();
+        this.ends = new ArrayList<int>();
+        this.values = new ArrayList<V>();
+    }
+
+    // Intervals are half-open [start, end); put removes every overlapping interval.
+    public fn put(start: int, end: int, value: V): void {
+        if (start >= end) { return; }
+        var i: int = this.starts.size() - 1;
+        while (i >= 0) {
+            if (this.starts.get(i) < end && start < this.ends.get(i)) {
+                this.starts.remove(i);
+                this.ends.remove(i);
+                this.values.remove(i);
+            }
+            i = i - 1;
+        }
+        this.starts.add(start);
+        this.ends.add(end);
+        this.values.add(value);
+    }
+
+    public fn get(point: int): V {
+        var i: int = 0;
+        while (i < this.starts.size()) {
+            if (point >= this.starts.get(i) && point < this.ends.get(i)) {
+                return this.values.get(i);
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
+    public fn size(): int {
+        return this.starts.size();
+    }
+
+    public fn clear(): void {
+        this.starts.clear();
+        this.ends.clear();
+        this.values.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_intervalmap(): void {
+    let empty: IntervalMap<string> = new IntervalMap<string>();
+    let emptyOk: bool = empty.size() == 0 && empty.get(5) == null;
+    empty.clear();
+    let clearOk: bool = empty.size() == 0 && empty.get(0) == null;
+
+    let one: IntervalMap<string> = new IntervalMap<string>();
+    one.put(1, 5, "a");
+    let singleOk: bool = one.size() == 1 && one.get(1) == "a" && one.get(4) == "a"
+            && one.get(0) == null && one.get(5) == null;
+
+    let edge: IntervalMap<string> = new IntervalMap<string>();
+    edge.put(7, 8, "point");
+    edge.put(3, 3, "empty");
+    edge.put(-5, 0, "neg");
+    let boundaryOk: bool = edge.size() == 2 && edge.get(7) == "point" && edge.get(8) == null
+            && edge.get(-5) == "neg" && edge.get(-1) == "neg" && edge.get(0) == null;
+
+    let m: IntervalMap<string> = new IntervalMap<string>();
+    m.put(0, 10, "a");
+    m.put(20, 30, "b");
+    m.put(5, 7, "c");
+    let overlapOk: bool = m.size() == 2 && m.get(5) == "c" && m.get(6) == "c"
+            && m.get(7) == null && m.get(9) == null && m.get(20) == "b" && m.get(30) == null;
+    m.put(8, 22, "d");
+    let mergeOk: bool = m.size() == 2 && m.get(8) == "d" && m.get(21) == "d"
+            && m.get(5) == "c" && m.get(7) == null && m.get(9) == "d"
+            && m.get(20) == "d" && m.get(30) == null;
+    m.clear();
+    let clearedOk: bool = m.size() == 0 && m.get(10) == null;
+
+    if (emptyOk && clearOk && singleOk && boundaryOk && overlapOk && mergeOk && clearedOk) {
+        io::println("PASS: intervalmap");
+    } else {
+        io::println("FAIL: intervalmap");
+    }
+}
+
+public fn run_all_intervalmap_tests(): void {
+    io::println("=== datastruct/IntervalMap.tr Tests ===");
+    test_intervalmap();
+}

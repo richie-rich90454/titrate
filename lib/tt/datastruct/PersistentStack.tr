@@ -1,0 +1,83 @@
+// No standard stack retains prior versions after pop.
+import tt::util::ArrayList;
+
+public class PersistentStack<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    private fn copyOf(source: ArrayList<E>): PersistentStack<E> {
+        let result: PersistentStack<E> = new PersistentStack<E>();
+        var i: int = 0;
+        while (i < source.size()) {
+            result.items.add(source.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn push(value: E): PersistentStack<E> {
+        let next: PersistentStack<E> = this.copyOf(this.items);
+        next.items.add(value);
+        return next;
+    }
+
+    public fn pop(): PersistentStack<E> {
+        if (this.items.size() == 0) { return this; }
+        let next: PersistentStack<E> = new PersistentStack<E>();
+        var i: int = 0;
+        while (i < this.items.size() - 1) {
+            next.items.add(this.items.get(i));
+            i = i + 1;
+        }
+        return next;
+    }
+
+    public fn peek(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(this.items.size() - 1);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_persistentstack(): void {
+    var ok: bool = true;
+
+    let empty: PersistentStack<int> = new PersistentStack<int>();
+    if (empty.size() != 0 || empty.peek() != null) { ok = false; }
+    if (empty.pop() != empty) { ok = false; }
+
+    let one: PersistentStack<int> = empty.push(1);
+    if (one.size() != 1 || one.peek() != 1) { ok = false; }
+
+    let many: PersistentStack<int> = one.push(2).push(3);
+    if (many.size() != 3 || many.peek() != 3) { ok = false; }
+
+    let rest: PersistentStack<int> = many.pop();
+    if (rest.size() != 2 || rest.peek() != 2) { ok = false; }
+    let rest2: PersistentStack<int> = rest.pop().pop();
+    if (rest2.size() != 0 || rest2.peek() != null) { ok = false; }
+
+    // Earlier versions keep their original top and length.
+    if (empty.size() != 0 || one.size() != 1 || one.peek() != 1
+            || many.size() != 3 || many.peek() != 3
+            || rest.size() != 2 || rest.peek() != 2) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: persistentstack");
+    } else {
+        io::println("FAIL: persistentstack");
+    }
+}
+
+public fn run_all_persistentstack_tests(): void {
+    io::println("=== datastruct/PersistentStack.tr Tests ===");
+    test_persistentstack();
+}

@@ -1,0 +1,88 @@
+// No standard indexed sequence is copy-on-write with preserved versions.
+import tt::util::ArrayList;
+
+public class PersistentVector<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    private fn copyOf(source: ArrayList<E>): PersistentVector<E> {
+        let result: PersistentVector<E> = new PersistentVector<E>();
+        var i: int = 0;
+        while (i < source.size()) {
+            result.items.add(source.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn get(index: int): E {
+        if (index < 0 || index >= this.items.size()) { return null; }
+        return this.items.get(index);
+    }
+
+    public fn set(index: int, value: E): PersistentVector<E> {
+        if (index < 0 || index >= this.items.size()) { return this; }
+        let next: PersistentVector<E> = new PersistentVector<E>();
+        var i: int = 0;
+        while (i < this.items.size()) {
+            if (i == index) {
+                next.items.add(value);
+            } else {
+                next.items.add(this.items.get(i));
+            }
+            i = i + 1;
+        }
+        return next;
+    }
+
+    public fn append(value: E): PersistentVector<E> {
+        let next: PersistentVector<E> = this.copyOf(this.items);
+        next.items.add(value);
+        return next;
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_persistentvector(): void {
+    var ok: bool = true;
+
+    let empty: PersistentVector<int> = new PersistentVector<int>();
+    if (empty.size() != 0 || empty.get(0) != null) { ok = false; }
+    if (empty.set(0, 9) != empty) { ok = false; }
+
+    let one: PersistentVector<int> = empty.append(1);
+    if (one.size() != 1 || one.get(0) != 1 || one.get(1) != null
+            || one.get(-1) != null) { ok = false; }
+
+    let many: PersistentVector<int> = one.append(2).append(3);
+    if (many.size() != 3 || many.get(0) != 1 || many.get(1) != 2
+            || many.get(2) != 3 || many.get(3) != null) { ok = false; }
+
+    let changed: PersistentVector<int> = many.set(1, 9);
+    if (changed.size() != 3 || changed.get(0) != 1 || changed.get(1) != 9
+            || changed.get(2) != 3) { ok = false; }
+    if (many.set(-1, 7) != many || many.set(3, 7) != many) { ok = false; }
+
+    // Earlier versions keep their original length and elements.
+    if (empty.size() != 0 || one.size() != 1 || one.get(0) != 1
+            || many.size() != 3 || many.get(1) != 2) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: persistentvector");
+    } else {
+        io::println("FAIL: persistentvector");
+    }
+}
+
+public fn run_all_persistentvector_tests(): void {
+    io::println("=== datastruct/PersistentVector.tr Tests ===");
+    test_persistentvector();
+}

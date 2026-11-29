@@ -1,0 +1,61 @@
+// Additive Phase 15 "beyond" type: standard maps guard the container, not each keyed value.
+import tt::util::HashMap;
+
+public class CapabilityMap<K, V> {
+    private HashMap<K, V> values;
+    private HashMap<K, string> capabilities;
+
+    public fn init() {
+        this.values = new HashMap<K, V>();
+        this.capabilities = new HashMap<K, string>();
+    }
+
+    public fn put(key: K, value: V, capability: string): void {
+        this.values.put(key, value);
+        this.capabilities.put(key, capability);
+    }
+
+    public fn get(key: K, required: string): V {
+        if (!this.values.containsKey(key)) { return null; }
+        if (this.capabilities.get(key) != required) { return null; }
+        return this.values.get(key);
+    }
+
+    public fn capabilityOf(key: K): string {
+        if (!this.capabilities.containsKey(key)) { return null; }
+        return this.capabilities.get(key);
+    }
+
+    public fn size(): int {
+        return this.values.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_capabilitymap(): void {
+    let empty: CapabilityMap<string, string> = new CapabilityMap<string, string>();
+    let emptyRead: string = empty.get("k", "read");
+    let map: CapabilityMap<string, string> = new CapabilityMap<string, string>();
+    map.put("a", "alpha", "read");
+    map.put("b", "beta", "secret");
+    map.put("c", "gamma", "read");
+    let allowed: string = map.get("b", "secret");
+    let denied: string = map.get("b", "read");
+    let missing: string = map.get("z", "read");
+    if (emptyRead == null && empty.size() == 0 && empty.capabilityOf("a") == null
+            && allowed == "beta" && denied == null && missing == null
+            && map.size() == 3 && map.get("a", "read") == "alpha"
+            && map.get("c", "read") == "gamma"
+            && map.capabilityOf("a") == "read" && map.capabilityOf("b") == "secret"
+            && map.capabilityOf("c") == "read" && map.capabilityOf("z") == null) {
+        io::println("PASS: capabilitymap");
+    } else {
+        io::println("FAIL: capabilitymap");
+    }
+}
+
+public fn run_all_capabilitymap_tests(): void {
+    io::println("=== datastruct/CapabilityMap.tr Tests ===");
+    test_capabilitymap();
+}

@@ -180,17 +180,20 @@ landed in commits `9dbc538b` and later G1 commits. Verified on 2026-11-28:
 - `cargo build --all --jobs 1` — pass
 - `cargo clippy --all --jobs 1 -- -D warnings` — clean
 - `cargo test --all --jobs 1` — **1,805 passed, 0 failed** across all binaries
-- 160 new pure-`.tr` collection types under `lib/tt/datastruct/`; the regenerated
-  source-derived inventory is `docs/stdlib-coverage.json` (857 modules, 14,259
-  public APIs). Earlier module/aggregator counts are superseded by the verified
-  gate numbers in section 10.
+- 179 self-testing collection types under `lib/tt/datastruct/` (an additional
+  18 were added on 2026-11-29: persistent, arena, capability, deterministic,
+  heap and index families). Their 312 `run_all_*_tests()` aggregators are all
+  registered in `trc/tests/stdlib_extended_test.rs`. The generated source
+  inventory is `docs/stdlib-coverage.json`; it has not yet been regenerated for
+  the 19 newest `.tr` files. Gate results are in section 10.
 - Native sample parity 123/123 and WASM suites remain green in the main gate.
 
 Phase 15's "no issues" sub-gate is G1 (below), which PASSED 2026-11-28. The
 per-entry Java/C++/Python reference-list inventory is in
 `docs/collection-coverage.json`, generated from
-`docs/collections-{java,cpp,python}.json`; it is a coverage inventory, not a
-claim of native stdlib parity.
+`docs/collections-{jvm,cpp,python}.json` (the object-oriented family is labelled
+`jvm` to avoid a branded identifier). It is a coverage inventory, not a claim
+of native stdlib parity.
 
 ---
 

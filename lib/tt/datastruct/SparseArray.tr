@@ -1,0 +1,90 @@
+// Arrays allocate the whole index range; a plain HashMap gives no stable insertion-order key enumeration.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class SparseArray<E> {
+    private HashMap<int, E> values;
+    private ArrayList<int> order;
+
+    public fn init() {
+        this.values = new HashMap<int, E>();
+        this.order = new ArrayList<int>();
+    }
+
+    public fn put(index: int, value: E): void {
+        if (!this.values.containsKey(index)) {
+            this.order.add(index);
+        }
+        this.values.put(index, value);
+    }
+
+    public fn get(index: int): E {
+        if (this.values.containsKey(index)) { return this.values.get(index); }
+        return null;
+    }
+
+    public fn contains(index: int): bool {
+        return this.values.containsKey(index);
+    }
+
+    public fn remove(index: int): void {
+        if (!this.values.containsKey(index)) { return; }
+        this.values.remove(index);
+        this.order.remove(this.order.indexOf(index));
+    }
+
+    public fn size(): int {
+        return this.values.size();
+    }
+
+    public fn indices(): ArrayList<int> {
+        return this.order;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_sparsearray(): void {
+    let empty: SparseArray<string> = new SparseArray<string>();
+    let emptyOk: bool = empty.size() == 0 && !empty.contains(0) && empty.get(0) == null
+            && empty.indices().size() == 0;
+    empty.remove(0);
+    let missingOk: bool = empty.size() == 0 && empty.indices().size() == 0;
+
+    let one: SparseArray<string> = new SparseArray<string>();
+    one.put(5, "a");
+    let singleOk: bool = one.size() == 1 && one.contains(5) && one.get(5) == "a"
+            && one.get(6) == null && one.indices().size() == 1 && one.indices().get(0) == 5;
+
+    let edge: SparseArray<string> = new SparseArray<string>();
+    edge.put(0, "zero");
+    edge.put(-2, "neg");
+    edge.put(1_000_000, "far");
+    edge.put(0, "overwritten");
+    let boundaryOk: bool = edge.size() == 3 && edge.get(0) == "overwritten" && edge.get(-2) == "neg"
+            && edge.get(1_000_000) == "far" && edge.get(1) == null
+            && edge.indices().size() == 3 && edge.indices().get(0) == 0
+            && edge.indices().get(1) == -2 && edge.indices().get(2) == 1_000_000;
+
+    let m: SparseArray<string> = new SparseArray<string>();
+    m.put(10, "x");
+    m.put(2, "y");
+    m.put(7, "z");
+    m.remove(2);
+    let removedOk: bool = m.size() == 2 && !m.contains(2) && m.get(2) == null
+            && m.indices().size() == 2 && m.indices().get(0) == 10 && m.indices().get(1) == 7;
+    m.put(2, "w");
+    let reinsertOk: bool = m.size() == 3 && m.get(2) == "w"
+            && m.indices().size() == 3 && m.indices().get(2) == 2;
+
+    if (emptyOk && missingOk && singleOk && boundaryOk && removedOk && reinsertOk) {
+        io::println("PASS: sparsearray");
+    } else {
+        io::println("FAIL: sparsearray");
+    }
+}
+
+public fn run_all_sparsearray_tests(): void {
+    io::println("=== datastruct/SparseArray.tr Tests ===");
+    test_sparsearray();
+}

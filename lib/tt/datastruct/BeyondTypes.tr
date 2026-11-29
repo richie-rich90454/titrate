@@ -18,6 +18,24 @@ fn _beyondTypeInitLines(): ArrayList<string> {
     lines.add("OrderedMultiDict | Java/C++/Python multi-maps either drop duplicate keys or lose insertion order; none keeps every duplicate value in insertion order.");
     lines.add("SequencedMap | Java/C++/Python dicts have no putFirst/putLast with a live reversed view; no standard type exposes sequencing as a first-class map operation.");
     lines.add("LinkedHashMap | Java/C++/Python split insertion-order and access-order behavior across different types; this map exposes both in one deterministic container.");
+    lines.add("PersistentSet | Java/C++/Python libraries lack a set whose update preserves every prior version.");
+    lines.add("PersistentQueue | No standard queue keeps earlier versions alive after dequeue.");
+    lines.add("PersistentVector | No standard indexed sequence is copy-on-write with preserved versions.");
+    lines.add("PersistentStack | No standard stack retains prior versions after pop.");
+    lines.add("ArenaList | Java/C++/Python lists allocate per element and cannot release all entries in one bounded, explicit operation.");
+    lines.add("ArenaSet | Standard sets grow without a single explicit, bounded release point.");
+    lines.add("ArenaQueue | Standard queues cannot reclaim all buffered entries at once with an explicit capacity contract.");
+    lines.add("CapabilityList | Standard collections guard the container, not each element.");
+    lines.add("CapabilityMap | Standard maps guard the container, not each keyed value.");
+    lines.add("CapabilitySet | Standard sets guard the container, not each member.");
+    lines.add("DeterministicMap | Standard hash maps expose no guaranteed cross-run iteration order.");
+    lines.add("OrderedMultiSet | Standard multisets either drop insertion order or expose no per-value counts with stable output.");
+    lines.add("SortedMultiMap | Standard sorted maps reject duplicate keys; this keeps all values per key.");
+    lines.add("ConcurrentSet | Standard sets hand out live internal views that can be mutated during iteration.");
+    lines.add("BinaryHeap | PriorityQueue exists, but no dedicated binary heap exposes the comparator and a deterministic array layout.");
+    lines.add("MinMaxHeap | No standard heap exposes O(1) min and max peeks without a second wrapper.");
+    lines.add("SparseArray | Arrays allocate the whole index range; a plain HashMap gives no stable insertion-order key enumeration.");
+    lines.add("IntervalMap | Standard maps cannot key by a range and answer point lookups directly.");
     return lines;
 }
 
@@ -39,7 +57,25 @@ public fn test_beyond_types_summary(): void {
             + "CapabilityCollection | Java/C++/Python collections guard the container, not each element; none makes every read require that element's own capability.\n"
             + "OrderedMultiDict | Java/C++/Python multi-maps either drop duplicate keys or lose insertion order; none keeps every duplicate value in insertion order.\n"
             + "SequencedMap | Java/C++/Python dicts have no putFirst/putLast with a live reversed view; no standard type exposes sequencing as a first-class map operation.\n"
-            + "LinkedHashMap | Java/C++/Python split insertion-order and access-order behavior across different types; this map exposes both in one deterministic container.";
+            + "LinkedHashMap | Java/C++/Python split insertion-order and access-order behavior across different types; this map exposes both in one deterministic container.\n"
+            + "PersistentSet | Java/C++/Python libraries lack a set whose update preserves every prior version.\n"
+            + "PersistentQueue | No standard queue keeps earlier versions alive after dequeue.\n"
+            + "PersistentVector | No standard indexed sequence is copy-on-write with preserved versions.\n"
+            + "PersistentStack | No standard stack retains prior versions after pop.\n"
+            + "ArenaList | Java/C++/Python lists allocate per element and cannot release all entries in one bounded, explicit operation.\n"
+            + "ArenaSet | Standard sets grow without a single explicit, bounded release point.\n"
+            + "ArenaQueue | Standard queues cannot reclaim all buffered entries at once with an explicit capacity contract.\n"
+            + "CapabilityList | Standard collections guard the container, not each element.\n"
+            + "CapabilityMap | Standard maps guard the container, not each keyed value.\n"
+            + "CapabilitySet | Standard sets guard the container, not each member.\n"
+            + "DeterministicMap | Standard hash maps expose no guaranteed cross-run iteration order.\n"
+            + "OrderedMultiSet | Standard multisets either drop insertion order or expose no per-value counts with stable output.\n"
+            + "SortedMultiMap | Standard sorted maps reject duplicate keys; this keeps all values per key.\n"
+            + "ConcurrentSet | Standard sets hand out live internal views that can be mutated during iteration.\n"
+            + "BinaryHeap | PriorityQueue exists, but no dedicated binary heap exposes the comparator and a deterministic array layout.\n"
+            + "MinMaxHeap | No standard heap exposes O(1) min and max peeks without a second wrapper.\n"
+            + "SparseArray | Arrays allocate the whole index range; a plain HashMap gives no stable insertion-order key enumeration.\n"
+            + "IntervalMap | Standard maps cannot key by a range and answer point lookups directly.";
     let actual: string = summary();
     if (actual == expected && String.length(actual) > 0) {
         io::println("PASS: beyond types summary");

@@ -1,0 +1,60 @@
+// Standard sets hand out live internal views that can be mutated during iteration; snapshot is a copy.
+// shortcut: thread-safe by convention only, no internal lock; guard a shared instance at the call site.
+import tt::util::ArrayList;
+import tt::util::HashSet;
+
+public class ConcurrentSet<E> {
+    private HashSet<E> set;
+
+    public fn init() {
+        this.set = new HashSet<E>();
+    }
+
+    public fn add(value: E): bool {
+        return this.set.add(value);
+    }
+
+    public fn contains(value: E): bool {
+        return this.set.contains(value);
+    }
+
+    public fn size(): int {
+        return this.set.size();
+    }
+
+    public fn snapshot(): ArrayList<E> {
+        return this.set.toArrayList().clone();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_concurrentset(): void {
+    let s: ConcurrentSet<string> = new ConcurrentSet<string>();
+    let emptyOk: bool = s.size() == 0 && !s.contains("a") && s.snapshot().size() == 0;
+
+    let firstAdd: bool = s.add("a");
+    let singletonOk: bool = firstAdd && s.size() == 1 && s.contains("a")
+            && s.snapshot().size() == 1 && s.snapshot().get(0) == "a";
+
+    let duplicateAdd: bool = s.add("a");
+    s.add("b");
+    s.add("c");
+    let snap: ArrayList<string> = s.snapshot();
+    let contentsOk: bool = !duplicateAdd && s.size() == 3 && snap.size() == 3
+            && snap.contains("a") && snap.contains("b") && snap.contains("c");
+
+    snap.clear();
+    let copyOk: bool = s.size() == 3 && s.contains("a") && s.snapshot().size() == 3;
+
+    if (emptyOk && singletonOk && contentsOk && copyOk) {
+        io::println("PASS: concurrentset");
+    } else {
+        io::println("FAIL: concurrentset");
+    }
+}
+
+public fn run_all_concurrentset_tests(): void {
+    io::println("=== datastruct/ConcurrentSet.tr Tests ===");
+    test_concurrentset();
+}

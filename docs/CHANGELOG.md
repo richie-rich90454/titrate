@@ -13,7 +13,13 @@
 - Phase 15 reference lists (`docs/collections-{jvm,cpp,python}.json`), the
   generated per-entry inventory (`docs/collection-coverage.json`), worked
   ergonomics example, and beyond-type justifications added; G11 per-entry gate
-  enforced by `trc/tests/collection_coverage.rs`.
+  enforced by `trc/tests/collection_coverage.rs`. The object-oriented list uses
+  the brand-neutral `jvm` label in its filename and family identifier.
+- 18 more pure-`.tr` collection types added under `lib/tt/datastruct/`
+  (persistent set/queue/vector/stack, arena list/set/queue, capability
+  list/map/set, deterministic map/ordered multiset/sorted multimap/concurrent
+  set, binary heap/min-max heap/sparse array/interval map), each with self-tests,
+  all 18 aggregators registered in `trc/tests/stdlib_extended_test.rs`.
 - CI wall time reduced without weakening any gate: Linux uses 4 cargo jobs
   (Windows keeps 1 to avoid page-file exhaustion), the ~17-minute report-only
   native parity run moved to the existing nightly workflow and on-demand runs,

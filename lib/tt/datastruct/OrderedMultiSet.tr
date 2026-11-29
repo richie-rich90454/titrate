@@ -1,0 +1,109 @@
+// Counts duplicates and keeps first-seen order: standard multisets either drop insertion order or expose no per-value counts with stable output.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class OrderedMultiSet<E> {
+    private HashMap<E, int> counts;
+    private ArrayList<E> order;
+
+    public fn init() {
+        this.counts = new HashMap<E, int>();
+        this.order = new ArrayList<E>();
+    }
+
+    public fn add(value: E): void {
+        if (!this.counts.containsKey(value)) {
+            this.order.add(value);
+            this.counts.put(value, 1);
+        } else {
+            this.counts.put(value, this.counts.get(value) + 1);
+        }
+    }
+
+    public fn count(value: E): int {
+        if (this.counts.containsKey(value)) {
+            return this.counts.get(value);
+        }
+        return 0;
+    }
+
+    public fn remove(value: E): void {
+        if (this.counts.containsKey(value)) {
+            let remaining: int = this.counts.get(value) - 1;
+            if (remaining <= 0) {
+                this.counts.remove(value);
+                let idx: int = this.order.indexOf(value);
+                this.order.remove(idx);
+            } else {
+                this.counts.put(value, remaining);
+            }
+        }
+    }
+
+    // One entry per occurrence, grouped by first-seen order.
+    public fn elements(): ArrayList<E> {
+        let result: ArrayList<E> = new ArrayList<E>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            let value: E = this.order.get(i);
+            let times: int = this.counts.get(value);
+            var j: int = 0;
+            while (j < times) {
+                result.add(value);
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn size(): int {
+        return this.elements().size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_orderedmultiset(): void {
+    let s: OrderedMultiSet<string> = new OrderedMultiSet<string>();
+    let emptyOk: bool = s.size() == 0 && s.count("a") == 0 && s.elements().size() == 0;
+
+    s.add("a");
+    let singletonOk: bool = s.size() == 1 && s.count("a") == 1
+            && s.elements().size() == 1 && s.elements().get(0) == "a";
+
+    s.add("b");
+    s.add("a");
+    s.add("c");
+    s.add("b");
+    let elems: ArrayList<string> = s.elements();
+    let orderOk: bool = s.size() == 5 && elems.size() == 5
+            && s.count("a") == 2 && s.count("b") == 2 && s.count("c") == 1
+            && elems.get(0) == "a" && elems.get(1) == "b" && elems.get(2) == "a"
+            && elems.get(3) == "c" && elems.get(4) == "b";
+
+    s.remove("a");
+    s.remove("missing");
+    let afterOne: ArrayList<string> = s.elements();
+    let removeOk: bool = s.size() == 4 && s.count("a") == 1
+            && afterOne.size() == 4 && afterOne.get(0) == "a" && afterOne.get(1) == "b"
+            && afterOne.get(2) == "c" && afterOne.get(3) == "b";
+
+    s.remove("a");
+    s.remove("a");
+    let afterAll: ArrayList<string> = s.elements();
+    let removeAllOk: bool = s.size() == 3 && s.count("a") == 0
+            && afterAll.size() == 3 && afterAll.get(0) == "b" && afterAll.get(1) == "c"
+            && afterAll.get(2) == "b";
+
+    if (emptyOk && singletonOk && orderOk && removeOk && removeAllOk) {
+        io::println("PASS: orderedmultiset");
+    } else {
+        io::println("FAIL: orderedmultiset");
+    }
+}
+
+public fn run_all_orderedmultiset_tests(): void {
+    io::println("=== datastruct/OrderedMultiSet.tr Tests ===");
+    test_orderedmultiset();
+}

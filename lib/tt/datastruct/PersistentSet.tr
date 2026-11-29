@@ -1,0 +1,95 @@
+// PersistentSet<E> is an immutable set: each add/remove returns a new version
+// and leaves the previous one intact. Sharing here is snapshot-copying of the
+// backing ArrayList, not subtree sharing; upgrade to a trie/HAMT when versions
+// must share unchanged elements instead of copying all of them.
+// Java/C++/Python libraries lack a set whose update preserves every prior version.
+import tt::util::ArrayList;
+
+public class PersistentSet<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    private fn copyOf(source: ArrayList<E>): PersistentSet<E> {
+        let result: PersistentSet<E> = new PersistentSet<E>();
+        var i: int = 0;
+        while (i < source.size()) {
+            result.items.add(source.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn add(value: E): PersistentSet<E> {
+        if (this.items.contains(value)) { return this; }
+        let next: PersistentSet<E> = this.copyOf(this.items);
+        next.items.add(value);
+        return next;
+    }
+
+    public fn contains(value: E): bool {
+        return this.items.contains(value);
+    }
+
+    public fn remove(value: E): PersistentSet<E> {
+        if (!this.items.contains(value)) { return this; }
+        let next: PersistentSet<E> = new PersistentSet<E>();
+        var i: int = 0;
+        while (i < this.items.size()) {
+            let item: E = this.items.get(i);
+            if (item != value) { next.items.add(item); }
+            i = i + 1;
+        }
+        return next;
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn toList(): ArrayList<E> {
+        return this.items.subList(0, this.items.size());
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_persistentset(): void {
+    var ok: bool = true;
+
+    let empty: PersistentSet<int> = new PersistentSet<int>();
+    if (empty.size() != 0 || empty.contains(1)) { ok = false; }
+
+    let one: PersistentSet<int> = empty.add(1);
+    if (one.size() != 1 || !one.contains(1) || one.contains(2)) { ok = false; }
+
+    let many: PersistentSet<int> = one.add(2).add(3).add(2);
+    if (many.size() != 3 || !many.contains(1) || !many.contains(2)
+            || !many.contains(3) || many.contains(4)) { ok = false; }
+
+    let less: PersistentSet<int> = many.remove(2);
+    if (less.size() != 2 || !less.contains(1) || !less.contains(3)
+            || less.contains(2)) { ok = false; }
+    if (many.remove(9) != many) { ok = false; }
+
+    // Every earlier version still holds its original members.
+    if (empty.size() != 0 || one.size() != 1 || one.contains(2)
+            || many.size() != 3 || !many.contains(2)) { ok = false; }
+
+    let list: ArrayList<int> = many.toList();
+    if (list.size() != 3 || !list.contains(1) || !list.contains(2)
+            || !list.contains(3)) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: persistentset");
+    } else {
+        io::println("FAIL: persistentset");
+    }
+}
+
+public fn run_all_persistentset_tests(): void {
+    io::println("=== datastruct/PersistentSet.tr Tests ===");
+    test_persistentset();
+}

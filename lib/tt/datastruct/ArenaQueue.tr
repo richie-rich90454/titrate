@@ -1,0 +1,90 @@
+// Additive Phase 15 "beyond" type. Standard queues cannot reclaim all buffered
+// entries at once with an explicit capacity contract.
+import tt::util::ArrayList;
+
+public class ArenaQueue<E> {
+    private ArrayList<E> data;
+    private int head;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        if (capacity < 1) { throw "IllegalArgumentException: capacity must be >= 1"; }
+        this.capacity = capacity;
+        this.data = new ArrayList<E>();
+        this.head = 0;
+    }
+
+    public fn offer(value: E): bool {
+        if (this.size() >= this.capacity) { return false; }
+        this.data.add(value);
+        return true;
+    }
+
+    public fn poll(): E {
+        if (this.head >= this.data.size()) { return null; }
+        let value: E = this.data.get(this.head);
+        this.head = this.head + 1;
+        // Drop the consumed prefix so backing storage stays bounded.
+        if (this.head >= this.capacity) {
+            let live: ArrayList<E> = new ArrayList<E>();
+            var i: int = this.head;
+            while (i < this.data.size()) {
+                live.add(this.data.get(i));
+                i = i + 1;
+            }
+            this.data = live;
+            this.head = 0;
+        }
+        return value;
+    }
+
+    public fn size(): int {
+        return this.data.size() - this.head;
+    }
+
+    public fn reset(): void {
+        this.data.clear();
+        this.head = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_arenaqueue(): void {
+    var ok: bool = true;
+    let q: ArenaQueue<int> = new ArenaQueue<int>(3);
+    if (q.size() != 0 || q.poll() != null) { ok = false; }
+
+    let a: bool = q.offer(10);
+    let b: bool = q.offer(20);
+    let c: bool = q.offer(30);
+    let extra: bool = q.offer(40);
+    if (!a || !b || !c || extra || q.size() != 3) { ok = false; }
+    if (q.poll() != 10 || q.poll() != 20 || q.poll() != 30 || q.size() != 0) { ok = false; }
+    if (q.poll() != null) { ok = false; }
+    let again: bool = q.offer(99);
+    if (!again || q.size() != 1 || q.poll() != 99) { ok = false; }
+
+    q.reset();
+    if (q.size() != 0 || q.poll() != null) { ok = false; }
+    q.offer(1);
+    q.offer(2);
+    q.offer(3);
+    let extraAfterReset: bool = q.offer(4);
+    if (extraAfterReset || q.size() != 3) { ok = false; }
+    if (q.poll() != 1 || q.size() != 2) { ok = false; }
+    let reuse: bool = q.offer(4);
+    if (!reuse || q.size() != 3) { ok = false; }
+    if (q.poll() != 2 || q.poll() != 3 || q.poll() != 4 || q.size() != 0) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: arenaqueue");
+    } else {
+        io::println("FAIL: arenaqueue");
+    }
+}
+
+public fn run_all_arenaqueue_tests(): void {
+    io::println("=== datastruct/ArenaQueue.tr Tests ===");
+    test_arenaqueue();
+}
