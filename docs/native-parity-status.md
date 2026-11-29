@@ -1,5 +1,12 @@
 # Native stdlib parity status
 
+> **G1 update (2026-11-28, `feat/g1-no-p0-defects`):** G1 PASSED. Native hard
+> crashes fell **65 → 0** across the fix waves. Remaining failures are
+> wrong-output and unsupported-construct issues measured earlier; full native
+> stdlib parity (598/598) is deferred to G2. The root-cause checklist below is
+> the historical audit, and any "count is being measured" line there is
+> superseded by this note and `HANDOFF.md` §10.
+
 This is the machine-readable tracker for the remaining native stdlib parity
 gaps. `scripts/classify-native-failures.ps1` counts failures in a
 `.local/*.log` harness log and emits a Markdown table with counts and

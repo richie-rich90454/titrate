@@ -1,6 +1,6 @@
 # Titrate — Comprehensive Roadmap to Full Completion
 
-**Status:** living document. Last updated 2026-11-25.
+**Status:** living document. Last updated 2026-11-29.
 **Branch this work was performed on:** `feat/full-productization-g0`.
 **Related documents:** `HANDOFF.md` (verified current state), `AGENTS.md` (authoritative syntax spec), `README.md` (public claims).
 
@@ -98,11 +98,11 @@ Verified gates: `cargo build --all --jobs 1`, `cargo clippy --all --jobs 1 -- -D
 
 **Known gap at time of writing:** `stdlib_runtest_native` is 207/598. It is report-only in CI and documented in `HANDOFF.md` §6. Closing it is Phase 2 continuation work below.
 
-**Not yet started:** TIR refactor, JIT, stdlib expansion, graphics/audio, ML, OS readiness, Rust benchmarks.
-
-**Active, unverified:** Phase 15 (data types and ergonomic efficiency). Code is being
-written by parallel agents; no gate has been run for it, and nothing in this document
-claims any of it works yet.
+**Status now:** phases 2-14 are written out and wired in; Phase 15 types landed.
+G1 PASSED on `feat/g1-no-p0-defects` (2026-11-28): native hard crashes 65 → 0,
+`cargo test --all --jobs 1` 1,805 passed / 0 failed. The numbers above are the
+first-pass baseline from 2026-11-25, superseded by `HANDOFF.md` §9-§10.
+Full native stdlib parity and the published benchmark targets remain G2+ work.
 
 ---
 
@@ -180,15 +180,15 @@ a `.local` harness log.
 
 **Goal:** no known P0 defect.
 
-**G1 status (2026-11-28, branch `feat/g1-no-p0-defects`):** in progress. Two
+**G1 status (2026-11-28, branch `feat/g1-no-p0-defects`):** PASSED. Two
 waves of P0 fixes landed with named regression tests (native hard crashes:
 null-vtable AVs, container/Variant coercion, function-value marshalling,
 cross-function throw, try/catch IR terminators, generic self-call arity,
 overload/constructor resolution, vtable dispatch, missing natives, i32/ptr
-coercion; plus C-ABI deserialization bounds and poisoned-lock reset). Local gate
-green at 1,666 tests / 0 failures. Final P0 count from the native parity harness
-is being measured; see `HANDOFF.md` §10. Full native stdlib parity (598/598) is
-the G2 gate, not G1.
+coercion; plus C-ABI deserialization bounds and poisoned-lock reset). Native hard
+crashes fell 65 → 0; local gates green: `cargo test --all --jobs 1` 1,805 passed /
+0 failures, clippy clean, build pass. See `HANDOFF.md` §10. Full native stdlib
+parity (598/598) is the G2 gate, not G1.
 
 **Completed items:**
 - Import analyzer bypass (`main.rs`) replaced by module-aware analysis; `--compat` preserved.
@@ -217,7 +217,11 @@ the G2 gate, not G1.
 - LLVM stdin bridge, half marshalling, generic interface defaults.
 - `native_samples_parity` 123/123; `native_gaps` 9/9.
 
-**Continuation — native stdlib parity (207/598):**
+**Continuation — native stdlib parity (207/598 at the 2026-11-25 baseline):**
+
+G1 (2026-11-28) reduced native hard crashes to zero; the remaining failures
+below are wrong-output and unsupported-construct cases, now a G2 gate. See
+`HANDOFF.md` §6 and §10.
 
 Failure categories observed:
 1. Unsupported call targets for some imported module functions.
@@ -403,8 +407,9 @@ Separate, multi-year program:
 
 ## 21. Phase 15 — Data types and ergonomic efficiency
 
-**Status:** ACTIVE, UNVERIFIED. Code for this phase is being written by parallel
-agents. No gate has been run and no result below is a claim that any of it works.
+**Status:** Phase 15 types landed; the "no issues" sub-gate G1 PASSED 2026-11-28
+on `feat/g1-no-p0-defects`. Verified counts are in `HANDOFF.md` §9-§10 and the
+per-entry reference-list inventory is in `docs/collection-coverage.json`.
 
 **Goal:** make Titrate's data types a superset of the collection and data-structure
 surface of the Java, C++, and Python standard libraries taken together, and make
@@ -602,11 +607,14 @@ See `HANDOFF.md` §0–§5 for the verified list. Summary: 12 correctness defect
 ## 28. Appendix B — known gaps at time of writing
 
 1. **Native stdlib parity:** 207/598 (`HANDOFF.md` §6). Report-only in CI. Gating requires 598/598.
-2. **TIR, JIT, stdlib expansion, graphics/audio, ML, OS:** not started; phases 8–14.
+2. **TIR, JIT, stdlib expansion, graphics/audio, ML, OS:** phases 8-14 written
+   out and wired in; Phase 15 code landed and G1 PASSED (see `HANDOFF.md` §9-§10).
+   Published benchmark targets and full native stdlib parity remain G2+ gaps.
 3. **Rust performance comparison:** not published; Phase 6.
 4. **Security certification:** hardening implemented, no external review; Phase 4.
-5. **Phase 15 data types and ergonomic helpers:** code is being written by parallel
-   agents; no gate has been run, nothing is verified, and coverage is not claimed.
+5. **Phase 15 data types and ergonomic helpers:** code landed; G1 ("no issues"
+   sub-gate) PASSED 2026-11-28. Verified counts in `HANDOFF.md` §9-§10; per-entry
+   inventory in `docs/collection-coverage.json`. Full native parity remains G2.
 
 ---
 

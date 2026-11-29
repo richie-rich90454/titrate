@@ -1,6 +1,27 @@
 # Changelog
 
-## V1 (in progress)
+## 2026-11-29 — G1 passed, roadmap phases 2–15, faster CI
+
+- **G1 ("no known P0 defects") passed** on `feat/g1-no-p0-defects`: native hard
+  crashes reduced 65 → 0 across fix waves, each with a named regression test in
+  `trc/tests/g1_regressions.rs`. Verified: `cargo build --all --jobs 1` pass,
+  `cargo clippy --all --jobs 1 -- -D warnings` clean, `cargo test --all --jobs 1`
+  **1,805 passed / 0 failed**.
+- Phases 2–14 written out and wired in (JIT, OS readiness, WASM extensions,
+  verification/fuzz, security, performance, stdlib waves, graphics/audio, ML).
+  Stdlib coverage regenerated: 857 modules, 14,259 public APIs.
+- Phase 15 reference lists (`docs/collections-{java,cpp,python}.json`), the
+  generated per-entry inventory (`docs/collection-coverage.json`), worked
+  ergonomics example, and beyond-type justifications added; G11 per-entry gate
+  enforced by `trc/tests/collection_coverage.rs`.
+- CI wall time reduced without weakening any gate: Linux uses 4 cargo jobs
+  (Windows keeps 1 to avoid page-file exhaustion), the ~17-minute report-only
+  native parity run moved to the existing nightly workflow and on-demand runs,
+  and nightly workflows staggered to avoid runner contention.
+
+Full native stdlib parity (598/598) remains a G2 gate; no parity claim is made.
+
+## V1 (2026-11-25 baseline, superseded by the entry above)
 
 ### Repository
 - Reorganized layout: tests under `tests/`, diagnostics under `archive/` and `.local/`.
