@@ -1,0 +1,105 @@
+// SpriteBatch — collects sprite placements and blits them through Canvas.
+import tt::graphics::Canvas;
+import tt::graphics::Sprite;
+import tt::util::ArrayList;
+
+// Batch order and drawing stay in Titrate; Canvas only stores pixels.
+public class SpriteBatch {
+    public ArrayList<Sprite> sprites;
+    public ArrayList<int> xs;
+    public ArrayList<int> ys;
+
+    public fn init() {
+        this.sprites = new ArrayList<Sprite>();
+        this.xs = new ArrayList<int>();
+        this.ys = new ArrayList<int>();
+    }
+
+    public fn add(sprite: Sprite, x: int, y: int): void {
+        this.sprites.add(sprite);
+        this.xs.add(x);
+        this.ys.add(y);
+    }
+
+    public fn size(): int {
+        return this.sprites.size();
+    }
+
+    public fn getX(index: int): int {
+        if (index < 0 || index >= this.size()) { return 0; }
+        return this.xs.get(index);
+    }
+
+    public fn getY(index: int): int {
+        if (index < 0 || index >= this.size()) { return 0; }
+        return this.ys.get(index);
+    }
+
+    public fn clear(): void {
+        this.sprites.clear();
+        this.xs.clear();
+        this.ys.clear();
+    }
+
+    public fn draw(canvas: Canvas): int {
+        var drawn: int = 0;
+        var i: int = 0;
+        while (i < this.size()) {
+            Sprite.blit(canvas, this.sprites.get(i), this.getX(i), this.getY(i));
+            drawn = drawn + 1;
+            i = i + 1;
+        }
+        return drawn;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_spritebatch(): void {
+    let canvas: Canvas = new Canvas(16, 16);
+    if (!canvas.isValid()) {
+        io::println("FAIL: SpriteBatch canvas allocation");
+        return;
+    }
+    let ink: int = 1234567;
+    canvas.clear(0);
+
+    let sprite: Sprite = new Sprite(2, 2);
+    sprite.clear(sprite.transparent);
+    sprite.setPixel(0, 0, ink);
+
+    let batch: SpriteBatch = new SpriteBatch();
+    if (batch.size() == 0) {
+        io::println("PASS: SpriteBatch empty storage");
+    } else {
+        io::println("FAIL: SpriteBatch empty storage");
+    }
+
+    batch.add(sprite, 3, 4);
+    batch.add(sprite, 8, 9);
+    if (batch.size() == 2 && batch.getX(0) == 3 && batch.getY(1) == 9) {
+        io::println("PASS: SpriteBatch add and accessors");
+    } else {
+        io::println("FAIL: SpriteBatch add and accessors");
+    }
+
+    if (batch.draw(canvas) == 2 && canvas.getPixel(3, 4) == ink
+            && canvas.getPixel(8, 9) == ink && canvas.getPixel(4, 4) == 0) {
+        io::println("PASS: SpriteBatch draw honors placements");
+    } else {
+        io::println("FAIL: SpriteBatch draw honors placements");
+    }
+
+    batch.clear();
+    if (batch.size() == 0 && batch.getX(0) == 0) {
+        io::println("PASS: SpriteBatch clear");
+    } else {
+        io::println("FAIL: SpriteBatch clear");
+    }
+    canvas.destroy();
+}
+
+public fn run_all_spritebatch_tests(): void {
+    io::println("=== SpriteBatch.tr Tests ===");
+    test_spritebatch();
+}

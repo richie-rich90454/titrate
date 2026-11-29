@@ -1,0 +1,118 @@
+// Oscillator.tr — deterministic waveforms; all DSP stays in pure .tr (no native calls).
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+
+public class Oscillator {
+    public int sampleRate;
+    public double amplitude;
+
+    public fn init(rate: int, amp: double) {
+        this.sampleRate = rate;
+        var a: double = amp;
+        if (a < 0.0) { a = 0.0; }
+        if (a > 1.0) { a = 1.0; }
+        this.amplitude = a;
+    }
+
+    private fn phaseAt(index: int, freq: double): double {
+        if (this.sampleRate <= 0) { return 0.0; }
+        let phase: double = (index as double * freq) / this.sampleRate as double;
+        return phase - Math.floor(phase);
+    }
+
+    public fn sine(freq: double, frames: int): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < frames) {
+            result.add(this.amplitude * MathTrig.sin(6.283185307179586 * this.phaseAt(i, freq)));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn square(freq: double, frames: int, duty: double): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < frames) {
+            if (this.phaseAt(i, freq) < duty) {
+                result.add(this.amplitude);
+            } else {
+                result.add(-this.amplitude);
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn saw(freq: double, frames: int): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < frames) {
+            result.add(this.amplitude * (2.0 * this.phaseAt(i, freq) - 1.0));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+public fn test_oscillator_empty(): void {
+    let osc: Oscillator = new Oscillator(4, 1.0);
+    let s: ArrayList<double> = osc.sine(1.0, 0);
+    let q: ArrayList<double> = osc.square(1.0, 0, 0.5);
+    let w: ArrayList<double> = osc.saw(1.0, 0);
+    let silent: Oscillator = new Oscillator(0, 1.0);
+    let zeroRate: ArrayList<double> = silent.sine(1.0, 2);
+    if (s.size() == 0 && q.size() == 0 && w.size() == 0
+            && zeroRate.size() == 2 && zeroRate.get(0) == 0.0 && zeroRate.get(1) == 0.0) {
+        io::println("PASS: Oscillator empty buffers");
+    } else {
+        io::println("FAIL: Oscillator empty buffers");
+    }
+}
+
+public fn test_oscillator_singleton(): void {
+    let osc: Oscillator = new Oscillator(4, 1.0);
+    let s: ArrayList<double> = osc.sine(1.0, 1);
+    let q: ArrayList<double> = osc.square(1.0, 1, 0.5);
+    let w: ArrayList<double> = osc.saw(1.0, 1);
+    if (s.size() == 1 && Math.abs(s.get(0)) < 0.000001
+            && q.size() == 1 && q.get(0) == 1.0
+            && w.size() == 1 && w.get(0) == -1.0) {
+        io::println("PASS: Oscillator single frame");
+    } else {
+        io::println("FAIL: Oscillator single frame");
+    }
+}
+
+public fn test_oscillator_multi(): void {
+    let osc: Oscillator = new Oscillator(4, 1.0);
+    let s: ArrayList<double> = osc.sine(1.0, 4);
+    let q: ArrayList<double> = osc.square(1.0, 4, 0.5);
+    let w: ArrayList<double> = osc.saw(1.0, 4);
+    if (s.size() == 4 && Math.abs(s.get(0)) < 0.000001 && Math.abs(s.get(1) - 1.0) < 0.000001
+            && Math.abs(s.get(2)) < 0.000001 && Math.abs(s.get(3) + 1.0) < 0.000001) {
+        io::println("PASS: Oscillator sine quarter periods");
+    } else {
+        io::println("FAIL: Oscillator sine samples");
+    }
+    if (q.size() == 4 && q.get(0) == 1.0 && q.get(1) == 1.0
+            && q.get(2) == -1.0 && q.get(3) == -1.0) {
+        io::println("PASS: Oscillator square duty cycle");
+    } else {
+        io::println("FAIL: Oscillator square samples");
+    }
+    if (w.size() == 4 && w.get(0) == -1.0 && w.get(1) == -0.5
+            && w.get(2) == 0.0 && w.get(3) == 0.5) {
+        io::println("PASS: Oscillator saw ramp");
+    } else {
+        io::println("FAIL: Oscillator saw samples");
+    }
+}
+
+public fn run_all_oscillator_tests(): void {
+    io::println("=== Oscillator.tr Tests ===");
+    test_oscillator_empty();
+    test_oscillator_singleton();
+    test_oscillator_multi();
+}

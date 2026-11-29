@@ -1,4 +1,4 @@
-// AudioBuffer.tr — Audio buffer with sample operations
+// AudioBuffer.tr — audio buffer with sample operations; all DSP stays in pure .tr.
 import tt::util::ArrayList;
 import tt::math::Math;
 import tt::math::MathAdvanced;
@@ -157,4 +157,67 @@ public class AudioBuffer {
         }
         return result;
     }
+}
+
+public fn test_audio_buffer_empty(): void {
+    let buf: AudioBuffer = new AudioBuffer(8, 2);
+    if (buf.numFrames() == 0 && buf.duration() == 0.0
+            && buf.getSample(0, 0) == 0.0 && buf.getSample(5, 0) == 0.0) {
+        io::println("PASS: AudioBuffer empty buffer");
+    } else {
+        io::println("FAIL: AudioBuffer empty buffer");
+    }
+}
+
+public fn test_audio_buffer_singleton(): void {
+    let buf: AudioBuffer = new AudioBuffer(8, 1);
+    let frame: ArrayList<double> = new ArrayList<double>();
+    frame.add(0.5);
+    buf.addFrame(frame);
+    if (buf.numFrames() == 1 && buf.duration() == 0.125 && buf.getSample(0, 0) == 0.5) {
+        io::println("PASS: AudioBuffer single frame read");
+    } else {
+        io::println("FAIL: AudioBuffer single frame read");
+    }
+    buf.setSample(0, 0, 0.25);
+    if (buf.getSample(0, 0) == 0.25 && buf.getSample(0, 1) == 0.0) {
+        io::println("PASS: AudioBuffer single frame write");
+    } else {
+        io::println("FAIL: AudioBuffer single frame write");
+    }
+}
+
+public fn test_audio_buffer_multi(): void {
+    let a: AudioBuffer = new AudioBuffer(8, 1);
+    let first: ArrayList<double> = new ArrayList<double>();
+    first.add(0.5);
+    a.addFrame(first);
+    let second: ArrayList<double> = new ArrayList<double>();
+    second.add(0.25);
+    a.addFrame(second);
+    let b: AudioBuffer = new AudioBuffer(8, 1);
+    b.addFrame(first);
+    let mixed: AudioBuffer = a.mix(b);
+    if (mixed.numFrames() == 2 && mixed.getSample(0, 0) == 0.5
+            && mixed.getSample(0, 1) == 0.125) {
+        io::println("PASS: AudioBuffer multi-frame mix");
+    } else {
+        io::println("FAIL: AudioBuffer multi-frame mix");
+    }
+    let sliced: AudioBuffer = a.splice(1, 2);
+    let reversed: AudioBuffer = a.reversed();
+    if (sliced.numFrames() == 1 && sliced.getSample(0, 0) == 0.25
+            && reversed.numFrames() == 2 && reversed.getSample(0, 0) == 0.25
+            && reversed.getSample(0, 1) == 0.5) {
+        io::println("PASS: AudioBuffer splice and reverse");
+    } else {
+        io::println("FAIL: AudioBuffer splice and reverse");
+    }
+}
+
+public fn run_all_audio_buffer_tests(): void {
+    io::println("=== AudioBuffer.tr Tests ===");
+    test_audio_buffer_empty();
+    test_audio_buffer_singleton();
+    test_audio_buffer_multi();
 }

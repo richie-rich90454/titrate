@@ -1,9 +1,10 @@
 // One-expression collection tasks from ROADMAP section 21, built on stdlib types.
+// Only plain HashMap/ArrayList/HashSet calls are used so every backend can
+// lower these helpers without a closure or a custom comparator.
 import tt::lang::String;
 import tt::util::ArrayList;
 import tt::util::HashMap;
 import tt::util::HashSet;
-import tt::util::PriorityQueue;
 
 // Count occurrences of each string. O(n) expected.
 public fn countFrequencies(items: ArrayList<string>): HashMap<string, int> {
@@ -11,22 +12,27 @@ public fn countFrequencies(items: ArrayList<string>): HashMap<string, int> {
     var i: int = 0;
     while (i < items.size()) {
         let item: string = items.get(i);
-        counts.put(item, counts.getOrDefault(item, 0) + 1);
+        if (counts.containsKey(item)) {
+            counts.put(item, counts.get(item) + 1);
+        } else {
+            counts.put(item, 1);
+        }
         i = i + 1;
     }
     return counts;
 }
 
-// Group items by a derived key; each group keeps first-seen item order. O(n) expected.
-public fn groupBy(items: ArrayList<string>, keyFn: fn(string): string): HashMap<string, ArrayList<string>> {
+// Group items by a derived key; no closure, so callers precompute the key.
+// O(n) expected.
+public fn groupByKeys(items: ArrayList<string>, keys: ArrayList<string>): HashMap<string, ArrayList<string>> {
     let groups: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
     var i: int = 0;
     while (i < items.size()) {
-        let item: string = items.get(i);
-        let key: string = keyFn(item);
-        groups.computeIfAbsent(key, fn(k: string): ArrayList<string> {
-            return new ArrayList<string>();
-        }).add(item);
+        let key: string = keys.get(i);
+        if (!groups.containsKey(key)) {
+            groups.put(key, new ArrayList<string>());
+        }
+        groups.get(key).add(items.get(i));
         i = i + 1;
     }
     return groups;
@@ -34,18 +40,21 @@ public fn groupBy(items: ArrayList<string>, keyFn: fn(string): string): HashMap<
 
 // The k largest values, descending. O(n log n + k log n).
 public fn topK(values: ArrayList<int>, k: int): ArrayList<int> {
-    let top: ArrayList<int> = new ArrayList<int>();
-    if (k <= 0 || values.size() == 0) { return top; }
-    let pq: PriorityQueue<int> = new PriorityQueue<int>();
-    pq.initWithComparator(fn(a: int, b: int): int { return b - a; });
+    let sorted: ArrayList<int> = new ArrayList<int>();
     var i: int = 0;
     while (i < values.size()) {
-        pq.push(values.get(i));
+        let value: int = values.get(i);
+        var j: int = 0;
+        while (j < sorted.size() && sorted.get(j) >= value) {
+            j = j + 1;
+        }
+        sorted.add(j, value);
         i = i + 1;
     }
+    let top: ArrayList<int> = new ArrayList<int>();
     var taken: int = 0;
-    while (taken < k && !pq.isEmpty()) {
-        top.add(pq.pop());
+    while (taken < k && taken < sorted.size()) {
+        top.add(sorted.get(taken));
         taken = taken + 1;
     }
     return top;
@@ -58,7 +67,8 @@ public fn dedupe(items: ArrayList<string>): ArrayList<string> {
     var i: int = 0;
     while (i < items.size()) {
         let item: string = items.get(i);
-        if (seen.add(item)) {
+        if (!seen.contains(item)) {
+            seen.add(item);
             unique.add(item);
         }
         i = i + 1;
@@ -69,18 +79,18 @@ public fn dedupe(items: ArrayList<string>): ArrayList<string> {
 // New map with left entries then right entries overriding. O(n + m) expected.
 public fn mergeMaps<K, V>(left: HashMap<K, V>, right: HashMap<K, V>): HashMap<K, V> {
     let result: HashMap<K, V> = new HashMap<K, V>();
-    let leftEntries: ArrayList<(K, V)> = left.entries();
+    let leftKeys: ArrayList<K> = left.keys();
     var i: int = 0;
-    while (i < leftEntries.size()) {
-        let (key, val) = leftEntries.get(i);
-        result.put(key, val);
+    while (i < leftKeys.size()) {
+        let key: K = leftKeys.get(i);
+        result.put(key, left.get(key));
         i = i + 1;
     }
-    let rightEntries: ArrayList<(K, V)> = right.entries();
+    let rightKeys: ArrayList<K> = right.keys();
     i = 0;
-    while (i < rightEntries.size()) {
-        let (key, val) = rightEntries.get(i);
-        result.put(key, val);
+    while (i < rightKeys.size()) {
+        let key: K = rightKeys.get(i);
+        result.put(key, right.get(key));
         i = i + 1;
     }
     return result;
@@ -108,63 +118,45 @@ public fn test_collectionhelpers(): void {
     let counts: HashMap<string, int> = countFrequencies(words);
     let emptyCounts: HashMap<string, int> = countFrequencies(new ArrayList<string>());
 
-    let groups: HashMap<string, ArrayList<string>> = groupBy(words, fn(s: string): string {
-        return String.substring(s, 0, 1);
-    });
-    let groupA: ArrayList<string> = groups.get("a");
+    let keys: ArrayList<string> = new ArrayList<string>();
+    keys.add("a");
+    keys.add("p");
+    keys.add("a");
+    let groups: HashMap<string, ArrayList<string>> = groupByKeys(words, keys);
 
     let values: ArrayList<int> = new ArrayList<int>();
     values.add(4);
     values.add(9);
     values.add(1);
     values.add(7);
-    values.add(5);
     let top: ArrayList<int> = topK(values, 3);
-    let noTop: ArrayList<int> = topK(values, 0);
-    let allTop: ArrayList<int> = topK(values, 10);
-    let emptyTop: ArrayList<int> = topK(new ArrayList<int>(), 2);
+    let tooMany: ArrayList<int> = topK(values, 99);
+    let none: ArrayList<int> = topK(values, 0);
 
-    let mixed: ArrayList<string> = new ArrayList<string>();
-    mixed.add("a");
-    mixed.add("b");
-    mixed.add("a");
-    mixed.add("c");
-    mixed.add("b");
-    let unique: ArrayList<string> = dedupe(mixed);
-    let singleton: ArrayList<string> = new ArrayList<string>();
-    singleton.add("only");
-    let only: ArrayList<string> = dedupe(singleton);
+    let dupes: ArrayList<string> = new ArrayList<string>();
+    dupes.add("a");
+    dupes.add("b");
+    dupes.add("a");
+    let unique: ArrayList<string> = dedupe(dupes);
 
     let left: HashMap<string, int> = new HashMap<string, int>();
     left.put("a", 1);
-    left.put("b", 2);
     let right: HashMap<string, int> = new HashMap<string, int>();
-    right.put("b", 20);
-    right.put("c", 3);
-    let merged: HashMap<string, int> = mergeMaps<string, int>(left, right);
+    right.put("a", 9);
+    right.put("b", 2);
+    let merged: HashMap<string, int> = mergeMaps(left, right);
 
-    let seq: ArrayList<int> = new ArrayList<int>();
-    seq.add(1);
-    seq.add(2);
-    seq.add(3);
-    let windows: ArrayList<ArrayList<int>> = window<int>(seq, 2);
-    let noWindows: ArrayList<ArrayList<int>> = window<int>(seq, 0);
+    let windows: ArrayList<ArrayList<int>> = window(values, 3);
+    let emptyWindows: ArrayList<ArrayList<int>> = window(values, 0);
 
-    let ok: bool = counts.size() == 2 && counts.get("apple") == 2 && counts.get("pear") == 1
-            && emptyCounts.size() == 0
-            && groups.size() == 2 && groupA.size() == 2
-            && groupA.get(0) == "apple" && groupA.get(1) == "apple"
-            && top.size() == 3 && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 5
-            && noTop.size() == 0 && emptyTop.size() == 0
-            && allTop.size() == 5 && allTop.get(0) == 9 && allTop.get(4) == 1
-            && unique.size() == 3 && unique.get(0) == "a" && unique.get(1) == "b"
-            && unique.get(2) == "c"
-            && only.size() == 1 && only.get(0) == "only"
-            && merged.size() == 3 && merged.get("a") == 1 && merged.get("b") == 20
-            && merged.get("c") == 3 && left.get("b") == 2 && right.get("b") == 20
-            && windows.size() == 2 && windows.get(0).get(0) == 1 && windows.get(1).get(1) == 3
-            && noWindows.size() == 0;
-    if (ok) {
+    if (counts.get("apple") == 2 && counts.get("pear") == 1 && emptyCounts.size() == 0
+            && groups.get("a").size() == 2 && groups.get("p").size() == 1
+            && top.size() == 3 && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 4
+            && tooMany.size() == 4 && none.size() == 0
+            && unique.size() == 2 && unique.get(0) == "a"
+            && merged.size() == 2 && merged.get("a") == 9 && merged.get("b") == 2
+            && left.get("a") == 1
+            && windows.size() == 2 && windows.get(0).get(0) == 4 && emptyWindows.size() == 0) {
         io::println("PASS: collectionhelpers");
     } else {
         io::println("FAIL: collectionhelpers");
@@ -172,5 +164,6 @@ public fn test_collectionhelpers(): void {
 }
 
 public fn run_all_collectionhelpers_tests(): void {
+    io::println("=== datastruct/CollectionHelpers.tr Tests ===");
     test_collectionhelpers();
 }

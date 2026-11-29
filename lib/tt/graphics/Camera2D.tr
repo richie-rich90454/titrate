@@ -1,6 +1,7 @@
 // Camera2D — pure-.tr screen/world transform and viewport culling.
 import tt::graphics::Canvas;
 
+// Transform and culling math stays in Titrate; no host render calls are used.
 public class Camera2D {
     public double x;
     public double y;
@@ -68,8 +69,9 @@ public class Camera2D {
     }
 }
 
-public fn run_all_camera2d_tests(): void {
-    io::println("=== Camera2D.tr Tests ===");
+// ==================== tests ====================
+
+public fn test_camera2d(): void {
     let camera: Camera2D = new Camera2D(100, 80);
     if (camera.worldToScreenX(0.0) == 50.0 && camera.worldToScreenY(0.0) == 40.0) {
         io::println("PASS: Camera2D origin at viewport center");
@@ -108,4 +110,9 @@ public fn run_all_camera2d_tests(): void {
     } else {
         io::println("FAIL: Camera2D culling");
     }
+}
+
+public fn run_all_camera2d_tests(): void {
+    io::println("=== Camera2D.tr Tests ===");
+    test_camera2d();
 }

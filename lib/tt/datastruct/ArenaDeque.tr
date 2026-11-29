@@ -1,0 +1,92 @@
+// ArenaDeque is a bounded deque with one explicit reset release point; standard deques grow without a bound.
+import tt::util::ArrayList;
+
+public class ArenaDeque<E> {
+    private ArrayList<E> items;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        if (capacity < 1) { throw "IllegalArgumentException: capacity must be >= 1"; }
+        this.capacity = capacity;
+        this.items = new ArrayList<E>();
+    }
+
+    public fn addFront(value: E): bool {
+        if (this.items.size() >= this.capacity) { return false; }
+        this.items.add(0, value);
+        return true;
+    }
+
+    public fn addBack(value: E): bool {
+        if (this.items.size() >= this.capacity) { return false; }
+        this.items.add(value);
+        return true;
+    }
+
+    public fn removeFront(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.remove(0);
+    }
+
+    public fn removeBack(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.remove(this.items.size() - 1);
+    }
+
+    public fn get(index: int): E {
+        if (index < 0 || index >= this.items.size()) { return null; }
+        return this.items.get(index);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn reset(): void {
+        this.items.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_arenadeque(): void {
+    var ok: bool = true;
+
+    let empty: ArenaDeque<int> = new ArenaDeque<int>(3);
+    if (empty.size() != 0 || empty.get(0) != null) { ok = false; }
+    if (empty.removeFront() != null || empty.removeBack() != null) { ok = false; }
+    if (empty.get(-1) != null || empty.get(1) != null) { ok = false; }
+
+    let one: ArenaDeque<int> = new ArenaDeque<int>(3);
+    if (!one.addBack(1) || one.size() != 1 || one.get(0) != 1) { ok = false; }
+
+    // Capacity bounds are enforced, duplicates are kept, and both ends drain correctly.
+    if (!one.addFront(1) || !one.addBack(2) || one.size() != 3) { ok = false; }
+    if (one.addFront(9) || one.addBack(9) || one.size() != 3) { ok = false; }
+    if (one.get(0) != 1 || one.get(1) != 1 || one.get(2) != 2) { ok = false; }
+    if (one.removeFront() != 1 || one.size() != 2) { ok = false; }
+    if (one.removeBack() != 2 || one.size() != 1) { ok = false; }
+    if (one.removeBack() != 1 || one.size() != 0) { ok = false; }
+    if (one.removeFront() != null || one.removeBack() != null) { ok = false; }
+
+    // reset releases the whole arena and it can be refilled up to the same bound.
+    let full: ArenaDeque<int> = new ArenaDeque<int>(2);
+    full.addBack(7);
+    full.addBack(7);
+    if (full.addBack(7) || full.size() != 2) { ok = false; }
+    full.reset();
+    if (full.size() != 0 || full.get(0) != null) { ok = false; }
+    if (!full.addFront(4) || !full.addFront(5) || full.addFront(6)) { ok = false; }
+    if (full.size() != 2 || full.get(0) != 5 || full.get(1) != 4) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: arenadeque");
+    } else {
+        io::println("FAIL: arenadeque");
+    }
+}
+
+public fn run_all_arenadeque_tests(): void {
+    io::println("=== datastruct/ArenaDeque.tr Tests ===");
+    test_arenadeque();
+}

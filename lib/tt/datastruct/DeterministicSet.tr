@@ -1,0 +1,77 @@
+// DeterministicSet keeps stable insertion order for replay and diffing; HashSet gives no order guarantee.
+import tt::util::ArrayList;
+
+public class DeterministicSet<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    public fn add(value: E): bool {
+        if (this.items.contains(value)) { return false; }
+        this.items.add(value);
+        return true;
+    }
+
+    public fn contains(value: E): bool {
+        return this.items.contains(value);
+    }
+
+    public fn remove(value: E): bool {
+        let index: int = this.items.indexOf(value);
+        if (index < 0) { return false; }
+        this.items.remove(index);
+        return true;
+    }
+
+    public fn get(index: int): E {
+        if (index < 0 || index >= this.items.size()) { return null; }
+        return this.items.get(index);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_deterministicset(): void {
+    var ok: bool = true;
+
+    let empty: DeterministicSet<int> = new DeterministicSet<int>();
+    if (!empty.isEmpty() || empty.size() != 0 || empty.contains(1)) { ok = false; }
+    if (empty.get(0) != null || empty.get(-1) != null || empty.remove(1)) { ok = false; }
+
+    let one: DeterministicSet<int> = new DeterministicSet<int>();
+    if (!one.add(7) || one.size() != 1 || !one.contains(7) || one.get(0) != 7) { ok = false; }
+    if (one.get(1) != null || one.get(-1) != null) { ok = false; }
+
+    // Duplicates are rejected; removal shifts later members and keeps order stable.
+    let many: DeterministicSet<int> = new DeterministicSet<int>();
+    many.add(1);
+    many.add(2);
+    many.add(3);
+    if (many.add(2) || many.size() != 3) { ok = false; }
+    if (many.get(0) != 1 || many.get(1) != 2 || many.get(2) != 3
+            || many.get(3) != null) { ok = false; }
+    if (!many.remove(2) || many.size() != 2 || many.contains(2)) { ok = false; }
+    if (many.get(0) != 1 || many.get(1) != 3 || many.get(2) != null) { ok = false; }
+    if (many.remove(9) || many.size() != 2) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: deterministicset");
+    } else {
+        io::println("FAIL: deterministicset");
+    }
+}
+
+public fn run_all_deterministicset_tests(): void {
+    io::println("=== datastruct/DeterministicSet.tr Tests ===");
+    test_deterministicset();
+}

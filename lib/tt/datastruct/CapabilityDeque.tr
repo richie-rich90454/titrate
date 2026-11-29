@@ -1,0 +1,80 @@
+// CapabilityDeque gates each end with its own token; standard deques let any caller touch both ends.
+import tt::util::ArrayList;
+
+public class CapabilityDeque<E> {
+    private ArrayList<E> items;
+    private string frontToken;
+    private string backToken;
+
+    public fn init(frontToken: string, backToken: string) {
+        this.items = new ArrayList<E>();
+        this.frontToken = frontToken;
+        this.backToken = backToken;
+    }
+
+    public fn addFront(value: E, token: string): bool {
+        if (token != this.frontToken) { return false; }
+        this.items.add(0, value);
+        return true;
+    }
+
+    public fn addBack(value: E, token: string): bool {
+        if (token != this.backToken) { return false; }
+        this.items.add(value);
+        return true;
+    }
+
+    public fn removeFront(token: string): E {
+        if (token != this.frontToken || this.items.size() == 0) { return null; }
+        return this.items.remove(0);
+    }
+
+    public fn removeBack(token: string): E {
+        if (token != this.backToken || this.items.size() == 0) { return null; }
+        return this.items.remove(this.items.size() - 1);
+    }
+
+    public fn get(index: int): E {
+        if (index < 0 || index >= this.items.size()) { return null; }
+        return this.items.get(index);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_capabilitydeque(): void {
+    var ok: bool = true;
+
+    let empty: CapabilityDeque<string> = new CapabilityDeque<string>("front", "back");
+    if (empty.size() != 0 || empty.get(0) != null) { ok = false; }
+    if (empty.removeFront("front") != null || empty.removeBack("back") != null) { ok = false; }
+
+    let one: CapabilityDeque<string> = new CapabilityDeque<string>("front", "back");
+    if (!one.addBack("x", "back") || one.size() != 1 || one.get(0) != "x") { ok = false; }
+
+    // Wrong tokens are denied; duplicate values are kept; out-of-range get returns null.
+    if (one.addFront("x", "wrong") || one.addBack("x", "wrong")) { ok = false; }
+    if (!one.addFront("x", "front") || one.size() != 2) { ok = false; }
+    if (one.removeFront("back") != null || one.removeBack("front") != null) { ok = false; }
+    if (one.get(-1) != null || one.get(2) != null) { ok = false; }
+    if (one.get(0) != "x" || one.get(1) != "x") { ok = false; }
+
+    if (one.removeFront("front") != "x" || one.size() != 1) { ok = false; }
+    if (one.removeBack("back") != "x" || one.size() != 0) { ok = false; }
+    if (one.removeFront("front") != null || one.removeBack("back") != null) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: capabilitydeque");
+    } else {
+        io::println("FAIL: capabilitydeque");
+    }
+}
+
+public fn run_all_capabilitydeque_tests(): void {
+    io::println("=== datastruct/CapabilityDeque.tr Tests ===");
+    test_capabilitydeque();
+}

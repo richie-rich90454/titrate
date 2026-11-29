@@ -1,0 +1,121 @@
+// TileMap — a 2D grid of tile ids kept in one flat ArrayList.
+import tt::graphics::Canvas;
+import tt::graphics::Renderer2D;
+import tt::graphics::Tileset;
+import tt::util::ArrayList;
+
+// Grid indexing and draw order stay in Titrate; Tileset only stores pixels.
+public class TileMap {
+    public int width;
+    public int height;
+    public ArrayList<int> cells;
+
+    public fn init(width: int, height: int) {
+        if (width < 1) { width = 1; }
+        if (height < 1) { height = 1; }
+        this.width = width;
+        this.height = height;
+        this.cells = new ArrayList<int>();
+        var i: int = 0;
+        while (i < width * height) {
+            this.cells.add(0);
+            i = i + 1;
+        }
+    }
+
+    private fn indexOf(x: int, y: int): int {
+        return y * this.width + x;
+    }
+
+    public fn set(x: int, y: int, tile: int): bool {
+        if (x < 0 || x >= this.width || y < 0 || y >= this.height) { return false; }
+        this.cells.set(this.indexOf(x, y), tile);
+        return true;
+    }
+
+    public fn get(x: int, y: int): int {
+        if (x < 0 || x >= this.width || y < 0 || y >= this.height) { return 0; }
+        return this.cells.get(this.indexOf(x, y));
+    }
+
+    public fn clear(tile: int): void {
+        var i: int = 0;
+        while (i < this.cells.size()) {
+            this.cells.set(i, tile);
+            i = i + 1;
+        }
+    }
+
+    public fn draw(renderer: Renderer2D, tiles: Tileset): int {
+        var drawn: int = 0;
+        var y: int = 0;
+        while (y < this.height) {
+            var x: int = 0;
+            while (x < this.width) {
+                let tile: int = this.get(x, y);
+                if (tiles.drawTile(renderer, tile, x * tiles.tileWidth, y * tiles.tileHeight)) {
+                    drawn = drawn + 1;
+                }
+                x = x + 1;
+            }
+            y = y + 1;
+        }
+        return drawn;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_tilemap(): void {
+    let map: TileMap = new TileMap(3, 2);
+    if (map.width == 3 && map.height == 2 && map.cells.size() == 6) {
+        io::println("PASS: TileMap allocation");
+    } else {
+        io::println("FAIL: TileMap allocation");
+    }
+
+    map.set(0, 0, 7);
+    map.set(2, 1, 9);
+    if (map.get(0, 0) == 7 && map.get(2, 1) == 9
+            && map.get(1, 0) == 0 && map.get(0, 1) == 0) {
+        io::println("PASS: TileMap set and get");
+    } else {
+        io::println("FAIL: TileMap set and get");
+    }
+
+    if (!map.set(-1, 0, 5) && !map.set(3, 0, 5) && map.get(0, -1) == 0) {
+        io::println("PASS: TileMap bounds policy");
+    } else {
+        io::println("FAIL: TileMap bounds policy");
+    }
+
+    map.clear(4);
+    if (map.get(0, 0) == 4 && map.get(2, 1) == 4) {
+        io::println("PASS: TileMap clear");
+    } else {
+        io::println("FAIL: TileMap clear");
+    }
+
+    let canvas: Canvas = new Canvas(8, 8);
+    if (!canvas.isValid()) {
+        io::println("FAIL: TileMap canvas allocation");
+        return;
+    }
+    let tiles: Tileset = new Tileset(2, 2, 2);
+    tiles.fillTile(1, 333);
+    // The tileset has only two tiles, so reset the out-of-range clear value.
+    map.clear(0);
+    map.set(1, 1, 1);
+    let renderer: Renderer2D = new Renderer2D(canvas);
+    if (map.draw(renderer, tiles) == 6 && renderer.getPixel(2, 2) == 333) {
+        io::println("PASS: TileMap draw");
+    } else {
+        io::println("FAIL: TileMap draw");
+    }
+    canvas.destroy();
+}
+
+public fn run_all_tilemap_tests(): void {
+    io::println("=== TileMap.tr Tests ===");
+    test_tilemap();
+}

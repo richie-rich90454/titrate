@@ -1,0 +1,163 @@
+// LogisticRegression.tr — binary logistic regression by batch gradient descent.
+// Deterministic zero initialization, no shuffling; labels must be 0 or 1.
+// Complexity: fit O(epochs*n*d), predict O(d).
+import tt::util::ArrayList;
+import tt::math::Math;
+
+fn _logregZeroVector(d: int): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < d) {
+        v.add(0.0);
+        i = i + 1;
+    }
+    return v;
+}
+
+// Stable sigmoid: avoids overflow for large magnitude logits.
+fn _logregSigmoid(z: double): double {
+    if (z >= 0.0) { return 1.0 / (1.0 + Math.exp(-z)); }
+    let e: double = Math.exp(z);
+    return e / (1.0 + e);
+}
+
+public class LogisticRegression {
+    public int numFeatures;
+    public double learningRate;
+    public int epochs;
+    public ArrayList<double> weights;
+    public double bias;
+    public bool fitted;
+
+    public fn init(inputSize: int, lr: double, epochCount: int) {
+        this.numFeatures = inputSize < 0 ? 0 : inputSize;
+        this.learningRate = lr;
+        this.epochs = epochCount < 0 ? 0 : epochCount;
+        this.weights = _logregZeroVector(this.numFeatures);
+        this.bias = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(x: ArrayList<ArrayList<double>>, y: ArrayList<int>): void {
+        this.weights = _logregZeroVector(this.numFeatures);
+        this.bias = 0.0;
+        this.fitted = false;
+        var count: int = 0;
+        var i: int = 0;
+        while (i < x.size() && i < y.size()) {
+            let label: int = y.get(i);
+            if ((label == 0 || label == 1) && x.get(i).size() >= this.numFeatures) {
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        if (count == 0) { return; }
+        this.fitted = true;
+        var epoch: int = 0;
+        while (epoch < this.epochs) {
+            let gradW: ArrayList<double> = _logregZeroVector(this.numFeatures);
+            var gradB: double = 0.0;
+            i = 0;
+            while (i < x.size() && i < y.size()) {
+                let label: int = y.get(i);
+                let row: ArrayList<double> = x.get(i);
+                if ((label == 0 || label == 1) && row.size() >= this.numFeatures) {
+                    var z: double = this.bias;
+                    var d: int = 0;
+                    while (d < this.numFeatures) {
+                        z = z + this.weights.get(d) * row.get(d);
+                        d = d + 1;
+                    }
+                    let target: double = label as double;
+                    let error: double = _logregSigmoid(z) - target;
+                    gradB = gradB + error;
+                    d = 0;
+                    while (d < this.numFeatures) {
+                        gradW.set(d, gradW.get(d) + error * row.get(d));
+                        d = d + 1;
+                    }
+                }
+                i = i + 1;
+            }
+            var j: int = 0;
+            while (j < this.numFeatures) {
+                this.weights.set(j, this.weights.get(j) - this.learningRate * gradW.get(j) / count as double);
+                j = j + 1;
+            }
+            this.bias = this.bias - this.learningRate * gradB / count as double;
+            epoch = epoch + 1;
+        }
+    }
+
+    public fn probability(row: ArrayList<double>): double {
+        if (!this.fitted) { return 0.5; }
+        var z: double = this.bias;
+        var d: int = 0;
+        while (d < this.numFeatures && d < row.size()) {
+            z = z + this.weights.get(d) * row.get(d);
+            d = d + 1;
+        }
+        return _logregSigmoid(z);
+    }
+
+    public fn predict(row: ArrayList<double>): int {
+        if (!this.fitted) { return 0; }
+        return this.probability(row) >= 0.5 ? 1 : 0;
+    }
+}
+
+public fn test_logisticregression(): void {
+    let emptyX: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let emptyY: ArrayList<int> = new ArrayList<int>();
+    let probe: ArrayList<double> = new ArrayList<double>();
+    probe.add(1.0);
+    let blank: LogisticRegression = new LogisticRegression(1, 0.5, 100);
+    blank.fit(emptyX, emptyY);
+    if (!blank.fitted && Math.abs(blank.probability(probe) - 0.5) < 1.0e-12 && blank.predict(probe) == 0) {
+        io::println("PASS: LogisticRegression empty fit");
+    } else {
+        io::println("FAIL: LogisticRegression empty fit");
+    }
+
+    let singleX: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let singleRow: ArrayList<double> = new ArrayList<double>();
+    singleRow.add(1.0);
+    singleX.add(singleRow);
+    let singleY: ArrayList<int> = new ArrayList<int>();
+    singleY.add(1);
+    let single: LogisticRegression = new LogisticRegression(1, 0.5, 100);
+    single.fit(singleX, singleY);
+    if (single.fitted && single.probability(probe) > 0.9 && single.predict(probe) == 1) {
+        io::println("PASS: LogisticRegression singleton fit");
+    } else {
+        io::println("FAIL: LogisticRegression singleton fit");
+    }
+
+    let multiX: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let multiY: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 4) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(i as double);
+        multiX.add(row);
+        multiY.add(i < 2 ? 0 : 1);
+        i = i + 1;
+    }
+    let multi: LogisticRegression = new LogisticRegression(1, 0.5, 200);
+    multi.fit(multiX, multiY);
+    var correct: int = 0;
+    i = 0;
+    while (i < multiX.size()) {
+        if (multi.predict(multiX.get(i)) == multiY.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    if (multi.fitted && correct == 4 && multi.weights.get(0) > 0.0) {
+        io::println("PASS: LogisticRegression multi-sample fit");
+    } else {
+        io::println("FAIL: LogisticRegression multi-sample fit");
+    }
+}
+
+public fn run_all_logisticregression_tests(): void {
+    test_logisticregression();
+}

@@ -349,7 +349,21 @@ public fn test_url_query(): void {
     }
 }
 
+public fn test_url_empty_malformed(): void {
+    let empty: Url = parse("");
+    let nil: Url = parse(null);
+    let bad: Url = parse("not a url");
+    let valid: bool = empty.toString() == "" && nil.toString() == ""
+        && bad.scheme == "" && bad.host == "" && bad.port == 0;
+    if (!valid) {
+        io::println("FAIL: url empty/malformed input");
+    } else {
+        io::println("PASS: url empty/malformed input");
+    }
+}
+
 public fn run_all_url_tests(): void {
+    test_url_empty_malformed();
     test_url_parse_components();
     test_url_roundtrip();
     test_url_default_port();

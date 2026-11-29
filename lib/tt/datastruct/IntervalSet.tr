@@ -1,0 +1,121 @@
+// IntervalSet holds closed intervals over any ordered type via a comparator; standard sets hold only discrete points.
+import tt::util::ArrayList;
+
+public class IntervalSet<E> {
+    private ArrayList<E> lows;
+    private ArrayList<E> highs;
+    private fn(E, E): int comparator;
+
+    public fn init(cmp: fn(E, E): int) {
+        this.lows = new ArrayList<E>();
+        this.highs = new ArrayList<E>();
+        this.comparator = cmp;
+    }
+
+    public fn add(lo: E, hi: E): void {
+        var a: E = lo;
+        var b: E = hi;
+        if (this.comparator(a, b) > 0) {
+            let tmp: E = a;
+            a = b;
+            b = tmp;
+        }
+        this.lows.add(a);
+        this.highs.add(b);
+    }
+
+    public fn contains(point: E): bool {
+        var i: int = 0;
+        while (i < this.lows.size()) {
+            if (this.comparator(point, this.lows.get(i)) >= 0
+                    && this.comparator(point, this.highs.get(i)) <= 0) { return true; }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    public fn remove(lo: E, hi: E): bool {
+        var a: E = lo;
+        var b: E = hi;
+        if (this.comparator(a, b) > 0) {
+            let tmp: E = a;
+            a = b;
+            b = tmp;
+        }
+        var i: int = 0;
+        while (i < this.lows.size()) {
+            if (this.comparator(this.lows.get(i), a) == 0
+                    && this.comparator(this.highs.get(i), b) == 0) {
+                this.lows.remove(i);
+                this.highs.remove(i);
+                return true;
+            }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    public fn lowAt(index: int): E {
+        if (index < 0 || index >= this.lows.size()) { return null; }
+        return this.lows.get(index);
+    }
+
+    public fn highAt(index: int): E {
+        if (index < 0 || index >= this.highs.size()) { return null; }
+        return this.highs.get(index);
+    }
+
+    public fn size(): int {
+        return this.lows.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.lows.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_intervalset(): void {
+    var ok: bool = true;
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+
+    let empty: IntervalSet<int> = new IntervalSet<int>(cmp);
+    if (!empty.isEmpty() || empty.size() != 0 || empty.contains(0)) { ok = false; }
+    if (empty.remove(1, 2) || empty.lowAt(0) != null || empty.highAt(0) != null) { ok = false; }
+
+    let one: IntervalSet<int> = new IntervalSet<int>(cmp);
+    one.add(5, 10);
+    if (one.isEmpty() || one.size() != 1) { ok = false; }
+    if (!one.contains(5) || !one.contains(7) || !one.contains(10)
+            || one.contains(4) || one.contains(11)) { ok = false; }
+    if (one.lowAt(0) != 5 || one.highAt(0) != 10) { ok = false; }
+
+    // Reversed bounds are normalized, duplicates are kept, out-of-range get returns null.
+    one.add(20, 15);
+    one.add(5, 10);
+    if (one.size() != 3 || !one.contains(17) || one.contains(14)) { ok = false; }
+    if (one.lowAt(1) != 15 || one.highAt(1) != 20) { ok = false; }
+    if (one.lowAt(-1) != null || one.lowAt(3) != null
+            || one.highAt(-1) != null || one.highAt(3) != null) { ok = false; }
+
+    if (!one.remove(5, 10) || one.size() != 2 || !one.contains(7)) { ok = false; }
+    if (!one.remove(5, 10) || one.size() != 1 || one.contains(7)) { ok = false; }
+    if (one.remove(5, 10) || !one.contains(17) || one.size() != 1) { ok = false; }
+    if (!one.remove(20, 15) || one.size() != 0 || !one.isEmpty()) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: intervalset");
+    } else {
+        io::println("FAIL: intervalset");
+    }
+}
+
+public fn run_all_intervalset_tests(): void {
+    io::println("=== datastruct/IntervalSet.tr Tests ===");
+    test_intervalset();
+}

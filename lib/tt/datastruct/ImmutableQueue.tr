@@ -1,0 +1,90 @@
+// ImmutableQueue preserves every earlier version after enqueue/dequeue; standard queues mutate in place.
+import tt::util::ArrayList;
+
+public class ImmutableQueue<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    private fn copyOf(source: ArrayList<E>): ImmutableQueue<E> {
+        let result: ImmutableQueue<E> = new ImmutableQueue<E>();
+        var i: int = 0;
+        while (i < source.size()) {
+            result.items.add(source.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn enqueue(value: E): ImmutableQueue<E> {
+        let next: ImmutableQueue<E> = this.copyOf(this.items);
+        next.items.add(value);
+        return next;
+    }
+
+    public fn dequeue(): ImmutableQueue<E> {
+        if (this.items.size() == 0) { return this; }
+        let next: ImmutableQueue<E> = new ImmutableQueue<E>();
+        var i: int = 1;
+        while (i < this.items.size()) {
+            next.items.add(this.items.get(i));
+            i = i + 1;
+        }
+        return next;
+    }
+
+    public fn peek(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(0);
+    }
+
+    public fn contains(value: E): bool {
+        return this.items.contains(value);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_immutablequeue(): void {
+    var ok: bool = true;
+
+    let empty: ImmutableQueue<int> = new ImmutableQueue<int>();
+    if (!empty.isEmpty() || empty.size() != 0 || empty.peek() != null) { ok = false; }
+    if (empty.dequeue() != empty) { ok = false; }
+
+    let one: ImmutableQueue<int> = empty.enqueue(1);
+    if (one.isEmpty() || one.size() != 1 || one.peek() != 1 || !one.contains(1)) { ok = false; }
+
+    // Duplicate values keep FIFO order; draining past the end yields an empty queue.
+    let many: ImmutableQueue<int> = one.enqueue(2).enqueue(2).enqueue(3);
+    if (many.size() != 4 || many.peek() != 1 || !many.contains(2)) { ok = false; }
+    let head: ImmutableQueue<int> = many.dequeue();
+    if (head.size() != 3 || head.peek() != 2) { ok = false; }
+    let drained: ImmutableQueue<int> = head.dequeue().dequeue().dequeue();
+    if (!drained.isEmpty() || drained.size() != 0 || drained.peek() != null) { ok = false; }
+    if (drained.dequeue() != drained) { ok = false; }
+
+    if (empty.size() != 0 || one.size() != 1 || one.peek() != 1
+            || many.size() != 4 || many.peek() != 1 || head.size() != 3) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: immutablequeue");
+    } else {
+        io::println("FAIL: immutablequeue");
+    }
+}
+
+public fn run_all_immutablequeue_tests(): void {
+    io::println("=== datastruct/ImmutableQueue.tr Tests ===");
+    test_immutablequeue();
+}

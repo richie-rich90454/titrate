@@ -674,49 +674,65 @@ impl<'ctx> LlvmBackend<'ctx> {
 
                 let local_info = self.locals.get(var_name).cloned();
                 if let Some(local) = local_info {
-                    // Copy the value into a heap cell so the closure can outlive
-                    // the defining stack frame and mutations persist across calls.
-                    let cell_size = i64_ty.const_int(24, false);
-                    // Allocate in the entry block: a later closure in a
-                    // different branch reuses this cell and must be dominated
-                    // by its allocation.
-                    let emit_at = self.builder.get_insert_block();
-                    if let Some(entry) = emit_at
-                        .and_then(|b| b.get_parent())
-                        .and_then(|f| f.get_first_basic_block())
-                    {
-                        if let Some(first) = entry.get_first_instruction() {
-                            self.builder.position_before(&first);
-                        } else {
-                            self.builder.position_at_end(entry);
+                    // A variable already captured by an earlier closure points
+                    // at its shared heap cell. Reuse it so both closures and the
+                    // enclosing frame observe the same mutations.
+                    let cell = if local.shared {
+                        local.ptr
+                    } else {
+                        // Copy the value into a heap cell so the closure can
+                        // outlive the defining stack frame and mutations persist
+                        // across calls.
+                        let cell_size = i64_ty.const_int(24, false);
+                        // Allocate in the entry block: a later closure in a
+                        // different branch reuses this cell and must be
+                        // dominated by its allocation.
+                        let emit_at = self.builder.get_insert_block();
+                        if let Some(entry) = emit_at
+                            .and_then(|b| b.get_parent())
+                            .and_then(|f| f.get_first_basic_block())
+                        {
+                            if let Some(first) = entry.get_first_instruction() {
+                                self.builder.position_before(&first);
+                            } else {
+                                self.builder.position_at_end(entry);
+                            }
                         }
-                    }
-                    let cell_call = self
-                        .builder
-                        .build_call(
-                            malloc_fn,
-                            &[cell_size.into()],
-                            &format!("{}.capture{}.cell", tramp_name, i),
-                        )
-                        .map_err(|e| format!("capture cell malloc: {:?}", e))?;
-                    if let Some(block) = emit_at {
-                        self.builder.position_at_end(block);
-                    }
-                    let cell = match cell_call.try_as_basic_value() {
-                        inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
-                        _ => return Err("capture cell malloc returned non-value".to_string()),
+                        let cell_call = self
+                            .builder
+                            .build_call(
+                                malloc_fn,
+                                &[cell_size.into()],
+                                &format!("{}.capture{}.cell", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture cell malloc: {:?}", e))?;
+                        if let Some(block) = emit_at {
+                            self.builder.position_at_end(block);
+                        }
+                        let cell = match cell_call.try_as_basic_value() {
+                            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+                            _ => return Err("capture cell malloc returned non-value".to_string()),
+                        };
+                        let val = self
+                            .builder
+                            .build_load(
+                                local.ty,
+                                local.ptr,
+                                &format!("{}.capture{}.val", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture load: {:?}", e))?;
+                        self.builder
+                            .build_store(cell, val)
+                            .map_err(|e| format!("capture cell store: {:?}", e))?;
+                        // Repoint the enclosing frame's variable at the same
+                        // cell so writes through the closure are visible to
+                        // code outside it (VM reference semantics).
+                        if let Some(outer) = self.locals.get_mut(var_name) {
+                            outer.ptr = cell;
+                            outer.shared = true;
+                        }
+                        cell
                     };
-                    let val = self
-                        .builder
-                        .build_load(
-                            local.ty,
-                            local.ptr,
-                            &format!("{}.capture{}.val", tramp_name, i),
-                        )
-                        .map_err(|e| format!("capture load: {:?}", e))?;
-                    self.builder
-                        .build_store(cell, val)
-                        .map_err(|e| format!("capture cell store: {:?}", e))?;
                     self.builder
                         .build_store(slot, cell)
                         .map_err(|e| format!("capture slot store: {:?}", e))?;
