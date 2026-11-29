@@ -25,6 +25,9 @@ jobs:
       # spawning too many workers at once.
       TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
       RUST_TEST_THREADS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
+      # Return freed pages to the OS during the 610-file corpus run so the
+      # Linux runner's memory cgroup is not exhausted by allocator retention.
+      MALLOC_TRIM_THRESHOLD_: ${{ matrix.os == 'windows-latest' && '' || '65536' }}
     strategy:
       fail-fast: false
       matrix:
@@ -79,9 +82,15 @@ jobs:
       # runtime. Build the release library so they actually compile, link and
       # execute here instead of printing a skip warning.
       - name: Verify native codegen end to end
+        shell: bash
         run: |
           cargo build -p titrate_native --release
-          cargo test --all
+          TITRATE_STDLIB_SHARD=skip cargo test --all
+          # Run the 610-file corpus in shards so each process releases its
+          # memory before the next one (the Linux runner has a tight cgroup).
+          for shard in 0/3 1/3 2/3; do
+            TITRATE_STDLIB_SHARD="$shard" cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
+          done
 
       # The full native stdlib parity report takes ~17 min and is non-gating.
       # It runs nightly on main (nightly-native-stdlib.yml) and on demand here,

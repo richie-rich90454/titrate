@@ -271,13 +271,29 @@ fn trc_binary() -> Option<PathBuf> {
 #[test]
 fn stdlib_runtest_all() {
     let tests_dir = PathBuf::from(TESTS_DIR);
-    let files = discover_test_files(&tests_dir);
+    let mut files = discover_test_files(&tests_dir);
     assert!(
         files.len() >= 581,
         "expected at least 581 test files, found {} under {}",
         files.len(),
         tests_dir.display()
     );
+    // CI can split the corpus across processes to bound peak memory. The
+    // shard is stable: the same path always lands in the same shard.
+    if let Ok(shard) = std::env::var("TITRATE_STDLIB_SHARD") {
+        if shard == "skip" {
+            return;
+        }
+        let mut parts = shard.split('/');
+        let index: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let count: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+        if count > 1 && index < count {
+            files.retain(|path| {
+                let sum: usize = path.to_string_lossy().bytes().map(|b| b as usize).sum();
+                sum % count == index
+            });
+        }
+    }
 
     // Run test files in parallel to speed up the suite. Each file is independent
     // (own VM instance, own working dir), so N workers is safe. Results are
