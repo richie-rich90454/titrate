@@ -206,9 +206,12 @@ fn run_test_file_with_timeout(path: &Path) -> Result<String, String> {
     // Give each worker a generous stack; some tests exercise deeply recursive
     // parser/compiler/VM paths. Catch panics so one bad file doesn't abort the
     // whole harness.
+    // 4 MiB bounds memory if a file times out and leaves its worker running;
+    // the corpus fits this, and the native harness uses larger stacks where
+    // deeply recursive lowering actually needs them.
     let builder = thread::Builder::new()
         .name(owned.file_stem().unwrap_or_default().to_string_lossy().to_string())
-        .stack_size(16 * 1024 * 1024);
+        .stack_size(4 * 1024 * 1024);
     builder.spawn(move || {
         let result = std::panic::catch_unwind(|| run_test_file(&owned));
         let _ = tx.send(match result {
@@ -298,7 +301,7 @@ fn stdlib_runtest_all() {
         let tx = tx.clone();
         let handle = std::thread::Builder::new()
             .name(format!("stdlib-worker-{}", w))
-            .stack_size(16 * 1024 * 1024)
+            .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 let mut idx = w;
                 while idx < files.len() {
