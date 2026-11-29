@@ -44,13 +44,14 @@ jobs:
           echo "LLVM_SYS_221_PREFIX=/usr/lib/llvm-22" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
 
-      # Criterion's --test mode runs each benchmark once (including compiling
-      # the embedded Titrate sources) without publishing timing numbers.
+      # Compile every benchmark target, then smoke-run each Criterion bench
+      # once without publishing timing numbers. Named benches avoid pulling the
+      # lib unit-test suite into this job (it is gated by ci.yml instead).
       - name: Run benchmarks in test mode
         shell: bash
         run: |
           set -o pipefail
-          cargo bench -p trc -- --test 2>&1 | tee bench-smoke.log
+          { cargo bench -p trc --no-run && cargo bench -p trc --bench vm_kernels --bench sys_latency --bench native_vs_rust --bench comparison_kernels -- --test; } 2>&1 | tee bench-smoke.log
 
       # Archive the raw output only; no numbers are posted to the job summary.
       - name: Archive benchmark output

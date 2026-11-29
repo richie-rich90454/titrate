@@ -43,7 +43,11 @@ jobs:
           echo "LLVM_SYS_221_PREFIX=/usr/lib/llvm-22" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
 
-      # Criterion's --test mode runs each benchmark once (including compiling
-      # the embedded Titrate sources) without publishing timing numbers.
+      # Compile every benchmark target, then smoke-run each Criterion bench
+      # once without publishing timing numbers. Restricting --test to the
+      # named benches keeps the lib unit-test suite out of this job: release-
+      # mode unit tests are already gated by `cargo test --all` in ci.yml.
       - name: Compile and smoke-run benchmarks
-        run: cargo bench -p trc -- --test
+        run: |
+          cargo bench -p trc --no-run
+          cargo bench -p trc --bench vm_kernels --bench sys_latency --bench native_vs_rust --bench comparison_kernels -- --test
