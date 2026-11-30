@@ -107,15 +107,17 @@ jobs:
         run: ./scripts/capture_demos.ps1 -Check
 
   stdlib-corpus:
-    name: Stdlib corpus (${{ matrix.os }})
+    name: Stdlib corpus (${{ matrix.os }}, shard ${{ matrix.shard }}/6)
     runs-on: ${{ matrix.os }}
     env:
       CARGO_BUILD_JOBS: ${{ matrix.os == 'windows-latest' && '1' || '4' }}
       TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
+      TITRATE_STDLIB_SHARD: ${{ matrix.shard }}/6
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
 
@@ -157,10 +159,8 @@ jobs:
       # Each shard is a fresh process, so peak memory stays bounded. Running
       # this in its own job also keeps the main verify job short enough that
       # hosted runners do not reclaim it mid-step.
-      - name: Run stdlib corpus in shards
+      - name: Run stdlib corpus shard
         shell: bash
         run: |
           cargo build -p trc --tests
-          for shard in 0/6 1/6 2/6 3/6 4/6 5/6; do
-            TITRATE_STDLIB_SHARD="$shard" cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
-          done
+          cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
