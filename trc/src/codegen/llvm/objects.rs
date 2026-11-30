@@ -9,6 +9,24 @@ use inkwell::AddressSpace;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> LlvmBackend<'ctx> {
+    /// Resolve a possibly module-qualified class name (`Module.Inner` /
+    /// `Module::Inner`) to the bare name classes are registered under.
+    /// Source references may be qualified while declarations are not; exact
+    /// keys win so a genuinely qualified registered name still resolves.
+    pub(super) fn resolve_class_name(&self, name: &str) -> String {
+        if self.class_infos.contains_key(name) || self.class_decls.contains_key(name) {
+            return name.to_string();
+        }
+        let mut rest = name;
+        while let Some((_, suffix)) = rest.split_once('.').or_else(|| rest.split_once("::")) {
+            rest = suffix;
+            if self.class_infos.contains_key(rest) || self.class_decls.contains_key(rest) {
+                return rest.to_string();
+            }
+        }
+        name.to_string()
+    }
+
     /// Compile a `new ClassName(args)` expression.
     pub(super) fn compile_new(
         &mut self,
@@ -72,10 +90,34 @@ impl<'ctx> LlvmBackend<'ctx> {
             // Monomorphize generic instantiations (e.g. Box<int>) so the
             // rest of this path works with the specialized class.
             let effective = self.resolve_mono_class(type_name)?;
-            let class_name = effective.as_str();
+            let class_name = self.resolve_class_name(&effective);
+            let class_name = class_name.as_str();
+            // A `new B(...)` in a method of class A can be lowered before B's
+            // declaration pass (imports compile in load order). B's ClassInfo
+            // is then only a skeleton with no vtable or constructor, so this
+            // allocation would be an uninitialized object whose first virtual
+            // call dereferences a null vtable. Finish B on demand.
+            if !self.classes_compiled.contains(class_name)
+                && !self.classes_compiling.contains(class_name)
+            {
+                if let Some(decl) = self.class_decls.get(class_name).cloned() {
+                    if decl.type_params.is_empty() {
+                        let saved_block = self.builder.get_insert_block();
+                        self.compile_class_decl(&decl)?;
+                        if let Some(block) = saved_block {
+                            self.builder.position_at_end(block);
+                        }
+                    }
+                }
+            }
             // Try class_infos first.
             if let Some(class_info) = self.class_infos.get(class_name).cloned() {
-                let ctor = class_info.constructor;
+                // Pick the constructor whose arity matches this `new`; the
+                // single ClassInfo slot holds only the first declaration and
+                // would otherwise bind a wrong-arity overload.
+                let ctor = self
+                    .resolve_user_fn(&format!("{}_new", class_name), args.len() + 1)
+                    .or(class_info.constructor);
                 let arg_vals = match ctor {
                     Some(ctor_fn) => {
                         let ctor_params = self.method_decl_params(class_name, "init");
@@ -156,8 +198,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Some(obj_ptr) = obj_ptr_opt {
             let obj_type = self.infer_expr_type(object);
             let effective = self.resolve_mono_class(&obj_type)?;
-            let class_name = effective.as_str();
-            if let Some(class_info) = self.class_infos.get(class_name).cloned() {
+            let class_name = self.resolve_class_name(&effective);
+            if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                 return emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field);
             }
             // Unknown classes are rejected by the analyzer, so reaching here
@@ -230,13 +272,36 @@ impl<'ctx> LlvmBackend<'ctx> {
             || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Variant" | "Result")
         {
             let i1_ty = self.context.bool_type();
+            // Raw values passed through a `Variant` parameter lower to the
+            // shared `{ i64, ptr }` struct (boxed scalars and strings alike);
+            // a real Variant instance lowers to an object pointer. Only the
+            // pointer shape can be a Variant object.
+            if type_name == "Variant" && self.compile_expr(obj)?.is_struct_value() {
+                return Ok(i1_ty.const_int(0, false).into());
+            }
             let matches = self.infer_expr_type(obj).name() == type_name;
             return Ok(i1_ty.const_int(if matches { 1 } else { 0 }, false).into());
         }
-        // Check if it's a class.
-        let class_name = type_name;
+        // Enum values are heap pointers, not classes with vtables. The bare
+        // `is Enum` name must resolve against the enum declarations.
+        if llvm_types::resolve_is_target_name(type_name, self.enum_infos.keys()).is_some() {
+            let obj_val = self.compile_expr(obj)?;
+            if !obj_val.is_pointer_value() {
+                return Ok(self.context.bool_type().const_int(1, false).into());
+            }
+            let null = self.context.ptr_type(AddressSpace::default()).const_null();
+            return self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::NE, obj_val.into_pointer_value(), null, "is.enum")
+                .map_err(|e| format!("build_int_compare is.enum failed: {:?}", e))
+                .map(BasicValueEnum::from);
+        }
+        // Check if it's a class. Generic classes are registered under mangled
+        // names, so resolve the bare source name against compiled names first.
+        let class_name = llvm_types::resolve_is_target_name(type_name, self.class_infos.keys())
+            .unwrap_or_else(|| self.resolve_class_name(type_name));
         let class_info =
-            self.class_infos.get(class_name).cloned().ok_or_else(|| {
+            self.class_infos.get(&class_name).cloned().ok_or_else(|| {
                 format!("codegen: type '{}' not found for 'is' check", class_name)
             })?;
         let obj_val = self.compile_expr(obj)?;
@@ -283,6 +348,23 @@ impl<'ctx> LlvmBackend<'ctx> {
             let class_name = obj_type.name();
             return self.wrap_object_ptr_in_interface(obj_ptr, type_name, class_name);
         }
+        // A bool stored in a Variant slot is a `{ i64 bits, ptr tag }` box.
+        // The generic struct -> int path would decode the tag word as UTF-8
+        // data and dereference it; extract the bit word instead.
+        if llvm_types::is_bool(ty) {
+            let source_ty = self.infer_expr_type(obj);
+            let obj_val = self.compile_expr(obj)?;
+            if obj_val.is_struct_value()
+                && matches!(source_ty.name(), "Variant" | "unknown")
+                && self.is_string_struct(&obj_val)
+            {
+                if let BasicValueEnum::StructValue(sv) = obj_val {
+                    if let Ok(bits) = self.builder.build_extract_value(sv, 0, "cast.variant.bool") {
+                        return self.cast_value_to_type(bits, self.context.bool_type().into());
+                    }
+                }
+            }
+        }
         // Numeric cast (int -> float, float -> int, int -> int, float -> float).
         // This handles expressions like `(i / 4) as double` where the operand
         // is a primitive numeric value, not a pointer.
@@ -298,6 +380,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_ptr_to_int(obj_val.into_pointer_value(), i64_ty, "cast.ptr.bits")
                     .map_err(|e| format!("build_ptr_to_int cast failed: {:?}", e))?;
                 return self.cast_value_to_type(bits.into(), target_ty);
+            }
+            // A Variant payload has the same `{ i64, ptr }` shape as a string
+            // but field 1 is a null tag word, not UTF-8 data. Extract field 0
+            // directly so `variant_element as long` never dereferences it.
+            let source_ty = self.infer_expr_type(obj);
+            let source_name = source_ty.name();
+            if obj_val.is_struct_value()
+                && target_ty.is_int_type()
+                && matches!(source_name, "Variant" | "unknown")
+                && self.is_string_struct(&obj_val)
+            {
+                if let BasicValueEnum::StructValue(sv) = obj_val {
+                    if let Ok(f0) = self.builder.build_extract_value(sv, 0, "cast.variant.num") {
+                        return self.cast_value_to_type(f0, target_ty);
+                    }
+                }
             }
             return self.cast_value_to_type(obj_val, target_ty);
         }
@@ -331,5 +429,226 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         // As a last resort, if both types are the same, just return the value.
         Ok(obj_val)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::vtable::ClassInfo;
+    use crate::ast::{Declaration, Program};
+
+    fn parse_program(source: &str) -> Program {
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        crate::parser::parse(tokens).expect("parse")
+    }
+
+    #[test]
+    fn is_variant_false_for_boxed_scalar_payload() {
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "is-variant-scalar");
+        let f = backend.module.add_function(
+            "check_is_variant",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let slot_ty = native_bridge::titrate_array_type(&context);
+        let slot = backend.builder.build_alloca(slot_ty, "v").expect("alloca");
+        let boxed = slot_ty.const_named_struct(&[
+            context.i64_type().const_int(5, false).into(),
+            backend.numeric_box_marker().into(),
+        ]);
+        backend.builder.build_store(slot, boxed).expect("store");
+        backend.locals.insert(
+            "v".to_string(),
+            super::super::LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: None,
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let expr = Expr::Identifier("v".to_string(), crate::ast::Span::unknown());
+        let result = backend
+            .compile_is(&expr, &crate::ast::Type::simple("Variant"))
+            .expect("is check");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("Variant_hasTag"),
+            "raw Variant payload must not be treated as a Variant instance: {}",
+            ir
+        );
+        assert!(
+            result.is_int_value()
+                && result.into_int_value().get_zero_extended_constant() == Some(0),
+            "boxed scalar must report `is Variant == false`: {}",
+            ir
+        );
+    }
+
+    #[test]
+    fn variant_payload_cast_to_int_does_not_decode_utf8() {
+        // Build the IR for an unknown-typed `{ i64, ptr }` local (a Variant
+        // payload from a native array element) cast to int. The cast must
+        // extract field 0 directly, never dereference the null tag word.
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "variant-cast");
+        let f = backend.module.add_function(
+            "check_variant_cast",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let container_ty = native_bridge::titrate_array_type(&context);
+        let slot = backend.builder.build_alloca(container_ty, "variant.slot").expect("alloca");
+        let zero = container_ty.const_zero();
+        backend.builder.build_store(slot, zero).expect("store");
+        backend.locals.insert(
+            "v".to_string(),
+            super::super::LocalVar {
+                ptr: slot,
+                ty: container_ty.into(),
+                full_type: None,
+                titrate_type: Some("unknown".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let expr = Expr::Identifier("v".to_string(), crate::ast::Span::unknown());
+        let result = backend
+            .compile_cast(&expr, &crate::ast::Type::simple("int"))
+            .expect("cast");
+        assert!(result.is_int_value(), "cast must yield an int");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("cast.variant.num"),
+            "Variant numeric cast must extract field 0 directly: {}",
+            ir
+        );
+    }
+
+    fn backend_with_inner<'ctx>(
+        context: &'ctx inkwell::context::Context,
+        program: &Program,
+    ) -> LlvmBackend<'ctx> {
+        let mut backend = LlvmBackend::new(context, "nested_class");
+        backend.declare_natives();
+        for decl in &program.declarations {
+            if let Declaration::Class(c) = decl {
+                backend.class_decls.insert(c.name.clone(), c.clone());
+                backend.register_class_skeleton(c).expect("skeleton");
+                backend.compile_class_decl(c).expect("class decl");
+            }
+        }
+        backend
+    }
+
+    #[test]
+    fn nested_class_new_resolves_qualified_name() {
+        let source = r#"
+            public class Inner {
+                public int value;
+                public fn init(v: int) { this.value = v; }
+            }
+            public fn main(): void {
+                let x = new Container.Inner(7);
+            }
+        "#;
+        let program = parse_program(source);
+        let context = inkwell::context::Context::create();
+        let mut backend = backend_with_inner(&context, &program);
+        let main = program
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("qualified new must compile");
+        assert!(
+            backend.module.print_to_string().to_string().contains("@Inner_new("),
+            "qualified new must call the bare class constructor"
+        );
+    }
+
+    #[test]
+    fn nested_class_member_access_resolves() {
+        let source = r#"
+            public class Inner {
+                public int value;
+                public fn init(v: int) { this.value = v; }
+            }
+            public fn main(): void {
+                let x: Container.Inner = new Inner(3);
+                let v: int = x.value;
+            }
+        "#;
+        let program = parse_program(source);
+        let context = inkwell::context::Context::create();
+        let mut backend = backend_with_inner(&context, &program);
+        let main = program
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend
+            .compile_main(main)
+            .expect("member access on a qualified class must compile");
+        assert!(
+            backend.module.print_to_string().to_string().contains("getelementptr"),
+            "field access must emit a GEP into the resolved class struct"
+        );
+    }
+
+    #[test]
+    fn is_check_resolves_enum_and_generic_types() {
+        let source = r#"
+            enum ParseError { Syntax, Missing }
+        "#;
+        let program = parse_program(source);
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "is_check");
+        backend.declare_natives();
+        for decl in &program.declarations {
+            if let Declaration::Enum(e) = decl {
+                let info = super::super::enum_codegen::compile_enum_decl(&context, &backend.module, e)
+                    .expect("enum decl");
+                backend.enum_infos.insert(e.name.clone(), info);
+            }
+        }
+        backend.class_infos.insert(
+            "Array__int".to_string(),
+            ClassInfo {
+                name: "Array__int".to_string(),
+                struct_type: context.struct_type(&[], false),
+                fields: Vec::new(),
+                method_names: Vec::new(),
+                constructor: None,
+                vtable_global: None,
+                parent: None,
+                ifaces: Vec::new(),
+            },
+        );
+
+        let probe_ty = context.void_type().fn_type(&[], false);
+        let probe = backend.module.add_function("is_probe", probe_ty, None);
+        backend.builder.position_at_end(context.append_basic_block(probe, "entry"));
+        let null = crate::ast::Expr::Literal(crate::ast::Literal::Null, crate::ast::Span::unknown());
+
+        backend
+            .compile_is(&null, &crate::ast::Type::simple("ParseError"))
+            .expect("bare enum name must resolve against enum_infos");
+        backend
+            .compile_is(&null, &crate::ast::Type::simple("Array"))
+            .expect("bare generic name must resolve against the mangled class");
     }
 }

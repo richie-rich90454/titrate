@@ -16,6 +16,123 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 impl<'ctx> LlvmBackend<'ctx> {
+    /// Record a non-fatal overload-ambiguity warning. The message is always
+    /// retained in `overload_warnings` (tests and tooling can inspect it), so a
+    /// declaration-order winner is never chosen silently. Printing to stderr is
+    /// opt-in because the stdlib intentionally defines many same-name wrappers
+    /// across modules; printing each one would drown every compile in noise.
+    fn warn_overload(&mut self, message: String) {
+        if std::env::var_os("TITRATE_DIAGNOSE_OVERLOADS").is_some() {
+            eprintln!("warning: {}", message);
+        }
+        self.overload_warnings.push(message);
+    }
+
+    /// Stash a generic declaration for on-demand monomorphization. Two distinct
+    /// declarations with the same name and arity are indistinguishable at a
+    /// bare call site, so diagnose the ambiguity instead of silently keeping
+    /// whichever was declared first.
+    fn register_generic_decl(&mut self, f: &FnDecl) {
+        let arity = f.params.len();
+        if let Some(first) = self
+            .generic_fn_decls
+            .get(&f.name)
+            .and_then(|overloads| overloads.iter().find(|d| d.params.len() == arity))
+            .filter(|d| *d != f)
+        {
+            let warning = format!(
+                "codegen: ambiguous generic overload '{}' with arity {}: declarations at {} and {} share the same name/arity; specialization uses the declaration at {}",
+                f.name, arity, first.span, f.span, first.span,
+            );
+            self.warn_overload(warning);
+        }
+        self.generic_fn_decls
+            .entry(f.name.clone())
+            .or_default()
+            .push(f.clone());
+    }
+
+    /// Predeclare every class-method overload under its final LLVM symbol and
+    /// register it in `fn_overloads`. Method bodies compile in declaration
+    /// order, so a call to a later overload would otherwise bind to the first
+    /// same-named symbol and fail the arity check. Generic specializations
+    /// call this from monomorphization before their class body is compiled.
+    pub(super) fn predeclare_class_method_overloads(
+        &mut self,
+        class_decl: &ClassDecl,
+    ) -> Result<(), String> {
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let mut first_arity: HashMap<String, usize> = HashMap::new();
+        for member in &class_decl.members {
+            let method = match member {
+                ClassMember::Method(m) | ClassMember::Constructor(m) => m,
+                _ => continue,
+            };
+            let base = format!("{}_{}", class_decl.name, method.name);
+            let arity = method.params.iter().filter(|p| p.name != "self").count() + 1;
+            let llvm_name = if first_arity.insert(base.clone(), arity).is_some() {
+                format!("{}__a{}", base, arity)
+            } else {
+                base.clone()
+            };
+            if self.module.get_function(&llvm_name).is_none() {
+                let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+                    vec![i8_ptr.into()];
+                for p in &method.params {
+                    if p.name != "self" {
+                        params.push(self.user_param_llvm_type(&p.typ)?.into());
+                    }
+                }
+                let fn_type = match self.sig_ret_llvm_type(method.return_type.as_ref())? {
+                    Some(ret) => ret.fn_type(&params, false),
+                    None => self.context.void_type().fn_type(&params, false),
+                };
+                self.module.add_function(&llvm_name, fn_type, None);
+            }
+            if let Some(f) = self.module.get_function(&llvm_name) {
+                self.fn_overloads.insert((base, arity), f);
+            }
+        }
+        Ok(())
+    }
+
+    /// Compile constructor overloads after the first one. `compile_class_decl`
+    /// only lowers the first constructor, leaving later declarations as
+    /// bodyless symbols that fail to link when a `new` call selects them.
+    pub(super) fn compile_remaining_constructors(
+        &mut self,
+        class_decl: &ClassDecl,
+    ) -> Result<(), String> {
+        let class_name = class_decl.name.as_str();
+        let struct_type = match self.class_infos.get(class_name) {
+            Some(info) => info.struct_type,
+            None => return Ok(()),
+        };
+        let mut seen_first = false;
+        for member in &class_decl.members {
+            let method = match member {
+                ClassMember::Constructor(m) => m,
+                _ => continue,
+            };
+            if !seen_first {
+                seen_first = true;
+                continue;
+            }
+            let base = format!("{}_{}", class_name, method.name);
+            let arity = method.params.iter().filter(|p| p.name != "self").count() + 1;
+            let already_compiled = self
+                .fn_overloads
+                .get(&(base.clone(), arity))
+                .copied()
+                .or_else(|| self.module.get_function(&format!("{}__a{}", base, arity)))
+                .is_some_and(|f| f.get_first_basic_block().is_some());
+            if !already_compiled {
+                self.compile_class_method(class_name, method, &struct_type)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Compile a non-generic top-level function.
     /// Declare a user function in the LLVM module, mangling overloads that
     /// share a name but differ in signature. Safe to call repeatedly.
@@ -76,31 +193,55 @@ impl<'ctx> LlvmBackend<'ctx> {
                 n += 1;
             }
         }
-        self.fn_decl_symbols
-            .push((fn_decl.clone(), llvm_name.clone()));
         let fn_val = if let Some(existing) = self.module.get_function(&llvm_name) {
             existing
         } else {
-            // Internal linkage keeps generated names like `exp` and `log` out
-            // of the linker's global symbol table: libm calls from the Rust
-            // runtime would otherwise resolve to these functions and recurse.
-            self.module.add_function(
-                &llvm_name,
-                fn_type,
-                Some(inkwell::module::Linkage::Internal),
-            )
+            // A declaration has no body yet; internal linkage is only legal on
+            // definitions. compile_function makes this internal once the body
+            // exists, keeping names like `exp`/`log` out of the linker's table.
+            self.module
+                .add_function(&llvm_name, fn_type, Some(inkwell::module::Linkage::External))
         };
+        // LLVM may rename the symbol (e.g. a module-level `var _facility`
+        // already owns that name). Record the actual name so later lookups find
+        // this declaration instead of creating a second, bodyless one.
+        let actual_name = fn_val
+            .get_name()
+            .to_str()
+            .unwrap_or(&llvm_name)
+            .to_string();
+        self.fn_decl_symbols
+            .push((fn_decl.clone(), actual_name.clone()));
         self.fn_overloads
             .entry((base_name.to_string(), arity))
             .or_insert(fn_val);
         // First wins: a later same-name/same-signature declaration (the
         // `__d2` duplicate) must not replace the original symbol in the bare
         // name lookup table. A wrapper that forwards by bare name would
-        // otherwise resolve to itself and recurse forever.
-        self.fn_typed
-            .entry((base_name.to_string(), type_key))
-            .or_insert(fn_val);
-        self.record_fn(llvm_name.clone(), fn_val);
+        // otherwise resolve to itself and recurse forever. Two DISTINCT
+        // declarations competing for one key are ambiguous, though: warn so
+        // the declaration-order winner is never a silent choice.
+        let typed_key = (base_name.to_string(), type_key);
+        if let Some(winner) = self.fn_typed.get(&typed_key).copied() {
+            let winner_sym = winner.get_name().to_str().unwrap_or("").to_string();
+            let winner_desc = self
+                .fn_decl_symbols
+                .iter()
+                .find(|(_, sym)| sym == &winner_sym)
+                .map(|(d, sym)| format!("'{}' at {} (symbol '{}')", d.name, d.span, sym))
+                .unwrap_or_else(|| format!("symbol '{}'", winner_sym));
+            let warning = format!(
+                "codegen: ambiguous overload '{}' with parameter types [{}]: declaration at {} shares a bare-name lookup key with {}; bare-name calls resolve to the first declaration",
+                fn_decl.name,
+                typed_key.1.join(", "),
+                fn_decl.span,
+                winner_desc,
+            );
+            self.warn_overload(warning);
+        } else {
+            self.fn_typed.insert(typed_key, fn_val);
+        }
+        self.record_fn(actual_name, fn_val);
         if !self.functions.contains_key(base_name) {
             self.record_fn(base_name.to_string(), fn_val);
         }
@@ -122,6 +263,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         if fn_val.get_first_basic_block().is_some() {
             return Ok(fn_val);
         }
+        // Declarations start external (LLVM rejects internal declarations with
+        // no body); now that a body is about to be emitted, hide the symbol.
+        fn_val.set_linkage(inkwell::module::Linkage::Internal);
 
         // Apply release-mode optimization hints (alwaysinline + fastcc for
         // small internal functions). Titrate functions are private by
@@ -550,10 +694,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     );
                     self.function_decls.insert(f.name.clone(), f.clone());
                 } else {
-                    self.generic_fn_decls
-                        .entry(f.name.clone())
-                        .or_default()
-                        .push(f.clone());
+                    self.register_generic_decl(f);
                 }
             }
         }
@@ -570,6 +711,26 @@ impl<'ctx> LlvmBackend<'ctx> {
         for decl in &all_declarations {
             if let Declaration::Interface(iface_decl) = decl {
                 self.compile_interface_decl(iface_decl)?;
+            }
+        }
+
+        // Pre-declare every function before class bodies compile: a module-
+        // qualified call inside a constructor (e.g. `DataFile.load`) must bind
+        // to its own module's symbol, not a same-named overload in another
+        // module that happened to register its bare name first.
+        for (decl, module) in all_declarations.iter().zip(decl_modules.iter()) {
+            if let Declaration::Function(f) = decl {
+                if f.name != "main" && f.type_params.is_empty() {
+                    let fn_val = self.declare_user_function(f)?;
+                    let key = (
+                        module.clone(),
+                        f.name.clone(),
+                        Self::fn_type_key(
+                            &f.params.iter().map(|p| p.typ.clone()).collect::<Vec<_>>(),
+                        ),
+                    );
+                    self.module_fn_typed.insert(key, fn_val);
+                }
             }
         }
 
@@ -608,12 +769,23 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // Publish all method overload symbols before any body compiles, so a
+        // call to a method declared later binds to its own arity.
+        for decl in &all_declarations {
+            if let Declaration::Class(class_decl) = decl {
+                if class_decl.type_params.is_empty() {
+                    self.predeclare_class_method_overloads(class_decl)?;
+                }
+            }
+        }
+
         // Second pass: compile all class declarations (build struct types, vtables, methods).
         // Generic classes compile on demand via monomorphization instead.
         for decl in &all_declarations {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
                     self.compile_class_decl(class_decl)?;
+                    self.compile_remaining_constructors(class_decl)?;
                 }
             }
         }
@@ -632,26 +804,6 @@ impl<'ctx> LlvmBackend<'ctx> {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
                     self.build_interface_vtables_for_class(class_decl, &iface_decls)?;
-                }
-            }
-        }
-
-        // Pre-declare every function so forward calls resolve to the final
-        // mangled LLVM name instead of creating a bodyless stray declaration.
-        // This runs after interfaces/classes so parameter types (fat pointers,
-        // class references) are lowered consistently at declaration and call.
-        for (decl, module) in all_declarations.iter().zip(decl_modules.iter()) {
-            if let Declaration::Function(f) = decl {
-                if f.name != "main" && f.type_params.is_empty() {
-                    let fn_val = self.declare_user_function(f)?;
-                    let key = (
-                        module.clone(),
-                        f.name.clone(),
-                        Self::fn_type_key(
-                            &f.params.iter().map(|p| p.typ.clone()).collect::<Vec<_>>(),
-                        ),
-                    );
-                    self.module_fn_typed.insert(key, fn_val);
                 }
             }
         }
@@ -724,10 +876,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     );
                     self.function_decls.insert(f.name.clone(), f.clone());
                 } else {
-                    self.generic_fn_decls
-                        .entry(f.name.clone())
-                        .or_default()
-                        .push(f.clone());
+                    self.register_generic_decl(f);
                 }
             }
         }
@@ -744,6 +893,24 @@ impl<'ctx> LlvmBackend<'ctx> {
         for decl in &all_declarations {
             if let Declaration::Interface(iface_decl) = decl {
                 self.compile_interface_decl(iface_decl)?;
+            }
+        }
+
+        // Pre-declare functions before class bodies compile so module-qualified
+        // calls inside constructors bind to their own module's symbol.
+        for (decl, module) in all_declarations.iter().zip(decl_modules.iter()) {
+            if let Declaration::Function(f) = decl {
+                if f.name != "main" && f.type_params.is_empty() {
+                    let fn_val = self.declare_user_function(f)?;
+                    let key = (
+                        module.clone(),
+                        f.name.clone(),
+                        Self::fn_type_key(
+                            &f.params.iter().map(|p| p.typ.clone()).collect::<Vec<_>>(),
+                        ),
+                    );
+                    self.module_fn_typed.insert(key, fn_val);
+                }
             }
         }
 
@@ -781,32 +948,23 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // Publish all method overload symbols before any body compiles, so a
+        // call to a method declared later binds to its own arity.
+        for decl in &all_declarations {
+            if let Declaration::Class(class_decl) = decl {
+                if class_decl.type_params.is_empty() {
+                    self.predeclare_class_method_overloads(class_decl)?;
+                }
+            }
+        }
+
         // Second pass: compile all class declarations. Generic classes
         // compile on demand via monomorphization instead.
         for decl in &all_declarations {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
                     self.compile_class_decl(class_decl)?;
-                }
-            }
-        }
-
-        // Pre-declare every function so forward calls resolve to the final
-        // mangled LLVM name instead of creating a bodyless stray declaration.
-        // This runs after interfaces/classes so parameter types (fat pointers,
-        // class references) are lowered consistently at declaration and call.
-        for (decl, module) in all_declarations.iter().zip(decl_modules.iter()) {
-            if let Declaration::Function(f) = decl {
-                if f.name != "main" && f.type_params.is_empty() {
-                    let fn_val = self.declare_user_function(f)?;
-                    let key = (
-                        module.clone(),
-                        f.name.clone(),
-                        Self::fn_type_key(
-                            &f.params.iter().map(|p| p.typ.clone()).collect::<Vec<_>>(),
-                        ),
-                    );
-                    self.module_fn_typed.insert(key, fn_val);
+                    self.compile_remaining_constructors(class_decl)?;
                 }
             }
         }
@@ -1061,6 +1219,79 @@ mod tests {
             resolved_name,
             first_name.as_str(),
             "bare-name lookup must never select the duplicate wrapper"
+        );
+    }
+
+    #[test]
+    fn duplicate_generic_registration_is_diagnosed() {
+        let fns = parse_functions(
+            "public fn foo<T>(x: T): T { return x; }
+             public fn foo<T>(x: T): T { return x; }
+             public fn main(): void {}",
+        );
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "test");
+        backend.register_generic_decl(&fns[0]);
+        assert!(
+            backend.overload_warnings.is_empty(),
+            "the first generic registration is unambiguous"
+        );
+        backend.register_generic_decl(&fns[1]);
+        let warning = backend
+            .overload_warnings
+            .iter()
+            .find(|w| w.contains("ambiguous generic overload 'foo'"))
+            .expect("two distinct generic declarations with the same name/arity must be diagnosed");
+        assert!(
+            warning.contains(&fns[0].span.to_string())
+                && warning.contains(&fns[1].span.to_string()),
+            "the diagnostic must name both declarations, got: {}",
+            warning
+        );
+    }
+
+    #[test]
+    fn duplicate_typed_registration_is_diagnosed() {
+        let fns = parse_functions(
+            "public fn foo(x: double): double { return x; }
+             public fn foo(x: double): double { return x + 1.0; }
+             public fn main(): void {}",
+        );
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "test");
+        let first = backend
+            .declare_user_function(&fns[0])
+            .expect("first declaration");
+        assert!(
+            backend.overload_warnings.is_empty(),
+            "the first registration is unambiguous"
+        );
+        let second = backend
+            .declare_user_function(&fns[1])
+            .expect("duplicate declaration");
+        assert_ne!(
+            first.get_name(),
+            second.get_name(),
+            "the duplicate still gets its own symbol"
+        );
+        let warning = backend
+            .overload_warnings
+            .iter()
+            .find(|w| w.contains("ambiguous overload 'foo'"))
+            .expect("two distinct declarations with the same typed key must be diagnosed");
+        assert!(
+            warning.contains(&fns[0].span.to_string())
+                && warning.contains(&fns[1].span.to_string()),
+            "the diagnostic must name both declarations, got: {}",
+            warning
+        );
+        let resolved = backend
+            .resolve_user_fn_typed("foo", &[Type::simple("double")])
+            .expect("bare-name lookup");
+        assert_eq!(
+            resolved.get_name(),
+            first.get_name(),
+            "the warning must not change first-wins resolution"
         );
     }
 

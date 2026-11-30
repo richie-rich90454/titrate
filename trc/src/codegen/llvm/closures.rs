@@ -377,6 +377,58 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// Recover a closure's concrete return type when its literal omitted the
+    /// annotation (the parser defaults those to `void`). Dropping the value of
+    /// such a closure leaves callers reading garbage from a void trampoline.
+    fn infer_closure_return_type(
+        &self,
+        params: &[(String, Type)],
+        body: &[Stmt],
+        expr: Option<&Expr>,
+    ) -> Option<Type> {
+        fn param_type(params: &[(String, Type)], e: &Expr) -> Option<Type> {
+            match e {
+                Expr::Identifier(name, _) => params
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, t)| t.clone()),
+                Expr::Binary(l, _, r, _) => param_type(params, l).or_else(|| param_type(params, r)),
+                Expr::Unary(_, x, _) | Expr::Cast(x, _, _) | Expr::ErrorPropagation(x, _) => {
+                    param_type(params, x)
+                }
+                _ => None,
+            }
+        }
+        let from_expr = |e: &Expr| {
+            let ty = param_type(params, e).unwrap_or_else(|| self.infer_expr_type(e));
+            if ty.name() == "void" || ty.name() == "unknown" {
+                None
+            } else {
+                Some(ty)
+            }
+        };
+        if let Some(e) = expr {
+            return from_expr(e);
+        }
+        for stmt in body.iter().rev() {
+            if let Stmt::Return(Some(e)) = stmt {
+                if let Expr::Identifier(name, _) = e {
+                    for prior in body {
+                        if let Stmt::VarDecl(vd) | Stmt::ConstDecl(vd) = prior {
+                            if &vd.name == name {
+                                if let Some(t) = &vd.typ {
+                                    return Some(t.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                return from_expr(e);
+            }
+        }
+        None
+    }
+
     /// Compile a closure expression into a `{ i8*, i8* }` struct.
     ///
     /// Phase 1: generates a trampoline function for each closure. The closure
@@ -396,26 +448,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         let i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
         let void_ty = self.context.void_type();
 
-        // The analyzer occasionally leaves `captured_vars` empty for a closure
-        // returned from a function. Recover captures from the body so the
-        // trampoline still gets the enclosing bindings it needs.
+        // The analyzer can miss transitive captures (a nested closure using an
+        // outer closure's parameter). Merge a body scan into its list so the
+        // trampoline binds every enclosing variable the body references.
         let param_names: Vec<String> = params.iter().map(|(n, _)| n.clone()).collect();
-        let mut inferred = Vec::new();
-        if captured_vars.is_empty() {
-            let locals: std::collections::HashSet<&str> =
-                self.locals.keys().map(|s| s.as_str()).collect();
-            for s in body {
-                scan_capture_stmt(s, &locals, &param_names, &mut inferred);
-            }
-            if let Some(e) = expr {
-                scan_capture_expr(e, &locals, &param_names, &mut inferred);
-            }
+        let mut inferred = captured_vars.to_vec();
+        let locals: std::collections::HashSet<&str> =
+            self.locals.keys().map(|s| s.as_str()).collect();
+        for s in body {
+            scan_capture_stmt(s, &locals, &param_names, &mut inferred);
         }
-        let captured_vars: &[String] = if inferred.is_empty() {
-            captured_vars
-        } else {
-            &inferred
-        };
+        if let Some(e) = expr {
+            scan_capture_expr(e, &locals, &param_names, &mut inferred);
+        }
+        let captured_vars: &[String] = &inferred;
 
         // Generate a unique name for the trampoline.
         let closure_id = self.closure_counter;
@@ -431,7 +477,13 @@ impl<'ctx> LlvmBackend<'ctx> {
             let llvm_ty = self.user_param_llvm_type(ty)?;
             param_tys.push(llvm_ty.into());
         }
-        let ret_ty = self.sig_ret_llvm_type(Some(return_type))?;
+        let effective_ret = if llvm_types::is_void(return_type) {
+            self.infer_closure_return_type(params, body, expr)
+                .unwrap_or_else(|| return_type.clone())
+        } else {
+            return_type.clone()
+        };
+        let ret_ty = self.sig_ret_llvm_type(Some(&effective_ret))?;
         let fn_type = match ret_ty {
             Some(rt) => rt.fn_type(&param_tys, false),
             None => void_ty.fn_type(&param_tys, false),
@@ -446,9 +498,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         // own block afterwards).
         let saved_block = self.builder.get_insert_block();
         let saved_ret_ty = self.current_ret_ty.clone();
-        self.current_ret_ty = Some(return_type.clone());
+        self.current_ret_ty = Some(effective_ret.clone());
         let saved_locals = self.locals.clone();
         self.locals.clear();
+        // A self-recursive call in the closure body must not reuse the
+        // enclosing function's tail-call trampoline (its block and slots
+        // belong to another function). Likewise a `throw` in the closure
+        // must not target the caller's catch block.
+        let saved_tco = self.tco_trampoline.take();
+        let saved_catch_stack = std::mem::take(&mut self.catch_stack);
 
         // Create entry block.
         let entry = self.context.append_basic_block(tramp_fn, "entry");
@@ -474,12 +532,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Phase 1: captured vars are stored sequentially in the capture buffer.
         if !captured_vars.is_empty() {
             let i32_ty = self.context.i32_type();
+            // Capture offsets are byte offsets: GEP must use i8 as its element
+            // type, otherwise an opaque `ptr` element scales index 8 to 64 bytes.
+            let i8_ty = self.context.i8_type();
             for (i, var_name) in captured_vars.iter().enumerate() {
                 let offset = (i as u64) * 8;
                 let offset_val = i32_ty.const_int(offset, false);
                 let gep = unsafe {
                     self.builder.build_gep(
-                        i8_ptr_ty,
+                        i8_ty,
                         capture_data_ptr,
                         &[offset_val],
                         &format!("capture.{}.gep", var_name),
@@ -547,6 +608,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         // both functions.
         self.locals = saved_locals;
         self.current_ret_ty = saved_ret_ty;
+        self.tco_trampoline = saved_tco;
+        self.catch_stack = saved_catch_stack;
         if let Some(block) = saved_block {
             self.builder.position_at_end(block);
         }
@@ -585,12 +648,13 @@ impl<'ctx> LlvmBackend<'ctx> {
 
             // Store each captured variable's value into the buffer.
             let i32_ty = self.context.i32_type();
+            let i8_ty = self.context.i8_type();
             for (i, var_name) in captured_vars.iter().enumerate() {
                 let offset = (i as u64) * 8;
                 let offset_val = i32_ty.const_int(offset, false);
                 let gep = unsafe {
                     self.builder.build_gep(
-                        i8_ptr_ty,
+                        i8_ty,
                         capture_buf,
                         &[offset_val],
                         &format!("{}.capture{}.gep", tramp_name, i),
@@ -610,41 +674,68 @@ impl<'ctx> LlvmBackend<'ctx> {
 
                 let local_info = self.locals.get(var_name).cloned();
                 if let Some(local) = local_info {
-                    // Copy the value into a heap cell so the closure can outlive
-                    // the defining stack frame and mutations persist across calls.
-                    let cell_size = i64_ty.const_int(24, false);
-                    let cell_call = self
-                        .builder
-                        .build_call(
-                            malloc_fn,
-                            &[cell_size.into()],
-                            &format!("{}.capture{}.cell", tramp_name, i),
-                        )
-                        .map_err(|e| format!("capture cell malloc: {:?}", e))?;
-                    let cell = match cell_call.try_as_basic_value() {
-                        inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
-                        _ => return Err("capture cell malloc returned non-value".to_string()),
+                    // A variable already captured by an earlier closure points
+                    // at its shared heap cell. Reuse it so both closures and the
+                    // enclosing frame observe the same mutations.
+                    let cell = if local.shared {
+                        local.ptr
+                    } else {
+                        // Copy the value into a heap cell so the closure can
+                        // outlive the defining stack frame and mutations persist
+                        // across calls.
+                        let cell_size = i64_ty.const_int(24, false);
+                        // Allocate in the entry block: a later closure in a
+                        // different branch reuses this cell and must be
+                        // dominated by its allocation.
+                        let emit_at = self.builder.get_insert_block();
+                        if let Some(entry) = emit_at
+                            .and_then(|b| b.get_parent())
+                            .and_then(|f| f.get_first_basic_block())
+                        {
+                            if let Some(first) = entry.get_first_instruction() {
+                                self.builder.position_before(&first);
+                            } else {
+                                self.builder.position_at_end(entry);
+                            }
+                        }
+                        let cell_call = self
+                            .builder
+                            .build_call(
+                                malloc_fn,
+                                &[cell_size.into()],
+                                &format!("{}.capture{}.cell", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture cell malloc: {:?}", e))?;
+                        if let Some(block) = emit_at {
+                            self.builder.position_at_end(block);
+                        }
+                        let cell = match cell_call.try_as_basic_value() {
+                            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+                            _ => return Err("capture cell malloc returned non-value".to_string()),
+                        };
+                        let val = self
+                            .builder
+                            .build_load(
+                                local.ty,
+                                local.ptr,
+                                &format!("{}.capture{}.val", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture load: {:?}", e))?;
+                        self.builder
+                            .build_store(cell, val)
+                            .map_err(|e| format!("capture cell store: {:?}", e))?;
+                        // Repoint the enclosing frame's variable at the same
+                        // cell so writes through the closure are visible to
+                        // code outside it (VM reference semantics).
+                        if let Some(outer) = self.locals.get_mut(var_name) {
+                            outer.ptr = cell;
+                            outer.shared = true;
+                        }
+                        cell
                     };
-                    let val = self
-                        .builder
-                        .build_load(
-                            local.ty,
-                            local.ptr,
-                            &format!("{}.capture{}.val", tramp_name, i),
-                        )
-                        .map_err(|e| format!("capture load: {:?}", e))?;
-                    self.builder
-                        .build_store(cell, val)
-                        .map_err(|e| format!("capture cell store: {:?}", e))?;
                     self.builder
                         .build_store(slot, cell)
                         .map_err(|e| format!("capture slot store: {:?}", e))?;
-                    // The enclosing local now aliases the same cell so writes
-                    // from the closure are visible in the defining scope.
-                    if let Some(outer) = self.locals.get_mut(var_name) {
-                        outer.ptr = cell;
-                        outer.shared = true;
-                    }
                 }
             }
 
@@ -674,6 +765,55 @@ impl<'ctx> LlvmBackend<'ctx> {
             .get_global("__titrate_exception")
             .unwrap_or_else(|| panic!("__titrate_exception not declared"))
             .as_pointer_value()
+    }
+
+    /// Flag set by `throw` when no catch block exists in the current function.
+    /// A caller's `try` checks it after each statement so exceptions can cross
+    /// a function boundary without branching to a block in another function.
+    pub(super) fn get_exception_flag(&self) -> PointerValue<'ctx> {
+        if let Some(g) = self.module.get_global("__titrate_thrown") {
+            return g.as_pointer_value();
+        }
+        let i1_ty = self.context.bool_type();
+        let g = self.module.add_global(i1_ty, None, "__titrate_thrown");
+        g.set_linkage(Linkage::Internal);
+        g.set_initializer(&i1_ty.const_zero());
+        g.as_pointer_value()
+    }
+
+    /// Emit a terminator that returns a zero value of the current function's
+    /// return type. Used after a non-local throw: the caller's `try` observes
+    /// the flag and redirects control to its catch handler.
+    fn build_throw_return(&mut self) -> Result<(), String> {
+        // Use the emitted LLVM signature, not the Titrate return type: `main`
+        // is declared `void` in Titrate but emits `i32 @main()`.
+        let ret_ty = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .and_then(|f| f.get_type().get_return_type());
+        match ret_ty {
+            Some(ty) => {
+                let zero: BasicValueEnum<'ctx> = match ty {
+                    inkwell::types::BasicTypeEnum::IntType(it) => it.const_zero().into(),
+                    inkwell::types::BasicTypeEnum::FloatType(ft) => ft.const_zero().into(),
+                    inkwell::types::BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
+                    inkwell::types::BasicTypeEnum::StructType(st) => st.const_zero().into(),
+                    inkwell::types::BasicTypeEnum::ArrayType(at) => at.const_zero().into(),
+                    inkwell::types::BasicTypeEnum::VectorType(vt) => vt.const_zero().into(),
+                    inkwell::types::BasicTypeEnum::ScalableVectorType(vt) => vt.const_zero().into(),
+                };
+                self.builder
+                    .build_return(Some(&zero))
+                    .map_err(|e| format!("throw return failed: {:?}", e))?;
+            }
+            None => {
+                self.builder
+                    .build_return(None)
+                    .map_err(|e| format!("throw void return failed: {:?}", e))?;
+            }
+        }
+        Ok(())
     }
 
     /// Compile `ok(value)` or `err(value)` into a `Result<T, E>` struct.
@@ -840,18 +980,19 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Compile a `throw expr;` statement.
     ///
-    /// The expression is evaluated and its value is stored in the global
-    /// `__titrate_exception`. Control then branches to the nearest catch
-    /// block. If no catch block is active, an unreachable is emitted
-    /// (Phase 1 limitation).
+    /// The expression is evaluated, its payload is stored in the global
+    /// `__titrate_exception`, and `__titrate_thrown` is set. A catch block in
+    /// the *same* function is branched to directly. Otherwise the current
+    /// function returns a zero value of its return type and the flag lets the
+    /// caller's `try` redirect to its catch handler. A cross-function catch
+    /// block is never targeted: it belongs to a different LLVM function.
     pub(super) fn compile_throw(&mut self, expr: &Expr) -> Result<(), String> {
         let i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
 
-        // Compile the thrown value.
         let v = self.compile_expr(expr)?;
 
-        // Store the value in __titrate_exception. If the value is not i8*,
-        // we store it as-is (Phase 1: assume string or pointer).
+        // Composite payloads live in a heap slot: the throwing frame is about
+        // to be left, so a stack alloca would dangle when the caller reads it.
         let ptr = if v.is_pointer_value() {
             v.into_pointer_value()
         } else if v.is_int_value() {
@@ -860,35 +1001,46 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_int_to_ptr(iv, i8_ptr_ty, "throw.ptr")
                 .map_err(|e| format!("build_int_to_ptr throw failed: {:?}", e))?
         } else {
-            // Composite values (e.g. a string { i64, ptr }) are stored in a
-            // stack slot; the exception global carries the slot address.
-            let slot = self
+            let size = v
+                .get_type()
+                .size_of()
+                .ok_or_else(|| "codegen: cannot size thrown value".to_string())?;
+            let malloc_fn = self.get_function("titrate_malloc");
+            let raw = self
                 .builder
-                .build_alloca(v.get_type(), "throw.value")
-                .map_err(|e| format!("build_alloca throw failed: {:?}", e))?;
+                .build_call(malloc_fn, &[size.into()], "throw.slot")
+                .map_err(|e| format!("throw malloc failed: {:?}", e))?;
+            let slot = match raw.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(b) => b.into_pointer_value(),
+                _ => return Err("throw malloc returned no value".to_string()),
+            };
             self.builder
                 .build_store(slot, v)
                 .map_err(|e| format!("build_store throw value failed: {:?}", e))?;
-            self.builder
-                .build_bit_cast(slot, i8_ptr_ty, "throw.ptr")
-                .map_err(|e| format!("build_bit_cast throw failed: {:?}", e))?
-                .into_pointer_value()
+            slot
         };
 
         let exception_global = self.get_exception_global();
         self.builder
             .build_store(exception_global, ptr)
             .map_err(|e| format!("build_store throw exception failed: {:?}", e))?;
+        let flag = self.get_exception_flag();
+        self.builder
+            .build_store(flag, self.context.bool_type().const_all_ones())
+            .map_err(|e| format!("build_store throw flag failed: {:?}", e))?;
 
-        // Branch to catch block or unreachable.
-        if let Some(ctx) = self.catch_stack.last() {
+        let local_catch = self.catch_stack.last().filter(|ctx| {
+            self.builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                == ctx.catch_block.get_parent()
+        });
+        if let Some(ctx) = local_catch {
             self.builder
                 .build_unconditional_branch(ctx.catch_block)
                 .map_err(|e| format!("build_br throw catch failed: {:?}", e))?;
         } else {
-            self.builder
-                .build_unreachable()
-                .map_err(|e| format!("build_unreachable throw failed: {:?}", e))?;
+            self.build_throw_return()?;
         }
 
         Ok(())
@@ -908,14 +1060,28 @@ impl<'ctx> LlvmBackend<'ctx> {
         catch_block: &[Stmt],
     ) -> Result<(), String> {
         let i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
+        let i1_ty = self.context.bool_type();
 
         let current_block = self
             .builder
             .get_insert_block()
             .ok_or("codegen: no insert block for try")?;
+        // Unreachable statements (e.g. after `return`) are still lowered. Never
+        // append the entry branch to a block that already has a terminator:
+        // continue in a fresh block instead so every block ends exactly once.
+        let predecessor = if current_block.get_terminator().is_some() {
+            let parent = current_block
+                .get_parent()
+                .ok_or("codegen: terminated try block has no parent")?;
+            let fresh = self.context.append_basic_block(parent, "try.unreachable");
+            self.builder.position_at_end(fresh);
+            fresh
+        } else {
+            current_block
+        };
         let try_body_block = self
             .context
-            .insert_basic_block_after(current_block, "try.body");
+            .insert_basic_block_after(predecessor, "try.body");
         let catch_handler_block = self
             .context
             .insert_basic_block_after(try_body_block, "try.catch");
@@ -940,21 +1106,58 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_unconditional_branch(try_body_block)
             .map_err(|e| format!("build_br try.body failed: {:?}", e))?;
 
-        // Compile the try body.
+        // Compile the try body, checking the throw flag after every statement
+        // so a throw from a callee redirects to this catch immediately.
+        let flag = self.get_exception_flag();
         self.builder.position_at_end(try_body_block);
-        for s in try_block {
+        self.builder
+            .build_store(flag, i1_ty.const_zero())
+            .map_err(|e| format!("clear throw flag failed: {:?}", e))?;
+        let mut current = try_body_block;
+        for (i, s) in try_block.iter().enumerate() {
+            if current.get_terminator().is_some() {
+                break;
+            }
+            self.builder.position_at_end(current);
             self.compile_stmt(s)?;
+            let after = self
+                .builder
+                .get_insert_block()
+                .unwrap_or(current);
+            if after.get_terminator().is_some() {
+                current = after;
+                break;
+            }
+            let check = self
+                .context
+                .insert_basic_block_after(after, &format!("try.check.{}", i));
+            self.builder
+                .build_unconditional_branch(check)
+                .map_err(|e| format!("build_br try.check failed: {:?}", e))?;
+            self.builder.position_at_end(check);
+            let thrown = self
+                .builder
+                .build_load(i1_ty, flag, "try.thrown")
+                .map_err(|e| format!("load throw flag failed: {:?}", e))?
+                .into_int_value();
+            let next = if i + 1 == try_block.len() {
+                end_block
+            } else {
+                self.context
+                    .insert_basic_block_after(check, &format!("try.next.{}", i))
+            };
+            self.builder
+                .build_conditional_branch(thrown, catch_handler_block, next)
+                .map_err(|e| format!("build_cond_br try.check failed: {:?}", e))?;
+            current = next;
         }
         // Pop the catch context.
         self.catch_stack.pop();
 
-        // If the try body completed normally (no throw), branch to end.
-        if self
-            .builder
-            .get_insert_block()
-            .and_then(|b| b.get_terminator())
-            .is_none()
-        {
+        // If the try body completed normally (no throw), branch to end. The
+        // last check already targets `end_block`; do not self-branch it.
+        if current != end_block && current.get_terminator().is_none() {
+            self.builder.position_at_end(current);
             self.builder
                 .build_unconditional_branch(end_block)
                 .map_err(|e| format!("build_br try.end failed: {:?}", e))?;
@@ -963,6 +1166,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Catch handler: load the error from __titrate_exception, bind it
         // to the catch variable, and compile the catch body.
         self.builder.position_at_end(catch_handler_block);
+        self.builder
+            .build_store(flag, i1_ty.const_zero())
+            .map_err(|e| format!("clear throw flag in catch failed: {:?}", e))?;
         let exception_global = self.get_exception_global();
         let error_val = self
             .builder
@@ -1038,5 +1244,432 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.builder.position_at_end(end_block);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyzer;
+    use crate::ast::Declaration;
+    use crate::lexer;
+    use crate::parser;
+
+    fn compile_program_checked(source: &str) -> Result<String, String> {
+        let tokens = lexer::tokenize(source).map_err(|e| format!("tokenize: {}", e))?;
+        let ast = parser::parse(tokens).map_err(|e| format!("parse: {}", e))?;
+        let typed = analyzer::analyze(&ast).map_err(|e| format!("analyze: {:?}", e))?;
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "throw_test");
+        backend.declare_natives();
+        for decl in &typed.declarations {
+            match decl {
+                Declaration::Function(f) if f.type_params.is_empty() => {
+                    backend.function_decls.insert(f.name.clone(), f.clone());
+                }
+                Declaration::Class(c) => {
+                    backend.class_decls.insert(c.name.clone(), c.clone());
+                }
+                _ => {}
+            }
+        }
+        for decl in &typed.declarations {
+            if let Declaration::Function(f) = decl {
+                if f.name != "main" && f.type_params.is_empty() {
+                    backend.compile_function(f)?;
+                }
+            }
+        }
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .ok_or("no main function")?;
+        backend.compile_main(main)?;
+        backend.module.verify().map_err(|e| {
+            format!(
+                "LLVM module verification failed: {}\n{}",
+                e,
+                backend.module.print_to_string()
+            )
+        })?;
+        Ok(backend.module.print_to_string().to_string())
+    }
+
+    fn compile_program(source: &str) -> String {
+        compile_program_checked(source).expect("compile program")
+    }
+
+    /// Legacy `--compat` path: the analyzer rejects unannotated closures
+    /// assigned to typed variables, but the CLI compiles those programs.
+    fn compile_program_compat(source: &str) -> String {
+        let tokens = lexer::tokenize(source).expect("tokenize");
+        let ast = parser::parse(tokens).expect("parse");
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "compat_test");
+        backend.declare_natives();
+        for decl in &ast.declarations {
+            match decl {
+                Declaration::Function(f) if f.type_params.is_empty() => {
+                    backend.function_decls.insert(f.name.clone(), f.clone());
+                }
+                Declaration::Class(c) => {
+                    backend.class_decls.insert(c.name.clone(), c.clone());
+                }
+                _ => {}
+            }
+        }
+        for decl in &ast.declarations {
+            if let Declaration::Function(f) = decl {
+                if f.name != "main" && f.type_params.is_empty() {
+                    backend.compile_function(f).expect("compile function");
+                }
+            }
+        }
+        let main = ast
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("no main function");
+        backend.compile_main(main).expect("compile main");
+        backend.module.verify().expect("verify module");
+        backend.module.print_to_string().to_string()
+    }
+
+    fn function_ir<'a>(ir: &'a str, name: &str) -> &'a str {
+        let needle = format!("@{}(", name);
+        for chunk in ir.split("define ").skip(1) {
+            let header = chunk.lines().next().unwrap_or("");
+            if header.contains(&needle) {
+                let end = chunk.find("\n}").unwrap_or(chunk.len());
+                return &chunk[..end];
+            }
+        }
+        panic!("function {} not found in IR:\n{}", name, ir)
+    }
+
+    /// A `throw` in a method with a non-primitive return type must set the
+    /// propagation flag and return safely; it must not trap with `unreachable`
+    /// or branch to a catch block owned by the caller's function.
+    #[test]
+    fn throw_from_non_primitive_method_does_not_fault() {
+        let ir = compile_program(
+            r#"
+            public class Box {
+                public int value;
+                public fn init(v: int) { this.value = v; }
+                public fn get(): Box {
+                    if (this.value < 0) {
+                        throw "BoxError: negative";
+                    }
+                    return this;
+                }
+            }
+            public fn main(): void {
+                try {
+                    let b = new Box(-1);
+                    b.get();
+                    io::println("FAIL: should have thrown");
+                } catch (e: string) {
+                    io::println("PASS: caught");
+                }
+            }
+            "#,
+        );
+        let body = function_ir(&ir, "Box_get");
+        assert!(body.contains("@__titrate_thrown"), "throw must set the flag: {}", body);
+        assert!(!body.contains("unreachable"), "throw must not trap: {}", body);
+        assert!(body.contains(" ret "), "throw must return safely: {}", body);
+        let caller = function_ir(&ir, "main");
+        assert!(caller.contains("@__titrate_thrown"), "try must check the flag: {}", caller);
+    }
+
+    fn assert_control_flow(ir: &str, case: &str) {
+        for chunk in ir.split("define ").skip(1) {
+            let header = chunk.lines().next().unwrap_or("");
+            let fn_name = header
+                .split('@')
+                .nth(1)
+                .unwrap_or("")
+                .split('(')
+                .next()
+                .unwrap_or("");
+            let mut labels: std::collections::HashSet<&str> = std::collections::HashSet::new();
+            for line in chunk.lines() {
+                if let Some((label, _)) = line.split_once(':') {
+                    let label = label.trim();
+                    if !label.is_empty()
+                        && !label.contains(|c: char| c.is_whitespace())
+                        && label
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                    {
+                        labels.insert(label);
+                    }
+                }
+            }
+            for line in chunk.lines() {
+                for part in line.split("label %").skip(1) {
+                    let target = part
+                        .split(|c: char| c == ',' || c.is_whitespace())
+                        .next()
+                        .unwrap_or("");
+                    assert!(
+                        labels.contains(target),
+                        "{}: {} branches to undefined block {}:\n{}",
+                        case,
+                        fn_name,
+                        target,
+                        chunk
+                    );
+                }
+            }
+            let mut block = String::new();
+            let mut terminated = false;
+            for line in chunk.lines() {
+                let t = line.trim();
+                if t.is_empty() {
+                    continue;
+                }
+                if t.starts_with('}') {
+                    break;
+                }
+                if let Some((label, rest)) = t.split_once(':') {
+                    let label = label.trim();
+                    if !label.is_empty()
+                        && !label.contains(|c: char| c.is_whitespace())
+                        && label
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+                        && (rest.trim().is_empty() || rest.trim().starts_with(';'))
+                    {
+                        assert!(
+                            block.is_empty() || terminated,
+                            "{}: block {} lacks a terminator:\n{}",
+                            case,
+                            block,
+                            chunk
+                        );
+                        block = label.to_string();
+                        terminated = false;
+                        continue;
+                    }
+                }
+                assert!(
+                    !terminated,
+                    "{}: instruction after terminator in block {}:\n{}",
+                    case,
+                    block,
+                    chunk
+                );
+                terminated = t.starts_with("ret ")
+                    || t.starts_with("br ")
+                    || t.starts_with("unreachable")
+                    || t.starts_with("switch ");
+            }
+            assert!(
+                block.is_empty() || terminated,
+                "{}: block {} lacks a terminator:\n{}",
+                case,
+                block,
+                chunk
+            );
+        }
+    }
+
+    /// try/catch must always emit well-formed basic blocks: each block ends in
+    /// exactly one terminator, no instruction follows a terminator, and every
+    /// branch target is defined in its own function. This also covers lowering
+    /// of unreachable try/catch statements (after `return`), which previously
+    /// appended the entry branch after an existing terminator in `try.end`.
+    #[test]
+    fn try_catch_blocks_verify_and_preserve_semantics() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "simple",
+                r#"
+                public fn main(): void {
+                    try { throw "boom"; } catch (e: string) { io::println("caught"); }
+                    io::println("done");
+                }
+                "#,
+            ),
+            (
+                "sequential",
+                r#"
+                public fn main(): void {
+                    try { throw "a"; } catch (e: string) { io::println("a"); }
+                    try { throw "b"; } catch (e: string) { io::println("b"); }
+                    io::println("done");
+                }
+                "#,
+            ),
+            (
+                "unreachable_after_return",
+                r#"
+                public fn main(): void {
+                    try { throw "a"; } catch (e: string) { io::println("a"); }
+                    return;
+                    try { throw "b"; } catch (e: string) { io::println("b"); }
+                }
+                "#,
+            ),
+            (
+                "nested",
+                r#"
+                public fn main(): void {
+                    try {
+                        try { throw "inner"; } catch (e: string) { io::println("inner"); }
+                        io::println("outer");
+                    } catch (e: string) { io::println("outer caught"); }
+                    io::println("done");
+                }
+                "#,
+            ),
+            (
+                "if_in_try",
+                r#"
+                public fn main(): void {
+                    let c = true;
+                    try {
+                        if (c) { throw "boom"; } else { io::println("no"); }
+                        io::println("after");
+                    } catch (e: string) { io::println("caught"); }
+                }
+                "#,
+            ),
+            (
+                "try_in_loop",
+                r#"
+                public fn main(): void {
+                    var i = 0;
+                    while (i < 2) {
+                        i = i + 1;
+                        try { throw "x"; } catch (e: string) { io::println("c"); }
+                    }
+                }
+                "#,
+            ),
+            (
+                "cross_function_throw",
+                r#"
+                public class Box {
+                    public int value;
+                    public fn init(v: int) { this.value = v; }
+                    public fn get(): int {
+                        if (this.value < 0) { throw "BoxError: negative"; }
+                        return this.value;
+                    }
+                }
+                public fn main(): void {
+                    try {
+                        let b = new Box(-1);
+                        io::println(Integer.toString(b.get()));
+                    } catch (e: string) {
+                        io::println("caught");
+                    }
+                }
+                "#,
+            ),
+        ];
+        for (name, src) in cases {
+            let ir = compile_program_checked(src)
+                .unwrap_or_else(|e| panic!("{} failed to compile and verify:\n{}", name, e));
+            assert_control_flow(&ir, name);
+        }
+        // Cross-function propagation must still use the throw flag: the callee
+        // sets it and returns; the caller checks it and redirects to its catch.
+        let ir = compile_program_checked(cases[6].1).expect("cross-function case");
+        let body = function_ir(&ir, "Box_get");
+        assert!(body.contains("@__titrate_thrown"), "callee must set flag: {}", body);
+        assert!(body.contains(" ret "), "callee must return after throw: {}", body);
+        let caller = function_ir(&ir, "main");
+        assert!(caller.contains("@__titrate_thrown"), "caller must check flag: {}", caller);
+    }
+
+    /// Capture slots are byte offsets into a malloc'd buffer. GEPs must use i8
+    /// elements: an opaque `ptr` element would scale offset 8 to 64 bytes and
+    /// corrupt the heap for any closure capturing two or more variables.
+    #[test]
+    fn closure_capture_slots_use_byte_offsets() {
+        let ir = compile_program(
+            r#"
+            public fn main(): void {
+                let a = 1;
+                let b = 2;
+                let c: fn(int): int = fn(x: int): int { return a + b + x; };
+                io::println(Integer.toString(c(0)));
+            }
+            "#,
+        );
+        assert!(
+            ir.contains("_closure_0.capture1.gep = getelementptr i8, ptr"),
+            "capture slot GEPs must be byte-offset: {}",
+            ir
+        );
+        let trampoline = function_ir(&ir, "_closure_0");
+        assert!(
+            trampoline.contains("getelementptr i8, ptr %0, i32 8"),
+            "capture reads must be byte-offset: {}",
+            trampoline
+        );
+    }
+
+    /// A closure literal without an explicit return type parses as `void`.
+    /// Its trampoline must still return the compiled value, or callers read
+    /// garbage from a void function.
+    #[test]
+    fn closure_without_return_annotation_returns_value() {
+        let ir = compile_program_compat(
+            r#"
+            public fn main(): void {
+                let twice: fn(int): int = fn(x: int) { return x * 2; };
+                io::println(Integer.toString(twice(3)));
+            }
+            "#,
+        );
+        let trampoline = function_ir(&ir, "_closure_0");
+        assert!(
+            trampoline.starts_with("internal i32 @_closure_0("),
+            "unannotated closure must infer an i32 return: {}",
+            trampoline
+        );
+        assert!(trampoline.contains(" ret i32 "), "closure must return its value: {}", trampoline);
+    }
+
+    /// A capture cell is only initialised where the closure is constructed.
+    /// Redirecting the enclosing local to that cell makes other branches read
+    /// an uninitialised (often null) value.
+    #[test]
+    fn conditional_capture_keeps_enclosing_local() {
+        let ir = compile_program(
+            r#"
+            public fn pick(flag: bool, f: fn(double): double): double {
+                if (flag) {
+                    let g: fn(double): double = fn(t: double): double { return f(t); };
+                    return g(1.0);
+                }
+                return f(2.0);
+            }
+            public fn main(): void {
+                let f: fn(double): double = fn(x: double): double { return x * x; };
+                io::println(Double.toString(pick(false, f)));
+            }
+            "#,
+        );
+        let body = function_ir(&ir, "pick");
+        assert!(
+            body.contains("load { ptr, ptr }, ptr %f"),
+            "the non-capture branch must read the original parameter slot: {}",
+            body
+        );
     }
 }

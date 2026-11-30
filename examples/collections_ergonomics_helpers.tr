@@ -1,0 +1,66 @@
+// The six common collection tasks as one-line reusable helper calls.
+import tt::datastruct::CollectionHelpers;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public fn main(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+
+    let counts: HashMap<string, int> = CollectionHelpers.countFrequencies(words);
+    if (counts.get("apple") == 2 && counts.get("pear") == 1) {
+        io::println("PASS: countFrequencies");
+    } else {
+        io::println("FAIL: countFrequencies");
+    }
+
+    let keys: ArrayList<string> = new ArrayList<string>();
+    keys.add("a");
+    keys.add("p");
+    keys.add("a");
+    let groups: HashMap<string, ArrayList<string>> = CollectionHelpers.groupByKeys(words, keys);
+    if (groups.get("a").size() == 2 && groups.get("p").size() == 1) {
+        io::println("PASS: groupByKey");
+    } else {
+        io::println("FAIL: groupByKey");
+    }
+
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    let top: ArrayList<int> = CollectionHelpers.topK(values, 2);
+    if (top.size() == 2 && top.get(0) == 9 && top.get(1) == 4) {
+        io::println("PASS: takeTopK");
+    } else {
+        io::println("FAIL: takeTopK");
+    }
+
+    let unique: ArrayList<string> = CollectionHelpers.dedupe(words);
+    if (unique.size() == 2 && unique.get(0) == "apple") {
+        io::println("PASS: deduplicate");
+    } else {
+        io::println("FAIL: deduplicate");
+    }
+
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("a", 9);
+    right.put("b", 2);
+    let merged: HashMap<string, int> = CollectionHelpers.mergeMaps(left, right);
+    if (merged.get("a") == 9 && merged.get("b") == 2) {
+        io::println("PASS: mergeMaps");
+    } else {
+        io::println("FAIL: mergeMaps");
+    }
+
+    let windows: ArrayList<ArrayList<int>> = CollectionHelpers.window(values, 2);
+    if (windows.size() == 2 && windows.get(0).get(0) == 4 && windows.get(1).get(0) == 9) {
+        io::println("PASS: windowSequence");
+    } else {
+        io::println("FAIL: windowSequence");
+    }
+}

@@ -159,16 +159,73 @@ fn serialize_value(value: &Value, buf: &mut [u8]) -> usize {
     offset
 }
 
+/// Maximum number of nested containers (arrays / Result values) the C-ABI
+/// decoder will walk. Each level adds a stack frame and an allocation chosen
+/// by the caller, so an untrusted buffer must not be able to nest freely.
+const MAX_DESERIALIZE_DEPTH: usize = 64;
+
+/// Hard cap on the bytes a single serialized value may consume, including
+/// every byte consumed by its nested values.
+const MAX_DESERIALIZE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Byte pool shared by all levels of one deserialization. A nested value
+/// draws from the same pool as its parent rather than getting a fresh
+/// allowance for every level.
+struct DecodeBudget {
+    remaining: usize,
+}
+
+impl DecodeBudget {
+    fn check(&self, bytes: usize) -> Result<(), String> {
+        if bytes > self.remaining {
+            return Err(format!(
+                "deserialize: total byte budget exceeded ({} needed, {} available)",
+                bytes, self.remaining
+            ));
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, bytes: usize) -> Result<(), String> {
+        self.check(bytes)?;
+        self.remaining -= bytes;
+        Ok(())
+    }
+}
+
 /// Deserialize a `Value` from a byte buffer.
 ///
 /// Returns the value and the number of bytes consumed. String data is
 /// copied into an owned `Rc<String>`.
 fn deserialize_value(buf: &[u8]) -> Result<(Value, usize), String> {
+    deserialize_value_budgeted(buf, buf.len().min(MAX_DESERIALIZE_BYTES))
+}
+
+/// Deserialize with an explicit total byte budget, shared by every nested level.
+fn deserialize_value_budgeted(buf: &[u8], byte_budget: usize) -> Result<(Value, usize), String> {
+    let mut budget = DecodeBudget {
+        remaining: byte_budget,
+    };
+    deserialize_value_inner(buf, 0, &mut budget)
+}
+
+fn deserialize_value_inner(
+    buf: &[u8],
+    depth: usize,
+    budget: &mut DecodeBudget,
+) -> Result<(Value, usize), String> {
+    if depth > MAX_DESERIALIZE_DEPTH {
+        return Err(format!(
+            "deserialize: nesting depth exceeds {} levels",
+            MAX_DESERIALIZE_DEPTH
+        ));
+    }
     if buf.len() < 4 {
         return Err("deserialize: buffer too short for tag".to_string());
     }
     let tag = i32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
     let mut offset: usize = 4;
+    let mut nested_bytes: usize = 0;
 
     let value = match tag {
         TAG_VOID => Value::Void,
@@ -248,6 +305,8 @@ fn deserialize_value(buf: &[u8]) -> Result<(Value, usize), String> {
             if available < len {
                 return Err("deserialize: buffer too short for string data".to_string());
             }
+            // Reject before copying so the budget bounds allocation, not just reads.
+            budget.check(len)?;
             let s = String::from_utf8_lossy(&buf[offset..offset + len]).into_owned();
             offset += len;
             Value::String(Rc::new(s))
@@ -263,22 +322,28 @@ fn deserialize_value(buf: &[u8]) -> Result<(Value, usize), String> {
             if count > 1_000_000 {
                 return Err("deserialize: array too large".to_string());
             }
+            // Every element needs at least a 4-byte tag; fail before walking
+            // a count the remaining shared budget cannot possibly cover.
+            budget.check(count.saturating_mul(4))?;
             offset += 8;
             let mut elements = Vec::with_capacity(count.min(1024));
             for _ in 0..count {
-                let (elem, n) = deserialize_value(&buf[offset..])?;
+                let (elem, n) = deserialize_value_inner(&buf[offset..], depth + 1, budget)?;
+                nested_bytes += n;
                 offset += n;
                 elements.push(elem);
             }
             Value::Array { elements }
         }
         TAG_RESULT_OK => {
-            let (inner, n) = deserialize_value(&buf[offset..])?;
+            let (inner, n) = deserialize_value_inner(&buf[offset..], depth + 1, budget)?;
+            nested_bytes += n;
             offset += n;
             Value::ResultOk(Box::new(inner))
         }
         TAG_RESULT_ERR => {
-            let (inner, n) = deserialize_value(&buf[offset..])?;
+            let (inner, n) = deserialize_value_inner(&buf[offset..], depth + 1, budget)?;
+            nested_bytes += n;
             offset += n;
             Value::ResultErr(Box::new(inner))
         }
@@ -293,6 +358,9 @@ fn deserialize_value(buf: &[u8]) -> Result<(Value, usize), String> {
         _ => return Err(format!("deserialize: unknown type tag {}", tag)),
     };
 
+    // Charge only the bytes read by this level: nested reads were already
+    // charged by their own frames from the same shared budget.
+    budget.take(offset.saturating_sub(nested_bytes))?;
     Ok((value, offset))
 }
 
@@ -571,6 +639,9 @@ pub const TV_TUPLE: i32 = 18;
 pub const TV_HALF: i32 = 19;
 pub const TV_QUAD: i32 = 20;
 pub const TV_HANDLE: i32 = 21; // FileHandle, Socket, Listener, etc.
+/// A compiled `{fn_ptr, capture}` closure. The LLVM bridge stores both words
+/// in the 16-byte payload; codegen reads them back as a `{i64, ptr}` pair.
+pub const TV_CLOSURE: i32 = 22;
 
 // The LLVM bridge occasionally passes an opaque handle id or a stale pointer
 // where a length/array is expected. Never trust such payloads: bound the
@@ -654,6 +725,27 @@ fn tv_scalar(tag: i32, bits: i64) -> TitrateValue {
     }
 }
 
+/// Build a closure `TitrateValue` carrying both ABI words verbatim. The
+/// compiled caller reconstructs `{fn_ptr, capture}` from the payload.
+fn tv_closure(fn_ptr: i64, capture: i64) -> TitrateValue {
+    let mut raw = [0u8; 16];
+    raw[..8].copy_from_slice(&fn_ptr.to_le_bytes());
+    raw[8..].copy_from_slice(&capture.to_le_bytes());
+    TitrateValue {
+        tag: TV_CLOSURE,
+        _pad: 0,
+        payload: TitratePayload { raw },
+    }
+}
+
+/// Read the second payload word. It is zero for every scalar the LLVM bridge
+/// marshals (tv_scalar zeroes the tail); a non-zero value there means the
+/// payload is a two-word `{fn_ptr, capture}` function value.
+fn payload_second_word(t: &TitrateValue) -> i64 {
+    let raw = unsafe { t.payload.raw };
+    i64::from_le_bytes(raw[8..16].try_into().expect("8-byte payload word"))
+}
+
 /// Convert a VM `Value` into the C-ABI `TitrateValue` representation.
 ///
 /// Primitive values are stored inline in the payload. Strings and arrays are
@@ -715,11 +807,10 @@ pub fn value_to_titrate(v: &Value) -> TitrateValue {
             let count = elements.len();
             let layout =
                 std::alloc::Layout::array::<TitrateValue>(count.max(1)).expect("array layout");
-            let data = if count == 0 {
-                std::ptr::null_mut()
-            } else {
-                unsafe { std::alloc::alloc_zeroed(layout) as *mut TitrateValue }
-            };
+            // Always hand the compiled caller a non-null data pointer. Empty
+            // containers are decoded as `{i64, ptr}` and some call sites read
+            // element 0 as a scalar; a null pointer there is an access violation.
+            let data = unsafe { std::alloc::alloc_zeroed(layout) as *mut TitrateValue };
             for (i, elem) in elements.iter().enumerate() {
                 let tv = value_to_titrate(elem);
                 unsafe {
@@ -742,11 +833,7 @@ pub fn value_to_titrate(v: &Value) -> TitrateValue {
             let count = elements.len();
             let layout =
                 std::alloc::Layout::array::<TitrateValue>(count.max(1)).expect("tuple layout");
-            let data = if count == 0 {
-                std::ptr::null_mut()
-            } else {
-                unsafe { std::alloc::alloc_zeroed(layout) as *mut TitrateValue }
-            };
+            let data = unsafe { std::alloc::alloc_zeroed(layout) as *mut TitrateValue };
             for (i, elem) in elements.iter().enumerate() {
                 let tv = value_to_titrate(elem);
                 unsafe {
@@ -771,6 +858,19 @@ pub fn value_to_titrate(v: &Value) -> TitrateValue {
         Value::ResultErr(inner) => {
             let id = register_handle(Value::ResultErr(inner.clone()));
             tv_handle(TV_RESULT_ERR, id, TV_RESULT_ERR)
+        }
+        // A closure reconstructed from the native ABI carries its two words
+        // in a single Long upvalue. Round-trip it with both words intact so
+        // compiled callers can rebuild `{fn_ptr, capture}` and invoke it.
+        Value::Closure { func_idx, upvalues }
+            if upvalues.len() == 1
+                && matches!(&*upvalues[0].borrow(), Value::Long(_)) =>
+        {
+            let capture = match &*upvalues[0].borrow() {
+                Value::Long(c) => *c,
+                _ => unreachable!(),
+            };
+            tv_closure(*func_idx as i64, capture)
         }
         Value::ClassInstance { .. }
         | Value::EnumInstance { .. }
@@ -824,7 +924,25 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
         }
         TV_LONG => {
             let l = unsafe { t.payload.long_val };
-            Value::Long(l)
+            let second = payload_second_word(t);
+            // The LLVM bridge marshals a `{fn_ptr, capture}` function value as
+            // TV_LONG with both words in the payload. Scalars always have a
+            // zero tail, so a non-zero second word identifies a closure.
+            if second != 0 {
+                Value::Closure {
+                    func_idx: l as usize,
+                    upvalues: vec![Rc::new(RefCell::new(Value::Long(second)))],
+                }
+            } else {
+                Value::Long(l)
+            }
+        }
+        TV_CLOSURE => {
+            let fn_ptr = unsafe { t.payload.long_val };
+            Value::Closure {
+                func_idx: fn_ptr as usize,
+                upvalues: vec![Rc::new(RefCell::new(Value::Long(payload_second_word(t))))],
+            }
         }
         TV_VAST | TV_UVAST => {
             let h = unsafe { t.payload.handle };
@@ -1229,6 +1347,68 @@ mod abi_tests {
     }
 
     #[test]
+    fn tv_long_closure_capture_survives_native_round_trip() {
+        // The LLVM backend marshals a `{fn_ptr, capture}` function value as
+        // TV_LONG with both words in the payload. A native container stores
+        // and returns the decoded Value; dropping the second word made the
+        // compiled caller call a closure with a null capture and fault.
+        let fn_ptr = 0x1400_0000_1234_i64;
+        let capture = 0x2b00_0000_5678_i64;
+        let mut incoming = TitrateValue {
+            tag: TV_LONG,
+            _pad: 0,
+            payload: TitratePayload { raw: [0u8; 16] },
+        };
+        unsafe {
+            incoming.payload.raw[..8].copy_from_slice(&fn_ptr.to_le_bytes());
+            incoming.payload.raw[8..].copy_from_slice(&capture.to_le_bytes());
+        }
+
+        let decoded = titrate_to_value(&incoming);
+        let Value::Closure {
+            func_idx,
+            ref upvalues,
+        } = decoded
+        else {
+            panic!("expected a closure reconstructed from TV_LONG");
+        };
+        assert_eq!(func_idx as i64, fn_ptr);
+        assert_eq!(upvalues.len(), 1);
+        assert!(matches!(&*upvalues[0].borrow(), Value::Long(c) if *c == capture));
+
+        let outgoing = value_to_titrate(&decoded);
+        assert_eq!(outgoing.tag, TV_CLOSURE);
+        assert_eq!(unsafe { outgoing.payload.long_val }, fn_ptr);
+        assert_eq!(payload_second_word(&outgoing), capture);
+
+        // A second trip through the decoder must preserve both words again.
+        match titrate_to_value(&outgoing) {
+            Value::Closure { func_idx, upvalues } => {
+                assert_eq!(func_idx as i64, fn_ptr);
+                assert!(matches!(&*upvalues[0].borrow(), Value::Long(c) if *c == capture));
+            }
+            _ => panic!("expected closure from TV_CLOSURE"),
+        }
+    }
+
+    #[test]
+    fn plain_tv_long_stays_a_scalar() {
+        let tv = tv_scalar(TV_LONG, -987654321);
+        assert!(matches!(titrate_to_value(&tv), Value::Long(n) if n == -987654321));
+    }
+
+    #[test]
+    fn empty_array_payload_has_non_null_data_pointer() {
+        // Compiled callers decode containers as `{i64, ptr}` and may load
+        // element 0 as a scalar; a null data pointer faults on that load.
+        let mut tv = value_to_titrate(&Value::Array { elements: vec![] });
+        assert_eq!(tv.tag, TV_ARRAY);
+        assert_eq!(unsafe { tv.payload.array.len }, 0);
+        assert!(!unsafe { tv.payload.array.data }.is_null());
+        free_titrate_value(&mut tv);
+    }
+
+    #[test]
     fn tv_string_round_trips_exact_bytes() {
         let original = "52494646"; // ASCII hex, as File_readBytes returns
         let mut tv = value_to_titrate(&Value::String(Rc::new(original.to_string())));
@@ -1362,6 +1542,48 @@ mod abi_tests {
         assert!(generator.contains(
             "int32_t titrate_native_call_v2(const uint8_t *name_ptr, int64_t name_len,"
         ));
+    }
+
+    #[test]
+    fn deserialize_rejects_excessive_nesting_depth() {
+        // Each single-element array costs 12 bytes (tag + count), so this
+        // buffer would otherwise recurse once per level without a bound.
+        let mut buf = Vec::new();
+        for _ in 0..=MAX_DESERIALIZE_DEPTH {
+            buf.extend_from_slice(&TAG_ARRAY.to_le_bytes());
+            buf.extend_from_slice(&1i64.to_le_bytes());
+        }
+        buf.extend_from_slice(&TAG_VOID.to_le_bytes());
+
+        let err = deserialize_value(&buf).expect_err("over-deep buffer must be rejected");
+        assert!(err.contains("nesting depth"), "{err}");
+
+        // One level below the limit must still decode.
+        buf.truncate(MAX_DESERIALIZE_DEPTH * 12);
+        buf.extend_from_slice(&TAG_VOID.to_le_bytes());
+        deserialize_value(&buf).expect("buffer at the depth limit must decode");
+    }
+
+    #[test]
+    fn deserialize_respects_total_byte_budget() {
+        // Two sibling strings whose payloads fit each local slice but whose
+        // combined size exceeds the budget shared across nesting levels.
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&TAG_ARRAY.to_le_bytes());
+        buf.extend_from_slice(&2i64.to_le_bytes());
+        for _ in 0..2 {
+            buf.extend_from_slice(&TAG_STRING.to_le_bytes());
+            buf.extend_from_slice(&8i64.to_le_bytes());
+            buf.extend_from_slice(b"abcdefgh");
+        }
+        assert_eq!(buf.len(), 52);
+
+        let err = deserialize_value_budgeted(&buf, 40)
+            .expect_err("shared byte budget must be enforced across siblings");
+        assert!(err.contains("total byte budget"), "{err}");
+
+        // The same buffer decodes when the budget covers the whole value.
+        deserialize_value(&buf).expect("buffer within budget must decode");
     }
 }
 

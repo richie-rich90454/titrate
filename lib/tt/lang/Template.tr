@@ -1,0 +1,74 @@
+// Template — minimal ${name} placeholder substitution using a string HashMap.
+import tt::util::HashMap;
+import tt::lang::String;
+
+// Substitute ${name} occurrences with values from the map.
+// Unknown or unterminated placeholders are left unchanged.
+public fn substitute(template: string, values: HashMap<string, string>): string {
+    let len: int = String.length(template);
+    let out: string = "";
+    var i: int = 0;
+    var segStart: int = 0;
+    while (i < len) {
+        if (String.charAt(template, i) == "$" && i + 1 < len && String.charAt(template, i + 1) == "{") {
+            out = out + String.substring(template, segStart, i);
+            var close: int = i + 2;
+            while (close < len && String.charAt(template, close) != "}") {
+                close = close + 1;
+            }
+            if (close < len) {
+                let name: string = String.substring(template, i + 2, close);
+                if (values.containsKey(name)) {
+                    out = out + values.get(name);
+                } else {
+                    out = out + String.substring(template, i, close + 1);
+                }
+                i = close + 1;
+            } else {
+                out = out + String.substring(template, i, len);
+                i = len;
+            }
+            segStart = i;
+        } else {
+            i = i + 1;
+        }
+    }
+    if (segStart < len) {
+        out = out + String.substring(template, segStart, len);
+    }
+    return out;
+}
+
+// Build a ${name} placeholder string at runtime (avoids source interpolation).
+fn placeholder(name: string): string {
+    return "$" + "{" + name + "}";
+}
+
+// --- Self tests ---
+
+public fn test_template(): void {
+    let emptyVals: HashMap<string, string> = new HashMap<string, string>();
+    let emptyOk: bool = substitute("", emptyVals) == "";
+
+    let singleVals: HashMap<string, string> = new HashMap<string, string>();
+    singleVals.put("name", "Ada");
+    let singletonOk: bool = substitute("Hello " + placeholder("name") + "!", singleVals) == "Hello Ada!";
+
+    let multiVals: HashMap<string, string> = new HashMap<string, string>();
+    multiVals.put("name", "Ada");
+    multiVals.put("age", "36");
+    let tpl: string = "Hi " + placeholder("name") + ", age " + placeholder("age") + ", " + placeholder("missing") + " stays";
+    let expected: string = "Hi Ada, age 36, " + placeholder("missing") + " stays";
+    let multiOk: bool = substitute(tpl, multiVals) == expected;
+
+    if (emptyOk && singletonOk && multiOk) {
+        io::println("PASS: template");
+    } else {
+        io::println("FAIL: template");
+    }
+}
+
+public fn run_all_template_tests(): void {
+    io::println("=== lang/Template.tr Tests ===");
+    test_template();
+}

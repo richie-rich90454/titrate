@@ -1,0 +1,93 @@
+// Fixed-capacity circular buffer (ring) backed by ArrayList.
+import tt::util::ArrayList;
+
+public class CircularList<T> {
+    private ArrayList<T> items;
+    private int cap;
+    private int head;
+    private int count;
+
+    public fn init(capacity: int) {
+        var c: int = capacity;
+        if (c < 1) { c = 1; }
+        this.cap = c;
+        this.items = new ArrayList<T>();
+        var i: int = 0;
+        while (i < c) {
+            this.items.add(null);
+            i = i + 1;
+        }
+        this.head = 0;
+        this.count = 0;
+    }
+
+    public fn add(value: T): bool {
+        if (this.count == this.cap) { return false; }
+        let idx: int = (this.head + this.count) % this.cap;
+        this.items.set(idx, value);
+        this.count = this.count + 1;
+        return true;
+    }
+
+    public fn remove(): T {
+        if (this.count == 0) { return null; }
+        let value: T = this.items.get(this.head);
+        this.items.set(this.head, null);
+        this.head = (this.head + 1) % this.cap;
+        this.count = this.count - 1;
+        return value;
+    }
+
+    public fn peek(): T {
+        if (this.count == 0) { return null; }
+        return this.items.get(this.head);
+    }
+
+    public fn size(): int {
+        return this.count;
+    }
+
+    public fn capacity(): int {
+        return this.cap;
+    }
+
+    public fn isFull(): bool {
+        return this.count == this.cap;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_circularlist(): void {
+    let q: CircularList<int> = new CircularList<int>(3);
+    let emptyOk: bool = q.size() == 0 && q.capacity() == 3 && q.peek() == null
+            && q.remove() == null && !q.isFull();
+
+    q.add(1);
+    let singleOk: bool = q.size() == 1 && q.peek() == 1 && q.isFull() == false;
+
+    q.add(2);
+    q.add(2);
+    let dupOk: bool = q.size() == 3 && q.isFull() && q.add(9) == false
+            && q.remove() == 1 && q.peek() == 2;
+
+    q.remove();
+    q.remove();
+    let wrapOk: bool = q.size() == 0 && q.remove() == null && q.add(7)
+            && q.peek() == 7 && q.capacity() == 3;
+
+    let tiny: CircularList<string> = new CircularList<string>(0);
+    let boundsOk: bool = tiny.capacity() == 1 && tiny.add("x") && tiny.isFull()
+            && tiny.add("y") == false && tiny.remove() == "x" && tiny.remove() == null;
+
+    if (emptyOk && singleOk && dupOk && wrapOk && boundsOk) {
+        io::println("PASS: circularlist");
+    } else {
+        io::println("FAIL: circularlist");
+    }
+}
+
+public fn run_all_circularlist_tests(): void {
+    io::println("=== datastruct/CircularList.tr Tests ===");
+    test_circularlist();
+}

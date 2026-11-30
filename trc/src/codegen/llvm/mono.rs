@@ -21,6 +21,13 @@ impl<'ctx> LlvmBackend<'ctx> {
             .iter()
             .find(|(k, d)| !d.type_params.is_empty() && k.ends_with(&suffix))
             .map(|(k, d)| (k.clone(), d.clone()))
+            .or_else(|| {
+                // A module-qualified reference (`M.Box`) names the same bare
+                // declaration as an unqualified one.
+                let bare = base.rsplit(['.', ':']).next()?;
+                let d = self.class_decls.get(bare)?;
+                (!d.type_params.is_empty()).then(|| (bare.to_string(), d.clone()))
+            })
     }
 
     /// Substitute a generic method's return type for a concrete receiver
@@ -49,6 +56,129 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         None
+    }
+
+    /// Collect type-parameter names left unresolved in a specialized class's
+    /// method signature (e.g. `U` in `Optional<int>.map`).
+    pub(super) fn unresolved_method_type_params(
+        &self,
+        class_name: &str,
+        method: &str,
+    ) -> Vec<String> {
+        fn collect(ty: &Type, out: &mut Vec<String>) {
+            match ty {
+                Type::Named { name, params } => {
+                    if name.len() == 1
+                        && name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                        && !out.contains(name)
+                    {
+                        out.push(name.clone());
+                    }
+                    for p in params {
+                        collect(p, out);
+                    }
+                }
+                Type::Ref(inner) | Type::MutRef(inner) => collect(inner, out),
+                Type::Tuple(elements) => {
+                    for e in elements {
+                        collect(e, out);
+                    }
+                }
+            }
+        }
+        let Some(decl) = self.class_decls.get(class_name) else {
+            return Vec::new();
+        };
+        let Some(m) = decl.members.iter().find_map(|member| match member {
+            ClassMember::Method(m) if m.name == method => Some(m),
+            ClassMember::Constructor(m) if method == "init" => Some(m),
+            _ => None,
+        }) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for p in &m.params {
+            collect(&p.typ, &mut out);
+        }
+        if let Some(ret) = &m.return_type {
+            collect(ret, &mut out);
+        }
+        out
+    }
+
+    /// Compile a method whose signature retains type parameters, substituting
+    /// the types deduced at a concrete call site. Returns the specialized
+    /// function and its concrete parameter types.
+    pub(super) fn instantiate_llvm_method(
+        &mut self,
+        class_name: &str,
+        method: &str,
+        names: &[String],
+        bound: &[Type],
+    ) -> Result<Option<(inkwell::values::FunctionValue<'ctx>, Vec<Type>)>, String> {
+        use crate::bytecode::compiler::Compiler as BcCompiler;
+        if names.len() != bound.len() {
+            return Ok(None);
+        }
+        let Some(decl) = self.class_decls.get(class_name).cloned() else {
+            return Ok(None);
+        };
+        let Some(m) = decl.members.iter().find_map(|member| match member {
+            ClassMember::Method(m) if m.name == method => Some(m),
+            ClassMember::Constructor(m) if method == "init" => Some(m),
+            _ => None,
+        }) else {
+            return Ok(None);
+        };
+        let map: std::collections::HashMap<String, Type> = names
+            .iter()
+            .cloned()
+            .zip(bound.iter().cloned())
+            .collect();
+        let fn_name = BcCompiler::mangle_name(&format!("{}_{}", class_name, method), bound);
+        if self.mono_cache.contains(&fn_name) || self.mono_active.contains(&fn_name) {
+            let existing = self.module.get_function(&fn_name).filter(|f| f.get_first_basic_block().is_some());
+            if let Some(f) = existing {
+                let params = m
+                    .params
+                    .iter()
+                    .map(|p| BcCompiler::substitute_type(&p.typ, &map))
+                    .collect();
+                return Ok(Some((f, params)));
+            }
+            return Ok(None);
+        }
+        let param_decls: Vec<crate::ast::Param> = m
+            .params
+            .iter()
+            .map(|p| crate::ast::Param {
+                name: p.name.clone(),
+                typ: BcCompiler::substitute_type(&p.typ, &map),
+            })
+            .collect();
+        let params: Vec<Type> = param_decls.iter().map(|p| p.typ.clone()).collect();
+        let return_type = m.return_type.as_ref().map(|t| BcCompiler::substitute_type(t, &map));
+        let body: Vec<crate::ast::Stmt> = m
+            .body
+            .iter()
+            .map(|s| BcCompiler::substitute_stmt(s, &map))
+            .collect();
+        let sig = crate::ast::MethodSig {
+            name: method.to_string(),
+            params: param_decls,
+            return_type,
+            body: None,
+        };
+        self.mono_active.insert(fn_name.clone());
+        let saved_block = self.builder.get_insert_block();
+        let result = self.emit_method_body(&fn_name, class_name, &sig, &body);
+        if let Some(block) = saved_block {
+            self.builder.position_at_end(block);
+        }
+        self.mono_active.remove(&fn_name);
+        let f = result?;
+        self.mono_cache.insert(fn_name);
+        Ok(Some((f, params)))
     }
 
     /// Pure name resolution for a possibly-generic class type: returns the
@@ -209,7 +339,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         self.class_method_returns
             .insert(mangled.to_string(), methods);
-        let result = self.compile_class_decl(&specialized);
+        self.predeclare_class_method_overloads(&specialized)?;
+        let result = self.compile_class_decl(&specialized).and_then(|_| {
+            self.compile_remaining_constructors(&specialized)
+        });
         self.locals = saved_locals;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
@@ -456,6 +589,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 mod tests {
     use super::*;
     use crate::ast::Declaration;
+    use crate::codegen::llvm::compile_to_ir_text;
 
     fn parse_program(source: &str) -> crate::ast::Program {
         let tokens = crate::lexer::tokenize(source).expect("tokenize");
@@ -489,6 +623,42 @@ mod tests {
             }
         }
         backend
+    }
+
+    /// A member-style call to a generic top-level function from inside a
+    /// generic class (`self.zipMap(other, f)`) must prepend the implicit
+    /// receiver, otherwise the specialization is emitted with 3 parameters
+    /// but called with 2 (`zipMap__double_a2`: expects 3 args, got 2).
+    #[test]
+    fn generic_specialization_call_arity_matches_signature() {
+        let source = r#"
+            public fn zipMap<T>(a: Box<T>, other: Box<T>, f: fn(T, T): T): Box<T> {
+                return new Box<T>(f(a.value, other.value));
+            }
+
+            public class Box<T> {
+                public T value;
+                public fn init(v: T) { this.value = v; }
+                public fn operator+(self, other: Box<T>): Box<T> {
+                    return self.zipMap(other, fn(a: T, b: T): T => a);
+                }
+            }
+
+            public fn main(): void {
+                let b = new Box<double>(1.0);
+                let c = b + b;
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let ir = compile_to_ir_text(&typed, std::path::Path::new("."))
+            .expect("implicit-receiver generic call must match the specialization arity");
+        assert!(
+            ir.contains("zipMap__double_a3"),
+            "specialization must carry the declared 3-argument arity:\n{}",
+            ir
+        );
     }
 
     #[test]

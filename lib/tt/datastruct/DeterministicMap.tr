@@ -1,0 +1,99 @@
+// Insertion-ordered map: standard hash maps expose no guaranteed cross-run iteration order.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class DeterministicMap<K, V> {
+    private HashMap<K, V> map;
+    private ArrayList<K> order;
+
+    public fn init() {
+        this.map = new HashMap<K, V>();
+        this.order = new ArrayList<K>();
+    }
+
+    // Updating an existing key keeps its original position.
+    public fn put(key: K, value: V): void {
+        if (!this.map.containsKey(key)) {
+            this.order.add(key);
+        }
+        this.map.put(key, value);
+    }
+
+    public fn get(key: K): V {
+        if (this.map.containsKey(key)) {
+            return this.map.get(key);
+        }
+        return null;
+    }
+
+    public fn containsKey(key: K): bool {
+        return this.map.containsKey(key);
+    }
+
+    public fn remove(key: K): void {
+        if (this.map.containsKey(key)) {
+            this.map.remove(key);
+            let idx: int = this.order.indexOf(key);
+            this.order.remove(idx);
+        }
+    }
+
+    public fn size(): int {
+        return this.map.size();
+    }
+
+    public fn keys(): ArrayList<K> {
+        return this.order.clone();
+    }
+
+    public fn values(): ArrayList<V> {
+        let result: ArrayList<V> = new ArrayList<V>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            result.add(this.map.get(this.order.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_deterministicmap(): void {
+    let m: DeterministicMap<string, int> = new DeterministicMap<string, int>();
+    let emptyOk: bool = m.size() == 0 && m.keys().size() == 0 && m.values().size() == 0
+            && !m.containsKey("a") && m.get("a") == null;
+
+    m.put("a", 1);
+    let singletonOk: bool = m.size() == 1 && m.containsKey("a") && m.get("a") == 1
+            && m.keys().size() == 1 && m.keys().get(0) == "a"
+            && m.values().size() == 1 && m.values().get(0) == 1;
+
+    m.put("b", 2);
+    m.put("c", 3);
+    m.put("b", 9);
+    let keys: ArrayList<string> = m.keys();
+    let values: ArrayList<int> = m.values();
+    let orderOk: bool = m.size() == 3 && keys.size() == 3 && values.size() == 3
+            && keys.get(0) == "a" && keys.get(1) == "b" && keys.get(2) == "c"
+            && values.get(0) == 1 && values.get(1) == 9 && values.get(2) == 3;
+
+    m.remove("b");
+    m.remove("missing");
+    let afterKeys: ArrayList<string> = m.keys();
+    let afterValues: ArrayList<int> = m.values();
+    let removeOk: bool = m.size() == 2 && !m.containsKey("b") && m.get("b") == null
+            && afterKeys.size() == 2 && afterKeys.get(0) == "a" && afterKeys.get(1) == "c"
+            && afterValues.size() == 2 && afterValues.get(0) == 1 && afterValues.get(1) == 3;
+
+    if (emptyOk && singletonOk && orderOk && removeOk) {
+        io::println("PASS: deterministicmap");
+    } else {
+        io::println("FAIL: deterministicmap");
+    }
+}
+
+public fn run_all_deterministicmap_tests(): void {
+    io::println("=== datastruct/DeterministicMap.tr Tests ===");
+    test_deterministicmap();
+}

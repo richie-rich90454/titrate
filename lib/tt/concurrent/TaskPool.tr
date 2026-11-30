@@ -1,0 +1,80 @@
+// Deterministic single-threaded task pool. submit() queues closures and
+// run() executes them in FIFO order on the caller.
+import tt::util::ArrayList;
+
+public class TaskPool {
+    private ArrayList<fn(): void> tasks;
+
+    public fn init() {
+        this.tasks = new ArrayList<fn(): void>();
+    }
+
+    public fn submit(task: fn(): void): void {
+        this.tasks.add(task);
+    }
+
+    // Execute and remove the oldest task; false when the queue is empty.
+    public fn runOne(): bool {
+        if (this.tasks.size() == 0) {
+            return false;
+        }
+        let task: fn(): void = this.tasks.get(0);
+        this.tasks.remove(0);
+        task();
+        return true;
+    }
+
+    // Execute every queued task in submission order; return the count run.
+    public fn run(): int {
+        let count: int = 0;
+        while (this.runOne()) {
+            count = count + 1;
+        }
+        return count;
+    }
+
+    public fn pending(): int {
+        return this.tasks.size();
+    }
+
+    // Drop queued tasks without running them.
+    public fn clear(): void {
+        while (this.tasks.size() > 0) {
+            this.tasks.remove(0);
+        }
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_task_pool(): void {
+    let pool: TaskPool = new TaskPool();
+    var order: string = "";
+    pool.submit(fn(): void { order = order + "a"; });
+    pool.submit(fn(): void { order = order + "b"; });
+    if (pool.pending() != 2 || !pool.runOne() || pool.pending() != 1
+            || order != "a" || pool.run() != 1 || order != "ab"
+            || pool.pending() != 0 || pool.run() != 0 || pool.runOne()) {
+        io::println("FAIL: task pool submit/run");
+    } else {
+        io::println("PASS: task pool submit/run");
+    }
+}
+
+public fn test_task_pool_clear(): void {
+    let pool: TaskPool = new TaskPool();
+    var count: int = 0;
+    pool.submit(fn(): void { count = count + 1; });
+    pool.clear();
+    if (pool.pending() == 0 && pool.run() == 0 && count == 0) {
+        io::println("PASS: task pool clear");
+    } else {
+        io::println("FAIL: task pool clear");
+    }
+}
+
+public fn run_all_task_pool_tests(): void {
+    io::println("=== concurrent/TaskPool.tr Tests ===");
+    test_task_pool();
+    test_task_pool_clear();
+}

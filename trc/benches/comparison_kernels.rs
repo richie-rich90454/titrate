@@ -407,7 +407,7 @@ fn benchmark_group(c: &mut Criterion) {
                     vm.load_program(compiled);
                     let result = vm.run();
                     elapsed += start.elapsed();
-                    black_box(result);
+                    let _ = black_box(result);
                 }
                 elapsed
             });
@@ -423,7 +423,7 @@ fn benchmark_group(c: &mut Criterion) {
                         let start = Instant::now();
                         let out = Command::new(&exe).output();
                         elapsed += start.elapsed();
-                        black_box(out);
+                        let _ = black_box(out);
                     }
                     elapsed
                 });

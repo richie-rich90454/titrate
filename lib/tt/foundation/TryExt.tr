@@ -1,0 +1,109 @@
+// Composable helpers for tt::foundation::Try<T>. Every helper stays total and
+// never throws; failures are carried as error strings.
+import tt::foundation::Try;
+import tt::lang::Result;
+
+// O(1): chains a Try-producing function; a failure skips f and keeps its error.
+public fn flatMapTry<T, R>(t: Try<T>, f: fn(T): Try<R>): Try<R> {
+    if (t.isSuccess()) { return f(t.get()); }
+    return new Try<R>(null, t.getError());
+}
+
+// O(1): turns a successful value failing the predicate into a failure.
+public fn filterTry<T>(t: Try<T>, predicate: fn(T): bool, message: string): Try<T> {
+    if (!t.isSuccess()) { return t; }
+    if (predicate(t.get())) { return t; }
+    return new Try<T>(null, message);
+}
+
+// O(1): recovers a failure with a Try-producing function; successes pass through.
+public fn recoverWithTry<T>(t: Try<T>, f: fn(string): Try<T>): Try<T> {
+    if (t.isFailure()) { return f(t.getError()); }
+    return t;
+}
+
+// O(1): returns the value or computes a fallback from the error string.
+public fn getOrElseTryWith<T>(t: Try<T>, fallback: fn(string): T): T {
+    if (t.isSuccess()) { return t.get(); }
+    return fallback(t.getError());
+}
+
+// O(1): converts a Try to a Result, keeping the value or the error string.
+public fn toResultTry<T>(t: Try<T>): Result<T, string> {
+    if (t.isSuccess()) { return Ok(t.get()); }
+    return Err(t.getError());
+}
+
+// ==================== tests ====================
+
+public fn test_tryext_flat_map(): void {
+    let s: Try<int> = success<int>(21);
+    let mapped: Try<int> = flatMapTry<int, int>(s, fn(x: int): Try<int> { return success<int>(x * 2); });
+    let failed: Try<int> = flatMapTry<int, int>(s, fn(x: int): Try<int> { return failure<int>("boom"); });
+    let f: Try<int> = failure<int>("orig");
+    let untouched: Try<int> = flatMapTry<int, int>(f, fn(x: int): Try<int> { return success<int>(x); });
+    if (mapped.isSuccess() && mapped.get() == 42 && failed.isFailure() && failed.getError() == "boom"
+            && untouched.isFailure() && untouched.getError() == "orig") {
+        io::println("PASS: tryext flatMapTry");
+    } else {
+        io::println("FAIL: tryext flatMapTry");
+    }
+}
+
+public fn test_tryext_filter(): void {
+    let s: Try<int> = success<int>(5);
+    let kept: Try<int> = filterTry<int>(s, fn(x: int): bool { return x > 3; }, "too small");
+    let dropped: Try<int> = filterTry<int>(s, fn(x: int): bool { return x > 10; }, "too small");
+    let f: Try<int> = failure<int>("orig");
+    let untouched: Try<int> = filterTry<int>(f, fn(x: int): bool { return true; }, "ignored");
+    if (kept.isSuccess() && kept.get() == 5 && dropped.isFailure() && dropped.getError() == "too small"
+            && untouched.isFailure() && untouched.getError() == "orig") {
+        io::println("PASS: tryext filterTry");
+    } else {
+        io::println("FAIL: tryext filterTry");
+    }
+}
+
+public fn test_tryext_recover_with(): void {
+    let f: Try<int> = failure<int>("boom");
+    let recovered: Try<int> = recoverWithTry<int>(f, fn(e: string): Try<int> { return success<int>(99); });
+    let stillBad: Try<int> = recoverWithTry<int>(f, fn(e: string): Try<int> { return failure<int>("again"); });
+    let s: Try<int> = success<int>(7);
+    let untouched: Try<int> = recoverWithTry<int>(s, fn(e: string): Try<int> { return failure<int>("ignored"); });
+    if (recovered.isSuccess() && recovered.get() == 99 && stillBad.isFailure() && stillBad.getError() == "again"
+            && untouched.isSuccess() && untouched.get() == 7) {
+        io::println("PASS: tryext recoverWithTry");
+    } else {
+        io::println("FAIL: tryext recoverWithTry");
+    }
+}
+
+public fn test_tryext_get_or_else(): void {
+    let s: Try<int> = success<int>(7);
+    let f: Try<int> = failure<int>("bad");
+    let fallback: fn(string): int = fn(e: string): int { return 99; };
+    if (getOrElseTryWith<int>(s, fallback) == 7 && getOrElseTryWith<int>(f, fallback) == 99) {
+        io::println("PASS: tryext getOrElseTryWith");
+    } else {
+        io::println("FAIL: tryext getOrElseTryWith");
+    }
+}
+
+public fn test_tryext_to_result(): void {
+    let r: Result<int, string> = toResultTry<int>(success<int>(8));
+    let e: Result<int, string> = toResultTry<int>(failure<int>("nope"));
+    if (r.isOk() && r.unwrap() == 8 && e.isErr() && e.unwrapErr() == "nope") {
+        io::println("PASS: tryext toResult");
+    } else {
+        io::println("FAIL: tryext toResult");
+    }
+}
+
+public fn run_all_tryext_tests(): void {
+    io::println("=== foundation/TryExt.tr Tests ===");
+    test_tryext_flat_map();
+    test_tryext_filter();
+    test_tryext_recover_with();
+    test_tryext_get_or_else();
+    test_tryext_to_result();
+}

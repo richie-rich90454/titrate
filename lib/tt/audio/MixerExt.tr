@@ -1,0 +1,127 @@
+// MixerExt.tr — gain-staged mixing; all DSP stays in pure .tr (no native calls).
+import tt::util::ArrayList;
+
+public class MixerExt {
+    public ArrayList<double> gains;
+    public ArrayList<ArrayList<double>> channels;
+
+    public fn init() {
+        this.gains = new ArrayList<double>();
+        this.channels = new ArrayList<ArrayList<double>>();
+    }
+
+    public fn addChannel(): int {
+        this.gains.add(1.0);
+        this.channels.add(new ArrayList<double>());
+        return this.channels.size() - 1;
+    }
+
+    public fn channelCount(): int {
+        return this.channels.size();
+    }
+
+    public fn setGain(channel: int, gain: double): bool {
+        if (channel < 0 || channel >= this.channels.size()) { return false; }
+        var g: double = gain;
+        if (g < 0.0) { g = 0.0; }
+        if (g > 1.0) { g = 1.0; }
+        this.gains.set(channel, g);
+        return true;
+    }
+
+    public fn gainAt(channel: int): double {
+        if (channel < 0 || channel >= this.gains.size()) { return 0.0; }
+        return this.gains.get(channel);
+    }
+
+    public fn append(channel: int, sample: double): bool {
+        if (channel < 0 || channel >= this.channels.size()) { return false; }
+        this.channels.get(channel).add(sample);
+        return true;
+    }
+
+    public fn mixAll(): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var length: int = 0;
+        var c: int = 0;
+        while (c < this.channels.size()) {
+            let n: int = this.channels.get(c).size();
+            if (n > length) { length = n; }
+            c = c + 1;
+        }
+        var i: int = 0;
+        while (i < length) {
+            var sum: double = 0.0;
+            c = 0;
+            while (c < this.channels.size()) {
+                let samples: ArrayList<double> = this.channels.get(c);
+                if (i < samples.size()) {
+                    sum = sum + this.gains.get(c) * samples.get(i);
+                }
+                c = c + 1;
+            }
+            if (sum > 1.0) { sum = 1.0; }
+            if (sum < -1.0) { sum = -1.0; }
+            result.add(sum);
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+public fn test_mixer_ext_empty(): void {
+    let mixer: MixerExt = new MixerExt();
+    if (mixer.channelCount() == 0 && mixer.mixAll().size() == 0
+            && !mixer.setGain(0, 0.5) && !mixer.append(0, 1.0)) {
+        io::println("PASS: MixerExt empty mixer");
+    } else {
+        io::println("FAIL: MixerExt empty mixer");
+    }
+}
+
+public fn test_mixer_ext_singleton(): void {
+    let mixer: MixerExt = new MixerExt();
+    let ch: int = mixer.addChannel();
+    mixer.append(ch, 0.5);
+    let full: ArrayList<double> = mixer.mixAll();
+    mixer.setGain(ch, 0.5);
+    let half: ArrayList<double> = mixer.mixAll();
+    if (ch == 0 && full.size() == 1 && full.get(0) == 0.5
+            && mixer.gainAt(ch) == 0.5 && half.size() == 1 && half.get(0) == 0.25) {
+        io::println("PASS: MixerExt single frame gain");
+    } else {
+        io::println("FAIL: MixerExt single frame gain");
+    }
+}
+
+public fn test_mixer_ext_multi(): void {
+    let mixer: MixerExt = new MixerExt();
+    let left: int = mixer.addChannel();
+    let right: int = mixer.addChannel();
+    mixer.setGain(left, 0.5);
+    mixer.setGain(right, 0.25);
+    mixer.append(left, 1.0);
+    mixer.append(left, 0.5);
+    mixer.append(right, 1.0);
+    let out: ArrayList<double> = mixer.mixAll();
+    if (out.size() == 2 && out.get(0) == 0.75 && out.get(1) == 0.25) {
+        io::println("PASS: MixerExt gain-staged sum");
+    } else {
+        io::println("FAIL: MixerExt mixed frames");
+    }
+    mixer.setGain(left, 1.0);
+    mixer.setGain(right, 1.0);
+    let clipped: ArrayList<double> = mixer.mixAll();
+    if (clipped.size() == 2 && clipped.get(0) == 1.0) {
+        io::println("PASS: MixerExt clamps output");
+    } else {
+        io::println("FAIL: MixerExt clamp");
+    }
+}
+
+public fn run_all_mixer_ext_tests(): void {
+    io::println("=== MixerExt.tr Tests ===");
+    test_mixer_ext_empty();
+    test_mixer_ext_singleton();
+    test_mixer_ext_multi();
+}

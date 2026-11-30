@@ -142,3 +142,93 @@ public class FixedWindowRateLimiter {
         return true;
     }
 }
+
+// ===== Additive Phase 15 RateLimiter API =====
+// Deterministic token bucket. Refill is explicit (no wall clock), so allow
+// and take behave identically on every run.
+public class RateLimiter {
+    private int capacity;
+    private int tokens;
+
+    public fn init(capacity: int) {
+        this.capacity = capacity;
+        this.tokens = capacity;
+    }
+
+    // True when count tokens are available, without consuming them.
+    public fn allow(count: int): bool {
+        return this.tokens >= count;
+    }
+
+    // Consume count tokens when available; false otherwise.
+    public fn take(count: int): bool {
+        if (!this.allow(count)) {
+            return false;
+        }
+        this.tokens = this.tokens - count;
+        return true;
+    }
+
+    // Add tokens up to capacity.
+    public fn refill(count: int): void {
+        let next: int = this.tokens + count;
+        if (next > this.capacity) {
+            next = this.capacity;
+        }
+        this.tokens = next;
+    }
+
+    public fn available(): int {
+        return this.tokens;
+    }
+
+    public fn capacity(): int {
+        return this.capacity;
+    }
+
+    // Restore a full bucket.
+    public fn reset(): void {
+        this.tokens = this.capacity;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_rate_limiter(): void {
+    let rl: RateLimiter = new RateLimiter(3);
+    if (rl.capacity() != 3 || rl.available() != 3 || !rl.allow(2)
+            || rl.available() != 3 || !rl.take(2) || rl.available() != 1
+            || rl.allow(2) || rl.take(2) || rl.available() != 1) {
+        io::println("FAIL: rate limiter allow/take");
+    } else {
+        io::println("PASS: rate limiter allow/take");
+    }
+}
+
+public fn test_rate_limiter_refill_reset(): void {
+    let rl: RateLimiter = new RateLimiter(2);
+    rl.take(2);
+    rl.refill(1);
+    if (rl.available() != 1) {
+        io::println("FAIL: rate limiter refill");
+    } else {
+        rl.refill(5);
+        if (rl.available() != 2) {
+            io::println("FAIL: rate limiter refill cap");
+        } else {
+            rl.reset();
+            if (rl.available() == 2) {
+                io::println("PASS: rate limiter refill/reset");
+            } else {
+                io::println("FAIL: rate limiter refill/reset");
+            }
+        }
+    }
+}
+
+public fn run_all_rate_limiter_tests(): void {
+    io::println("=== concurrent/RateLimiter.tr Tests ===");
+    test_rate_limiter();
+    test_rate_limiter_refill_reset();
+}
+

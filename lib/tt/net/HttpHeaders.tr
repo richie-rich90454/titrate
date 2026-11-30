@@ -1,0 +1,186 @@
+// Case-insensitive HTTP header collection. Pure parsing/serialization only;
+// no sockets and no direct VM native calls.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+
+public class HttpHeaders {
+    // Lowercase header name -> value.
+    private HashMap<string, string> values;
+    // Lowercase header name -> first-seen spelling, for stable output.
+    private HashMap<string, string> displayNames;
+
+    public fn init() {
+        this.values = new HashMap<string, string>();
+        this.displayNames = new HashMap<string, string>();
+    }
+
+    public fn set(name: string, value: string): void {
+        if (name == null || String.length(String.trim(name)) == 0) {
+            return;
+        }
+        let trimmed: string = String.trim(name);
+        let key: string = String.toLowerCase(trimmed);
+        if (!this.displayNames.containsKey(key)) {
+            this.displayNames.put(key, trimmed);
+        }
+        if (value == null) {
+            this.values.put(key, "");
+        } else {
+            this.values.put(key, value);
+        }
+    }
+
+    public fn get(name: string): string {
+        if (name == null) { return ""; }
+        let key: string = String.toLowerCase(String.trim(name));
+        if (this.values.containsKey(key)) {
+            return this.values.get(key);
+        }
+        return "";
+    }
+
+    public fn has(name: string): bool {
+        if (name == null) { return false; }
+        return this.values.containsKey(String.toLowerCase(String.trim(name)));
+    }
+
+    public fn remove(name: string): void {
+        if (name == null) { return; }
+        let key: string = String.toLowerCase(String.trim(name));
+        this.values.remove(key);
+        this.displayNames.remove(key);
+    }
+
+    public fn size(): int {
+        return this.values.size();
+    }
+
+    public fn clear(): void {
+        this.values.clear();
+        this.displayNames.clear();
+    }
+
+    // Lowercase names sorted lexicographically, stable across insertion order.
+    public fn names(): ArrayList<string> {
+        return _sortedKeys(this.values);
+    }
+
+    // "Name: value\r\n" per header, ordered by lowercase name.
+    public fn toString(): string {
+        let keys: ArrayList<string> = _sortedKeys(this.values);
+        let result: string = "";
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            result = result + this.displayNames.get(key) + ": " + this.values.get(key) + "\r\n";
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// Parse raw header lines. Lines without a colon (for example an HTTP status
+// line) and lines with an empty name are ignored.
+public fn parse(raw: string): HttpHeaders {
+    let headers: HttpHeaders = new HttpHeaders();
+    if (raw == null || String.length(raw) == 0) {
+        return headers;
+    }
+    let lines: ArrayList<string> = String.split(raw, "\n");
+    var i: int = 0;
+    while (i < lines.size()) {
+        let line: string = String.trim(lines.get(i));
+        let colon: int = String.indexOf(line, ":");
+        if (colon > 0) {
+            let name: string = String.trim(String.substring(line, 0, colon));
+            let value: string = String.trim(String.substring(line, colon + 1, String.length(line)));
+            if (String.length(name) > 0) {
+                headers.set(name, value);
+            }
+        }
+        i = i + 1;
+    }
+    return headers;
+}
+
+// Copy and insertion-sort keys so callers see deterministic ordering.
+fn _sortedKeys(map: HashMap<string, string>): ArrayList<string> {
+    let source: ArrayList<string> = map.keys();
+    let keys: ArrayList<string> = new ArrayList<string>();
+    var n: int = 0;
+    while (n < source.size()) {
+        keys.add(source.get(n));
+        n = n + 1;
+    }
+    var i: int = 1;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        var j: int = i - 1;
+        while (j >= 0 && keys.get(j) > key) {
+            keys.set(j + 1, keys.get(j));
+            j = j - 1;
+        }
+        keys.set(j + 1, key);
+        i = i + 1;
+    }
+    return keys;
+}
+
+// ==================== Tests ====================
+
+public fn test_headers_case_insensitive(): void {
+    let headers: HttpHeaders = new HttpHeaders();
+    headers.set("Content-Type", "text/html");
+    let ok: bool = headers.get("content-type") == "text/html"
+        && headers.has("CONTENT-TYPE")
+        && headers.size() == 1;
+    headers.set("content-type", "application/json");
+    ok = ok && headers.size() == 1 && headers.get("Content-Type") == "application/json";
+    headers.remove("CONTENT-TYPE");
+    ok = ok && headers.size() == 0 && !headers.has("content-type");
+    if (ok) {
+        io::println("PASS: headers case insensitive");
+    } else {
+        io::println("FAIL: headers case insensitive");
+    }
+}
+
+public fn test_headers_parse(): void {
+    let raw: string = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Empty:\r\n\r\n";
+    let headers: HttpHeaders = parse(raw);
+    let ok: bool = headers.size() == 2
+        && headers.get("content-type") == "text/html"
+        && headers.get("x-empty") == ""
+        && headers.toString() == "Content-Type: text/html\r\nX-Empty: \r\n";
+    if (ok) {
+        io::println("PASS: headers parse/serialize");
+    } else {
+        io::println("FAIL: headers parse/serialize");
+    }
+}
+
+public fn test_headers_empty_malformed(): void {
+    let emptyHeaders: HttpHeaders = parse("");
+    let nullHeaders: HttpHeaders = parse(null);
+    let badHeaders: HttpHeaders = parse(": no name\nno colon here\nX-Ok: v");
+    let headers: HttpHeaders = new HttpHeaders();
+    headers.set("", "ignored");
+    headers.set(null, "ignored");
+    headers.remove("missing");
+    let ok: bool = emptyHeaders.size() == 0 && nullHeaders.size() == 0
+        && badHeaders.size() == 1 && badHeaders.get("x-ok") == "v"
+        && headers.size() == 0 && headers.get("missing") == ""
+        && headers.toString() == "";
+    if (ok) {
+        io::println("PASS: headers empty/malformed input");
+    } else {
+        io::println("FAIL: headers empty/malformed input");
+    }
+}
+
+public fn run_all_http_headers_tests(): void {
+    io::println("=== HttpHeaders.tr Tests ===");
+    test_headers_case_insensitive();
+    test_headers_parse();
+    test_headers_empty_malformed();
+}

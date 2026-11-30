@@ -8,7 +8,7 @@ use super::vtable::{
 };
 use super::{body_binds_name, stmt_contains_return, MethodBody};
 use super::{ClosureSig, LlvmBackend, LocalVar};
-use crate::ast::{ClassMember, Expr, Stmt, Type};
+use crate::ast::{ClassMember, Expr, Literal, Stmt, Type};
 use inkwell::AddressSpace;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum};
@@ -270,6 +270,19 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder
             .build_store(alloca, val)
             .map_err(|e| format!("build_store param '{}' failed: {:?}", name, e))?;
+        // A function-typed parameter carries the closure signature in its
+        // declared type. Without it, `mapper(x)` inside a generic method is
+        // mistaken for a member call and lowered to a typed default.
+        let closure_sig = if ty.name() == "fn" && ty.params().len() >= 2 {
+            let params = ty.params();
+            Some(ClosureSig {
+                params: params[..params.len() - 1].to_vec(),
+                ret: params[params.len() - 1].clone(),
+                returns_param: None,
+            })
+        } else {
+            None
+        };
         self.locals.insert(
             name.to_string(),
             LocalVar {
@@ -278,7 +291,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 full_type: Some(ty.clone()),
                 titrate_type: Some(ty.name().to_string()),
                 shared: false,
-                closure_sig: None,
+                closure_sig,
             },
         );
         Ok(())
@@ -694,6 +707,23 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map(|d| d.params.iter().map(|p| p.typ.clone()).collect())
     }
 
+    /// Box a native-call argument whose declared Titrate type is `Variant`
+    /// (a two-word `{i64, ptr}` slot) but whose compiled LLVM value is still a
+    /// scalar. `as Variant` casts and erased generics can leave the scalar
+    /// unwrapped; native marshalling and argument validation both require the
+    /// declared shape.
+    pub(super) fn coerce_native_arg_value(
+        &self,
+        val: BasicValueEnum<'ctx>,
+        ty: &Type,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        if ty.name() != "Variant" || !(val.is_int_value() || val.is_float_value()) {
+            return Ok(val);
+        }
+        let target = llvm_types::llvm_type(self.context, ty)?;
+        self.cast_value_to_type(val, target)
+    }
+
     pub(super) fn coerce_user_call_arg(
         &mut self,
         arg: &Expr,
@@ -710,6 +740,27 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if Self::is_shared_container_ty(inner));
             if by_ref && arg_is_container {
                 return Ok(self.container_slot_ptr(arg)?.into());
+            }
+            if by_ref && matches!(arg, Expr::Literal(Literal::Null, _)) {
+                // A null literal passed to a by-reference container parameter
+                // must decay to a slot holding a zeroed container, never a raw
+                // null pointer: the callee loads `{ i64, ptr }` from that slot
+                // and dereferencing address zero faults.
+                let llvm_ty = self.user_param_llvm_type(ty)?;
+                let slot = self
+                    .builder
+                    .build_alloca(llvm_ty, "null.container.slot")
+                    .map_err(|e| format!("build_alloca null container slot failed: {:?}", e))?;
+                let zero: inkwell::values::BasicValueEnum<'ctx> = match llvm_ty {
+                    BasicTypeEnum::StructType(st) => st.const_zero().into(),
+                    BasicTypeEnum::IntType(it) => it.const_zero().into(),
+                    BasicTypeEnum::PointerType(pt) => pt.const_null().into(),
+                    _ => self.context.i32_type().const_zero().into(),
+                };
+                self.builder
+                    .build_store(slot, zero)
+                    .map_err(|e| format!("build_store null container slot failed: {:?}", e))?;
+                return Ok(slot.into());
             }
             if self.is_interface_ty(ty) {
                 return Ok(self.wrap_interface_arg(arg, ty.name())?.into());
@@ -780,7 +831,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         for p in &sig.params {
             param_tys.push(self.user_param_llvm_type(p)?.into());
         }
-        let ret_ty = self.sig_ret_llvm_type(Some(&sig.ret))?;
+        // A method-level generic return (`U`) has no concrete LLVM type in a
+        // specialized class. Emitting a pointer call for a closure that really
+        // returns a scalar breaks the ABI and faults; use the widest scalar
+        // instead so the call is harmless and the value can be narrowed later.
+        let ret_ty = if super::fn_sig_has_type_param(&sig.ret) {
+            Some(self.context.i64_type().into())
+        } else {
+            self.sig_ret_llvm_type(Some(&sig.ret))?
+        };
         let fn_ty = match ret_ty {
             Some(ret) => ret.fn_type(&param_tys, false),
             None => self.context.void_type().fn_type(&param_tys, false),
@@ -1116,6 +1175,40 @@ mod tests {
         let shaped = coerce_call_arg(&context, &builder, loaded, fat.into()).expect("coerce");
         assert!(shaped.is_struct_value());
         assert_eq!(shaped.into_struct_value().get_type(), fat);
+    }
+
+    #[test]
+    fn variant_scalar_arg_is_boxed() {
+        let context = inkwell::context::Context::create();
+        let backend = LlvmBackend::new(&context, "variant_arg_box");
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = backend.module.add_function("variant_box_host", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+
+        let variant_ty = llvm_types::llvm_type(&context, &Type::simple("Variant")).expect("Variant type");
+        assert!(variant_ty.is_struct_type());
+
+        let int_arg = context.i32_type().const_int(42, false);
+        let boxed = backend
+            .coerce_native_arg_value(int_arg.into(), &Type::simple("Variant"))
+            .expect("int Variant arg should box");
+        assert_eq!(boxed.get_type(), variant_ty);
+
+        let double_arg = context.f64_type().const_float(2.5);
+        let boxed_double = backend
+            .coerce_native_arg_value(double_arg.into(), &Type::simple("Variant"))
+            .expect("double Variant arg should box");
+        assert_eq!(boxed_double.get_type(), variant_ty);
+
+        // A non-Variant scalar must pass through untouched.
+        let plain = backend
+            .coerce_native_arg_value(int_arg.into(), &Type::simple("int"))
+            .expect("int arg should pass through");
+        assert!(plain.is_int_value());
+
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after Variant boxing");
     }
 
     #[test]

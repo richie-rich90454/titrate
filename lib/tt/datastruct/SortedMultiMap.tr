@@ -1,0 +1,79 @@
+// Standard sorted maps reject duplicate keys; this keeps all values per key.
+// shortcut: key ordering relies on '<' on K; tests use int keys until generic comparators are available.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class SortedMultiMap<K, V> {
+    private ArrayList<K> keys;
+    private HashMap<K, ArrayList<V>> values;
+
+    public fn init() {
+        this.keys = new ArrayList<K>();
+        this.values = new HashMap<K, ArrayList<V>>();
+    }
+
+    public fn put(key: K, value: V): void {
+        if (!this.values.containsKey(key)) {
+            var i: int = 0;
+            while (i < this.keys.size()) {
+                if (this.keys.get(i) < key) {
+                    i = i + 1;
+                } else {
+                    break;
+                }
+            }
+            this.keys.add(i, key);
+            this.values.put(key, new ArrayList<V>());
+        }
+        let bucket: ArrayList<V> = this.values.get(key);
+        bucket.add(value);
+    }
+
+    public fn get(key: K): ArrayList<V> {
+        if (this.values.containsKey(key)) {
+            return this.values.get(key);
+        }
+        return new ArrayList<V>();
+    }
+
+    public fn keys(): ArrayList<K> {
+        return this.keys.clone();
+    }
+
+    public fn size(): int {
+        return this.keys.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_sortedmultimap(): void {
+    let m: SortedMultiMap<int, string> = new SortedMultiMap<int, string>();
+    let emptyOk: bool = m.size() == 0 && m.keys().size() == 0 && m.get(1).size() == 0;
+
+    m.put(2, "two");
+    let singletonOk: bool = m.size() == 1 && m.keys().size() == 1 && m.keys().get(0) == 2
+            && m.get(2).size() == 1 && m.get(2).get(0) == "two";
+
+    m.put(1, "one");
+    m.put(3, "three");
+    m.put(2, "second two");
+    let keys: ArrayList<int> = m.keys();
+    let twos: ArrayList<string> = m.get(2);
+    let orderOk: bool = m.size() == 3 && keys.size() == 3
+            && keys.get(0) == 1 && keys.get(1) == 2 && keys.get(2) == 3
+            && twos.size() == 2 && twos.get(0) == "two" && twos.get(1) == "second two"
+            && m.get(1).get(0) == "one" && m.get(3).get(0) == "three"
+            && m.get(99).size() == 0;
+
+    if (emptyOk && singletonOk && orderOk) {
+        io::println("PASS: sortedmultimap");
+    } else {
+        io::println("FAIL: sortedmultimap");
+    }
+}
+
+public fn run_all_sortedmultimap_tests(): void {
+    io::println("=== datastruct/SortedMultiMap.tr Tests ===");
+    test_sortedmultimap();
+}

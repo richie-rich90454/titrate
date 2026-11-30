@@ -1,0 +1,90 @@
+// NoiseGenerator.tr — seeded noise; all DSP stays in pure .tr (no native calls).
+import tt::util::ArrayList;
+
+private fn sameNoise(a: ArrayList<double>, b: ArrayList<double>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public class NoiseGenerator {
+    public int seed;
+    public double amplitude;
+
+    public fn init(seedValue: int, amp: double) {
+        this.seed = seedValue;
+        var a: double = amp;
+        if (a < 0.0) { a = 0.0; }
+        if (a > 1.0) { a = 1.0; }
+        this.amplitude = a;
+    }
+
+    // Stateless hash by index, so replaying a seed never depends on call order.
+    public fn sample(index: int): double {
+        var h: long = (index as long) * 1103515245L + (this.seed as long) * 12345L;
+        h = h % 2147483647L;
+        if (h < 0L) { h = h + 2147483647L; }
+        let unit: double = (h as double) / 2147483647.0;
+        return this.amplitude * (2.0 * unit - 1.0);
+    }
+
+    public fn generate(frames: int): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < frames) {
+            result.add(this.sample(i));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+public fn test_noise_generator_empty(): void {
+    let gen: NoiseGenerator = new NoiseGenerator(42, 1.0);
+    if (gen.generate(0).size() == 0) {
+        io::println("PASS: NoiseGenerator empty buffer");
+    } else {
+        io::println("FAIL: NoiseGenerator empty buffer");
+    }
+}
+
+public fn test_noise_generator_singleton(): void {
+    let gen: NoiseGenerator = new NoiseGenerator(42, 1.0);
+    let one: ArrayList<double> = gen.generate(1);
+    if (one.size() == 1 && one.get(0) == gen.sample(0)
+            && one.get(0) >= -1.0 && one.get(0) <= 1.0) {
+        io::println("PASS: NoiseGenerator single frame");
+    } else {
+        io::println("FAIL: NoiseGenerator single frame");
+    }
+}
+
+public fn test_noise_generator_multi(): void {
+    let gen: NoiseGenerator = new NoiseGenerator(42, 1.0);
+    let a: ArrayList<double> = gen.generate(8);
+    let b: ArrayList<double> = gen.generate(8);
+    let other: NoiseGenerator = new NoiseGenerator(43, 1.0);
+    let c: ArrayList<double> = other.generate(8);
+    var inRange: bool = true;
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) < -1.0 || a.get(i) > 1.0) { inRange = false; }
+        i = i + 1;
+    }
+    if (a.size() == 8 && inRange && sameNoise(a, b) && !sameNoise(a, c)) {
+        io::println("PASS: NoiseGenerator seeded sequence");
+    } else {
+        io::println("FAIL: NoiseGenerator seeded sequence");
+    }
+}
+
+public fn run_all_noise_generator_tests(): void {
+    io::println("=== NoiseGenerator.tr Tests ===");
+    test_noise_generator_empty();
+    test_noise_generator_singleton();
+    test_noise_generator_multi();
+}

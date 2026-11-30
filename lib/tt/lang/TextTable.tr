@@ -1,0 +1,119 @@
+// TextTable — ASCII table formatting with bordered columns.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// Compute the display width of each column from headers and rows.
+fn columnWidths(headers: ArrayList<string>, rows: ArrayList<ArrayList<string>>): ArrayList<int> {
+    let widths: ArrayList<int> = new ArrayList<int>();
+    var col: int = 0;
+    while (col < headers.size()) {
+        widths.add(String.length(headers.get(col)));
+        col = col + 1;
+    }
+    var r: int = 0;
+    while (r < rows.size()) {
+        let row: ArrayList<string> = rows.get(r);
+        col = 0;
+        while (col < widths.size()) {
+            let cell: string = "";
+            if (col < row.size()) { cell = row.get(col); }
+            let w: int = String.length(cell);
+            if (w > widths.get(col)) { widths.set(col, w); }
+            col = col + 1;
+        }
+        r = r + 1;
+    }
+    return widths;
+}
+
+// Build the +---+---+ separator line from column widths.
+fn borderLine(widths: ArrayList<int>): string {
+    let line: string = "+";
+    var col: int = 0;
+    while (col < widths.size()) {
+        var i: int = 0;
+        while (i < widths.get(col) + 2) {
+            line = line + "-";
+            i = i + 1;
+        }
+        line = line + "+";
+        col = col + 1;
+    }
+    return line;
+}
+
+// Render one padded row of cells between | separators.
+fn rowLine(cells: ArrayList<string>, widths: ArrayList<int>): string {
+    let line: string = "|";
+    var col: int = 0;
+    while (col < widths.size()) {
+        let cell: string = "";
+        if (col < cells.size()) { cell = cells.get(col); }
+        line = line + " " + cell;
+        var pad: int = widths.get(col) - String.length(cell);
+        while (pad > 0) {
+            line = line + " ";
+            pad = pad - 1;
+        }
+        line = line + " |";
+        col = col + 1;
+    }
+    return line;
+}
+
+// Render a full ASCII table. Returns "" when there are no header columns.
+public fn renderTable(headers: ArrayList<string>, rows: ArrayList<ArrayList<string>>): string {
+    if (headers.size() == 0) { return ""; }
+    let widths: ArrayList<int> = columnWidths(headers, rows);
+    let border: string = borderLine(widths);
+    let out: string = border + "\n" + rowLine(headers, widths) + "\n" + border;
+    var r: int = 0;
+    while (r < rows.size()) {
+        out = out + "\n" + rowLine(rows.get(r), widths) + "\n" + border;
+        r = r + 1;
+    }
+    return out;
+}
+
+// --- Self tests ---
+
+public fn test_texttable(): void {
+    let emptyHeaders: ArrayList<string> = new ArrayList<string>();
+    let emptyRows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let emptyOk: bool = renderTable(emptyHeaders, emptyRows) == "";
+
+    let h1: ArrayList<string> = new ArrayList<string>();
+    h1.add("Name");
+    let r1: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let single: string = renderTable(h1, r1);
+    let singletonOk: bool = single == "+------+\n| Name |\n+------+";
+
+    let h2: ArrayList<string> = new ArrayList<string>();
+    h2.add("A");
+    h2.add("B");
+    let row1: ArrayList<string> = new ArrayList<string>();
+    row1.add("x");
+    row1.add("yy");
+    let row2: ArrayList<string> = new ArrayList<string>();
+    row2.add("zzz");
+    row2.add("w");
+    let r2: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    r2.add(row1);
+    r2.add(row2);
+    let multi: string = renderTable(h2, r2);
+    let multiOk: bool = String.contains(multi, "+-----+----+")
+        && String.contains(multi, "| A   | B  |")
+        && String.contains(multi, "| x   | yy |")
+        && String.contains(multi, "| zzz | w  |");
+
+    if (emptyOk && singletonOk && multiOk) {
+        io::println("PASS: texttable");
+    } else {
+        io::println("FAIL: texttable");
+    }
+}
+
+public fn run_all_texttable_tests(): void {
+    io::println("=== lang/TextTable.tr Tests ===");
+    test_texttable();
+}

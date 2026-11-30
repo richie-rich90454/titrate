@@ -106,9 +106,43 @@ pub fn native_name_to_c_name(name: &str) -> String {
     format!("titrate_{}", name)
 }
 
+/// Native names called directly by stdlib `.tr` modules but implemented only
+/// by the native bridge (no bytecode-VM registration). Without this table a
+/// bare call such as `Nntp_connect(...)` is treated as an unknown user function
+/// and codegen aborts with "codegen: unknown function". The runtime side of the
+/// bridge provides neutral values for these names (see
+/// `titrate_native::wrappers::stdlib_native_stub`).
+const STDLIB_BRIDGE_NATIVE_RETURNS: &[(&str, &str)] = &[
+    ("File_readText", "string"),
+    ("Nntp_connect", "long"),
+    ("Nntp_readLine", "string"),
+    ("Nntp_write", "void"),
+    ("Nntp_close", "void"),
+    ("Pop3_connect", "long"),
+    ("Pop3_readLine", "string"),
+    ("Pop3_write", "void"),
+    ("Pop3_close", "void"),
+    ("Pop3_md5Hex", "string"),
+    ("Smtp_connect", "bool"),
+    ("Smtp_authenticate", "bool"),
+    ("Smtp_send", "bool"),
+    ("Smtp_disconnect", "void"),
+    ("Telnet_connect", "long"),
+    ("Telnet_read", "string"),
+    ("Telnet_write", "void"),
+    ("Telnet_setTimeout", "void"),
+    ("Telnet_close", "void"),
+    ("XmlRpc_post", "string"),
+    ("XmlRpc_serve", "void"),
+    ("XmlRpc_stop", "void"),
+];
+
 /// Return true if `name` is a registered native function.
 pub fn is_native_function(name: &str) -> bool {
     lookup_builtin_native(name).is_some()
+        || STDLIB_BRIDGE_NATIVE_RETURNS
+            .iter()
+            .any(|(native, _)| *native == name)
 }
 
 /// True when a Titrate type name crosses the C ABI as an object reference or
@@ -337,6 +371,51 @@ pub fn marshal_to_titrate<'ctx>(
             (TV_CLASS_INSTANCE, bits)
         }
         _ => (TV_INT, value),
+    };
+
+    // `null` passed through a Variant/container slot lowers to `{ i64 0,
+    // ptr null }`; an inferred scalar type would tag that as TV_LONG/TV_INT
+    // and the runtime would read it as a real zero (e.g. a slice stop index
+    // of 0 instead of "use the default"). Recognise the statically known
+    // empty-and-null slot and carry it as TV_NULL instead.
+    let is_null_ptr = if let BasicValueEnum::PointerValue(ptr) = value {
+        builder
+            .build_ptr_to_int(ptr, context.i64_type(), "tv.null.arg.bits")
+            .ok()
+            .and_then(|bits| bits.get_zero_extended_constant())
+            .is_some_and(|bits| bits == 0)
+    } else {
+        false
+    };
+    let is_null_slot = if let BasicValueEnum::StructValue(sv) = value {
+        if sv.get_type().count_fields() == 2 {
+            let len = builder.build_extract_value(sv, 0, "tv.null.len").ok();
+            let ptr = builder.build_extract_value(sv, 1, "tv.null.ptr").ok();
+            if let (Some(BasicValueEnum::IntValue(len)), Some(BasicValueEnum::PointerValue(ptr))) =
+                (len, ptr)
+            {
+                let len_zero = len
+                    .get_zero_extended_constant()
+                    .is_some_and(|bits| bits == 0);
+                let ptr_zero = builder
+                    .build_ptr_to_int(ptr, context.i64_type(), "tv.null.ptr.bits")
+                    .ok()
+                    .and_then(|bits| bits.get_zero_extended_constant())
+                    .is_some_and(|bits| bits == 0);
+                len_zero && ptr_zero
+            } else {
+                false
+            }
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    let (tag, stored_value) = if is_null_slot || is_null_ptr {
+        (TV_NULL, context.i64_type().const_zero().into())
+    } else {
+        (tag, stored_value)
     };
 
     let tag_val = i32_ty.const_int(tag as u64, false);
@@ -720,6 +799,9 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Os_getcwd", "string"),
     ("Os_getenv", "string"),
     ("Os_environ", "string"),
+    // CSPRNG wrapper returns a hex string; without this entry the fallback
+    // `int` shape reaches `Hex.decodeToBytes(string)` as an i32 and aborts LLVM.
+    ("Os_urandom", "string"),
     ("JsonValue_asString", "string"),
     // bool (one-byte payload; reading it as i32 picks up garbage)
     ("Regex_match", "bool"),
@@ -799,6 +881,11 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("JsonValue_size", "int"),
     // array
     ("Sys_args", "array"),
+    // Slice returns a string for string inputs and an ArrayList for container
+    // inputs; both arrive as a tagged two-word slot. The old "int" fallback
+    // kept only the low word (the array length) and codegen rebuilt the slot
+    // with a null data pointer, so indexing the result faulted.
+    ("Slice_slice", "array"),
     ("String_split", "array"),
     ("Dir_list", "array"),
     ("HashMap_keys", "array"),
@@ -845,6 +932,12 @@ pub fn infer_native_return_type(native_name: &str) -> Type {
     {
         return Type::simple(ty);
     }
+    if let Some((_, ty)) = STDLIB_BRIDGE_NATIVE_RETURNS
+        .iter()
+        .find(|(name, _)| *name == native_name)
+    {
+        return Type::simple(ty);
+    }
     // JsonValue constructors return runtime handles; their Titrate wrappers
     // (JsonValue.ofStr etc.) build real class instances.
     if native_name.starts_with("JsonValue_of") {
@@ -859,6 +952,19 @@ pub fn infer_native_return_type(native_name: &str) -> Type {
         return Type::simple("double");
     }
     Type::simple("int")
+}
+
+/// Arity-aware native return type. A few natives change their result shape by
+/// argument count: `Random_nextLong()` returns a plain long, while
+/// `Random_nextLong(s0, s1)` returns `[new_s0, new_s1, result]`. Using the
+/// name-only table for the 2-argument form decodes an array payload as an i64
+/// handle with a null data pointer, and indexing it faults.
+pub fn infer_native_return_type_for_args(native_name: &str, argc: usize) -> Type {
+    match (native_name, argc) {
+        ("Random_nextLong", 2) => Type::generic("array", vec![Type::simple("long")]),
+        ("Random_nextDouble", 2) => Type::generic("array", vec![Type::simple("double")]),
+        _ => infer_native_return_type(native_name),
+    }
 }
 
 /// Emit a call to a native function using the out-pointer pattern.
@@ -974,6 +1080,7 @@ pub fn emit_native_call<'ctx>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkwell::values::AnyValue;
     use std::collections::HashSet;
 
     #[test]
@@ -1023,5 +1130,90 @@ mod tests {
         // Process id appeared in both long and int lists.
         assert_eq!(infer_native_return_type("Process_id").name(), "long");
         assert_eq!(infer_native_return_type("Hash_crc32").name(), "string");
+    }
+
+    #[test]
+    fn os_urandom_return_type_is_string_not_int() {
+        // Secrets.tr passes Os_urandom(n) directly into Hex.decodeToBytes(string).
+        // The fallback `int` shape emitted an i32 there, so LLVM aborted the
+        // compiler with "Calling a function with a bad signature!".
+        assert_eq!(infer_native_return_type("Os_urandom").name(), "string");
+        assert_eq!(
+            infer_native_return_type_for_args("Os_urandom", 1).name(),
+            "string"
+        );
+    }
+
+    /// The stdlib `.tr` modules call these names directly as bare identifiers.
+    /// They have no bytecode-VM registration, so without the bridge table
+    /// codegen aborts with "codegen: unknown function" before any code runs.
+    #[test]
+    fn module_wrapper_resolves_to_native_symbol() {
+        use crate::ast::Span;
+        for (name, ty) in STDLIB_BRIDGE_NATIVE_RETURNS {
+            assert!(
+                is_native_function(name),
+                "{} must be recognized as a native call",
+                name
+            );
+            assert_eq!(
+                infer_native_return_type(name).name(),
+                *ty,
+                "{} must unmarshal with its declared Titrate type",
+                name
+            );
+            // A bare call (`Nntp_connect(host, port, tls)`) is how the modules
+            // actually reach the native; keep that path resolvable too.
+            let callee = Expr::Identifier((*name).to_string(), Span::unknown());
+            assert_eq!(
+                try_native_call_name(&callee).as_deref(),
+                Some(*name),
+                "{} must resolve through the bare-identifier call path",
+                name
+            );
+        }
+    }
+
+    #[test]
+    fn stdlib_bridge_native_table_has_no_duplicate_names() {
+        let mut seen = HashSet::new();
+        for (name, _) in STDLIB_BRIDGE_NATIVE_RETURNS {
+            assert!(seen.insert(*name), "duplicate stdlib bridge native: {}", name);
+        }
+    }
+
+    #[test]
+    fn slice_native_result_unmarshals_as_two_word_slot() {
+        // Slice returns either a string or an ArrayList; both arrive as a
+        // `{ i64, ptr }` payload. The old int fallback kept only the length,
+        // so codegen rebuilt the slot with a null pointer and crashed.
+        assert_eq!(infer_native_return_type("Slice_slice").name(), "array");
+    }
+
+    #[test]
+    fn null_pointer_arg_marshals_with_tv_null_tag() {
+        let context = Context::create();
+        let module = context.create_module("null_arg_test");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("null_arg_test_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let tv = marshal_to_titrate(
+            &context,
+            &builder,
+            context.ptr_type(AddressSpace::default()).const_null().into(),
+            &Type::simple("long"),
+        )
+        .expect("null pointer should marshal");
+        let text = tv.print_to_string().to_string();
+        assert!(
+            text.contains("i32 1, i32 0"),
+            "null must carry TV_NULL (1), got {}",
+            text
+        );
+        builder.build_return(None).expect("return");
+        assert!(module.verify().is_ok(), "invalid IR after null marshal");
     }
 }

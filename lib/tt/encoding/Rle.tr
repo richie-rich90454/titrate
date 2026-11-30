@@ -1,0 +1,143 @@
+// Run-length encoding over byte lists written in pure Titrate -- no native calls.
+// Each run is stored as two characters: the byte value and a count (1..255).
+// Runs longer than 255 bytes are split into several pairs.
+
+import tt::util::ArrayList;
+
+public fn encode(values: ArrayList<int>): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < values.size()) {
+        let value: int = values.get(i);
+        var run: int = 1;
+        while (i + run < values.size() && values.get(i + run) == value) {
+            run = run + 1;
+        }
+        var remaining: int = run;
+        while (remaining > 0) {
+            var chunk: int = remaining;
+            if (chunk > 255) { chunk = 255; }
+            result = result + String.fromCharCode(value) + String.fromCharCode(chunk);
+            remaining = remaining - chunk;
+        }
+        i = i + run;
+    }
+    return result;
+}
+
+// Decode a byte-string encoding; invalid input yields an empty list.
+public fn decode(data: string): ArrayList<int> {
+    let result: ArrayList<int> = new ArrayList<int>();
+    let n: int = String.length(data);
+    if (n % 2 != 0) { return result; }
+    var i: int = 0;
+    while (i < n) {
+        let value: int = String.charAt(data, i) as int;
+        let count: int = String.charAt(data, i + 1) as int;
+        if (value < 0 || value > 255 || count < 1 || count > 255) {
+            return new ArrayList<int>();
+        }
+        var k: int = 0;
+        while (k < count) {
+            result.add(value);
+            k = k + 1;
+        }
+        i = i + 2;
+    }
+    return result;
+}
+
+public fn isValid(data: string): bool {
+    let n: int = String.length(data);
+    if (n % 2 != 0) { return false; }
+    var i: int = 0;
+    while (i < n) {
+        let value: int = String.charAt(data, i) as int;
+        let count: int = String.charAt(data, i + 1) as int;
+        if (value < 0 || value > 255 || count < 1 || count > 255) { return false; }
+        i = i + 2;
+    }
+    return true;
+}
+
+// ==================== tests ====================
+
+public fn test_rle_encode(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let one: ArrayList<int> = new ArrayList<int>();
+    one.add(7);
+    let multi: ArrayList<int> = new ArrayList<int>();
+    multi.add(1);
+    multi.add(1);
+    multi.add(1);
+    multi.add(2);
+    if (encode(empty) == ""
+            && encode(one) == String.fromCharCode(7) + String.fromCharCode(1)
+            && encode(multi) == String.fromCharCode(1) + String.fromCharCode(3) + String.fromCharCode(2) + String.fromCharCode(1)) {
+        io::println("PASS: rle encode");
+    } else {
+        io::println("FAIL: rle encode");
+    }
+}
+
+public fn test_rle_decode(): void {
+    let triple: string = String.fromCharCode(7) + String.fromCharCode(3);
+    let out: ArrayList<int> = decode(triple);
+    if (decode("").size() == 0
+            && out.size() == 3 && out.get(0) == 7 && out.get(1) == 7 && out.get(2) == 7
+            && decode(String.fromCharCode(5) + String.fromCharCode(2) + String.fromCharCode(9) + String.fromCharCode(1)).size() == 3) {
+        io::println("PASS: rle decode");
+    } else {
+        io::println("FAIL: rle decode");
+    }
+}
+
+public fn test_rle_roundtrip(): void {
+    let singleton: ArrayList<int> = new ArrayList<int>();
+    singleton.add(255);
+    let multi: ArrayList<int> = new ArrayList<int>();
+    multi.add(0);
+    multi.add(0);
+    multi.add(128);
+    multi.add(128);
+    multi.add(128);
+    let longRun: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 300) {
+        longRun.add(7);
+        i = i + 1;
+    }
+    let a: ArrayList<int> = decode(encode(singleton));
+    let b: ArrayList<int> = decode(encode(multi));
+    let c: ArrayList<int> = decode(encode(longRun));
+    if (decode(encode(new ArrayList<int>())).size() == 0
+            && a.size() == 1 && a.get(0) == 255
+            && b.size() == 5 && b.get(0) == 0 && b.get(1) == 0 && b.get(4) == 128
+            && c.size() == 300 && c.get(0) == 7 && c.get(299) == 7) {
+        io::println("PASS: rle roundtrip");
+    } else {
+        io::println("FAIL: rle roundtrip");
+    }
+}
+
+public fn test_rle_invalid(): void {
+    let odd: string = String.fromCharCode(65);
+    let zeroCount: string = String.fromCharCode(65) + String.fromCharCode(0);
+    if (!isValid(odd)
+            && !isValid(zeroCount)
+            && isValid("")
+            && decode(odd).size() == 0
+            && decode(zeroCount).size() == 0) {
+        io::println("PASS: rle invalid");
+    } else {
+        io::println("FAIL: rle invalid");
+    }
+}
+
+public fn run_all_rle_tests(): void {
+    io::println("=== encoding/Rle.tr Tests ===");
+    test_rle_encode();
+    test_rle_decode();
+    test_rle_roundtrip();
+    test_rle_invalid();
+}

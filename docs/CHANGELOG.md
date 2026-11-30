@@ -1,6 +1,44 @@
 # Changelog
 
-## V1 (in progress)
+## 2026-11-29 — G1 passed, roadmap phases 2–15, faster CI
+
+- **G1 ("no known P0 defects") passed** on `feat/g1-no-p0-defects`: native hard
+  crashes reduced 65 → 0 across fix waves, each with a named regression test in
+  `trc/tests/g1_regressions.rs`. Verified: `cargo build --all --jobs 1` pass,
+  `cargo clippy --all --jobs 1 -- -D warnings` clean, `cargo test --all --jobs 1`
+  **1,806 passed / 0 failed**.
+- Phases 2–14 written out and wired in (JIT, OS readiness, WASM extensions,
+  verification/fuzz, security, performance, stdlib waves, graphics/audio, ML).
+  Stdlib coverage regenerated: 877 modules, 14,431 public APIs.
+- Phase 15 reference lists (`docs/collections-{jvm,cpp,python}.json`), the
+  generated per-entry inventory (`docs/collection-coverage.json`), worked
+  ergonomics example, and beyond-type justifications added; G11 per-entry gate
+  enforced by `trc/tests/collection_coverage.rs`. The object-oriented list uses
+  the brand-neutral `jvm` label in its filename and family identifier.
+- 18 more pure-`.tr` collection types added under `lib/tt/datastruct/`
+  (persistent set/queue/vector/stack, arena list/set/queue, capability
+  list/map/set, deterministic map/ordered multiset/sorted multimap/concurrent
+  set, binary heap/min-max heap/sparse array/interval map), each with self-tests,
+  all 18 aggregators registered in `trc/tests/stdlib_extended_test.rs`.
+- `CollectionHelpers.tr` adds the six one-expression ergonomic helpers from
+  ROADMAP section 21 (frequencies, group-by, top-k, dedupe, merge, windows) with
+  a runnable example, and `Vec.reserve`/`shrinkToFit` are now real capacity
+  tracking functions with tests instead of no-ops. The verification-enforcement
+  CI gate accepts the env-driven job count while still requiring every umbrella
+  command.
+- Fixed benchmark compilation (`bytecode::execute` now returns `Vec<String>`,
+  so the benchmark joins it; timing closures return unit), removed ignored
+  `Result`s in benchmark bodies, removed ignored per-package profile sections
+  that Cargo warned about, and cleaned unused imports/variables in tests. All
+  targets now compile with zero warnings.
+- CI wall time reduced without weakening any gate: Linux uses 4 cargo jobs
+  (Windows keeps 1 to avoid page-file exhaustion), the ~17-minute report-only
+  native parity run moved to the existing nightly workflow and on-demand runs,
+  and nightly workflows staggered to avoid runner contention.
+
+Full native stdlib parity (598/598) remains a G2 gate; no parity claim is made.
+
+## V1 (2026-11-25 baseline, superseded by the entry above)
 
 ### Repository
 - Reorganized layout: tests under `tests/`, diagnostics under `archive/` and `.local/`.

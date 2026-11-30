@@ -1,5 +1,7 @@
-// Interpolation.tr — linear interpolation over scalars and sampled data.
+// Interpolation.tr — linear and cosine interpolation over scalars and sampled data.
 import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
 
 // Linear interpolation between (x0, y0) and (x1, y1), evaluated at x.
 public fn lerp(x0: double, y0: double, x1: double, y1: double, x: double): double {
@@ -26,62 +28,133 @@ public fn interpolate(x: double, xs: ArrayList<double>, ys: ArrayList<double>): 
     return ys.get(n - 1);
 }
 
+// Cosine interpolation between y0 and y1 at t in [0, 1]: cos-smoothed easing.
+public fn cosineInterpolate(y0: double, y1: double, t: double): double {
+    var u: double = t;
+    if (u < 0.0) { u = 0.0; }
+    if (u > 1.0) { u = 1.0; }
+    let f: double = (1.0 - MathTrig.cos(u * Math.PI())) / 2.0;
+    return y0 * (1.0 - f) + y1 * f;
+}
+
+// Piecewise cosine interpolation over sorted sample points with clamped ends.
+public fn interpolateCosine(x: double, xs: ArrayList<double>, ys: ArrayList<double>): double {
+    let n: int = xs.size();
+    if (n == 0) { return 0.0; }
+    if (n == 1 || n != ys.size()) { return ys.get(0); }
+    if (x <= xs.get(0)) { return ys.get(0); }
+    if (x >= xs.get(n - 1)) { return ys.get(n - 1); }
+    var i: int = 0;
+    while (i < n - 1) {
+        if (x >= xs.get(i) && x <= xs.get(i + 1)) {
+            let x0: double = xs.get(i);
+            let x1: double = xs.get(i + 1);
+            if (x1 == x0) { return ys.get(i); }
+            let t: double = (x - x0) / (x1 - x0);
+            return cosineInterpolate(ys.get(i), ys.get(i + 1), t);
+        }
+        i = i + 1;
+    }
+    return ys.get(n - 1);
+}
+
 // ---- Tests ----
 
-fn interpApprox(a: double, b: double): bool {
-    var d: double = a - b;
-    if (d < 0.0) { d = -d; }
-    return d < 1e-9;
+fn interpApprox(a: double, b: double, tol: double): bool {
+    let d: double = Math.abs(a - b);
+    return d <= tol;
 }
 
-fn testLerp(): void {
-    let ok: bool = interpApprox(lerp(0.0, 0.0, 10.0, 10.0, 5.0), 5.0)
-        && interpApprox(lerp(0.0, 0.0, 10.0, 10.0, 20.0), 20.0)
-        && interpApprox(lerp(0.0, 4.0, 0.0, 9.0, 0.0), 4.0);
-    if (ok) {
-        io::println("PASS testLerp: midpoint, extrapolation and zero-width segment");
-    } else {
-        io::println("FAIL testLerp");
-    }
-}
-
-fn testInterpolate(): void {
+fn interpSamples(): ArrayList<double> {
     let xs: ArrayList<double> = new ArrayList<double>();
     xs.add(0.0);
     xs.add(1.0);
     xs.add(2.0);
+    return xs;
+}
+
+fn interpValues(): ArrayList<double> {
     let ys: ArrayList<double> = new ArrayList<double>();
     ys.add(0.0);
     ys.add(2.0);
     ys.add(4.0);
-    let ok: bool = interpApprox(interpolate(0.5, xs, ys), 1.0)
-        && interpApprox(interpolate(1.5, xs, ys), 3.0)
-        && interpApprox(interpolate(-10.0, xs, ys), 0.0)
-        && interpApprox(interpolate(10.0, xs, ys), 4.0);
+    return ys;
+}
+
+fn test_lerp(): void {
+    let ok: bool = interpApprox(lerp(0.0, 0.0, 10.0, 10.0, 5.0), 5.0, 1e-9)
+        && interpApprox(lerp(0.0, 0.0, 10.0, 10.0, 20.0), 20.0, 1e-9)
+        && interpApprox(lerp(0.0, 4.0, 0.0, 9.0, 0.0), 4.0, 1e-9);
     if (ok) {
-        io::println("PASS testInterpolate: piecewise values and endpoint clamping");
+        io::println("PASS test_lerp: midpoint, extrapolation and zero-width segment");
     } else {
-        io::println("FAIL testInterpolate");
+        io::println("FAIL test_lerp");
     }
 }
 
-fn testInterpolateDegenerate(): void {
+fn test_interpolate(): void {
+    let xs: ArrayList<double> = interpSamples();
+    let ys: ArrayList<double> = interpValues();
+    let ok: bool = interpApprox(interpolate(0.5, xs, ys), 1.0, 1e-9)
+        && interpApprox(interpolate(1.5, xs, ys), 3.0, 1e-9)
+        && interpApprox(interpolate(-10.0, xs, ys), 0.0, 1e-9)
+        && interpApprox(interpolate(10.0, xs, ys), 4.0, 1e-9);
+    if (ok) {
+        io::println("PASS test_interpolate: piecewise values and endpoint clamping");
+    } else {
+        io::println("FAIL test_interpolate");
+    }
+}
+
+fn test_interpolate_degenerate(): void {
     let empty: ArrayList<double> = new ArrayList<double>();
     let oneX: ArrayList<double> = new ArrayList<double>();
     oneX.add(2.0);
     let oneY: ArrayList<double> = new ArrayList<double>();
     oneY.add(7.0);
-    if (interpApprox(interpolate(0.0, empty, empty), 0.0)
-        && interpApprox(interpolate(0.0, oneX, oneY), 7.0)) {
-        io::println("PASS testInterpolateDegenerate: empty and single-point inputs");
+    let ok: bool = interpApprox(interpolate(0.0, empty, empty), 0.0, 1e-9)
+        && interpApprox(interpolate(0.0, oneX, oneY), 7.0, 1e-9)
+        && interpApprox(interpolateCosine(0.0, empty, empty), 0.0, 1e-9)
+        && interpApprox(interpolateCosine(0.0, oneX, oneY), 7.0, 1e-9);
+    if (ok) {
+        io::println("PASS test_interpolate_degenerate: empty and single-point inputs");
     } else {
-        io::println("FAIL testInterpolateDegenerate");
+        io::println("FAIL test_interpolate_degenerate");
+    }
+}
+
+fn test_cosine_interpolate(): void {
+    let ok: bool = interpApprox(cosineInterpolate(0.0, 10.0, 0.0), 0.0, 1e-9)
+        && interpApprox(cosineInterpolate(0.0, 10.0, 1.0), 10.0, 1e-9)
+        && interpApprox(cosineInterpolate(0.0, 10.0, 0.5), 5.0, 1e-9)
+        && interpApprox(cosineInterpolate(0.0, 10.0, -1.0), 0.0, 1e-9)
+        && interpApprox(cosineInterpolate(0.0, 10.0, 2.0), 10.0, 1e-9);
+    if (ok) {
+        io::println("PASS test_cosine_interpolate: endpoints, midpoint and clamped t");
+    } else {
+        io::println("FAIL test_cosine_interpolate");
+    }
+}
+
+fn test_interpolate_cosine(): void {
+    let xs: ArrayList<double> = interpSamples();
+    let ys: ArrayList<double> = interpValues();
+    let ok: bool = interpApprox(interpolateCosine(0.5, xs, ys), 1.0, 1e-9)
+        && interpApprox(interpolateCosine(1.5, xs, ys), 3.0, 1e-9)
+        && interpApprox(interpolateCosine(-10.0, xs, ys), 0.0, 1e-9)
+        && interpApprox(interpolateCosine(10.0, xs, ys), 4.0, 1e-9);
+    if (ok) {
+        io::println("PASS test_interpolate_cosine: piecewise cosine and endpoint clamping");
+    } else {
+        io::println("FAIL test_interpolate_cosine");
     }
 }
 
 public fn run_all_interpolation_tests(): void {
     io::println("=== Interpolation tests ===");
-    testLerp();
-    testInterpolate();
-    testInterpolateDegenerate();
+    test_lerp();
+    test_interpolate();
+    test_interpolate_degenerate();
+    test_cosine_interpolate();
+    test_interpolate_cosine();
 }

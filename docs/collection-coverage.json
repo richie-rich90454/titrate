@@ -1,0 +1,515 @@
+{
+  "generated": "scripts/gen-collection-coverage.ps1",
+  "reference_lists": [
+    {
+      "family": "jvm",
+      "source": "JVM platform collection framework reference (ROADMAP.md §21)",
+      "file": "docs/collections-jvm.json",
+      "count": 32
+    },
+    {
+      "family": "cpp",
+      "source": "C++ STL containers (ROADMAP.md §21)",
+      "file": "docs/collections-cpp.json",
+      "count": 18
+    },
+    {
+      "family": "python",
+      "source": "Python collections/itertools/functools (ROADMAP.md §21)",
+      "file": "docs/collections-python.json",
+      "count": 20
+    }
+  ],
+  "entries": [
+    {
+      "name": "List",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/List.tr",
+      "reason": ""
+    },
+    {
+      "name": "ArrayList",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": ""
+    },
+    {
+      "name": "LinkedList",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": ""
+    },
+    {
+      "name": "Deque",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": ""
+    },
+    {
+      "name": "ArrayDeque",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ArrayDeque.tr",
+      "reason": ""
+    },
+    {
+      "name": "Queue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/Queue.tr",
+      "reason": ""
+    },
+    {
+      "name": "PriorityQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/PriorityQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "Set",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/Set.tr",
+      "reason": ""
+    },
+    {
+      "name": "HashSet",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "LinkedHashSet",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/LinkedHashSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "TreeSet",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/TreeSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "Map",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Map.tr",
+      "reason": ""
+    },
+    {
+      "name": "HashMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "LinkedHashMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/LinkedHashMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "TreeMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "BitSet",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/BitSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "EnumMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/EnumMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "EnumSet",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/EnumSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "WeakHashMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/WeakHashMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "IdentityHashMap",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/IdentityHashMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "LinkedBlockingQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/LinkedBlockingQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "ArrayBlockingQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ArrayBlockingQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "PriorityBlockingQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/PriorityBlockingQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "DelayQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/DelayQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "LinkedTransferQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/LinkedTransferQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "SynchronousQueue",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/SynchronousQueue.tr",
+      "reason": ""
+    },
+    {
+      "name": "Properties",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Properties.tr",
+      "reason": ""
+    },
+    {
+      "name": "Vector",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Vector.tr",
+      "reason": ""
+    },
+    {
+      "name": "Stack",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/Stack.tr",
+      "reason": ""
+    },
+    {
+      "name": "Hashtable",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Hashtable.tr",
+      "reason": ""
+    },
+    {
+      "name": "Iterator",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayListIterator.tr",
+      "reason": "alias: Iterator represented by Titrate class ArrayListIterator"
+    },
+    {
+      "name": "Comparator",
+      "family": "jvm",
+      "status": "implemented",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "alias: Comparator represented by Titrate class CmpKey"
+    },
+    {
+      "name": "vector",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Vector.tr",
+      "reason": ""
+    },
+    {
+      "name": "deque",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": ""
+    },
+    {
+      "name": "list",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/List.tr",
+      "reason": ""
+    },
+    {
+      "name": "forward_list",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/ForwardList.tr",
+      "reason": "alias: forward_list represented by Titrate class ForwardList"
+    },
+    {
+      "name": "array",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/Array.tr",
+      "reason": ""
+    },
+    {
+      "name": "set",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/Set.tr",
+      "reason": ""
+    },
+    {
+      "name": "multiset",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/MultiSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "unordered_set",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "alias: unordered_set represented by Titrate class HashSet"
+    },
+    {
+      "name": "unordered_multiset",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/UnorderedMultiSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "map",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Map.tr",
+      "reason": ""
+    },
+    {
+      "name": "multimap",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/MultiMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "unordered_map",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "alias: unordered_map represented by Titrate class HashMap"
+    },
+    {
+      "name": "unordered_multimap",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/UnorderedMultiMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "bitset",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/BitSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "queue",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/Queue.tr",
+      "reason": ""
+    },
+    {
+      "name": "priority_queue",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/PriorityQueue.tr",
+      "reason": "alias: priority_queue represented by Titrate class PriorityQueue"
+    },
+    {
+      "name": "stack",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/util/Stack.tr",
+      "reason": ""
+    },
+    {
+      "name": "tuple",
+      "family": "cpp",
+      "status": "implemented",
+      "file": "lib/tt/lang/Tuple.tr",
+      "reason": "alias: tuple represented by Titrate class Tuple2"
+    },
+    {
+      "name": "list",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/List.tr",
+      "reason": ""
+    },
+    {
+      "name": "dict",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Map.tr",
+      "reason": "alias: dict represented by Titrate class Map"
+    },
+    {
+      "name": "set",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/Set.tr",
+      "reason": ""
+    },
+    {
+      "name": "frozenset",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/FrozenSet.tr",
+      "reason": ""
+    },
+    {
+      "name": "tuple",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/lang/Tuple.tr",
+      "reason": "alias: tuple represented by Titrate class Tuple2"
+    },
+    {
+      "name": "deque",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": ""
+    },
+    {
+      "name": "defaultdict",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/defaultdict.tr",
+      "reason": ""
+    },
+    {
+      "name": "OrderedDict",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/OrderedDict.tr",
+      "reason": ""
+    },
+    {
+      "name": "Counter",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": ""
+    },
+    {
+      "name": "ChainMap",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/ChainMap.tr",
+      "reason": ""
+    },
+    {
+      "name": "namedtuple",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/namedTuple.tr",
+      "reason": ""
+    },
+    {
+      "name": "UserDict",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/UserDict.tr",
+      "reason": ""
+    },
+    {
+      "name": "UserList",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/UserList.tr",
+      "reason": ""
+    },
+    {
+      "name": "UserString",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/UserString.tr",
+      "reason": ""
+    },
+    {
+      "name": "heapq",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/PriorityQueue.tr",
+      "reason": "alias: heapq represented by Titrate class PriorityQueue"
+    },
+    {
+      "name": "bisect",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/SortedList.tr",
+      "reason": "alias: bisect represented by Titrate class SortedList"
+    },
+    {
+      "name": "array",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/Array.tr",
+      "reason": "alias: array represented by Titrate class PythonArray"
+    },
+    {
+      "name": "weakref",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/lang/WeakRef.tr",
+      "reason": ""
+    },
+    {
+      "name": "itertools",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/util/LazySeq.tr",
+      "reason": "alias: itertools represented by Titrate class LazySeq"
+    },
+    {
+      "name": "functools",
+      "family": "python",
+      "status": "implemented",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "alias: functools represented by Titrate class Partial"
+    }
+  ]
+}

@@ -15,6 +15,8 @@ jobs:
   native-stdlib-parity:
     name: Native stdlib parity report (nightly, non-gating)
     runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: '4'
     steps:
       - uses: actions/checkout@v4
 
@@ -43,11 +45,11 @@ jobs:
           echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
 
       # The ignored parity test runs the trc binary and needs the debug native
-      # library, so build both prerequisites explicitly (--jobs 1).
+      # library, so build both prerequisites explicitly.
       - name: Build parity prerequisites
         run: |
-          cargo build -p trc --jobs 1
-          cargo build -p titrate_native --jobs 1
+          cargo build -p trc
+          cargo build -p titrate_native
 
       # Native stdlib parity is known incomplete; report it without gating CI.
       - name: Native stdlib parity report (non-gating)
@@ -55,7 +57,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p trc --test stdlib_runtest stdlib_runtest_native --jobs 1 -- --ignored --exact 2>&1 | tee native-stdlib-parity.log
+          cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --ignored --exact 2>&1 | tee native-stdlib-parity.log
 
       - name: Upload native stdlib parity log
         if: always()

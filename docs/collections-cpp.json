@@ -1,0 +1,23 @@
+{
+  "source": "C++ STL containers (ROADMAP.md §21)",
+  "entries": [
+    { "name": "vector", "family": "cpp" },
+    { "name": "deque", "family": "cpp" },
+    { "name": "list", "family": "cpp" },
+    { "name": "forward_list", "family": "cpp" },
+    { "name": "array", "family": "cpp" },
+    { "name": "set", "family": "cpp" },
+    { "name": "multiset", "family": "cpp" },
+    { "name": "unordered_set", "family": "cpp" },
+    { "name": "unordered_multiset", "family": "cpp" },
+    { "name": "map", "family": "cpp" },
+    { "name": "multimap", "family": "cpp" },
+    { "name": "unordered_map", "family": "cpp" },
+    { "name": "unordered_multimap", "family": "cpp" },
+    { "name": "bitset", "family": "cpp" },
+    { "name": "queue", "family": "cpp" },
+    { "name": "priority_queue", "family": "cpp" },
+    { "name": "stack", "family": "cpp" },
+    { "name": "tuple", "family": "cpp" }
+  ]
+}

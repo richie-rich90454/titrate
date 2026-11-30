@@ -51,10 +51,11 @@ quality gate. It does not imply:
 - behavior matches a CPython, Java SE, NumPy, or any other reference API.
 
 `partial`, `missing`, and `explicitly-excluded` appear in `ROADMAP.md` section
-21 as the target vocabulary for a future reference-list audit. They are not
-produced by this generator, because comparing against a reference list requires
-a reviewed mapping that does not exist yet. Adding those statuses means adding
-a real comparison, not relabeling the present inventory.
+21 as the reference-list audit vocabulary. They are not produced by this
+generator, which only scans declarations. The Phase 15 generator described
+below emits them for the Java/C++/Python collection reference lists; adding
+them elsewhere still means performing a real comparison, not relabeling the
+present inventory.
 
 ## Fields
 
@@ -70,21 +71,29 @@ repeats the sums.
 
 ## Current inventory
 
-Snapshot from the latest generated report (616 `.tr` files, 11,534 public
-declarations). Consult the JSON for current figures:
+Consult `docs/stdlib-coverage.json` for the current per-domain module and API
+totals. This guide deliberately does not hardcode a snapshot: the counts change
+whenever `.tr` files are added, removed, or edited, and a hand-maintained table
+would go stale. Regenerate the JSON with `pwsh scripts/gen-stdlib-coverage.ps1`
+rather than editing it by hand. These numbers describe source size only, not
+test coverage or reference-list parity.
 
-| Domain | Modules | APIs |
-|---|---:|---:|
-| Core/util | 286 | 5,362 |
-| Collections | 56 | 1,086 |
-| Data/science | 94 | 1,238 |
-| Network/async | 68 | 1,526 |
-| System/OS | 69 | 1,518 |
-| Graphics | 18 | 430 |
-| Audio | 11 | 174 |
-| ML | 14 | 200 |
-| **Total** | **616** | **11,534** |
+## Phase 15 collection coverage (G11)
 
-These numbers describe source size only. They will change whenever `.tr` files
-are added, removed, or edited; regenerate the JSON rather than editing it or
-this snapshot by hand.
+The reference lists for Phase 15 live in `docs/collections-jvm.json`,
+`docs/collections-cpp.json`, and `docs/collections-python.json`. Their
+per-entry source-vs-reference inventory is `docs/collection-coverage.json`:
+each Java, C++, and Python entry is mapped to a concrete Titrate class file,
+with a status of `implemented`, `partial`, `missing`, or
+`explicitly-excluded` and a reason for aliases. This is distinct from the
+general API inventory above: it compares named reference entries against
+`lib/tt` rather than counting every public declaration.
+
+The inventory is generated, never hand-edited, by:
+
+```
+pwsh scripts/gen-collection-coverage.ps1
+```
+
+It reports source presence only. An `implemented` entry is not evidence of a
+passing self-test, bytecode-VM execution, or cross-backend parity.

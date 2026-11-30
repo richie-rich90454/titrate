@@ -1,0 +1,48 @@
+// Additive Phase 15 "beyond" type: standard sets guard the container, not each member.
+import tt::util::HashMap;
+
+public class CapabilitySet<E> {
+    private HashMap<E, string> capabilities;
+
+    public fn init() {
+        this.capabilities = new HashMap<E, string>();
+    }
+
+    public fn add(value: E, capability: string): void {
+        this.capabilities.put(value, capability);
+    }
+
+    public fn contains(value: E, required: string): bool {
+        if (!this.capabilities.containsKey(value)) { return false; }
+        return this.capabilities.get(value) == required;
+    }
+
+    public fn size(): int {
+        return this.capabilities.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_capabilityset(): void {
+    let empty: CapabilitySet<string> = new CapabilitySet<string>();
+    let emptyHas: bool = empty.contains("a", "read");
+    let set: CapabilitySet<string> = new CapabilitySet<string>();
+    set.add("alpha", "read");
+    set.add("beta", "secret");
+    set.add("gamma", "read");
+    if (!emptyHas && empty.size() == 0
+            && set.contains("beta", "secret") && !set.contains("beta", "read")
+            && !set.contains("alpha", "secret") && !set.contains("gamma", "secret")
+            && set.contains("alpha", "read") && set.contains("gamma", "read")
+            && !set.contains("delta", "read") && set.size() == 3) {
+        io::println("PASS: capabilityset");
+    } else {
+        io::println("FAIL: capabilityset");
+    }
+}
+
+public fn run_all_capabilityset_tests(): void {
+    io::println("=== datastruct/CapabilitySet.tr Tests ===");
+    test_capabilityset();
+}

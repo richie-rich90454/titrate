@@ -3,7 +3,7 @@
 use super::native_bridge;
 use super::types as llvm_types;
 use super::LlvmBackend;
-use crate::ast::{Expr, Literal, Operator, Type, UnOp};
+use crate::ast::{ClassMember, Expr, Literal, Operator, Type, UnOp};
 use inkwell::AddressSpace;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
@@ -15,6 +15,41 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// looks up the local variable's type.
     pub(super) fn infer_expr_type(&self, expr: &Expr) -> Type {
         self.infer_expr_type_at_depth(expr, 0)
+    }
+
+    /// Deduce a specialized class method's unresolved type parameters from
+    /// the call arguments, so chained calls infer `Optional<int>` rather than
+    /// the template's `Optional<U>`.
+    fn specialize_method_return(
+        &self,
+        class_name: &str,
+        method: &str,
+        ret: &Type,
+        args: &[Expr],
+        depth: u32,
+    ) -> Type {
+        let names = self.unresolved_method_type_params(class_name, method);
+        let Some(formals) = self.method_decl_params(class_name, method) else {
+            return ret.clone();
+        };
+        if names.is_empty() || formals.len() != args.len() {
+            return ret.clone();
+        }
+        let mut bound = std::collections::HashMap::new();
+        for (formal, arg) in formals.iter().zip(args.iter()) {
+            let actual = self.infer_expr_type_at_depth(arg, depth + 1);
+            if !Self::unify_type_arg(formal, &actual, &names, &mut bound) {
+                return ret.clone();
+            }
+        }
+        let map: std::collections::HashMap<String, Type> = names
+            .into_iter()
+            .filter_map(|n| bound.get(&n).cloned().map(|t| (n, t)))
+            .collect();
+        if map.is_empty() {
+            return ret.clone();
+        }
+        crate::bytecode::compiler::Compiler::substitute_type(ret, &map)
     }
 
     fn infer_expr_type_at_depth(&self, expr: &Expr, depth: u32) -> Type {
@@ -156,7 +191,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 if let Some(ret) =
                                     self.resolve_method_return(&mangled, method)
                                 {
-                                    return ret;
+                                    return self.specialize_method_return(
+                                        &mangled, method, &ret, args, depth,
+                                    );
                                 }
                             }
                             if let Some(ret) = self.generic_method_return(&obj_ty, method) {
@@ -373,23 +410,58 @@ impl<'ctx> LlvmBackend<'ctx> {
             // MemberAccess: obj.field — infer the field type from the class info.
             Expr::MemberAccess(obj, field, _) => {
                 let obj_ty = self.infer_expr_type_at_depth(obj, depth + 1);
+
                 // A monomorphized generic class stores the substituted field
                 // types under its mangled name; the bare name still holds the
                 // unresolved type parameter (e.g. `B` instead of `int`).
                 let class_name = self
                     .mono_mangled_for(&obj_ty)
                     .unwrap_or_else(|| obj_ty.name().to_string());
-                let cache_key = format!("{}_{}", class_name, field);
-                if let Some(ty) = self.field_titrate_type_names.get(&cache_key) {
-                    return ty.clone();
-                }
-                let class_name = obj_ty.name();
-                // Fall back to LLVM type reverse-mapping from class_infos.
-                if let Some(class_info) = self.class_infos.get(class_name).cloned() {
-                    if let Some((_, field_ty)) = class_info.fields.iter().find(|(n, _)| n == field)
-                    {
-                        return self.llvm_basic_type_to_titrate_type(*field_ty);
+                // Inherited fields are not repeated in a subclass's ClassInfo,
+                // so walk the parent chain before giving up on the type.
+                let mut current = Some(self.resolve_class_name(&class_name));
+                let mut visited = std::collections::HashSet::new();
+                while let Some(name) = current {
+                    if !visited.insert(name.clone()) {
+                        break;
                     }
+                    let cache_key = format!("{}_{}", name, field);
+                    if let Some(ty) = self.field_titrate_type_names.get(&cache_key) {
+                        return ty.clone();
+                    }
+                    if let Some(class_info) = self.class_infos.get(&name) {
+                        if let Some((_, field_ty)) =
+                            class_info.fields.iter().find(|(n, _)| n == field)
+                        {
+                            // An object field's LLVM type is an opaque pointer;
+                            // reverse mapping it yields "unknown". Keep walking
+                            // so the declaring ancestor's cache can supply the
+                            // real class name.
+                            let inferred = self.llvm_basic_type_to_titrate_type(*field_ty);
+                            if inferred.name() != "unknown" {
+                                return inferred;
+                            }
+                        }
+                    }
+                    if let Some(class_decl) = self.class_decls.get(&name) {
+                        if let Some(ClassMember::Field(f)) = class_decl
+                            .members
+                            .iter()
+                            .find(|m| matches!(m, ClassMember::Field(f) if f.name == *field))
+                        {
+                            return f.typ.clone();
+                        }
+                    }
+                    current = self
+                        .class_infos
+                        .get(&name)
+                        .and_then(|ci| ci.parent.clone())
+                        .or_else(|| {
+                            self.class_decls
+                                .get(&name)
+                                .and_then(|cd| cd.parent.as_ref().map(|t| t.name().to_string()))
+                        })
+                        .map(|p| self.resolve_class_name(&p));
                 }
                 Type::simple("unknown")
             }
@@ -518,7 +590,39 @@ impl<'ctx> LlvmBackend<'ctx> {
                         Ok(target.const_int(*v as u64, *v < 0).into())
                     }
                     BasicTypeEnum::FloatType(ft) => Ok(ft.const_float(*v as f64).into()),
-                    other => Err(format!("integer literal cannot have type {:?}", other)),
+                    // An integer literal assigned to a Variant slot is a
+                    // boxed numeric payload, not a raw int constant.
+                    other if other.is_struct_type() => {
+                        let st = other.into_struct_type();
+                        let tag = st.get_field_type_at_index(0);
+                        let data = st.get_field_type_at_index(1);
+                        if st.count_fields() == 2
+                            && matches!(tag, Some(BasicTypeEnum::IntType(_)))
+                            && matches!(data, Some(BasicTypeEnum::PointerType(_)))
+                        {
+                            let tag = match tag.unwrap() {
+                                BasicTypeEnum::IntType(t) => t,
+                                _ => unreachable!(),
+                            };
+                            let boxed = st.const_named_struct(&[
+                                tag.const_int(*v as u64, *v < 0).into(),
+                                if *v == 0 {
+                                    self.context
+                                        .ptr_type(AddressSpace::default())
+                                        .const_null()
+                                        .into()
+                                } else {
+                                    self.numeric_box_marker().into()
+                                },
+                            ]);
+                            return Ok(boxed.into());
+                        }
+                        Err(format!(
+                            "integer literal {} cannot have type {:?}",
+                            v, other
+                        ))
+                    }
+                    other => Err(format!("integer literal {} cannot have type {:?}", v, other)),
                 }
             }
             Literal::Float(v) => {
@@ -535,11 +639,42 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Ok(i32_ty.const_int(*c as u64, false).into())
             }
             Literal::String(s) => {
-                // String literals need &mut self for the counter, so we handle
-                // them separately via compile_string_expr.
-                // This branch shouldn't be reached; compile_expr handles strings.
-                let _ = s;
-                Err("string literal should be handled by compile_string_expr".to_string())
+                // A string literal assigned to a Variant slot is a boxed
+                // string payload: `{ len, ptr }`, not a bare string.
+                let Some(hint) = hint else {
+                    return Err("string literal should be handled by compile_string_expr".to_string());
+                };
+                let ty = llvm_types::llvm_type(self.context, hint)?;
+                let BasicTypeEnum::StructType(st) = ty else {
+                    return Err("string literal should be handled by compile_string_expr".to_string());
+                };
+                let tag = st.get_field_type_at_index(0);
+                let data = st.get_field_type_at_index(1);
+                if st.count_fields() != 2
+                    || !matches!(tag, Some(BasicTypeEnum::IntType(_)))
+                    || !matches!(data, Some(BasicTypeEnum::PointerType(_)))
+                {
+                    return Err("string literal should be handled by compile_string_expr".to_string());
+                }
+                let i8_ty = self.context.i8_type();
+                let mut bytes: Vec<_> = s
+                    .as_bytes()
+                    .iter()
+                    .map(|b| i8_ty.const_int(*b as u64, false))
+                    .collect();
+                bytes.push(i8_ty.const_int(0, false));
+                let arr_ty = i8_ty.array_type(bytes.len() as u32);
+                let global = self.module.add_global(arr_ty, None, ".str.variant.literal");
+                global.set_linkage(inkwell::module::Linkage::Private);
+                global.set_constant(true);
+                global.set_initializer(&i8_ty.const_array(&bytes));
+                let len = match tag.unwrap() {
+                    BasicTypeEnum::IntType(t) => t.const_int(s.len() as u64, false),
+                    _ => unreachable!(),
+                };
+                Ok(st
+                    .const_named_struct(&[len.into(), global.as_pointer_value().into()])
+                    .into())
             }
             Literal::Null => {
                 let i8_ptr = self.context.ptr_type(AddressSpace::default());
@@ -779,6 +914,36 @@ mod tests {
             span: Span::unknown(),
         };
         assert_eq!(backend.infer_expr_type(&expr).name(), "int");
+    }
+
+    /// A field inherited from a parent class must keep its declared type when
+    /// inferred through the child receiver (`this.root` in a subclass).
+    #[test]
+    fn inherited_field_type_is_resolved_through_parent_chain() {
+        let source = r#"
+            class Tk { }
+            class Base { public Tk root; }
+            class Child extends Base { }
+        "#;
+        let tokens = lexer::tokenize(source).expect("tokenize");
+        let ast = parser::parse(tokens).expect("parse");
+        let typed = analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "inherited_field");
+        for decl in &typed.declarations {
+            if let Declaration::Class(c) = decl {
+                backend.class_decls.insert(c.name.clone(), c.clone());
+                backend.compile_class_decl(c).expect("compile class");
+            }
+        }
+        backend.current_class_name = Some("Child".to_string());
+        let expr = Expr::MemberAccess(
+            Box::new(Expr::This(Span::unknown())),
+            "root".to_string(),
+            Span::unknown(),
+        );
+        let inferred = backend.infer_expr_type(&expr);
+        assert_eq!(inferred.name(), "Tk", "cache: {:?}", backend.field_titrate_type_names);
     }
 
     #[test]

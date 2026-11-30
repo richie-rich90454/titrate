@@ -1,0 +1,151 @@
+// Composable helpers for tt::foundation::NonEmpty<T>. Every helper preserves
+// non-emptiness when the return type is NonEmpty<T>.
+import tt::foundation::NonEmpty;
+import tt::util::ArrayList;
+
+// O(n + m): concatenates two NonEmpty lists into a new one (n, m = input sizes).
+public fn concatNonEmpty<T>(a: NonEmpty<T>, b: NonEmpty<T>): NonEmpty<T> {
+    let tail: ArrayList<T> = new ArrayList<T>();
+    let aTail: ArrayList<T> = a.tail();
+    var i: int = 0;
+    while (i < aTail.size()) {
+        tail.add(aTail.get(i));
+        i = i + 1;
+    }
+    tail.add(b.head());
+    tail.addAll(b.tail());
+    return new NonEmpty<T>(a.head(), tail);
+}
+
+// O(k): maps each element to a NonEmpty and flattens (k = total output size).
+public fn flatMapNonEmpty<T, R>(ne: NonEmpty<T>, f: fn(T): NonEmpty<R>): NonEmpty<R> {
+    let flat: ArrayList<R> = new ArrayList<R>();
+    let first: NonEmpty<R> = f(ne.head());
+    flat.add(first.head());
+    flat.addAll(first.tail());
+    let tail: ArrayList<T> = ne.tail();
+    var i: int = 0;
+    while (i < tail.size()) {
+        let part: NonEmpty<R> = f(tail.get(i));
+        flat.add(part.head());
+        flat.addAll(part.tail());
+        i = i + 1;
+    }
+    let resultTail: ArrayList<R> = new ArrayList<R>();
+    var j: int = 1;
+    while (j < flat.size()) {
+        resultTail.add(flat.get(j));
+        j = j + 1;
+    }
+    return new NonEmpty<R>(flat.get(0), resultTail);
+}
+
+// O(n): returns matching elements as an ArrayList (the result may be empty).
+// shortcut: a filter can drop every element, so it cannot promise NonEmpty<T>; re-wrap the result when you need that guarantee.
+public fn filterNonEmpty<T>(ne: NonEmpty<T>, predicate: fn(T): bool): ArrayList<T> {
+    let list: ArrayList<T> = ne.toList();
+    return list.filter(predicate);
+}
+
+// O(1): indexed access that returns fallback for out-of-range indices.
+public fn getOrElseNonEmpty<T>(ne: NonEmpty<T>, index: int, fallback: T): T {
+    if (index < 0 || index >= ne.size()) { return fallback; }
+    return ne.get(index);
+}
+
+// O(n): folds head then tail into an accumulator of a possibly different type.
+public fn foldLeftNonEmpty<T, R>(ne: NonEmpty<T>, initial: R, f: fn(R, T): R): R {
+    var acc: R = f(initial, ne.head());
+    let tail: ArrayList<T> = ne.tail();
+    var i: int = 0;
+    while (i < tail.size()) {
+        acc = f(acc, tail.get(i));
+        i = i + 1;
+    }
+    return acc;
+}
+
+// ==================== tests ====================
+
+public fn test_nonemptyext_concat(): void {
+    let firstTail: ArrayList<int> = new ArrayList<int>();
+    firstTail.add(2);
+    let a: NonEmpty<int> = new NonEmpty<int>(1, firstTail);
+    let secondTail: ArrayList<int> = new ArrayList<int>();
+    secondTail.add(4);
+    let b: NonEmpty<int> = new NonEmpty<int>(3, secondTail);
+    let joined: NonEmpty<int> = concatNonEmpty<int>(a, b);
+    if (joined.size() == 4 && joined.head() == 1 && joined.get(1) == 2 && joined.get(2) == 3 && joined.last() == 4
+            && a.size() == 2 && b.size() == 2) {
+        io::println("PASS: nonemptyext concat");
+    } else {
+        io::println("FAIL: nonemptyext concat");
+    }
+}
+
+public fn test_nonemptyext_flat_map(): void {
+    let tail: ArrayList<int> = new ArrayList<int>();
+    tail.add(2);
+    let ne: NonEmpty<int> = new NonEmpty<int>(1, tail);
+    let paired: NonEmpty<int> = flatMapNonEmpty<int, int>(ne, fn(x: int): NonEmpty<int> {
+        let innerTail: ArrayList<int> = new ArrayList<int>();
+        innerTail.add(x * 10 + 1);
+        return new NonEmpty<int>(x * 10, innerTail);
+    });
+    if (paired.size() == 4 && paired.head() == 10 && paired.get(1) == 11 && paired.get(2) == 20 && paired.last() == 21
+            && ne.head() == 1) {
+        io::println("PASS: nonemptyext flatMap");
+    } else {
+        io::println("FAIL: nonemptyext flatMap");
+    }
+}
+
+public fn test_nonemptyext_filter(): void {
+    let tail: ArrayList<int> = new ArrayList<int>();
+    tail.add(2);
+    tail.add(3);
+    tail.add(4);
+    let ne: NonEmpty<int> = new NonEmpty<int>(1, tail);
+    let evens: ArrayList<int> = filterNonEmpty<int>(ne, fn(x: int): bool { return x % 2 == 0; });
+    let none: ArrayList<int> = filterNonEmpty<int>(ne, fn(x: int): bool { return x > 10; });
+    if (evens.size() == 2 && evens.get(0) == 2 && evens.get(1) == 4 && none.size() == 0 && ne.size() == 4) {
+        io::println("PASS: nonemptyext filter");
+    } else {
+        io::println("FAIL: nonemptyext filter");
+    }
+}
+
+public fn test_nonemptyext_get_or_else(): void {
+    let tail: ArrayList<int> = new ArrayList<int>();
+    tail.add(2);
+    let ne: NonEmpty<int> = new NonEmpty<int>(1, tail);
+    if (getOrElseNonEmpty<int>(ne, 0, 99) == 1 && getOrElseNonEmpty<int>(ne, 1, 99) == 2
+            && getOrElseNonEmpty<int>(ne, 5, 99) == 99 && getOrElseNonEmpty<int>(ne, -1, 99) == 99) {
+        io::println("PASS: nonemptyext getOrElse");
+    } else {
+        io::println("FAIL: nonemptyext getOrElse");
+    }
+}
+
+public fn test_nonemptyext_fold_left(): void {
+    let tail: ArrayList<int> = new ArrayList<int>();
+    tail.add(2);
+    tail.add(3);
+    let ne: NonEmpty<int> = new NonEmpty<int>(1, tail);
+    let sum: int = foldLeftNonEmpty<int, int>(ne, 0, fn(acc: int, x: int): int { return acc + x; });
+    let text: string = foldLeftNonEmpty<int, string>(ne, "", fn(acc: string, x: int): string { return acc + "x"; });
+    if (sum == 6 && text == "xxx") {
+        io::println("PASS: nonemptyext foldLeft");
+    } else {
+        io::println("FAIL: nonemptyext foldLeft");
+    }
+}
+
+public fn run_all_nonemptyext_tests(): void {
+    io::println("=== foundation/NonEmptyExt.tr Tests ===");
+    test_nonemptyext_concat();
+    test_nonemptyext_flat_map();
+    test_nonemptyext_filter();
+    test_nonemptyext_get_or_else();
+    test_nonemptyext_fold_left();
+}

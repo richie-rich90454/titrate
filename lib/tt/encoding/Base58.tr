@@ -1,0 +1,229 @@
+// Base58 (Bitcoin alphabet) codec written in pure Titrate -- no native calls.
+// The byte list is treated as a big integer in base 256 during conversion.
+
+import tt::util::ArrayList;
+
+let B58_ALPHABET: string = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+fn b58Val(c: string): int {
+    var i: int = 0;
+    while (i < String.length(B58_ALPHABET)) {
+        if (String.charAt(B58_ALPHABET, i) == c) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn b58Utf8Bytes(s: string): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let cp: int = String.charAt(s, i) as int;
+        if (cp < 128) {
+            out.add(cp);
+        } else if (cp < 2048) {
+            out.add(192 + (cp / 64));
+            out.add(128 + (cp % 64));
+        } else if (cp < 65536) {
+            out.add(224 + (cp / 4096));
+            out.add(128 + ((cp / 64) % 64));
+            out.add(128 + (cp % 64));
+        } else if (cp < 1114112) {
+            out.add(240 + (cp / 262144));
+            out.add(128 + ((cp / 4096) % 64));
+            out.add(128 + ((cp / 64) % 64));
+            out.add(128 + (cp % 64));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn b58FromUtf8Bytes(bytes: ArrayList<int>): string {
+    let result: string = "";
+    var i: int = 0;
+    while (i < bytes.size()) {
+        let b: int = bytes.get(i);
+        if (b < 128) {
+            result = result + String.fromCharCode(b);
+            i = i + 1;
+        } else if (b >= 192 && b < 224 && i + 1 < bytes.size()) {
+            let cp: int = ((b - 192) * 64) + (bytes.get(i + 1) - 128);
+            result = result + String.fromCharCode(cp);
+            i = i + 2;
+        } else if (b >= 224 && b < 240 && i + 2 < bytes.size()) {
+            let cp: int = ((b - 224) * 4096) + ((bytes.get(i + 1) - 128) * 64) + (bytes.get(i + 2) - 128);
+            result = result + String.fromCharCode(cp);
+            i = i + 3;
+        } else if (b >= 240 && b < 248 && i + 3 < bytes.size()) {
+            let cp: int = ((b - 240) * 262144) + ((bytes.get(i + 1) - 128) * 4096) + ((bytes.get(i + 2) - 128) * 64) + (bytes.get(i + 3) - 128);
+            result = result + String.fromCharCode(cp);
+            i = i + 4;
+        } else {
+            i = i + 1;
+        }
+    }
+    return result;
+}
+
+// Encode raw bytes. Leading zero bytes become leading '1' characters.
+public fn encodeBytes(bytes: ArrayList<int>): string {
+    var zeros: int = 0;
+    while (zeros < bytes.size() && bytes.get(zeros) == 0) {
+        zeros = zeros + 1;
+    }
+    let digits: ArrayList<int> = new ArrayList<int>();
+    var i: int = zeros;
+    while (i < bytes.size()) {
+        var carry: int = bytes.get(i);
+        var j: int = 0;
+        while (j < digits.size()) {
+            carry = carry + digits.get(j) * 256;
+            digits.set(j, carry % 58);
+            carry = carry / 58;
+            j = j + 1;
+        }
+        while (carry > 0) {
+            digits.add(carry % 58);
+            carry = carry / 58;
+        }
+        i = i + 1;
+    }
+    var result: string = "";
+    var z: int = 0;
+    while (z < zeros) {
+        result = result + "1";
+        z = z + 1;
+    }
+    var k: int = digits.size() - 1;
+    while (k >= 0) {
+        result = result + String.charAt(B58_ALPHABET, digits.get(k));
+        k = k - 1;
+    }
+    return result;
+}
+
+// Decode bytes; an invalid character yields an empty list.
+public fn decodeToBytes(data: string): ArrayList<int> {
+    var leading: int = 0;
+    while (leading < String.length(data) && String.charAt(data, leading) == "1") {
+        leading = leading + 1;
+    }
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    var i: int = leading;
+    while (i < String.length(data)) {
+        let val: int = b58Val(String.charAt(data, i));
+        if (val < 0) {
+            return new ArrayList<int>();
+        }
+        var carry: int = val;
+        var j: int = 0;
+        while (j < bytes.size()) {
+            carry = carry + bytes.get(j) * 58;
+            bytes.set(j, carry % 256);
+            carry = carry / 256;
+            j = j + 1;
+        }
+        while (carry > 0) {
+            bytes.add(carry % 256);
+            carry = carry / 256;
+        }
+        i = i + 1;
+    }
+    let result: ArrayList<int> = new ArrayList<int>();
+    var z: int = 0;
+    while (z < leading) {
+        result.add(0);
+        z = z + 1;
+    }
+    var k: int = bytes.size() - 1;
+    while (k >= 0) {
+        result.add(bytes.get(k));
+        k = k - 1;
+    }
+    return result;
+}
+
+public fn isValid(data: string): bool {
+    var i: int = 0;
+    while (i < String.length(data)) {
+        if (b58Val(String.charAt(data, i)) < 0) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn encode(s: string): string {
+    return encodeBytes(b58Utf8Bytes(s));
+}
+
+public fn decode(s: string): string {
+    return b58FromUtf8Bytes(decodeToBytes(s));
+}
+
+// ==================== tests ====================
+
+public fn test_base58_encode(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let zero: ArrayList<int> = new ArrayList<int>();
+    zero.add(0);
+    if (encodeBytes(empty) == ""
+            && encodeBytes(zero) == "1"
+            && encode("hello world") == "StV1DL6CwTryKyV"
+            && encode("Hello World") == "JxF12TrwUP45BMd") {
+        io::println("PASS: base58 encode");
+    } else {
+        io::println("FAIL: base58 encode");
+    }
+}
+
+public fn test_base58_decode(): void {
+    if (decode("") == ""
+            && decode("StV1DL6CwTryKyV") == "hello world"
+            && decode("JxF12TrwUP45BMd") == "Hello World"
+            && decode("1") == String.fromCharCode(0)
+            && decodeToBytes("11").size() == 2) {
+        io::println("PASS: base58 decode");
+    } else {
+        io::println("FAIL: base58 decode");
+    }
+}
+
+public fn test_base58_roundtrip(): void {
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(0);
+    bytes.add(1);
+    bytes.add(255);
+    let back: ArrayList<int> = decodeToBytes(encodeBytes(bytes));
+    if (decode(encode("a")) == "a"
+            && decode(encode("Hello, World!")) == "Hello, World!"
+            && back.size() == 4
+            && back.get(0) == 0 && back.get(1) == 0 && back.get(2) == 1 && back.get(3) == 255) {
+        io::println("PASS: base58 roundtrip");
+    } else {
+        io::println("FAIL: base58 roundtrip");
+    }
+}
+
+public fn test_base58_invalid(): void {
+    if (!isValid("0")
+            && !isValid("l")
+            && !isValid("O")
+            && isValid("")
+            && isValid("123")
+            && decodeToBytes("0").size() == 0
+            && decode("0") == "") {
+        io::println("PASS: base58 invalid");
+    } else {
+        io::println("FAIL: base58 invalid");
+    }
+}
+
+public fn run_all_base58_tests(): void {
+    io::println("=== encoding/Base58.tr Tests ===");
+    test_base58_encode();
+    test_base58_decode();
+    test_base58_roundtrip();
+    test_base58_invalid();
+}

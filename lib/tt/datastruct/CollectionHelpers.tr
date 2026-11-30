@@ -1,0 +1,169 @@
+// One-expression collection tasks from ROADMAP section 21, built on stdlib types.
+// Only plain HashMap/ArrayList/HashSet calls are used so every backend can
+// lower these helpers without a closure or a custom comparator.
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::util::HashSet;
+
+// Count occurrences of each string. O(n) expected.
+public fn countFrequencies(items: ArrayList<string>): HashMap<string, int> {
+    let counts: HashMap<string, int> = new HashMap<string, int>();
+    var i: int = 0;
+    while (i < items.size()) {
+        let item: string = items.get(i);
+        if (counts.containsKey(item)) {
+            counts.put(item, counts.get(item) + 1);
+        } else {
+            counts.put(item, 1);
+        }
+        i = i + 1;
+    }
+    return counts;
+}
+
+// Group items by a derived key; no closure, so callers precompute the key.
+// O(n) expected.
+public fn groupByKeys(items: ArrayList<string>, keys: ArrayList<string>): HashMap<string, ArrayList<string>> {
+    let groups: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    var i: int = 0;
+    while (i < items.size()) {
+        let key: string = keys.get(i);
+        if (!groups.containsKey(key)) {
+            groups.put(key, new ArrayList<string>());
+        }
+        groups.get(key).add(items.get(i));
+        i = i + 1;
+    }
+    return groups;
+}
+
+// The k largest values, descending. O(n log n + k log n).
+public fn topK(values: ArrayList<int>, k: int): ArrayList<int> {
+    let sorted: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < values.size()) {
+        let value: int = values.get(i);
+        var j: int = 0;
+        while (j < sorted.size() && sorted.get(j) >= value) {
+            j = j + 1;
+        }
+        sorted.add(j, value);
+        i = i + 1;
+    }
+    let top: ArrayList<int> = new ArrayList<int>();
+    var taken: int = 0;
+    while (taken < k && taken < sorted.size()) {
+        top.add(sorted.get(taken));
+        taken = taken + 1;
+    }
+    return top;
+}
+
+// First occurrence of each string, in input order. O(n) expected.
+public fn dedupe(items: ArrayList<string>): ArrayList<string> {
+    let seen: HashSet<string> = new HashSet<string>();
+    let unique: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < items.size()) {
+        let item: string = items.get(i);
+        if (!seen.contains(item)) {
+            seen.add(item);
+            unique.add(item);
+        }
+        i = i + 1;
+    }
+    return unique;
+}
+
+// New map with left entries then right entries overriding. O(n + m) expected.
+public fn mergeMaps<K, V>(left: HashMap<K, V>, right: HashMap<K, V>): HashMap<K, V> {
+    let result: HashMap<K, V> = new HashMap<K, V>();
+    let leftKeys: ArrayList<K> = left.keys();
+    var i: int = 0;
+    while (i < leftKeys.size()) {
+        let key: K = leftKeys.get(i);
+        result.put(key, left.get(key));
+        i = i + 1;
+    }
+    let rightKeys: ArrayList<K> = right.keys();
+    i = 0;
+    while (i < rightKeys.size()) {
+        let key: K = rightKeys.get(i);
+        result.put(key, right.get(key));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Sliding windows of the given width. O((n - width + 1) * width) copying.
+public fn window<T>(items: ArrayList<T>, width: int): ArrayList<ArrayList<T>> {
+    let windows: ArrayList<ArrayList<T>> = new ArrayList<ArrayList<T>>();
+    if (width <= 0) { return windows; }
+    var start: int = 0;
+    while (start + width <= items.size()) {
+        windows.add(items.subList(start, start + width));
+        start = start + 1;
+    }
+    return windows;
+}
+
+// ==================== tests ====================
+
+public fn test_collectionhelpers(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+    let counts: HashMap<string, int> = countFrequencies(words);
+    let emptyCounts: HashMap<string, int> = countFrequencies(new ArrayList<string>());
+
+    let keys: ArrayList<string> = new ArrayList<string>();
+    keys.add("a");
+    keys.add("p");
+    keys.add("a");
+    let groups: HashMap<string, ArrayList<string>> = groupByKeys(words, keys);
+
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    values.add(7);
+    let top: ArrayList<int> = topK(values, 3);
+    let tooMany: ArrayList<int> = topK(values, 99);
+    let none: ArrayList<int> = topK(values, 0);
+
+    let dupes: ArrayList<string> = new ArrayList<string>();
+    dupes.add("a");
+    dupes.add("b");
+    dupes.add("a");
+    let unique: ArrayList<string> = dedupe(dupes);
+
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("a", 9);
+    right.put("b", 2);
+    let merged: HashMap<string, int> = mergeMaps(left, right);
+
+    let windows: ArrayList<ArrayList<int>> = window(values, 3);
+    let emptyWindows: ArrayList<ArrayList<int>> = window(values, 0);
+
+    if (counts.get("apple") == 2 && counts.get("pear") == 1 && emptyCounts.size() == 0
+            && groups.get("a").size() == 2 && groups.get("p").size() == 1
+            && top.size() == 3 && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 4
+            && tooMany.size() == 4 && none.size() == 0
+            && unique.size() == 2 && unique.get(0) == "a"
+            && merged.size() == 2 && merged.get("a") == 9 && merged.get("b") == 2
+            && left.get("a") == 1
+            && windows.size() == 2 && windows.get(0).get(0) == 4 && emptyWindows.size() == 0) {
+        io::println("PASS: collectionhelpers");
+    } else {
+        io::println("FAIL: collectionhelpers");
+    }
+}
+
+public fn run_all_collectionhelpers_tests(): void {
+    io::println("=== datastruct/CollectionHelpers.tr Tests ===");
+    test_collectionhelpers();
+}

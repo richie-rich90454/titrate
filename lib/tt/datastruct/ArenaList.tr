@@ -1,0 +1,75 @@
+// Additive Phase 15 "beyond" type. Java/C++/Python lists allocate per element
+// and cannot release all entries in one bounded, explicit operation.
+import tt::util::ArrayList;
+
+public class ArenaList<E> {
+    private ArrayList<E> data;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        if (capacity < 1) { throw "IllegalArgumentException: capacity must be >= 1"; }
+        this.capacity = capacity;
+        this.data = new ArrayList<E>();
+    }
+
+    public fn add(value: E): bool {
+        if (this.data.size() >= this.capacity) { return false; }
+        this.data.add(value);
+        return true;
+    }
+
+    public fn get(index: int): E {
+        if (index < 0 || index >= this.data.size()) {
+            throw "IndexError: arena list index out of bounds";
+        }
+        return this.data.get(index);
+    }
+
+    public fn size(): int {
+        return this.data.size();
+    }
+
+    public fn capacity(): int {
+        return this.capacity;
+    }
+
+    public fn reset(): void {
+        this.data.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_arenalist(): void {
+    var ok: bool = true;
+    let list: ArenaList<int> = new ArenaList<int>(3);
+    if (list.size() != 0 || list.capacity() != 3) { ok = false; }
+
+    list.add(10);
+    list.add(20);
+    list.add(30);
+    if (list.size() != 3 || list.get(0) != 10
+            || list.get(1) != 20 || list.get(2) != 30) { ok = false; }
+    let extra: bool = list.add(40);
+    if (extra || list.size() != 3) { ok = false; }
+
+    list.reset();
+    if (list.size() != 0 || list.capacity() != 3) { ok = false; }
+    list.add(7);
+    list.add(8);
+    list.add(9);
+    let extraAfterReset: bool = list.add(10);
+    if (extraAfterReset || list.size() != 3
+            || list.get(0) != 7 || list.get(1) != 8 || list.get(2) != 9) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: arenalist");
+    } else {
+        io::println("FAIL: arenalist");
+    }
+}
+
+public fn run_all_arenalist_tests(): void {
+    io::println("=== datastruct/ArenaList.tr Tests ===");
+    test_arenalist();
+}

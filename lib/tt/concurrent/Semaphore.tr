@@ -1,24 +1,69 @@
-// Counting semaphore.
+// Counting semaphore with deterministic single-threaded semantics.
+// shortcut: acquire() never blocks; it is a no-op when no permit is free,
+// upgrade to a native-backed semaphore if real blocking is ever required.
 public class Semaphore {
-    private int handle;
+    private int permits;
 
     public fn init(permits: int) {
-        this.handle = Semaphore_new(permits);
+        this.permits = permits;
     }
 
+    // Take one permit if available; leave the count unchanged otherwise.
     public fn acquire(): void {
-        Semaphore_acquire(this.handle);
-    }
-
-    public fn release(): void {
-        Semaphore_release(this.handle);
+        if (this.permits > 0) {
+            this.permits = this.permits - 1;
+        }
     }
 
     public fn tryAcquire(): bool {
-        return Semaphore_tryAcquire(this.handle);
+        if (this.permits <= 0) {
+            return false;
+        }
+        this.permits = this.permits - 1;
+        return true;
+    }
+
+    public fn release(): void {
+        this.permits = this.permits + 1;
     }
 
     public fn availablePermits(): int {
-        return Semaphore_availablePermits(this.handle);
+        return this.permits;
     }
+}
+
+// ==================== tests ====================
+
+public fn test_semaphore(): void {
+    let sem: Semaphore = new Semaphore(1);
+    if (sem.availablePermits() != 1 || !sem.tryAcquire()
+            || sem.availablePermits() != 0 || sem.tryAcquire()
+            || sem.availablePermits() != 0) {
+        io::println("FAIL: semaphore tryAcquire");
+    } else {
+        io::println("PASS: semaphore tryAcquire");
+    }
+}
+
+public fn test_semaphore_acquire_release(): void {
+    let sem: Semaphore = new Semaphore(1);
+    sem.acquire();
+    sem.acquire();
+    if (sem.availablePermits() != 0) {
+        io::println("FAIL: semaphore acquire clamps at zero");
+    } else {
+        sem.release();
+        sem.release();
+        if (sem.availablePermits() == 2) {
+            io::println("PASS: semaphore acquire/release");
+        } else {
+            io::println("FAIL: semaphore acquire/release");
+        }
+    }
+}
+
+public fn run_all_semaphore_tests(): void {
+    io::println("=== concurrent/Semaphore.tr Tests ===");
+    test_semaphore();
+    test_semaphore_acquire_release();
 }

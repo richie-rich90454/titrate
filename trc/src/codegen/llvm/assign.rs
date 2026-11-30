@@ -4,12 +4,12 @@ use super::types as llvm_types;
 use super::vtable::{
     emit_field_store, field_index, is_container_or_fat_ptr_shape, reshape_container_or_fat_ptr,
 };
-use super::{ClosureSig, LlvmBackend};
-use crate::ast::Expr;
+use super::{native_bridge, ClosureSig, LlvmBackend};
+use crate::ast::{Expr, Type};
 use inkwell::context::Context;
 use inkwell::AddressSpace;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType, IntType};
-use inkwell::values::{BasicValueEnum, FloatValue, IntValue};
+use inkwell::values::{BasicValueEnum, FloatValue, IntValue, PointerValue};
 #[cfg(test)]
 use inkwell::values::AnyValue;
 
@@ -69,6 +69,12 @@ fn float_box_int_type<'ctx>(context: &'ctx Context, bits: u32) -> Option<IntType
         _ => None,
     }
 }
+
+/// Size of the shared zero-filled cell behind a boxed numeric Variant. It is
+/// large enough for the equality comparison on ordinary integer payloads to
+/// read without leaving the allocation.
+const NUMERIC_BOX_BYTES: u32 = 4096;
+const NUMERIC_BOX_GLOBAL: &str = ".titrate.numeric.box";
 
 impl<'ctx> LlvmBackend<'ctx> {
     pub(super) fn compile_assign(
@@ -281,6 +287,21 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Cast a value to match the given LLVM type (for assignments and
     /// declarations where the declared type may differ from the literal type).
+    /// Shared, zero-filled cell used as the non-null data word of a numeric
+    /// `{ i64 bits, ptr }` Variant box. A null word made `isEmpty()`/`get()`
+    /// mistake every boxed number for null and left equality comparisons
+    /// dereferencing address zero.
+    pub(super) fn numeric_box_marker(&self) -> PointerValue<'ctx> {
+        let ty = self.context.i8_type().array_type(NUMERIC_BOX_BYTES);
+        if let Some(g) = self.module.get_global(NUMERIC_BOX_GLOBAL) {
+            return g.as_pointer_value();
+        }
+        let g = self.module.add_global(ty, None, NUMERIC_BOX_GLOBAL);
+        g.set_initializer(&ty.const_zero());
+        g.set_constant(true);
+        g.as_pointer_value()
+    }
+
     pub(super) fn cast_value_to_type(
         &self,
         v: BasicValueEnum<'ctx>,
@@ -363,48 +384,69 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_float_to_signed_int failed: {:?}", e))?;
             return Ok(result.into());
         }
-        // string struct { i64 len, ptr data } -> int: a single-character string
-        // yields that character's code (e.g. JsonValue.escapeString uses
-        // `String.charAt(c, 0) as int`). The generic struct->int path below
-        // would return the string length (always 1) instead.
+        // string struct { i64 len, ptr data } -> int: decode the Unicode
+        // scalar of a one-character string (String.charAt returns a 1-4 byte
+        // UTF-8 string). The generic struct->int path below would return the
+        // byte length (2 for "é") instead of the code point (233).
         if v.is_struct_value() && target_ty.is_int_type() && self.is_string_struct(&v) {
             if let BasicValueEnum::StructValue(sv) = v {
                 if sv.get_type().count_fields() == 2 {
-                    if let (Some(len_v), Some(ptr_v)) = (
-                        self.builder.build_extract_value(sv, 0, "cast.str.len").ok(),
-                        self.builder.build_extract_value(sv, 1, "cast.str.ptr").ok(),
-                    ) {
-                        let len_i64 = len_v.into_int_value();
-                        if let BasicValueEnum::PointerValue(data) = ptr_v {
-                            let one = self.context.i64_type().const_int(1, false);
-                            let is_one = self
-                                .builder
-                                .build_int_compare(inkwell::IntPredicate::EQ, len_i64, one, "cast.str.isone")
-                                .map_err(|e| format!("cast str isone failed: {:?}", e))?;
-                            let byte = self
-                                .builder
-                                .build_load(self.context.i8_type(), data, "cast.str.byte")
-                                .map_err(|e| format!("cast str byte load failed: {:?}", e))?
-                                .into_int_value();
-                            let to_ty = target_ty.into_int_type();
-                            let code = if byte.get_type().get_bit_width() < to_ty.get_bit_width() {
-                                self.builder.build_int_z_extend(byte, to_ty, "cast.str.code")
+                    let len_v = self.builder.build_extract_value(sv, 0, "cast.str.len").ok();
+                    let ptr_v = self.builder.build_extract_value(sv, 1, "cast.str.ptr").ok();
+                    if let (Some(len_v), Some(BasicValueEnum::PointerValue(data))) = (len_v, ptr_v) {
+                        // A numeric Variant payload has the `{ i64 bits, ptr }`
+                        // shape: its data word is either null (legacy) or the
+                        // shared numeric-box cell. Only decode UTF-8 for a
+                        // genuine string; otherwise field 0 is the number.
+                        let i64_ty = self.context.i64_type();
+                        let data_bits = self.builder
+                            .build_ptr_to_int(data, i64_ty, "cast.str.data.bits")
+                            .map_err(|e| format!("cast str data bits failed: {:?}", e))?;
+                        let data_null = self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                data_bits,
+                                i64_ty.const_zero(),
+                                "cast.str.data.null",
+                            )
+                            .map_err(|e| format!("cast str data null check failed: {:?}", e))?;
+                        let marker_bits = self.builder
+                            .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "cast.num.marker.bits")
+                            .map_err(|e| format!("cast numeric marker bits failed: {:?}", e))?;
+                        let is_marker = self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                data_bits,
+                                marker_bits,
+                                "cast.str.data.marker",
+                            )
+                            .map_err(|e| format!("cast data marker check failed: {:?}", e))?;
+                        let is_numeric = self.builder
+                            .build_or(data_null, is_marker, "cast.str.data.numeric")
+                            .map_err(|e| format!("cast data numeric check failed: {:?}", e))?;
+                        let to_ty = target_ty.into_int_type();
+                        let coerce = |raw: IntValue<'ctx>, name: &str| -> Result<IntValue<'ctx>, String> {
+                            if raw.get_type().get_bit_width() < to_ty.get_bit_width() {
+                                self.builder.build_int_z_extend(raw, to_ty, name)
+                            } else if raw.get_type().get_bit_width() > to_ty.get_bit_width() {
+                                self.builder.build_int_truncate(raw, to_ty, name)
                             } else {
-                                self.builder.build_int_truncate(byte, to_ty, "cast.str.code")
+                                Ok(raw)
                             }
-                            .map_err(|e| format!("cast str code failed: {:?}", e))?;
-                            let fallback = if len_i64.get_type().get_bit_width() > to_ty.get_bit_width() {
-                                self.builder.build_int_truncate(len_i64, to_ty, "cast.str.fallback")
-                            } else {
-                                Ok(len_i64)
+                            .map_err(|e| format!("{} failed: {:?}", name, e))
+                        };
+                        if let Some(flag) = is_numeric.get_zero_extended_constant() {
+                            if flag != 0 {
+                                return Ok(coerce(len_v.into_int_value(), "cast.num.zext")?.into());
                             }
-                            .map_err(|e| format!("cast str fallback failed: {:?}", e))?;
-                            let result = self
-                                .builder
-                                .build_select(is_one, code, fallback, "cast.str.value")
-                                .map_err(|e| format!("cast str select failed: {:?}", e))?;
-                            return Ok(result);
                         }
+                        let scalar = self.build_string_scalar(len_v.into_int_value(), data)?;
+                        let scalar = coerce(scalar, "cast.str.code")?;
+                        let raw = coerce(len_v.into_int_value(), "cast.num.select")?;
+                        let result = self.builder
+                            .build_select(is_numeric, raw, scalar, "cast.num.or.scalar")
+                            .map_err(|e| format!("cast numeric/string select failed: {:?}", e))?;
+                        return Ok(result);
                     }
                 }
             }
@@ -509,21 +551,34 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
-        // struct -> pointer: extract field 1 (data ptr) from {i64, ptr} struct.
-        if v.is_struct_value() && target_ty.is_pointer_type() && self.is_string_struct(&v) {
+        // struct -> pointer: extract the pointer word from a two-word Titrate
+        // value. Containers/strings/Variants keep data at field 1; interface
+        // fat pointers and closures keep the object/function at field 0.
+        if v.is_struct_value() && target_ty.is_pointer_type() {
             if let BasicValueEnum::StructValue(sv) = v {
-                if sv.get_type().count_fields() == 2 {
-                    if let Ok(f1) = self.builder.build_extract_value(sv, 1, "cast.struct.ptr") {
-                        let ptr_val = f1.into_pointer_value();
-                        let to_ptr = target_ty.into_pointer_type();
-                        if ptr_val.get_type() == to_ptr {
-                            return Ok(ptr_val.into());
+                let st = sv.get_type();
+                if is_container_or_fat_ptr_shape(st) {
+                    let idx = if st
+                        .get_field_type_at_index(0)
+                        .is_some_and(|t| t.is_pointer_type())
+                    {
+                        0
+                    } else {
+                        1
+                    };
+                    if let Ok(f) = self.builder.build_extract_value(sv, idx, "cast.struct.ptr") {
+                        if f.is_pointer_value() {
+                            let ptr_val = f.into_pointer_value();
+                            let to_ptr = target_ty.into_pointer_type();
+                            if ptr_val.get_type() == to_ptr {
+                                return Ok(ptr_val.into());
+                            }
+                            let cast = self
+                                .builder
+                                .build_bit_cast(ptr_val, to_ptr, "cast.ptr")
+                                .map_err(|e| format!("build_bit_cast ptr failed: {:?}", e))?;
+                            return Ok(cast);
                         }
-                        let cast = self
-                            .builder
-                            .build_bit_cast(ptr_val, to_ptr, "cast.ptr")
-                            .map_err(|e| format!("build_bit_cast ptr failed: {:?}", e))?;
-                        return Ok(cast);
                     }
                 }
             }
@@ -548,26 +603,63 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_ptr_to_int failed: {:?}", e))?;
             return Ok(cast.into());
         }
-        // int -> Result struct { i32, ptr }: native Result-returning calls are
-        // unmarshalled as a bare i32 handle; wrap it as a Result value. Most
-        // imported stdlib functions only need a well-formed struct here.
+        // int -> { i64, ptr } slot: native Result calls arrive as a bare
+        // handle, and `42 as Variant` boxes a number in the same shape. Keep
+        // the numeric bits in field 0 and point field 1 at a valid zero cell:
+        // a null data word made every boxed number look like null, and string
+        // equality on it dereferenced address zero.
         if v.is_int_value() && target_ty.is_struct_type() {
             let st = target_ty.into_struct_type();
             if st.count_fields() == 2
                 && st.get_field_type_at_index(0).is_some_and(|t| t.is_int_type())
                 && st.get_field_type_at_index(1).is_some_and(|t| t.is_pointer_type())
             {
+                // `char as string` lowers to an int cast followed by a return
+                // cast to the string slot. Materialise the actual character
+                // instead of boxing its code point as a numeric Variant.
+                if self.current_ret_ty.as_ref().is_some_and(|t| t.name() == "string")
+                    && v.into_int_value().get_type().get_bit_width() <= 32
+                {
+                    let int_ty = self.context.i32_type();
+                    let arg = if v.get_type() == int_ty.into() {
+                        v
+                    } else {
+                        self.builder
+                            .build_int_z_extend(v.into_int_value(), int_ty, "cast.char.zext")
+                            .map_err(|e| format!("cast char code failed: {:?}", e))?
+                            .into()
+                    };
+                    return native_bridge::emit_native_call(
+                        self.context,
+                        &self.builder,
+                        &self.module,
+                        "String_fromCharCode",
+                        &[arg],
+                        &[Type::simple("int")],
+                        Some(&Type::simple("string")),
+                    );
+                }
                 let field_ty = st
                     .get_field_type_at_index(0)
                     .ok_or_else(|| format!("codegen: '{}' has no tag field", st.print_to_string()))?
                     .into_int_type();
                 let tag = self.cast_value_to_type(v, field_ty.into())?.into_int_value();
-                let ptr_ty = self.context.ptr_type(AddressSpace::default());
                 let res = self.builder.build_insert_value(
                     st.const_zero(), tag, 0, "cast.result.tag")
                     .map_err(|e| format!("build_insert_value result tag failed: {:?}", e))?;
+                // A zero literal is the null value, not a boxed number. Keep
+                // its data word null so null checks still recognise it.
+                let is_zero_literal = v
+                    .into_int_value()
+                    .get_zero_extended_constant()
+                    .is_some_and(|bits| bits == 0);
+                let data_word = if is_zero_literal {
+                    self.context.ptr_type(AddressSpace::default()).const_null()
+                } else {
+                    self.numeric_box_marker()
+                };
                 let res = self.builder.build_insert_value(
-                    res, ptr_ty.const_null(), 1, "cast.result.ptr")
+                    res, data_word, 1, "cast.result.ptr")
                     .map_err(|e| format!("build_insert_value result ptr failed: {:?}", e))?;
                 if let inkwell::values::AggregateValueEnum::StructValue(sv) = res {
                     return Ok(sv.into());
@@ -677,6 +769,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
+        // ptr -> { ptr, ptr } interface/closure slot: a bare object or function
+        // pointer has no vtable/capture, so store it in field 0 and a null word
+        // in field 1. This is the inverse of struct -> pointer above.
+        if v.is_pointer_value() && target_ty.is_struct_type() {
+            let st = target_ty.into_struct_type();
+            if st.count_fields() == 2
+                && st
+                    .get_field_type_at_index(0)
+                    .is_some_and(|t| t.is_pointer_type())
+                && st
+                    .get_field_type_at_index(1)
+                    .is_some_and(|t| t.is_pointer_type())
+            {
+                let null_word = st
+                    .get_field_type_at_index(1)
+                    .ok_or_else(|| "codegen: fat pointer has no second word".to_string())?
+                    .into_pointer_type()
+                    .const_null();
+                let res = self
+                    .builder
+                    .build_insert_value(st.const_zero(), v.into_pointer_value(), 0, "cast.fatptr.obj")
+                    .map_err(|e| format!("build_insert_value fatptr obj failed: {:?}", e))?;
+                let res = self
+                    .builder
+                    .build_insert_value(res, null_word, 1, "cast.fatptr.capture")
+                    .map_err(|e| format!("build_insert_value fatptr capture failed: {:?}", e))?;
+                if let inkwell::values::AggregateValueEnum::StructValue(sv) = res {
+                    return Ok(sv.into());
+                }
+            }
+        }
         // { i64, ptr } container slot <-> { ptr, ptr } interface fat pointer:
         // reshape the length word field by field (LLVM forbids struct
         // bitcasts). Restrict to these shapes so unrelated structs are not
@@ -693,6 +816,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                     return Ok(reshaped.into());
                 }
             }
+        }
+        // A `null` literal in a struct slot (e.g. `return null` from a
+        // tuple-returning function) carries no fields. Zero the slot instead
+        // of rejecting the cast; a non-null pointer is never discarded here.
+        if v.is_pointer_value() && target_ty.is_struct_type() && v.into_pointer_value().is_null() {
+            return Ok(target_ty.into_struct_type().const_zero().into());
         }
         // float -> pointer: bitcast to a same-width int, then inttoptr.
         // (int -> pointer is handled above.)
@@ -733,6 +862,167 @@ impl<'ctx> LlvmBackend<'ctx> {
             v.get_type().print_to_string().to_string(),
             target_ty.print_to_string().to_string()
         ))
+    }
+
+    /// Decode the UTF-8 scalar held in a single-character string. Loads are
+    /// clamped to the last valid byte so short strings never read past the end.
+    fn build_string_scalar(
+        &self,
+        len: IntValue<'ctx>,
+        data: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        let i8_ty = self.context.i8_type();
+        let i64_ty = self.context.i64_type();
+        // String lengths are i32 in some struct layouts and i64 in others.
+        // Every compare and GEP below assumes i64, so normalize once here.
+        let len = if len.get_type().get_bit_width() < 64 {
+            self.builder
+                .build_int_z_extend(len, i64_ty, "str.scalar.len64")
+                .map_err(|e| format!("str scalar len widen failed: {:?}", e))?
+        } else if len.get_type().get_bit_width() > 64 {
+            self.builder
+                .build_int_truncate(len, i64_ty, "str.scalar.len64")
+                .map_err(|e| format!("str scalar len narrow failed: {:?}", e))?
+        } else {
+            len
+        };
+        let zero = i64_ty.const_zero();
+        let one = i64_ty.const_int(1, false);
+        let nonempty = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::SGT, len, zero, "str.scalar.nonempty")
+            .map_err(|e| format!("str scalar nonempty failed: {:?}", e))?;
+        let dec = self
+            .builder
+            .build_int_sub(len, one, "str.scalar.last")
+            .map_err(|e| format!("str scalar decrement failed: {:?}", e))?;
+        let last = self
+            .builder
+            .build_select(nonempty, dec, zero, "str.scalar.clamped")
+            .map_err(|e| format!("str scalar clamp failed: {:?}", e))?
+            .into_int_value();
+
+        // An empty (or null) string has a null data pointer. Clamped offsets
+        // would still dereference it, so point the loads at a non-null zero
+        // byte whenever there is nothing to read.
+        let empty = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, len, zero, "str.scalar.empty.check")
+            .map_err(|e| format!("str scalar empty check failed: {:?}", e))?;
+        let zero_byte = self.module.add_global(
+            i8_ty,
+            Some(AddressSpace::default()),
+            "str.scalar.zero.byte",
+        );
+        zero_byte.set_initializer(&i8_ty.const_zero());
+        zero_byte.set_constant(true);
+        let safe_data = self
+            .builder
+            .build_select(
+                empty,
+                zero_byte.as_pointer_value(),
+                data,
+                "str.scalar.safe.ptr",
+            )
+            .map_err(|e| format!("str scalar safe ptr failed: {:?}", e))?
+            .into_pointer_value();
+
+        let byte_at = |i: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+            let idx = i64_ty.const_int(i, false);
+            let in_bounds = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::ULT, idx, len, "str.scalar.inbounds")
+                .map_err(|e| format!("str scalar bounds failed: {:?}", e))?;
+            let offset = self
+                .builder
+                .build_select(in_bounds, idx, last, "str.scalar.offset")
+                .map_err(|e| format!("str scalar offset failed: {:?}", e))?
+                .into_int_value();
+            let ptr = unsafe { self.builder.build_gep(i8_ty, safe_data, &[offset], "str.scalar.ptr") }
+                .map_err(|e| format!("str scalar gep failed: {:?}", e))?;
+            let byte = self
+                .builder
+                .build_load(i8_ty, ptr, name)
+                .map_err(|e| format!("str scalar load failed: {:?}", e))?
+                .into_int_value();
+            self.builder
+                .build_int_z_extend(byte, i64_ty, "str.scalar.byte64")
+                .map_err(|e| format!("str scalar zext failed: {:?}", e))
+        };
+        let b0 = byte_at(0, "str.scalar.b0")?;
+        let b1 = byte_at(1, "str.scalar.b1")?;
+        let b2 = byte_at(2, "str.scalar.b2")?;
+        let b3 = byte_at(3, "str.scalar.b3")?;
+
+        let masked = |v: IntValue<'ctx>, mask: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_and(v, i64_ty.const_int(mask, false), name)
+                .map_err(|e| format!("str scalar mask failed: {:?}", e))
+        };
+        let shifted = |v: IntValue<'ctx>, bits: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_left_shift(v, i64_ty.const_int(bits, false), name)
+                .map_err(|e| format!("str scalar shift failed: {:?}", e))
+        };
+        let join = |a: IntValue<'ctx>, b: IntValue<'ctx>, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_or(a, b, name)
+                .map_err(|e| format!("str scalar join failed: {:?}", e))
+        };
+        let at_least = |v: IntValue<'ctx>, threshold: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_int_compare(
+                    inkwell::IntPredicate::UGE,
+                    v,
+                    i64_ty.const_int(threshold, false),
+                    name,
+                )
+                .map_err(|e| format!("str scalar compare failed: {:?}", e))
+        };
+        let choose = |cond: IntValue<'ctx>, yes: IntValue<'ctx>, no: IntValue<'ctx>, name: &str| {
+            self.builder
+                .build_select(cond, yes, no, name)
+                .map(|v| v.into_int_value())
+                .map_err(|e| format!("str scalar select failed: {:?}", e))
+        };
+
+        let c1 = masked(b0, 0x7F, "str.scalar.c1")?;
+        let c2 = join(
+            shifted(masked(b0, 0x1F, "str.scalar.c2.hi")?, 6, "str.scalar.c2.sh")?,
+            masked(b1, 0x3F, "str.scalar.c2.lo")?,
+            "str.scalar.c2",
+        )?;
+        let c3 = join(
+            join(
+                shifted(masked(b0, 0x0F, "str.scalar.c3.hi")?, 12, "str.scalar.c3.sh")?,
+                shifted(masked(b1, 0x3F, "str.scalar.c3.mid")?, 6, "str.scalar.c3.msh")?,
+                "str.scalar.c3.hi2",
+            )?,
+            masked(b2, 0x3F, "str.scalar.c3.lo")?,
+            "str.scalar.c3",
+        )?;
+        let c4 = join(
+            join(
+                join(
+                    shifted(masked(b0, 0x07, "str.scalar.c4.hi")?, 18, "str.scalar.c4.sh")?,
+                    shifted(masked(b1, 0x3F, "str.scalar.c4.b1")?, 12, "str.scalar.c4.b1sh")?,
+                    "str.scalar.c4.hi2",
+                )?,
+                shifted(masked(b2, 0x3F, "str.scalar.c4.b2")?, 6, "str.scalar.c4.b2sh")?,
+                "str.scalar.c4.hi3",
+            )?,
+            masked(b3, 0x3F, "str.scalar.c4.lo")?,
+            "str.scalar.c4",
+        )?;
+
+        let two = choose(at_least(b0, 0xC0, "str.scalar.two")?, c2, c1, "str.scalar.2")?;
+        let three = choose(at_least(b0, 0xE0, "str.scalar.three")?, c3, two, "str.scalar.3")?;
+        let four = choose(at_least(b0, 0xF0, "str.scalar.four")?, c4, three, "str.scalar.4")?;
+        let empty = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, len, zero, "str.scalar.empty")
+            .map_err(|e| format!("str scalar empty failed: {:?}", e))?;
+        choose(empty, zero, four, "str.scalar.value")
     }
 
     /// Compile a ternary expression using a phi node.
@@ -1049,11 +1339,34 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         self.builder.position_at_end(end_block);
+        // Both incoming values must have the phi's exact LLVM type. A branch
+        // that yields `null` lowers to an opaque pointer while the other yields
+        // a `{ i64, ptr }` container; prefer the container type and zero it for
+        // the null branch instead of feeding mismatched types to LLVM.
+        let phi_ty = if then_val.is_pointer_value() && !else_val.is_pointer_value() {
+            else_val.get_type()
+        } else {
+            then_val.get_type()
+        };
+        let then_in = if then_val.get_type() == phi_ty {
+            then_val
+        } else if then_val.is_pointer_value() && phi_ty.is_struct_type() {
+            phi_ty.into_struct_type().const_zero().into()
+        } else {
+            self.cast_value_to_type(then_val, phi_ty)?
+        };
+        let else_in = if else_val.get_type() == phi_ty {
+            else_val
+        } else if else_val.is_pointer_value() && phi_ty.is_struct_type() {
+            phi_ty.into_struct_type().const_zero().into()
+        } else {
+            self.cast_value_to_type(else_val, phi_ty)?
+        };
         let phi = self
             .builder
-            .build_phi(then_val.get_type(), "tern.result")
+            .build_phi(phi_ty, "tern.result")
             .map_err(|e| format!("build_phi ternary failed: {:?}", e))?;
-        phi.add_incoming(&[(&then_val, then_block_end), (&else_val, else_block_end)]);
+        phi.add_incoming(&[(&then_in, then_block_end), (&else_in, else_block_end)]);
 
         Ok(phi.as_basic_value())
     }
@@ -1066,7 +1379,7 @@ mod tests {
     use crate::ast::{Literal, Span};
 
     fn backend_with_block<'ctx>(context: &'ctx Context) -> LlvmBackend<'ctx> {
-        let mut backend = LlvmBackend::new(context, "assign_test");
+        let backend = LlvmBackend::new(context, "assign_test");
         let fn_ty = context.void_type().fn_type(&[], false);
         let f = backend.module.add_function("assign_test_fn", fn_ty, None);
         let entry = context.append_basic_block(f, "entry");
@@ -1086,7 +1399,6 @@ mod tests {
 
     fn box_bits_and_code<'ctx>(
         backend: &LlvmBackend<'ctx>,
-        context: &Context,
         boxed: BasicValueEnum<'ctx>,
     ) -> (u64, u64) {
         let sv = boxed.into_struct_value();
@@ -1128,6 +1440,106 @@ mod tests {
     }
 
     #[test]
+    fn string_char_to_int_decodes_utf8_scalar() {
+        use inkwell::execution_engine::JitFunction;
+        use inkwell::OptimizationLevel;
+
+        super::super::target_wrappers::initialize_x86();
+        let cases: &[(&str, &[u8], i32)] = &[
+            ("ascii", b"A", 65),
+            ("two_byte", &[0xC3, 0xA9], 233),          // é
+            ("three_byte", &[0xE2, 0x82, 0xAC], 8364), // €
+        ];
+        for (name, bytes, expected) in cases {
+            let context = Context::create();
+            let backend = LlvmBackend::new(&context, "utf8_scalar_test");
+            let fn_ty = context.i32_type().fn_type(&[], false);
+            let f = backend.module.add_function("utf8_scalar_fn", fn_ty, None);
+            let entry = context.append_basic_block(f, "entry");
+            backend.builder.position_at_end(entry);
+            let arr_ty = context.i8_type().array_type(bytes.len() as u32);
+            let global = backend.module.add_global(arr_ty, None, name);
+            global.set_initializer(&context.const_string(bytes, false));
+            global.set_constant(true);
+            let slot = numeric_slot_ty(&context).const_named_struct(&[
+                context.i64_type().const_int(bytes.len() as u64, false).into(),
+                global.as_pointer_value().into(),
+            ]);
+            let casted = backend
+                .cast_value_to_type(slot.into(), context.i32_type().into())
+                .unwrap_or_else(|e| panic!("{} should cast to int: {}", name, e))
+                .into_int_value();
+            backend.builder.build_return(Some(&casted)).expect("return");
+            assert!(backend.module.verify().is_ok(), "invalid IR for {}", name);
+            let engine = backend
+                .module
+                .create_jit_execution_engine(OptimizationLevel::None)
+                .unwrap_or_else(|e| panic!("JIT engine for {}: {:?}", name, e));
+            type CastFn = unsafe extern "C" fn() -> i32;
+            let f: JitFunction<CastFn> = unsafe { engine.get_function("utf8_scalar_fn") }
+                .unwrap_or_else(|_| panic!("JIT function for {}", name));
+            assert_eq!(unsafe { f.call() }, *expected, "{} decoded scalar", name);
+        }
+    }
+
+    #[test]
+    fn container_to_fat_ptr_coercion_roundtrips() {
+        let context = Context::create();
+        let backend = backend_with_block(&context);
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let container = context.struct_type(&[context.i64_type().into(), ptr_ty.into()], false);
+        let fat = context.struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+
+        // Bare pointer -> fat pointer (a function/class pointer stored in a
+        // closure/interface slot) must insert a null second word.
+        let bare = ptr_ty.const_null();
+        let as_fat = backend
+            .cast_value_to_type(bare.into(), fat.into())
+            .expect("ptr should coerce to fat pointer");
+        assert_eq!(as_fat.get_type(), fat.into());
+        let back = backend
+            .cast_value_to_type(as_fat, ptr_ty.into())
+            .expect("fat pointer should coerce back to ptr");
+        assert_eq!(back.get_type(), ptr_ty.into());
+
+        // Container <-> fat pointer must reshape field by field in both
+        // directions without losing the data pointer.
+        let data = ptr_ty.const_null();
+        let slot = container.const_named_struct(&[
+            context.i64_type().const_int(7, false).into(),
+            data.into(),
+        ]);
+        let reshaped = backend
+            .cast_value_to_type(slot.into(), fat.into())
+            .expect("container should reshape to fat pointer");
+        assert_eq!(reshaped.get_type(), fat.into());
+        let restored = backend
+            .cast_value_to_type(reshaped, container.into())
+            .expect("fat pointer should reshape back to container");
+        assert_eq!(restored.get_type(), container.into());
+        backend.builder.build_return(None).expect("return");
+        assert!(
+            backend.module.verify().is_ok(),
+            "invalid IR after container/fat-pointer coercion"
+        );
+    }
+
+    #[test]
+    fn null_ptr_zeroes_struct_return_slot() {
+        let context = Context::create();
+        let backend = backend_with_block(&context);
+        let tuple = context.struct_type(
+            &[numeric_slot_ty(&context).into(), context.i32_type().into()],
+            false,
+        );
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let casted = backend
+            .cast_value_to_type(ptr_ty.const_null().into(), tuple.into())
+            .expect("null should zero a struct slot");
+        assert_eq!(casted.get_type(), tuple.into());
+    }
+
+    #[test]
     fn double_boxes_into_i64_slot_preserving_bits() {
         let context = Context::create();
         let backend = backend_with_block(&context);
@@ -1135,7 +1547,7 @@ mod tests {
         let boxed = backend
             .cast_value_to_type(value.into(), numeric_slot_ty(&context).into())
             .expect("double should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x400c_0000_0000_0000);
         assert_eq!(code, FLOAT_BOX_DOUBLE);
     }
@@ -1186,7 +1598,7 @@ mod tests {
                 numeric_slot_ty(&context).into(),
             )
             .expect("float should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x4020_0000, "raw f32 bits must be preserved");
         assert_eq!(code, FLOAT_BOX_FLOAT, "box must record the f32 width");
 
@@ -1243,7 +1655,7 @@ mod tests {
         let boxed = backend
             .cast_value_to_type(context.f32_type().const_float(2.5).into(), slot.into())
             .expect("float should box into an i32 tag slot");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x4020_0000);
         assert_eq!(code, FLOAT_BOX_FLOAT);
         let back = unboxed_text(&backend, boxed, context.f64_type());
@@ -1260,7 +1672,7 @@ mod tests {
                 numeric_slot_ty(&context).into(),
             )
             .expect("half should box into { i64, ptr }");
-        let (bits, code) = box_bits_and_code(&backend, &context, boxed);
+        let (bits, code) = box_bits_and_code(&backend, boxed);
         assert_eq!(bits, 0x3e00, "raw f16 bits must be preserved");
         assert_eq!(code, FLOAT_BOX_HALF);
         let back = unboxed_text(&backend, boxed, context.f16_type());
@@ -1392,5 +1804,63 @@ mod tests {
             "unexpected error: {}",
             err
         );
+    }
+
+    #[test]
+    fn boxed_int_uses_non_null_numeric_marker() {
+        let context = Context::create();
+        let backend = backend_with_block(&context);
+        let slot = numeric_slot_ty(&context);
+        let boxed = backend
+            .cast_value_to_type(context.i64_type().const_int(42, false).into(), slot.into())
+            .expect("int should box into { i64, ptr }");
+        let text = boxed.print_to_string().to_string();
+        assert!(
+            text.contains(NUMERIC_BOX_GLOBAL),
+            "boxed number must not carry a null data word: {}",
+            text
+        );
+        let tag = backend
+            .builder
+            .build_extract_value(boxed.into_struct_value(), 0, "test.tag")
+            .expect("extract tag")
+            .into_int_value();
+        assert_eq!(tag.get_zero_extended_constant(), Some(42));
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after int box");
+    }
+
+    #[test]
+    fn numeric_marker_box_unboxes_to_original_int() {
+        use inkwell::execution_engine::JitFunction;
+        use inkwell::OptimizationLevel;
+
+        super::super::target_wrappers::initialize_x86();
+        let context = Context::create();
+        let backend = LlvmBackend::new(&context, "numeric_marker_unbox");
+        let fn_ty = context.i32_type().fn_type(&[], false);
+        let f = backend.module.add_function("numeric_marker_unbox_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+
+        let slot = numeric_slot_ty(&context);
+        let boxed = backend
+            .cast_value_to_type(context.i64_type().const_int(42, false).into(), slot.into())
+            .expect("int should box");
+        let back = backend
+            .cast_value_to_type(boxed, context.i32_type().into())
+            .expect("numeric marker box should unbox")
+            .into_int_value();
+        backend.builder.build_return(Some(&back)).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after unbox");
+
+        let engine = backend
+            .module
+            .create_jit_execution_engine(OptimizationLevel::None)
+            .expect("JIT engine");
+        type UnboxFn = unsafe extern "C" fn() -> i32;
+        let unbox: JitFunction<UnboxFn> = unsafe { engine.get_function("numeric_marker_unbox_fn") }
+            .expect("JIT function");
+        assert_eq!(unsafe { unbox.call() }, 42, "unboxed number must survive");
     }
 }

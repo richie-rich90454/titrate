@@ -2,13 +2,19 @@
 
 public class Vec<T> {
     private ArrayList<T> _items;
+    private int _capacity;
 
     public fn Vec() {
         this._items = new ArrayList<T>();
+        this._capacity = 0;
     }
 
     public fn push(item: T): void {
         this._items.add(item);
+        let n: int = this._items.size();
+        if (n > this._capacity) {
+            this._capacity = n;
+        }
     }
 
     public fn get(index: int): T {
@@ -96,6 +102,10 @@ public class Vec<T> {
 
     public fn insert(index: int, value: T): void {
         this._items.add(index, value);
+        let n: int = this._items.size();
+        if (n > this._capacity) {
+            this._capacity = n;
+        }
     }
 
     public fn removeAt(index: int): T {
@@ -142,13 +152,22 @@ public class Vec<T> {
 
     public fn clear(): void {
         this._items = new ArrayList<T>();
+        this._capacity = 0;
     }
 
-    // shortcut: the built-in ArrayList has no capacity control, so these are no-ops
+    // Capacity is tracked logically; the backing ArrayList exposes no readable capacity.
     public fn reserve(capacity: int): void {
+        if (capacity > this._capacity) {
+            this._capacity = capacity;
+        }
     }
 
     public fn shrinkToFit(): void {
+        this._capacity = this._items.size();
+    }
+
+    public fn capacity(): int {
+        return this._capacity;
     }
 
     public fn clone(): Vec<T> {
@@ -170,4 +189,109 @@ public class Vec<T> {
         s = s + "]";
         return s;
     }
+}
+
+// ==================== tests ====================
+
+public fn test_vec_capacity_initial(): void {
+    let v: Vec<int> = new Vec<int>();
+    if (v.capacity() == 0 && v.size() == 0) {
+        io::println("PASS: vec initial capacity");
+    } else {
+        io::println("FAIL: vec initial capacity");
+    }
+}
+
+public fn test_vec_capacity_reserve_grows(): void {
+    let v: Vec<int> = new Vec<int>();
+    v.push(7);
+    v.reserve(16);
+    if (v.capacity() == 16 && v.size() == 1 && v.get(0) == 7) {
+        io::println("PASS: vec reserve grows, elements intact");
+    } else {
+        io::println("FAIL: vec reserve grows, elements intact");
+    }
+}
+
+public fn test_vec_capacity_reserve_no_shrink(): void {
+    let v: Vec<int> = new Vec<int>();
+    v.reserve(20);
+    v.reserve(5);
+    if (v.capacity() == 20 && v.size() == 0) {
+        io::println("PASS: vec reserve does not shrink");
+    } else {
+        io::println("FAIL: vec reserve does not shrink");
+    }
+}
+
+public fn test_vec_capacity_push_grows(): void {
+    let v: Vec<int> = new Vec<int>();
+    let ok: bool = true;
+    var i: int = 0;
+    while (i < 8) {
+        v.push(i);
+        if (v.capacity() < v.size()) {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    if (ok && v.size() == 8 && v.capacity() == 8) {
+        io::println("PASS: vec push grows capacity");
+    } else {
+        io::println("FAIL: vec push grows capacity");
+    }
+}
+
+public fn test_vec_capacity_shrink_to_fit(): void {
+    let v: Vec<int> = new Vec<int>();
+    v.reserve(20);
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    v.shrinkToFit();
+    if (v.capacity() == 3 && v.size() == 3 && v.get(0) == 1 && v.get(2) == 3) {
+        io::println("PASS: vec shrinkToFit");
+    } else {
+        io::println("FAIL: vec shrinkToFit");
+    }
+    let empty: Vec<int> = new Vec<int>();
+    empty.reserve(10);
+    empty.shrinkToFit();
+    if (empty.capacity() == 0 && empty.size() == 0) {
+        io::println("PASS: vec shrinkToFit empty");
+    } else {
+        io::println("FAIL: vec shrinkToFit empty");
+    }
+}
+
+public fn test_vec_capacity_invariant(): void {
+    let v: Vec<int> = new Vec<int>();
+    let ok: bool = true;
+    v.push(1);
+    if (v.capacity() < v.size()) { ok = false; }
+    v.insert(0, 2);
+    if (v.capacity() < v.size()) { ok = false; }
+    v.reserve(32);
+    if (v.capacity() < v.size()) { ok = false; }
+    v.shrinkToFit();
+    if (v.capacity() < v.size()) { ok = false; }
+    v.pop();
+    if (v.capacity() < v.size()) { ok = false; }
+    v.clear();
+    if (v.capacity() < v.size()) { ok = false; }
+    if (ok) {
+        io::println("PASS: vec capacity >= size invariant");
+    } else {
+        io::println("FAIL: vec capacity >= size invariant");
+    }
+}
+
+public fn run_all_vec_capacity_tests(): void {
+    io::println("=== util/Vec.tr Capacity Tests ===");
+    test_vec_capacity_initial();
+    test_vec_capacity_reserve_grows();
+    test_vec_capacity_reserve_no_shrink();
+    test_vec_capacity_push_grows();
+    test_vec_capacity_shrink_to_fit();
+    test_vec_capacity_invariant();
 }

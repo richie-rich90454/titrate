@@ -1,0 +1,25 @@
+{
+  "source": "Python collections/itertools/functools (ROADMAP.md §21)",
+  "entries": [
+    { "name": "list", "family": "python" },
+    { "name": "dict", "family": "python" },
+    { "name": "set", "family": "python" },
+    { "name": "frozenset", "family": "python" },
+    { "name": "tuple", "family": "python" },
+    { "name": "deque", "family": "python" },
+    { "name": "defaultdict", "family": "python" },
+    { "name": "OrderedDict", "family": "python" },
+    { "name": "Counter", "family": "python" },
+    { "name": "ChainMap", "family": "python" },
+    { "name": "namedtuple", "family": "python" },
+    { "name": "UserDict", "family": "python" },
+    { "name": "UserList", "family": "python" },
+    { "name": "UserString", "family": "python" },
+    { "name": "heapq", "family": "python" },
+    { "name": "bisect", "family": "python" },
+    { "name": "array", "family": "python" },
+    { "name": "weakref", "family": "python" },
+    { "name": "itertools", "family": "python" },
+    { "name": "functools", "family": "python" }
+  ]
+}

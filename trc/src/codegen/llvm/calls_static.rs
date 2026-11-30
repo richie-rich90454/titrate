@@ -2,12 +2,38 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
+use super::vtable::check_call_args;
 use super::LlvmBackend;
 use crate::ast::{Expr, Type};
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, PointerValue, ValueKind};
 
 impl<'ctx> LlvmBackend<'ctx> {
+    /// Emit a `Class_method` call with a leading `this`. Source arguments are
+    /// reshaped to the callee's declared LLVM parameter types (container values
+    /// become their shared slot), then preflight-checked so a residual mismatch
+    /// becomes a descriptive error instead of an LLVM bad-signature abort.
+    fn build_static_method_call(
+        &mut self,
+        fn_val: FunctionValue<'ctx>,
+        this: PointerValue<'ctx>,
+        args: &[Expr],
+        params: Option<&[Type]>,
+        name: &str,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let mut arg_vals: Vec<BasicMetadataValueEnum<'ctx>> = vec![this.into()];
+        for v in self.build_this_call_args(fn_val, params, args)? {
+            arg_vals.push(v.into());
+        }
+        check_call_args(fn_val, &arg_vals, name)?;
+        let call = self.builder.build_call(fn_val, &arg_vals, "call")
+            .map_err(|e| format!("build_call '{}' failed: {:?}", name, e))?;
+        match call.try_as_basic_value() {
+            ValueKind::Basic(v) => Ok(v),
+            _ => Ok(self.context.i32_type().const_zero().into()),
+        }
+    }
+
     /// Compile a StaticCall expression: Class.method(args).
     /// This maps to native function calls like Integer_parseInt, String_length, etc.
     pub(super) fn compile_static_call(
@@ -66,8 +92,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         // opaque native handles. Route to the wrapper so callers get a usable
         // instance (Json.parse converts the handle; File.open builds a File).
         if ((class_name == "Json" && (method == "parse" || method == "stringify"))
-            || (class_name == "File" && method == "open"))
-            && (self.functions.contains_key(method) || self.function_decls.contains_key(method))
+            || (class_name == "File" && method == "open")
+            // The native `Regex_fullMatch` only returns bool; the imported
+            // module wrapper builds a Match. Module functions are registered
+            // under their qualified name, so look them up there.
+            || (class_name == "Regex"
+                && method == "fullMatch"
+                && self.module_fn_typed.keys().any(|(m, n, _)| {
+                    n == method && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+                })))
+            && (self.functions.contains_key(method)
+                || self.function_decls.contains_key(method)
+                || self.module_fn_typed.keys().any(|(m, n, _)| {
+                    n == method && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+                }))
         {
             let saved = self.call_module_hint.replace(class_name.to_string());
             let result = self.compile_call(
@@ -157,6 +195,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             return self.compile_array_get_string(&args[0], &args[1]);
         }
 
+        // A user-defined module function with the same arity wins over a
+        // same-named native that only accepts fewer arguments. For example,
+        // `String.indexOf(s, sub, start)` must not lower to the 2-argument
+        // `String_indexOf` native (which ignores `start` and loops forever).
+        let module_overload_arity = self.module_fn_typed.keys().any(|(m, n, keys)| {
+            n == method
+                && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+                && keys.len() == args.len()
+        });
+        if module_overload_arity {
+            let saved = self.call_module_hint.replace(class_name.to_string());
+            let result = self.compile_call(
+                &Expr::Identifier(method.to_string(), crate::ast::Span::unknown()),
+                args,
+            );
+            self.call_module_hint = saved;
+            return result;
+        }
+
         // Construct the native function name: ClassMethod
         let native_name = format!("{}_{}", class_name, method);
         if native_bridge::is_native_function(&native_name) {
@@ -206,17 +263,14 @@ impl<'ctx> LlvmBackend<'ctx> {
         let method_fn_name = format!("{}_{}", class_name, method);
         if let Some(this) = self.current_this {
             if let Some(fn_val) = self.module.get_function(&method_fn_name) {
-                let mut arg_vals: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-                    vec![this.into()];
-                for arg in args {
-                    arg_vals.push(self.compile_expr(arg)?.into());
-                }
-                let call = self.builder.build_call(fn_val, &arg_vals, "call")
-                    .map_err(|e| format!("build_call '{}' failed: {:?}", method_fn_name, e))?;
-                match call.try_as_basic_value() {
-                    inkwell::values::ValueKind::Basic(v) => return Ok(v),
-                    _ => return Ok(self.context.i32_type().const_zero().into()),
-                }
+                let params = self.method_decl_params(class_name, method);
+                return self.build_static_method_call(
+                    fn_val,
+                    this,
+                    args,
+                    params.as_deref(),
+                    &method_fn_name,
+                );
             }
         }
         // Module-style calls on a top-level function: `Hmac.sha256(k, m)`
@@ -245,17 +299,14 @@ impl<'ctx> LlvmBackend<'ctx> {
         let argc = args.len() + 1;
         if let Some(fn_val) = self.resolve_user_fn(&method_fn_name, argc) {
             let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
-            let mut arg_vals: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
-                vec![i8_ptr.const_null().into()];
-            for arg in args {
-                arg_vals.push(self.compile_expr(arg)?.into());
-            }
-            let call = self.builder.build_call(fn_val, &arg_vals, "call")
-                .map_err(|e| format!("build_call '{}' failed: {:?}", method_fn_name, e))?;
-            return match call.try_as_basic_value() {
-                inkwell::values::ValueKind::Basic(v) => Ok(v),
-                _ => Ok(self.context.i32_type().const_zero().into()),
-            };
+            let params = self.method_decl_params(class_name, method);
+            return self.build_static_method_call(
+                fn_val,
+                i8_ptr.const_null(),
+                args,
+                params.as_deref(),
+                &method_fn_name,
+            );
         }
         Err(format!(
             "codegen: unsupported static call: {}.{}",
@@ -297,7 +348,9 @@ mod generic_static_call_tests {
     use crate::parser;
     use inkwell::context::Context;
 
+    use super::super::native_bridge;
     use super::LlvmBackend;
+    use crate::ast::Type;
 
     fn backend_with_generic<'ctx>(
         context: &'ctx Context,
@@ -417,5 +470,65 @@ mod generic_static_call_tests {
             "expected the int specialization of wrap, got:\n{}",
             ir
         );
+    }
+
+    /// `Regex.fullMatch` must bind to the module wrapper returning a Match,
+    /// not to the same-named native that only returns a bool.
+    #[test]
+    fn static_fullmatch_prefers_compiled_wrapper_over_native() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "regex_wrapper");
+        backend.declare_natives();
+        let string_ty = native_bridge::titrate_array_type(&context);
+        let wrapper = backend.module.add_function(
+            "fullMatch",
+            context
+                .ptr_type(Default::default())
+                .fn_type(&[string_ty.into(), string_ty.into()], false),
+            None,
+        );
+        backend
+            .functions
+            .insert("fullMatch".to_string(), wrapper);
+        backend.module_fn_typed.insert(
+            (
+                "tt.regex.Regex".to_string(),
+                "fullMatch".to_string(),
+                LlvmBackend::fn_type_key(&[Type::simple("string"), Type::simple("string")]),
+            ),
+            wrapper,
+        );
+        let dummy = backend.module.add_function(
+            "dummy",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(dummy, "entry"));
+        let pattern = Expr::Literal(
+            crate::ast::Literal::String("a+".to_string()),
+            Span::unknown(),
+        );
+        let text = Expr::Literal(
+            crate::ast::Literal::String("aaa".to_string()),
+            Span::unknown(),
+        );
+        backend
+            .compile_static_call("Regex", "fullMatch", &[pattern, text])
+            .expect("static fullMatch call");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("call ptr @fullMatch"),
+            "wrapper call missing: {}",
+            ir
+        );
+        assert!(
+            !ir.contains("call void @titrate_native_call_out(ptr @native.name"),
+            "native Regex_fullMatch must not be emitted: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

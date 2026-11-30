@@ -1,0 +1,139 @@
+// SpecialExt — wrappers and combinations of the core erf/gamma functions.
+
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+// Error function.
+public fn erfExt(x: double): double {
+    return Math.erf(x);
+}
+
+// Complementary error function.
+public fn erfcExt(x: double): double {
+    return Math.erfc(x);
+}
+
+// Gamma function.
+public fn gammaExt(x: double): double {
+    return Math.gamma(x);
+}
+
+// Log-gamma function.
+public fn lgammaExt(x: double): double {
+    return Math.lgamma(x);
+}
+
+// Standard normal CDF: 0.5 * (1 + erf(x / sqrt(2))).
+public fn normalCdf(x: double): double {
+    return 0.5 * (1.0 + Math.erf(x / MathAdvanced.sqrt(2.0)));
+}
+
+// Factorial through the gamma function: n! = gamma(n + 1).
+public fn gammaFactorial(n: int): double {
+    if (n < 0) { return Math.NAN(); }
+    return Math.gamma((n as double) + 1.0);
+}
+
+// Beta function: gamma(a) * gamma(b) / gamma(a + b).
+public fn betaExt(a: double, b: double): double {
+    return Math.gamma(a) * Math.gamma(b) / Math.gamma(a + b);
+}
+
+// Apply the error function elementwise; input is not modified.
+public fn erfSeries(values: ArrayList<double>): ArrayList<double> {
+    let result: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < values.size()) {
+        result.add(erfExt(values.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Apply the gamma function elementwise; input is not modified.
+public fn gammaSeries(values: ArrayList<double>): ArrayList<double> {
+    let result: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < values.size()) {
+        result.add(gammaExt(values.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// ---- Tests ----
+
+fn specialApprox(a: double, b: double, tol: double): bool {
+    let d: double = Math.abs(a - b);
+    return d <= tol;
+}
+
+fn test_erf_ext(): void {
+    let ok: bool = specialApprox(erfExt(0.0), 0.0, 1e-6)
+        && specialApprox(erfExt(1.0), 0.84270079, 1e-4)
+        && specialApprox(erfExt(-1.0), -erfExt(1.0), 1e-9)
+        && specialApprox(erfcExt(0.0), 1.0, 1e-6);
+    if (ok) {
+        io::println("PASS test_erf_ext: erf/erfc values and odd symmetry");
+    } else {
+        io::println("FAIL test_erf_ext");
+    }
+}
+
+fn test_gamma_ext(): void {
+    let ok: bool = specialApprox(gammaExt(1.0), 1.0, 1e-4)
+        && specialApprox(gammaExt(5.0), 24.0, 1e-3)
+        && specialApprox(lgammaExt(5.0), Math.ln(24.0), 1e-4)
+        && specialApprox(gammaFactorial(0), 1.0, 1e-4)
+        && specialApprox(gammaFactorial(5), 120.0, 1e-3)
+        && specialApprox(betaExt(2.0, 3.0), 1.0 / 12.0, 1e-4);
+    if (ok) {
+        io::println("PASS test_gamma_ext: gamma, lgamma, factorial and beta");
+    } else {
+        io::println("FAIL test_gamma_ext");
+    }
+}
+
+fn test_normal_cdf(): void {
+    let ok: bool = specialApprox(normalCdf(0.0), 0.5, 1e-6)
+        && specialApprox(normalCdf(1.0), 0.84134475, 1e-4)
+        && specialApprox(normalCdf(-1.0) + normalCdf(1.0), 1.0, 1e-6);
+    if (ok) {
+        io::println("PASS test_normal_cdf: median and symmetry");
+    } else {
+        io::println("FAIL test_normal_cdf");
+    }
+}
+
+fn test_special_series(): void {
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let one: ArrayList<double> = new ArrayList<double>();
+    one.add(1.0);
+    let multi: ArrayList<double> = new ArrayList<double>();
+    multi.add(0.0);
+    multi.add(1.0);
+    multi.add(2.0);
+    let e: ArrayList<double> = erfSeries(empty);
+    let s: ArrayList<double> = erfSeries(one);
+    let m: ArrayList<double> = gammaSeries(multi);
+    let ok: bool = e.size() == 0
+        && s.size() == 1 && specialApprox(s.get(0), erfExt(1.0), 1e-12)
+        && m.size() == 3 && specialApprox(m.get(0), 1.0, 1e-4)
+        && specialApprox(m.get(1), 1.0, 1e-4)
+        && specialApprox(m.get(2), 1.0, 1e-3)
+        && specialApprox(multi.get(0), 0.0, 1e-12);
+    if (ok) {
+        io::println("PASS test_special_series: empty, singleton and multi-element samples");
+    } else {
+        io::println("FAIL test_special_series");
+    }
+}
+
+public fn run_all_specialext_tests(): void {
+    io::println("=== SpecialExt tests ===");
+    test_erf_ext();
+    test_gamma_ext();
+    test_normal_cdf();
+    test_special_series();
+}

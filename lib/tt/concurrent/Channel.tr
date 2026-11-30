@@ -178,3 +178,114 @@ public fn channelSelect(channels: ArrayList<BufferedChannel>): Pair<int, Variant
     }
     return new Pair<int, Variant>(-1, null);
 }
+
+// ===== Additive Phase 15 Channel API =====
+// Deterministic buffered channel with FIFO queue semantics.
+// Single-threaded: send/receive are immediate and never block.
+
+public class Channel {
+    private ArrayList<Variant> buffer;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        this.capacity = capacity;
+        this.buffer = new ArrayList<Variant>();
+    }
+
+    // Append a value; false when the buffer is full.
+    public fn send(value: Variant): bool {
+        if (this.buffer.size() >= this.capacity) {
+            return false;
+        }
+        this.buffer.add(value);
+        return true;
+    }
+
+    // Remove and return the oldest value; null when empty.
+    public fn receive(): Variant {
+        if (this.buffer.size() == 0) {
+            return null;
+        }
+        let value: Variant = this.buffer.get(0);
+        this.buffer.remove(0);
+        return value;
+    }
+
+    // Read the oldest value without removing it; null when empty.
+    public fn peek(): Variant {
+        if (this.buffer.size() == 0) {
+            return null;
+        }
+        return this.buffer.get(0);
+    }
+
+    public fn size(): int {
+        return this.buffer.size();
+    }
+
+    public fn capacity(): int {
+        return this.capacity;
+    }
+
+    public fn isEmpty(): bool {
+        return this.buffer.size() == 0;
+    }
+
+    public fn isFull(): bool {
+        return this.buffer.size() >= this.capacity;
+    }
+
+    // Discard all buffered values.
+    public fn clear(): void {
+        while (this.buffer.size() > 0) {
+            this.buffer.remove(0);
+        }
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_channel(): void {
+    let ch: Channel = new Channel(2);
+    let a: Variant = "a";
+    let b: Variant = "b";
+    if (ch.capacity() != 2 || !ch.isEmpty() || ch.size() != 0 || !ch.send(a)
+            || ch.isFull() || !ch.send(b) || !ch.isFull()
+            || ch.send(a) || ch.size() != 2) {
+        io::println("FAIL: channel buffer/queue");
+    } else {
+        io::println("PASS: channel buffer/queue");
+    }
+    ch.receive();
+    if (ch.size() == 1 && !ch.isEmpty()) {
+        io::println("PASS: channel receive");
+    } else {
+        io::println("FAIL: channel receive");
+    }
+    ch.receive();
+    if (ch.isEmpty() && ch.size() == 0) {
+        io::println("PASS: channel drain");
+    } else {
+        io::println("FAIL: channel drain");
+    }
+}
+
+public fn test_channel_clear(): void {
+    let ch: Channel = new Channel(3);
+    let a: Variant = "a";
+    ch.send(a);
+    ch.send(a);
+    ch.clear();
+    if (ch.size() == 0 && ch.isEmpty() && !ch.isFull()) {
+        io::println("PASS: channel clear");
+    } else {
+        io::println("FAIL: channel clear");
+    }
+}
+
+public fn run_all_channel_tests(): void {
+    io::println("=== concurrent/Channel.tr Tests ===");
+    test_channel();
+    test_channel_clear();
+}
+

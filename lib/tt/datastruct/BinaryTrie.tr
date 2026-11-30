@@ -1,0 +1,120 @@
+// Binary trie over fixed-width non-negative integer keys, storing generic values.
+import tt::util::HashMap;
+
+public class BinaryTrie<T> {
+    private HashMap<int, int> left;
+    private HashMap<int, int> right;
+    private HashMap<int, T> values;
+    private int bits;
+    private int maxKey;
+    private int nextId;
+    private int count;
+
+    public fn init(width: int) {
+        var w: int = width;
+        if (w < 1) { w = 1; }
+        if (w > 16) { w = 16; }
+        this.bits = w;
+        this.maxKey = (1 << w) - 1;
+        this.left = new HashMap<int, int>();
+        this.right = new HashMap<int, int>();
+        this.values = new HashMap<int, T>();
+        this.nextId = 1;
+        this.count = 0;
+    }
+
+    private fn valid(key: int): bool {
+        return key >= 0 && key <= this.maxKey;
+    }
+
+    private fn leafFor(key: int): int {
+        var node: int = 0;
+        var i: int = 0;
+        while (i < this.bits) {
+            let mask: int = 1 << (this.bits - 1 - i);
+            if ((key & mask) != 0) {
+                if (!this.right.containsKey(node)) {
+                    this.right.put(node, this.nextId);
+                    this.nextId = this.nextId + 1;
+                }
+                node = this.right.get(node);
+            } else {
+                if (!this.left.containsKey(node)) {
+                    this.left.put(node, this.nextId);
+                    this.nextId = this.nextId + 1;
+                }
+                node = this.left.get(node);
+            }
+            i = i + 1;
+        }
+        return node;
+    }
+
+    public fn put(key: int, value: T): void {
+        if (!this.valid(key)) { return; }
+        let leaf: int = this.leafFor(key);
+        if (!this.values.containsKey(leaf)) { this.count = this.count + 1; }
+        this.values.put(leaf, value);
+    }
+
+    public fn get(key: int): T {
+        if (!this.valid(key)) { return null; }
+        let leaf: int = this.leafFor(key);
+        return this.values.get(leaf);
+    }
+
+    public fn contains(key: int): bool {
+        if (!this.valid(key)) { return false; }
+        let leaf: int = this.leafFor(key);
+        return this.values.containsKey(leaf);
+    }
+
+    public fn remove(key: int): bool {
+        if (!this.valid(key)) { return false; }
+        let leaf: int = this.leafFor(key);
+        if (!this.values.containsKey(leaf)) { return false; }
+        this.values.remove(leaf);
+        this.count = this.count - 1;
+        return true;
+    }
+
+    public fn size(): int {
+        return this.count;
+    }
+
+    public fn width(): int {
+        return this.bits;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_binarytrie(): void {
+    let t: BinaryTrie<string> = new BinaryTrie<string>(3);
+    let emptyOk: bool = t.size() == 0 && t.get(5) == null && !t.contains(5) && !t.remove(5);
+
+    t.put(5, "five");
+    let singleOk: bool = t.size() == 1 && t.get(5) == "five" && t.contains(5);
+
+    t.put(5, "FIVE");
+    let dupOk: bool = t.size() == 1 && t.get(5) == "FIVE";
+
+    t.put(0, "zero");
+    t.put(7, "seven");
+    t.put(-1, "bad");
+    t.put(8, "bad");
+    let boundsOk: bool = t.width() == 3 && t.size() == 3 && t.get(0) == "zero"
+            && t.get(7) == "seven" && t.get(-1) == null && t.get(8) == null
+            && t.remove(0) && !t.remove(0) && t.size() == 2;
+
+    if (emptyOk && singleOk && dupOk && boundsOk) {
+        io::println("PASS: binarytrie");
+    } else {
+        io::println("FAIL: binarytrie");
+    }
+}
+
+public fn run_all_binarytrie_tests(): void {
+    io::println("=== datastruct/BinaryTrie.tr Tests ===");
+    test_binarytrie();
+}

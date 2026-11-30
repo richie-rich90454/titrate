@@ -1,0 +1,64 @@
+// DiffText — positional line-diff counting between two texts.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// Count lines that differ at the same position, including lines present in only one text.
+public fn countLineDiffs(a: string, b: string): int {
+    let left: ArrayList<string> = String.split(a, "\n");
+    let right: ArrayList<string> = String.split(b, "\n");
+    let maxLen: int = left.size();
+    if (right.size() > maxLen) { maxLen = right.size(); }
+    var diffs: int = 0;
+    var i: int = 0;
+    while (i < maxLen) {
+        let l: string = "";
+        let r: string = "";
+        if (i < left.size()) { l = left.get(i); }
+        if (i < right.size()) { r = right.get(i); }
+        if (l != r) { diffs = diffs + 1; }
+        i = i + 1;
+    }
+    return diffs;
+}
+
+// Count lines that are equal at the same position.
+public fn countSameLines(a: string, b: string): int {
+    let left: ArrayList<string> = String.split(a, "\n");
+    let right: ArrayList<string> = String.split(b, "\n");
+    let minLen: int = left.size();
+    if (right.size() < minLen) { minLen = right.size(); }
+    var same: int = 0;
+    var i: int = 0;
+    while (i < minLen) {
+        if (left.get(i) == right.get(i)) { same = same + 1; }
+        i = i + 1;
+    }
+    return same;
+}
+
+// --- Self tests ---
+
+public fn test_difftext(): void {
+    let emptyOk: bool = countLineDiffs("", "") == 0 && countSameLines("", "") == 1;
+
+    let singletonOk: bool = countLineDiffs("a", "a") == 0
+        && countLineDiffs("a", "b") == 1
+        && countLineDiffs("", "a") == 1
+        && countSameLines("a", "b") == 0;
+
+    let multiOk: bool = countLineDiffs("a\nb\nc", "a\nx\nc") == 1
+        && countLineDiffs("a\nb", "a\nb\nc") == 1
+        && countLineDiffs("a\nb\nc", "x\ny\nz") == 3
+        && countSameLines("a\nb\nc", "a\nx\nc") == 2;
+
+    if (emptyOk && singletonOk && multiOk) {
+        io::println("PASS: difftext");
+    } else {
+        io::println("FAIL: difftext");
+    }
+}
+
+public fn run_all_difftext_tests(): void {
+    io::println("=== lang/DiffText.tr Tests ===");
+    test_difftext();
+}

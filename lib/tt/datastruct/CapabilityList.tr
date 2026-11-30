@@ -1,0 +1,61 @@
+// Additive Phase 15 "beyond" type: standard collections guard the container, not each element.
+import tt::util::ArrayList;
+
+public class CapabilityList<E> {
+    private ArrayList<E> values;
+    private ArrayList<string> capabilities;
+
+    public fn init() {
+        this.values = new ArrayList<E>();
+        this.capabilities = new ArrayList<string>();
+    }
+
+    public fn add(value: E, capability: string): void {
+        this.values.add(value);
+        this.capabilities.add(capability);
+    }
+
+    public fn get(index: int, required: string): E {
+        if (index < 0 || index >= this.values.size()) { return null; }
+        if (this.capabilities.get(index) != required) { return null; }
+        return this.values.get(index);
+    }
+
+    public fn size(): int {
+        return this.values.size();
+    }
+
+    public fn capabilityAt(index: int): string {
+        if (index < 0 || index >= this.capabilities.size()) { return null; }
+        return this.capabilities.get(index);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_capabilitylist(): void {
+    let empty: CapabilityList<string> = new CapabilityList<string>();
+    let emptyRead: string = empty.get(0, "read");
+    let list: CapabilityList<string> = new CapabilityList<string>();
+    list.add("alpha", "read");
+    list.add("beta", "secret");
+    list.add("gamma", "read");
+    let allowed: string = list.get(1, "secret");
+    let denied: string = list.get(1, "read");
+    let deniedOther: string = list.get(0, "secret");
+    if (emptyRead == null && empty.size() == 0 && empty.capabilityAt(0) == null
+            && allowed == "beta" && denied == null && deniedOther == null
+            && list.size() == 3 && list.get(0, "read") == "alpha"
+            && list.get(2, "read") == "gamma"
+            && list.capabilityAt(0) == "read" && list.capabilityAt(1) == "secret"
+            && list.capabilityAt(2) == "read" && list.capabilityAt(9) == null) {
+        io::println("PASS: capabilitylist");
+    } else {
+        io::println("FAIL: capabilitylist");
+    }
+}
+
+public fn run_all_capabilitylist_tests(): void {
+    io::println("=== datastruct/CapabilityList.tr Tests ===");
+    test_capabilitylist();
+}

@@ -1,0 +1,116 @@
+// TextRenderer — lays out Font glyphs using plain width arithmetic.
+import tt::graphics::Canvas;
+import tt::graphics::Font;
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// Font's 7-pixel glyph plus one pixel of leading.
+public const TEXT_LINE_HEIGHT: int = 8;
+
+// Wrapping and layout stay in Titrate; Font only supplies glyph bitmaps.
+public class TextRenderer {
+    public int maxWidth;
+
+    public fn init() {
+        this.maxWidth = 0;
+    }
+
+    public fn setMaxWidth(width: int): void {
+        if (width < 1) { width = 1; }
+        this.maxWidth = width;
+    }
+
+    public fn charWidth(ch: string): int {
+        return Font.textWidth(ch);
+    }
+
+    public fn textWidth(text: string): int {
+        return Font.textWidth(text);
+    }
+
+    public fn lines(text: string): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        let count: int = String.length(text);
+        if (count == 0) { return result; }
+        var line: string = "";
+        var used: int = 0;
+        var i: int = 0;
+        while (i < count) {
+            let ch: string = String.charAt(text, i);
+            let advance: int = this.charWidth(ch);
+            if (this.maxWidth > 0 && used + advance > this.maxWidth && String.length(line) > 0) {
+                result.add(line);
+                line = "";
+                used = 0;
+            }
+            line = line + ch;
+            used = used + advance;
+            i = i + 1;
+        }
+        result.add(line);
+        return result;
+    }
+
+    public fn lineCount(text: string): int {
+        return this.lines(text).size();
+    }
+
+    public fn draw(canvas: Canvas, text: string, x: int, y: int, color: int): int {
+        let rows: ArrayList<string> = this.lines(text);
+        var row: int = 0;
+        while (row < rows.size()) {
+            Font.drawText(canvas, rows.get(row), x, y + row * TEXT_LINE_HEIGHT, color);
+            row = row + 1;
+        }
+        return rows.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_textrenderer(): void {
+    let renderer: TextRenderer = new TextRenderer();
+    if (renderer.charWidth("A") == 5 && renderer.charWidth("") == 0
+            && renderer.textWidth("AB") == 11 && renderer.textWidth("") == 0) {
+        io::println("PASS: TextRenderer char and text widths");
+    } else {
+        io::println("FAIL: TextRenderer char and text widths");
+    }
+
+    let whole: ArrayList<string> = renderer.lines("AB");
+    if (whole.size() == 1 && whole.get(0) == "AB" && renderer.lines("").size() == 0) {
+        io::println("PASS: TextRenderer unwrapped layout");
+    } else {
+        io::println("FAIL: TextRenderer unwrapped layout");
+    }
+
+    renderer.setMaxWidth(11);
+    let wrapped: ArrayList<string> = renderer.lines("ABCD");
+    if (renderer.lineCount("ABCD") == 2 && wrapped.get(0) == "AB" && wrapped.get(1) == "CD") {
+        io::println("PASS: TextRenderer wrapping");
+    } else {
+        io::println("FAIL: TextRenderer wrapping");
+    }
+
+    let canvas: Canvas = new Canvas(32, 16);
+    if (!canvas.isValid()) {
+        io::println("FAIL: TextRenderer canvas allocation");
+        return;
+    }
+    let bg: int = 1000001;
+    let ink: int = 2000002;
+    canvas.clear(bg);
+    let drawn: int = renderer.draw(canvas, "ABCD", 0, 0, ink);
+    if (drawn == 2 && canvas.getPixel(1, 0) == ink && canvas.getPixel(1, 8) == ink
+            && canvas.getPixel(0, 0) == bg) {
+        io::println("PASS: TextRenderer draw rows");
+    } else {
+        io::println("FAIL: TextRenderer draw rows");
+    }
+    canvas.destroy();
+}
+
+public fn run_all_textrenderer_tests(): void {
+    io::println("=== TextRenderer.tr Tests ===");
+    test_textrenderer();
+}

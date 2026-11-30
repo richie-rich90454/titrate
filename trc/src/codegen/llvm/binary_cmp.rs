@@ -7,13 +7,19 @@ use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> LlvmBackend<'ctx> {
-    /// String structs are `{ i64, ptr }`. A narrower length field (for example
-    /// an enum's `{ i32, ptr }`) would be handed to `memcmp` where an i64 is
-    /// expected and trip an LLVM signature assertion, so reject it here.
-    fn require_i64_string_len(&self, val: &BasicValueEnum<'ctx>, side: &str) -> Result<(), String> {
+    /// String structs are `{ int, ptr }`; a length field that is not an int
+    /// cannot be used for any comparison. When the field is handed to
+    /// `memcmp(i8*, i8*, i64)`, it must specifically be i64 — a narrower field
+    /// (e.g. an enum's `{ i32, ptr }`) would trip an LLVM signature assertion.
+    fn require_string_len_field(
+        &self,
+        val: &BasicValueEnum<'ctx>,
+        side: &str,
+        require_i64: bool,
+    ) -> Result<(), String> {
         if let BasicValueEnum::StructValue(sv) = val {
             if let Some(BasicTypeEnum::IntType(it)) = sv.get_type().get_field_type_at_index(0) {
-                if it == self.context.i64_type() {
+                if !require_i64 || it == self.context.i64_type() {
                     return Ok(());
                 }
                 return Err(format!(
@@ -54,13 +60,47 @@ impl<'ctx> LlvmBackend<'ctx> {
         )
     }
 
+    /// `memcmp` requires valid pointers even when the compared length is zero.
+    /// A null string slot degrades to `{ 0, null }`, so substitute a zero byte
+    /// for null operands before calling it.
+    fn nonnull_memcmp_ptr(
+        &self,
+        ptr: inkwell::values::PointerValue<'ctx>,
+        name: &str,
+    ) -> Result<inkwell::values::PointerValue<'ctx>, String> {
+        let i8_ty = self.context.i8_type();
+        let is_null = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                ptr,
+                ptr.get_type().const_null(),
+                &format!("{}.is.null", name),
+            )
+            .map_err(|e| format!("{} null check failed: {:?}", name, e))?;
+        let zero_byte = self.module.add_global(
+            i8_ty,
+            Some(inkwell::AddressSpace::default()),
+            "memcmp.zero.byte",
+        );
+        zero_byte.set_initializer(&i8_ty.const_zero());
+        zero_byte.set_constant(true);
+        self.builder
+            .build_select(is_null, zero_byte.as_pointer_value(), ptr, name)
+            .map(|v| v.into_pointer_value())
+            .map_err(|e| format!("{} select failed: {:?}", name, e))
+    }
+
     pub(super) fn compile_binary_str_cmp(&mut self, op: &Operator, lv: BasicValueEnum<'ctx>, rv: BasicValueEnum<'ctx>, is_str_cmp: bool) -> Result<Option<BasicValueEnum<'ctx>>, String> {
         if is_str_cmp {
+            // Only the memcmp path below needs an i64 length. A `{ i32, ptr }`
+            // enum payload compared to `null` or an integer uses field 0/1
+            // directly, so a narrow int field is valid here.
             if lv.is_struct_value() {
-                self.require_i64_string_len(&lv, "left")?;
+                self.require_string_len_field(&lv, "left", false)?;
             }
             if rv.is_struct_value() {
-                self.require_i64_string_len(&rv, "right")?;
+                self.require_string_len_field(&rv, "right", false)?;
             }
             // Mixed struct vs non-struct: extract length from struct and compare
             if (lv.is_struct_value() && !rv.is_struct_value())
@@ -126,7 +166,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         };
                         let fpred = match op {
                             Operator::Eq => inkwell::FloatPredicate::OEQ,
-                            Operator::Ne => inkwell::FloatPredicate::ONE,
+                            Operator::Ne => inkwell::FloatPredicate::UNE,
                             Operator::Lt => inkwell::FloatPredicate::OLT,
                             Operator::Gt => inkwell::FloatPredicate::OGT,
                             Operator::Le => inkwell::FloatPredicate::OLE,
@@ -143,7 +183,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         } else {
                             match op {
                                 Operator::Eq => inkwell::FloatPredicate::OEQ,
-                                Operator::Ne => inkwell::FloatPredicate::ONE,
+                                Operator::Ne => inkwell::FloatPredicate::UNE,
                                 Operator::Lt => inkwell::FloatPredicate::OGT,
                                 Operator::Gt => inkwell::FloatPredicate::OLT,
                                 Operator::Le => inkwell::FloatPredicate::OGE,
@@ -173,11 +213,34 @@ impl<'ctx> LlvmBackend<'ctx> {
                         } else {
                             (other_val.into_pointer_value(), data_ptr)
                         };
-                        return Ok(Some(self
+                        let mut cmp = self
                             .builder
                             .build_int_compare(pred, lp, rp, "cmp")
-                            .map_err(|e| format!("icmp: {:?}", e))?
-                            .into()));
+                            .map_err(|e| format!("icmp: {:?}", e))?;
+                        // A null slot degraded to a string renders through the
+                        // dedicated "null" buffer. It must still compare equal
+                        // to `null`; a user-written "null" literal uses a
+                        // different global and is unaffected.
+                        // Only a comparison against the null pointer cares
+                        // about the sentinel; other pointers (class handles)
+                        // must keep their ordinary pointer equality result.
+                        if other_val.into_pointer_value().is_null() {
+                            let sentinel = self.is_null_string_sentinel(data_ptr)?;
+                            cmp = if *op == Operator::Eq {
+                                self.builder
+                                    .build_or(cmp, sentinel, "null.eq")
+                                    .map_err(|e| format!("or: {:?}", e))?
+                            } else {
+                                let not_sentinel = self
+                                    .builder
+                                    .build_not(sentinel, "null.not")
+                                    .map_err(|e| format!("not: {:?}", e))?;
+                                self.builder
+                                    .build_and(cmp, not_sentinel, "null.ne")
+                                    .map_err(|e| format!("and: {:?}", e))?
+                            };
+                        }
+                        return Ok(Some(cmp.into()));
                     }
                 }
             }
@@ -186,6 +249,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 && self.is_string_struct(&lv)
                 && self.is_string_struct(&rv)
             {
+                // Both operands go through memcmp(i8*, i8*, i64); only here
+                // must the length field be exactly i64.
+                self.require_string_len_field(&lv, "left", true)?;
+                self.require_string_len_field(&rv, "right", true)?;
                 let ls = lv.into_struct_value();
                 let rs = rv.into_struct_value();
                 let l_len = self
@@ -204,6 +271,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_extract_value(rs, 1, "r.ptr")
                     .map_err(|e| format!("extract r.ptr failed: {:?}", e))?;
+                let l_memcmp_ptr =
+                    self.nonnull_memcmp_ptr(l_ptr.into_pointer_value(), "l.memcmp.ptr")?;
+                let r_memcmp_ptr =
+                    self.nonnull_memcmp_ptr(r_ptr.into_pointer_value(), "r.memcmp.ptr")?;
 
                 match op {
                     Operator::Eq | Operator::Ne => {
@@ -244,7 +315,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .builder
                             .build_call(
                                 memcmp_fn,
-                                &[l_ptr.into(), r_ptr.into(), min_len.into()],
+                                &[l_memcmp_ptr.into(), r_memcmp_ptr.into(), min_len.into()],
                                 "memcmp",
                             )
                             .map_err(|e| format!("build_call memcmp failed: {:?}", e))?;
@@ -326,7 +397,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .builder
                             .build_call(
                                 memcmp_fn,
-                                &[l_ptr.into(), r_ptr.into(), min_len.into_int_value().into()],
+                                &[
+                                    l_memcmp_ptr.into(),
+                                    r_memcmp_ptr.into(),
+                                    min_len.into_int_value().into(),
+                                ],
                                 "memcmp",
                             )
                             .map_err(|e| format!("build_call memcmp failed: {:?}", e))?;
@@ -431,7 +506,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             let fpred = |o: &Operator| match o {
                 Operator::Eq => inkwell::FloatPredicate::OEQ,
-                Operator::Ne => inkwell::FloatPredicate::ONE,
+                Operator::Ne => inkwell::FloatPredicate::UNE,
                 Operator::Lt => inkwell::FloatPredicate::OLT,
                 Operator::Gt => inkwell::FloatPredicate::OGT,
                 Operator::Le => inkwell::FloatPredicate::OLE,
@@ -686,6 +761,40 @@ mod tests {
         assert!(err.contains("length field") || err.contains("{int, ptr}"), "error must describe the string shape: {}", err);
     }
 
+    /// A null string slot `{ 0, null }` must not reach `memcmp` with a null
+    /// pointer: Windows `memcmp` faults even for a zero-length comparison.
+    #[test]
+    fn null_string_comparison_uses_nonnull_memcmp_pointers() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let str_ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(AddressSpace::default()).into(),
+            ],
+            false,
+        );
+        let null_str = str_ty
+            .const_named_struct(&[
+                context.i64_type().const_zero().into(),
+                context.ptr_type(AddressSpace::default()).const_null().into(),
+            ])
+            .into();
+        backend
+            .compile_binary_str_cmp(&Operator::Eq, null_str, null_str, true)
+            .expect("null string comparison")
+            .expect("string comparison must be lowered");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("memcmp.zero.byte")
+                && ir.contains("call i32 @memcmp(ptr @memcmp.zero.byte"),
+            "null pointers must be replaced before memcmp: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
     #[test]
     fn float_fielded_structs_do_not_panic_in_struct_cmp() {
         let context = Context::create();
@@ -728,16 +837,32 @@ mod tests {
     }
 
     #[test]
-    fn narrow_len_struct_vs_int_is_rejected_by_str_cmp() {
+    fn string_len_struct_accepts_i32_field() {
         let context = Context::create();
         let mut backend = backend_with_block(&context);
-        let left = boxed(&context, context.i16_type().into());
-        let right: BasicValueEnum = context.i16_type().const_int(1, false).into();
+        let left = boxed(&context, context.i32_type().into());
+        let right: BasicValueEnum = context.i32_type().const_int(1, false).into();
 
-        let err = backend
+        let result = backend
             .compile_binary_str_cmp(&Operator::Eq, left, right, true)
-            .expect_err("an i16 length field must not reach string comparison IR");
-        assert!(err.contains("i64"), "{}", err);
+            .expect("an i32 tag field is valid when memcmp is not involved");
+        assert!(result.expect("comparison must be lowered").is_int_value());
+    }
+
+    #[test]
+    fn small_struct_vs_null_skips_i64_len_check() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let left = boxed(&context, context.i32_type().into());
+        let null: BasicValueEnum = context
+            .ptr_type(AddressSpace::default())
+            .const_null()
+            .into();
+
+        let result = backend
+            .compile_binary_str_cmp(&Operator::Eq, left, null, true)
+            .expect("a {i32, ptr} result compared to null must not be rejected");
+        assert!(result.expect("comparison must be lowered").is_int_value());
     }
 
     #[test]

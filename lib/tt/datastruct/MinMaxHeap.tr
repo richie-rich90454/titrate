@@ -1,0 +1,85 @@
+// Int elements only; a sorted ArrayList<int> gives O(1) peeks and an O(log n) insert search with O(n) shifts.
+import tt::util::ArrayList;
+
+public class MinMaxHeap<E> {
+    private ArrayList<int> items;
+
+    public fn init() {
+        this.items = new ArrayList<int>();
+    }
+
+    private fn insertionPoint(value: int): int {
+        var lo: int = 0;
+        var hi: int = this.items.size();
+        while (lo < hi) {
+            let mid: int = (lo + hi) / 2;
+            if (this.items.get(mid) < value) { lo = mid + 1; }
+            else { hi = mid; }
+        }
+        return lo;
+    }
+
+    public fn push(value: int): void {
+        this.items.add(this.insertionPoint(value), value);
+    }
+
+    public fn peekMin(): int {
+        if (this.items.size() == 0) { return 0; }
+        return this.items.get(0);
+    }
+
+    public fn peekMax(): int {
+        if (this.items.size() == 0) { return 0; }
+        return this.items.get(this.items.size() - 1);
+    }
+
+    public fn popMin(): int {
+        if (this.items.size() == 0) { return 0; }
+        return this.items.remove(0);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_minmaxheap(): void {
+    let empty: MinMaxHeap<int> = new MinMaxHeap<int>();
+    let emptyOk: bool = empty.size() == 0 && empty.peekMin() == 0 && empty.peekMax() == 0
+            && empty.popMin() == 0;
+
+    let one: MinMaxHeap<int> = new MinMaxHeap<int>();
+    one.push(5);
+    let singleOk: bool = one.size() == 1 && one.peekMin() == 5 && one.peekMax() == 5
+            && one.popMin() == 5 && one.size() == 0;
+
+    let edge: MinMaxHeap<int> = new MinMaxHeap<int>();
+    edge.push(-3);
+    edge.push(0);
+    edge.push(-3);
+    let boundaryOk: bool = edge.size() == 3 && edge.peekMin() == -3 && edge.peekMax() == 0
+            && edge.popMin() == -3 && edge.popMin() == -3 && edge.popMin() == 0 && edge.size() == 0;
+
+    let h: MinMaxHeap<int> = new MinMaxHeap<int>();
+    h.push(3);
+    h.push(1);
+    h.push(7);
+    h.push(1);
+    h.push(9);
+    let multiOk: bool = h.size() == 5 && h.peekMin() == 1 && h.peekMax() == 9
+            && h.popMin() == 1 && h.popMin() == 1 && h.popMin() == 3
+            && h.popMin() == 7 && h.popMin() == 9 && h.size() == 0;
+
+    if (emptyOk && singleOk && boundaryOk && multiOk) {
+        io::println("PASS: minmaxheap");
+    } else {
+        io::println("FAIL: minmaxheap");
+    }
+}
+
+public fn run_all_minmaxheap_tests(): void {
+    io::println("=== datastruct/MinMaxHeap.tr Tests ===");
+    test_minmaxheap();
+}

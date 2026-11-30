@@ -1,0 +1,87 @@
+// No standard queue keeps earlier versions alive after dequeue.
+import tt::util::ArrayList;
+
+public class PersistentQueue<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    private fn copyOf(source: ArrayList<E>): PersistentQueue<E> {
+        let result: PersistentQueue<E> = new PersistentQueue<E>();
+        var i: int = 0;
+        while (i < source.size()) {
+            result.items.add(source.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn enqueue(value: E): PersistentQueue<E> {
+        let next: PersistentQueue<E> = this.copyOf(this.items);
+        next.items.add(value);
+        return next;
+    }
+
+    public fn dequeue(): PersistentQueue<E> {
+        if (this.items.size() == 0) { return this; }
+        let next: PersistentQueue<E> = new PersistentQueue<E>();
+        var i: int = 1;
+        while (i < this.items.size()) {
+            next.items.add(this.items.get(i));
+            i = i + 1;
+        }
+        return next;
+    }
+
+    public fn peek(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(0);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_persistentqueue(): void {
+    var ok: bool = true;
+
+    let empty: PersistentQueue<int> = new PersistentQueue<int>();
+    if (!empty.isEmpty() || empty.size() != 0 || empty.peek() != null) { ok = false; }
+    if (empty.dequeue() != empty) { ok = false; }
+
+    let one: PersistentQueue<int> = empty.enqueue(1);
+    if (one.isEmpty() || one.size() != 1 || one.peek() != 1) { ok = false; }
+
+    let many: PersistentQueue<int> = one.enqueue(2).enqueue(3);
+    if (many.size() != 3 || many.peek() != 1) { ok = false; }
+
+    let tail: PersistentQueue<int> = many.dequeue();
+    if (tail.size() != 2 || tail.peek() != 2) { ok = false; }
+    let tail2: PersistentQueue<int> = tail.dequeue().dequeue();
+    if (!tail2.isEmpty() || tail2.size() != 0 || tail2.peek() != null) { ok = false; }
+
+    // Earlier versions keep their original front and length.
+    if (empty.size() != 0 || one.size() != 1 || one.peek() != 1
+            || many.size() != 3 || many.peek() != 1
+            || tail.size() != 2 || tail.peek() != 2) { ok = false; }
+
+    if (ok) {
+        io::println("PASS: persistentqueue");
+    } else {
+        io::println("FAIL: persistentqueue");
+    }
+}
+
+public fn run_all_persistentqueue_tests(): void {
+    io::println("=== datastruct/PersistentQueue.tr Tests ===");
+    test_persistentqueue();
+}

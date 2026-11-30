@@ -1,0 +1,190 @@
+// Worked examples for the six common collection tasks in ROADMAP section 21.
+// Each task uses only plain ArrayList/HashMap/HashSet operations so it runs on
+// every backend, including the native backend.
+
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::util::HashSet;
+
+// Count frequencies with a HashMap.
+fn countFrequencies(): void {
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("pear");
+    words.add("apple");
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+
+    let counts: HashMap<string, int> = new HashMap<string, int>();
+    var i: int = 0;
+    while (i < words.size()) {
+        let word: string = words.get(i);
+        if (counts.containsKey(word)) {
+            counts.put(word, counts.get(word) + 1);
+        } else {
+            counts.put(word, 1);
+        }
+        i = i + 1;
+    }
+    if (counts.get("apple") == 3 && counts.get("pear") == 2
+            && counts.size() == 2) {
+        io::println("PASS: countFrequencies");
+    } else {
+        io::println("FAIL: countFrequencies");
+    }
+}
+
+// Group items by their first letter with a HashMap.
+fn groupByKey(): void {
+    let items: ArrayList<string> = new ArrayList<string>();
+    items.add("apple");
+    items.add("apricot");
+    items.add("banana");
+    items.add("blueberry");
+    items.add("avocado");
+
+    let groups: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    var i: int = 0;
+    while (i < items.size()) {
+        let item: string = items.get(i);
+        let key: string = String.substring(item, 0, 1);
+        if (!groups.containsKey(key)) {
+            groups.put(key, new ArrayList<string>());
+        }
+        groups.get(key).add(item);
+        i = i + 1;
+    }
+    let a: ArrayList<string> = groups.get("a");
+    let b: ArrayList<string> = groups.get("b");
+    if (groups.size() == 2 && a.size() == 3 && b.size() == 2
+            && a.get(0) == "apple" && b.get(0) == "banana") {
+        io::println("PASS: groupByKey");
+    } else {
+        io::println("FAIL: groupByKey");
+    }
+}
+
+// Take the three largest values with an insertion-sorted ArrayList.
+fn takeTopK(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    values.add(7);
+    values.add(5);
+
+    let sorted: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < values.size()) {
+        let value: int = values.get(i);
+        var j: int = 0;
+        while (j < sorted.size() && sorted.get(j) >= value) {
+            j = j + 1;
+        }
+        sorted.add(j, value);
+        i = i + 1;
+    }
+    let top: ArrayList<int> = new ArrayList<int>();
+    var taken: int = 0;
+    while (taken < 3 && taken < sorted.size()) {
+        top.add(sorted.get(taken));
+        taken = taken + 1;
+    }
+    if (top.size() == 3 && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 5) {
+        io::println("PASS: takeTopK");
+    } else {
+        io::println("FAIL: takeTopK");
+    }
+}
+
+// Deduplicate, preserving first occurrence, with a HashSet.
+fn deduplicate(): void {
+    let values: ArrayList<string> = new ArrayList<string>();
+    values.add("a");
+    values.add("b");
+    values.add("a");
+    values.add("c");
+    values.add("b");
+
+    let seen: HashSet<string> = new HashSet<string>();
+    let unique: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < values.size()) {
+        let value: string = values.get(i);
+        if (!seen.contains(value)) {
+            seen.add(value);
+            unique.add(value);
+        }
+        i = i + 1;
+    }
+    if (unique.size() == 3 && unique.get(0) == "a" && unique.get(1) == "b"
+            && unique.get(2) == "c") {
+        io::println("PASS: deduplicate");
+    } else {
+        io::println("FAIL: deduplicate");
+    }
+}
+
+// Merge two maps with plain HashMap operations (right side wins).
+fn mergeMaps(): void {
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    left.put("b", 2);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("b", 20);
+    right.put("c", 3);
+
+    let merged: HashMap<string, int> = new HashMap<string, int>();
+    let keysA: ArrayList<string> = left.keys();
+    var i: int = 0;
+    while (i < keysA.size()) {
+        let key: string = keysA.get(i);
+        merged.put(key, left.get(key));
+        i = i + 1;
+    }
+    let keysB: ArrayList<string> = right.keys();
+    i = 0;
+    while (i < keysB.size()) {
+        let key: string = keysB.get(i);
+        merged.put(key, right.get(key));
+        i = i + 1;
+    }
+    if (merged.size() == 3 && merged.get("a") == 1 && merged.get("b") == 20
+            && merged.get("c") == 3) {
+        io::println("PASS: mergeMaps");
+    } else {
+        io::println("FAIL: mergeMaps");
+    }
+}
+
+// Sliding windows over a sequence using ArrayList.subList.
+fn windowSequence(): void {
+    let data: ArrayList<int> = new ArrayList<int>();
+    data.add(1);
+    data.add(2);
+    data.add(3);
+    data.add(4);
+    data.add(5);
+
+    let windows: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    var start: int = 0;
+    while (start + 3 <= data.size()) {
+        windows.add(data.subList(start, start + 3));
+        start = start + 1;
+    }
+    if (windows.size() == 3 && windows.get(0).get(0) == 1
+            && windows.get(0).get(2) == 3 && windows.get(2).get(2) == 5) {
+        io::println("PASS: windowSequence");
+    } else {
+        io::println("FAIL: windowSequence");
+    }
+}
+
+public fn main(): void {
+    countFrequencies();
+    groupByKey();
+    takeTopK();
+    deduplicate();
+    mergeMaps();
+    windowSequence();
+}

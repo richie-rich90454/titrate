@@ -1,0 +1,224 @@
+// Stats2 — descriptive statistics over ArrayList<double> samples.
+
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+// Sum of all values (Kahan compensated). Empty sample -> 0.0.
+public fn sum(values: ArrayList<double>): double {
+    return Math.fsum(values);
+}
+
+// Arithmetic mean. Empty sample -> 0.0.
+public fn mean(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    return sum(values) / (n as double);
+}
+
+// Smallest value. Empty sample -> 0.0.
+public fn min(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    var result: double = values.get(0);
+    var i: int = 1;
+    while (i < n) {
+        let v: double = values.get(i);
+        if (v < result) { result = v; }
+        i = i + 1;
+    }
+    return result;
+}
+
+// Largest value. Empty sample -> 0.0.
+public fn max(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    var result: double = values.get(0);
+    var i: int = 1;
+    while (i < n) {
+        let v: double = values.get(i);
+        if (v > result) { result = v; }
+        i = i + 1;
+    }
+    return result;
+}
+
+// max - min. Empty or singleton sample -> 0.0.
+public fn range(values: ArrayList<double>): double {
+    if (values.size() == 0) { return 0.0; }
+    return max(values) - min(values);
+}
+
+// Population variance: mean squared deviation from the mean.
+public fn variance(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    let m: double = mean(values);
+    var acc: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let d: double = values.get(i) - m;
+        acc = acc + d * d;
+        i = i + 1;
+    }
+    return acc / (n as double);
+}
+
+// Sample variance (Bessel-corrected). Samples smaller than two -> 0.0.
+public fn sampleVariance(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n < 2) { return 0.0; }
+    let m: double = mean(values);
+    var acc: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let d: double = values.get(i) - m;
+        acc = acc + d * d;
+        i = i + 1;
+    }
+    return acc / ((n - 1) as double);
+}
+
+// Population standard deviation.
+public fn stdDev(values: ArrayList<double>): double {
+    return MathAdvanced.sqrt(variance(values));
+}
+
+// Sample standard deviation.
+public fn sampleStdDev(values: ArrayList<double>): double {
+    return MathAdvanced.sqrt(sampleVariance(values));
+}
+
+// Root mean square. Empty sample -> 0.0.
+public fn rms(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    var acc: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let v: double = values.get(i);
+        acc = acc + v * v;
+        i = i + 1;
+    }
+    return MathAdvanced.sqrt(acc / (n as double));
+}
+
+// Median. Empty sample -> 0.0; input is not modified.
+public fn median(values: ArrayList<double>): double {
+    let n: int = values.size();
+    if (n == 0) { return 0.0; }
+    let sorted: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < n) {
+        sorted.add(values.get(i));
+        i = i + 1;
+    }
+    sorted.sort();
+    let mid: int = n / 2;
+    if (n % 2 == 1) { return sorted.get(mid); }
+    return (sorted.get(mid - 1) + sorted.get(mid)) / 2.0;
+}
+
+// ---- Tests ----
+
+fn statsApprox(a: double, b: double, tol: double): bool {
+    let d: double = Math.abs(a - b);
+    return d <= tol;
+}
+
+fn statsMulti(): ArrayList<double> {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0);
+    values.add(2.0);
+    values.add(3.0);
+    values.add(4.0);
+    return values;
+}
+
+fn test_stats_empty(): void {
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let ok: bool = statsApprox(sum(empty), 0.0, 1e-12)
+        && statsApprox(mean(empty), 0.0, 1e-12)
+        && statsApprox(min(empty), 0.0, 1e-12)
+        && statsApprox(max(empty), 0.0, 1e-12)
+        && statsApprox(range(empty), 0.0, 1e-12)
+        && statsApprox(variance(empty), 0.0, 1e-12)
+        && statsApprox(sampleVariance(empty), 0.0, 1e-12)
+        && statsApprox(stdDev(empty), 0.0, 1e-12)
+        && statsApprox(sampleStdDev(empty), 0.0, 1e-12)
+        && statsApprox(rms(empty), 0.0, 1e-12)
+        && statsApprox(median(empty), 0.0, 1e-12);
+    if (ok) {
+        io::println("PASS test_stats_empty: empty sample returns zero");
+    } else {
+        io::println("FAIL test_stats_empty");
+    }
+}
+
+fn test_stats_singleton(): void {
+    let one: ArrayList<double> = new ArrayList<double>();
+    one.add(7.0);
+    let ok: bool = statsApprox(mean(one), 7.0, 1e-12)
+        && statsApprox(min(one), 7.0, 1e-12)
+        && statsApprox(max(one), 7.0, 1e-12)
+        && statsApprox(range(one), 0.0, 1e-12)
+        && statsApprox(variance(one), 0.0, 1e-12)
+        && statsApprox(sampleVariance(one), 0.0, 1e-12)
+        && statsApprox(stdDev(one), 0.0, 1e-12)
+        && statsApprox(rms(one), 7.0, 1e-12)
+        && statsApprox(median(one), 7.0, 1e-12);
+    if (ok) {
+        io::println("PASS test_stats_singleton: single-value sample");
+    } else {
+        io::println("FAIL test_stats_singleton");
+    }
+}
+
+fn test_stats_multi(): void {
+    let values: ArrayList<double> = statsMulti();
+    let ok: bool = statsApprox(sum(values), 10.0, 1e-12)
+        && statsApprox(mean(values), 2.5, 1e-12)
+        && statsApprox(min(values), 1.0, 1e-12)
+        && statsApprox(max(values), 4.0, 1e-12)
+        && statsApprox(range(values), 3.0, 1e-12)
+        && statsApprox(variance(values), 1.25, 1e-12)
+        && statsApprox(sampleVariance(values), 5.0 / 3.0, 1e-12)
+        && statsApprox(stdDev(values) * stdDev(values), 1.25, 1e-12)
+        && statsApprox(rms(values) * rms(values), 7.5, 1e-12)
+        && statsApprox(median(values), 2.5, 1e-12)
+        && statsApprox(values.get(0), 1.0, 1e-12);
+    if (ok) {
+        io::println("PASS test_stats_multi: population and sample moments");
+    } else {
+        io::println("FAIL test_stats_multi");
+    }
+}
+
+fn test_stats_median_even_odd(): void {
+    let even: ArrayList<double> = new ArrayList<double>();
+    even.add(4.0);
+    even.add(1.0);
+    even.add(3.0);
+    even.add(2.0);
+    let odd: ArrayList<double> = new ArrayList<double>();
+    odd.add(9.0);
+    odd.add(-1.0);
+    odd.add(5.0);
+    let ok: bool = statsApprox(median(even), 2.5, 1e-12)
+        && statsApprox(median(odd), 5.0, 1e-12)
+        && statsApprox(even.get(0), 4.0, 1e-12);
+    if (ok) {
+        io::println("PASS test_stats_median_even_odd: sorted copy leaves input intact");
+    } else {
+        io::println("FAIL test_stats_median_even_odd");
+    }
+}
+
+public fn run_all_stats2_tests(): void {
+    io::println("=== Stats2 tests ===");
+    test_stats_empty();
+    test_stats_singleton();
+    test_stats_multi();
+    test_stats_median_even_odd();
+}

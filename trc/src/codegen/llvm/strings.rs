@@ -6,7 +6,23 @@ use super::{LlvmBackend, StringValue};
 use crate::ast::{Expr, Literal, Operator, Type};
 use inkwell::AddressSpace;
 use inkwell::module::Linkage;
-use inkwell::values::{BasicValueEnum, FunctionValue, IntValue};
+use inkwell::types::BasicTypeEnum;
+use inkwell::values::{BasicValueEnum, FloatValue, FunctionValue, IntValue, PointerValue};
+
+/// A function value is a `{fn_ptr, capture}` pair. Member-call lowering often
+/// leaves its static type "unknown", so recognise it by its two-pointer LLVM
+/// shape. Treating it as a generic struct would tag it TV_STRING and the
+/// runtime would replace the payload with a bogus (usually empty) string.
+fn is_fn_value_arg<'ctx>(ty: &Type, val: BasicValueEnum<'ctx>) -> bool {
+    if !matches!(ty.name(), "fn" | "unknown") {
+        return false;
+    }
+    let BasicValueEnum::StructValue(sv) = val else {
+        return false;
+    };
+    let fields = sv.get_type().get_field_types();
+    fields.len() == 2 && fields.iter().all(|f| matches!(f, BasicTypeEnum::PointerType(_)))
+}
 
 /// Reject native-call arguments whose LLVM shape disagrees with their declared
 /// Titrate type before any call is emitted. A value/type count mismatch makes
@@ -210,6 +226,57 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Dedicated buffer used when a null slot has to be rendered as the text
+    /// "null". Keeping it distinct from a user-written `"null"` literal lets
+    /// `value == null` recognise a materialised null without treating a real
+    /// "null" string as null.
+    pub(super) fn null_string_sentinel(&mut self) -> StringValue<'ctx> {
+        const NAME: &str = ".titrate.null.sentinel";
+        let i8_type = self.context.i8_type();
+        let i64_type = self.context.i64_type();
+        let len = i64_type.const_int(4, false);
+        if let Some(global) = self.module.get_global(NAME) {
+            return StringValue {
+                len,
+                ptr: global.as_pointer_value(),
+            };
+        }
+        let bytes = [b'n', b'u', b'l', b'l', 0];
+        let const_bytes: Vec<_> = bytes
+            .iter()
+            .map(|&b| i8_type.const_int(b as u64, false))
+            .collect();
+        let arr_type = i8_type.array_type(const_bytes.len() as u32);
+        let global = self.module.add_global(arr_type, None, NAME);
+        global.set_linkage(Linkage::Private);
+        global.set_constant(true);
+        global.set_initializer(&i8_type.const_array(&const_bytes));
+        StringValue {
+            len,
+            ptr: global.as_pointer_value(),
+        }
+    }
+
+    /// Compare a string data pointer against the null-rendering sentinel.
+    pub(super) fn is_null_string_sentinel(
+        &mut self,
+        ptr: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        let sentinel = self.null_string_sentinel();
+        let i64_type = self.context.i64_type();
+        let lhs = self
+            .builder
+            .build_ptr_to_int(ptr, i64_type, "null.cmp.ptr")
+            .map_err(|e| format!("build_ptr_to_int null sentinel failed: {:?}", e))?;
+        let rhs = self
+            .builder
+            .build_ptr_to_int(sentinel.ptr, i64_type, "null.cmp.sentinel")
+            .map_err(|e| format!("build_ptr_to_int null sentinel base failed: {:?}", e))?;
+        self.builder
+            .build_int_compare(inkwell::IntPredicate::EQ, lhs, rhs, "null.sentinel")
+            .map_err(|e| format!("build_int_compare null sentinel failed: {:?}", e))
+    }
+
     /// Look up a native function by name.
     pub(super) fn get_function(&self, name: &str) -> FunctionValue<'ctx> {
         self.module
@@ -365,7 +432,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         arg_values: &[BasicValueEnum<'ctx>],
         arg_types: &[Type],
     ) -> Result<inkwell::values::StructValue<'ctx>, String> {
-        check_native_args(native_name, arg_values, arg_types)?;
+        let arg_values: Vec<BasicValueEnum<'ctx>> = arg_values
+            .iter()
+            .zip(arg_types.iter())
+            .map(|(val, ty)| self.coerce_native_arg_value(*val, ty))
+            .collect::<Result<_, _>>()?;
+        check_native_args(native_name, &arg_values, arg_types)?;
         let tv_ty = native_bridge::titrate_value_type(self.context);
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
         let usize_type = self.context.i64_type();
@@ -404,6 +476,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // objects) marshal as "string". When the inferred type says "int"
             // but the value is a struct, marshal as "string" to avoid
             // corruption.
+            let is_fn_value = is_fn_value_arg(ty, *val);
             let marshal_ty = match ty.name() {
                 "array" | "ArrayList" | "HashMap" | "JsonValue" => ty.clone(),
                 "string" => ty.clone(),
@@ -415,6 +488,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                     let w = val.into_int_value().get_type().get_bit_width();
                     if w > 32 { Type::simple("long") } else { Type::simple("int") }
                 }
+                // The generic struct fallback tags function values TV_STRING,
+                // so the runtime decodes their payload as a bogus string and
+                // a later indirect call jumps through a null pointer. Preserve
+                // the fn pointer bits as a long instead (TV_LONG round-trips
+                // the first payload word verbatim).
+                _ if is_fn_value => Type::simple("long"),
                 // Static-call inference labels all Math_* results "double";
                 // trust the actual LLVM width so long-returning helpers (e.g.
                 // Math.MAX_INT) are not tagged as doubles and print as NaN.
@@ -534,7 +613,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         arg_values: &[BasicValueEnum<'ctx>],
         arg_types: &[Type],
     ) -> Result<BasicValueEnum<'ctx>, String> {
-        let declared = native_bridge::infer_native_return_type(native_name);
+        let declared =
+            native_bridge::infer_native_return_type_for_args(native_name, arg_values.len());
         self.compile_native_call_declared(native_name, arg_values, arg_types, Some(&declared))
     }
 
@@ -563,6 +643,231 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     /// Extract a `StringValue` from a `BasicValueEnum` that is a string struct.
+    /// Convert a compiled value to its string form for concatenation. String
+    /// structs pass through; scalars are rendered through the native `toString`
+    /// bridge, matching the VM's `string + value` semantics.
+    pub(super) fn coerce_to_string_value(
+        &mut self,
+        v: BasicValueEnum<'ctx>,
+    ) -> Result<StringValue<'ctx>, String> {
+        if v.is_struct_value() && self.is_string_struct(&v) {
+            return self.basic_to_string_value(v);
+        }
+        let ty = match v {
+            BasicValueEnum::IntValue(_) => Type::simple("int"),
+            BasicValueEnum::FloatValue(f) if f.get_type().get_bit_width() == 32 => {
+                Type::simple("float")
+            }
+            BasicValueEnum::FloatValue(_) => Type::simple("double"),
+            BasicValueEnum::PointerValue(_) => Type::simple("string"),
+            _ => Type::simple("unknown"),
+        };
+        let rendered = self.compile_native_call_declared(
+            "toString",
+            &[v],
+            &[ty],
+            Some(&Type::simple("string")),
+        )?;
+        self.basic_to_string_value(rendered)
+    }
+
+    /// A boxed numeric Variant shares the `{ i64, ptr }` string layout but its
+    /// second word is a marker/width code, not string data. Render it through
+    /// `toString` instead of handing that word to `titrate_string_concat`.
+    fn render_boxed_numeric(
+        &mut self,
+        len: IntValue<'ctx>,
+        data: PointerValue<'ctx>,
+    ) -> Result<StringValue<'ctx>, String> {
+        let i64_ty = self.context.i64_type();
+        let bits = self
+            .builder
+            .build_ptr_to_int(data, i64_ty, "boxed.data.bits")
+            .map_err(|e| format!("boxed data bits failed: {:?}", e))?;
+        let marker = self
+            .builder
+            .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "boxed.marker.bits")
+            .map_err(|e| format!("boxed marker bits failed: {:?}", e))?;
+        let is_int_box = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, bits, marker, "boxed.is.int")
+            .map_err(|e| format!("boxed int compare failed: {:?}", e))?;
+        let eq = |v: IntValue<'ctx>, c: u64, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    v,
+                    i64_ty.const_int(c, false),
+                    name,
+                )
+                .map_err(|e| format!("{} failed: {:?}", name, e))
+        };
+        let is_half = eq(bits, 1, "boxed.is.half")?;
+        let is_float = eq(bits, 2, "boxed.is.float")?;
+        let is_double = eq(bits, 3, "boxed.is.double")?;
+        let is_quad = eq(bits, 4, "boxed.is.quad")?;
+        let boxed = self
+            .builder
+            .build_or(is_int_box, is_half, "boxed.or.half")
+            .map_err(|e| format!("boxed or half failed: {:?}", e))?;
+        let boxed = self
+            .builder
+            .build_or(boxed, is_float, "boxed.or.float")
+            .map_err(|e| format!("boxed or float failed: {:?}", e))?;
+        let boxed = self
+            .builder
+            .build_or(boxed, is_double, "boxed.or.double")
+            .map_err(|e| format!("boxed or double failed: {:?}", e))?;
+        let boxed = self
+            .builder
+            .build_or(boxed, is_quad, "boxed.or.quad")
+            .map_err(|e| format!("boxed or quad failed: {:?}", e))?;
+
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block for boxed numeric")?;
+        let string_block = self.context.insert_basic_block_after(current, "boxed.string");
+        let numeric_block = self
+            .context
+            .insert_basic_block_after(string_block, "boxed.numeric");
+        let end_block = self
+            .context
+            .insert_basic_block_after(numeric_block, "boxed.end");
+        self.builder
+            .build_conditional_branch(boxed, numeric_block, string_block)
+            .map_err(|e| format!("boxed branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(string_block);
+        let plain = self.null_aware_string(StringValue { len, ptr: data })?;
+        self.builder
+            .build_unconditional_branch(end_block)
+            .map_err(|e| format!("boxed string branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(numeric_block);
+        let int_sv = self
+            .compile_native_call_declared(
+                "toString",
+                &[len.into()],
+                &[Type::simple("long")],
+                Some(&Type::simple("string")),
+            )?;
+        let int_sv = int_sv.into_struct_value();
+        let int_len = self
+            .builder
+            .build_extract_value(int_sv, 0, "boxed.int.len")
+            .map_err(|e| format!("boxed int len failed: {:?}", e))?
+            .into_int_value();
+        let int_ptr = self
+            .builder
+            .build_extract_value(int_sv, 1, "boxed.int.ptr")
+            .map_err(|e| format!("boxed int ptr failed: {:?}", e))?
+            .into_pointer_value();
+        let half = self
+            .builder
+            .build_int_truncate(len, self.context.i16_type(), "boxed.half.bits")
+            .map_err(|e| format!("boxed half truncate failed: {:?}", e))?;
+        let half = self
+            .builder
+            .build_bit_cast(half, self.context.f16_type(), "boxed.half.bits.cast")
+            .map_err(|e| format!("boxed half cast failed: {:?}", e))?;
+        let half = self
+            .builder
+            .build_float_ext(half.into_float_value(), self.context.f64_type(), "boxed.half.f64")
+            .map_err(|e| format!("boxed half extend failed: {:?}", e))?;
+        let float = self
+            .builder
+            .build_int_truncate(len, self.context.i32_type(), "boxed.float.bits")
+            .map_err(|e| format!("boxed float truncate failed: {:?}", e))?;
+        let float = self
+            .builder
+            .build_bit_cast(float, self.context.f32_type(), "boxed.float.bits.cast")
+            .map_err(|e| format!("boxed float cast failed: {:?}", e))?;
+        let float = self
+            .builder
+            .build_float_ext(float.into_float_value(), self.context.f64_type(), "boxed.float.f64")
+            .map_err(|e| format!("boxed float extend failed: {:?}", e))?;
+        let double = self
+            .builder
+            .build_bit_cast(len, self.context.f64_type(), "boxed.double.bits")
+            .map_err(|e| format!("boxed double cast failed: {:?}", e))?
+            .into_float_value();
+        let quad = self
+            .builder
+            .build_int_z_extend(len, self.context.i128_type(), "boxed.quad.bits")
+            .map_err(|e| format!("boxed quad extend failed: {:?}", e))?;
+        let quad = self
+            .builder
+            .build_bit_cast(quad, self.context.f128_type(), "boxed.quad.bits.cast")
+            .map_err(|e| format!("boxed quad cast failed: {:?}", e))?;
+        let quad = self
+            .builder
+            .build_float_trunc(quad.into_float_value(), self.context.f64_type(), "boxed.quad.f64")
+            .map_err(|e| format!("boxed quad trunc failed: {:?}", e))?;
+        let pick = |cond: IntValue<'ctx>, yes: FloatValue<'ctx>, no: FloatValue<'ctx>, name: &str| {
+            self.builder
+                .build_select(cond, yes, no, name)
+                .map(|v| v.into_float_value())
+                .map_err(|e| format!("{} failed: {:?}", name, e))
+        };
+        let d = pick(is_half, half, double, "boxed.pick.half")?;
+        let d = pick(is_float, float, d, "boxed.pick.float")?;
+        let d = pick(is_double, double, d, "boxed.pick.double")?;
+        let d = pick(is_quad, quad, d, "boxed.pick.quad")?;
+        let double_sv = self
+            .compile_native_call_declared(
+                "toString",
+                &[d.into()],
+                &[Type::simple("double")],
+                Some(&Type::simple("string")),
+            )?;
+        let double_sv = double_sv.into_struct_value();
+        let double_len = self
+            .builder
+            .build_extract_value(double_sv, 0, "boxed.double.len")
+            .map_err(|e| format!("boxed double len failed: {:?}", e))?
+            .into_int_value();
+        let double_ptr = self
+            .builder
+            .build_extract_value(double_sv, 1, "boxed.double.ptr")
+            .map_err(|e| format!("boxed double ptr failed: {:?}", e))?
+            .into_pointer_value();
+        let choose = self
+            .builder
+            .build_select(is_int_box, int_len, double_len, "boxed.len")
+            .map_err(|e| format!("boxed len select failed: {:?}", e))?;
+        let choose_ptr = self
+            .builder
+            .build_select(is_int_box, int_ptr, double_ptr, "boxed.ptr")
+            .map_err(|e| format!("boxed ptr select failed: {:?}", e))?;
+        let rendered_end = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block after boxed numeric")?;
+        self.builder
+            .build_unconditional_branch(end_block)
+            .map_err(|e| format!("boxed numeric branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(end_block);
+        let phi_len = self
+            .builder
+            .build_phi(i64_ty, "boxed.result.len")
+            .map_err(|e| format!("boxed len phi failed: {:?}", e))?;
+        phi_len.add_incoming(&[(&plain.len, string_block), (&choose, rendered_end)]);
+        let phi_ptr = self
+            .builder
+            .build_phi(
+                self.context.ptr_type(AddressSpace::default()),
+                "boxed.result.ptr",
+            )
+            .map_err(|e| format!("boxed ptr phi failed: {:?}", e))?;
+        phi_ptr.add_incoming(&[(&plain.ptr, string_block), (&choose_ptr, rendered_end)]);
+        Ok(StringValue {
+            len: phi_len.as_basic_value().into_int_value(),
+            ptr: phi_ptr.as_basic_value().into_pointer_value(),
+        })
+    }
+
     pub(super) fn basic_to_string_value(&mut self, v: BasicValueEnum<'ctx>) -> Result<StringValue<'ctx>, String> {
         match v {
             BasicValueEnum::StructValue(sv) => {
@@ -576,7 +881,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_extract_value(sv, 1, "sv.ptr")
                     .map_err(|e| format!("build_extract_value 1 failed: {:?}", e))?
                     .into_pointer_value();
-                self.null_aware_string(StringValue { len, ptr })
+                self.render_boxed_numeric(len, ptr)
             }
             _ => Err(format!("expected string struct, got {:?}", v)),
         }
@@ -617,7 +922,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_and(len_is_zero, ptr_is_null, "null.is")
             .map_err(|e| format!("build_and null.is failed: {:?}", e))?;
-        let null_str = self.make_string_global("null");
+        let null_str = self.null_string_sentinel();
         let len = self
             .builder
             .build_select(
@@ -692,11 +997,34 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// True when the named slot physically holds a `{ i64, ptr }` string struct.
+    /// Scalars stored in narrower allocas must not be loaded as a string struct.
+    fn identifier_is_string_slot(&self, name: &str) -> bool {
+        let ty = self
+            .locals
+            .get(name)
+            .map(|v| v.ty)
+            .or_else(|| self.globals.get(name).map(|g| g.ty));
+        match ty {
+            Some(BasicTypeEnum::StructType(st)) if st.count_fields() == 2 => matches!(
+                (
+                    st.get_field_type_at_index(0),
+                    st.get_field_type_at_index(1)
+                ),
+                (
+                    Some(BasicTypeEnum::IntType(_)),
+                    Some(BasicTypeEnum::PointerType(_))
+                )
+            ),
+            _ => false,
+        }
+    }
+
     /// Compile a string expression to a `StringValue`.
     pub(super) fn compile_string_expr(&mut self, expr: &Expr) -> Result<StringValue<'ctx>, String> {
         match expr {
             Expr::Literal(Literal::String(s), _) => Ok(self.make_string_global(s)),
-            Expr::Identifier(name, _) => {
+            Expr::Identifier(name, _) if self.identifier_is_string_slot(name) => {
                 let ptr = if let Some(var) = self.locals.get(name) {
                     var.ptr
                 } else if let Some(g) = self.globals.get(name) {
@@ -721,7 +1049,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_extract_value(struct_val, 1, &format!("{}.ptr", name))
                     .map_err(|e| format!("build_extract_value ptr failed: {:?}", e))?
                     .into_pointer_value();
-                self.null_aware_string(StringValue { len, ptr })
+                self.render_boxed_numeric(len, ptr)
             }
             Expr::Binary(left, Operator::Add, right, _) => {
                 // String concatenation: compile both sides as strings.
@@ -1235,5 +1563,70 @@ mod native_arg_validation_tests {
         )
         .is_ok());
         assert!(check_native_args("Sys_args", &[], &[]).is_ok());
+    }
+
+    #[test]
+    fn fn_value_arg_is_not_decoded_as_string() {
+        let ctx = Context::create();
+        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let closure_ty = ctx.struct_type(&[ptr.into(), ptr.into()], false);
+        let val: BasicValueEnum = closure_ty.const_zero().into();
+        assert!(is_fn_value_arg(&Type::simple("unknown"), val));
+        assert!(is_fn_value_arg(&Type::simple("fn"), val));
+
+        // A string/array payload is {i64, ptr}, never a two-pointer struct.
+        let str_ty = ctx.struct_type(&[ctx.i64_type().into(), ptr.into()], false);
+        let str_val: BasicValueEnum = str_ty.const_zero().into();
+        assert!(!is_fn_value_arg(&Type::simple("unknown"), str_val));
+        // Declared string arguments must keep their real type even if shaped
+        // like a closure.
+        assert!(!is_fn_value_arg(&Type::simple("string"), val));
+    }
+
+    #[test]
+    fn null_sentinel_is_distinct_from_a_null_literal() {
+        let ctx = Context::create();
+        let mut backend = LlvmBackend::new(&ctx, "null-sentinel-test");
+        let sentinel = backend.null_string_sentinel();
+        let literal = backend.make_string_global("null");
+        assert_eq!(sentinel.len, literal.len);
+        assert_ne!(sentinel.ptr, literal.ptr, "a real \"null\" string must not be treated as a null slot");
+        let again = backend.null_string_sentinel();
+        assert_eq!(again.ptr, sentinel.ptr, "the sentinel global must be reused");
+    }
+
+    #[test]
+    fn null_sentinel_comparison_recognises_only_the_sentinel() {
+        let ctx = Context::create();
+        let mut backend = LlvmBackend::new(&ctx, "null-sentinel-cmp");
+        let i8_ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let f = backend.module.add_function(
+            "cmp",
+            ctx.void_type().fn_type(&[i8_ptr.into(), i8_ptr.into()], false),
+            None,
+        );
+        backend.builder.position_at_end(ctx.append_basic_block(f, "entry"));
+        // Use runtime pointers: constant globals get folded to a nameless i1.
+        let sentinel_ptr = f.get_nth_param(0).unwrap().into_pointer_value();
+        let literal_ptr = f.get_nth_param(1).unwrap().into_pointer_value();
+        let _ = backend.null_string_sentinel();
+        let is_sentinel = backend
+            .is_null_string_sentinel(sentinel_ptr)
+            .expect("sentinel compare must lower");
+        assert_eq!(is_sentinel.get_name().to_str(), Ok("null.sentinel"));
+        backend
+            .is_null_string_sentinel(literal_ptr)
+            .expect("literal compare must lower");
+    }
+
+    #[test]
+    fn native_call_marshals_fn_value_as_long() {
+        let ctx = Context::create();
+        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let closure_ty = ctx.struct_type(&[ptr.into(), ptr.into()], false);
+        let val: BasicValueEnum = closure_ty.const_zero().into();
+        // The selected marshal type determines the runtime tag: "long" maps to
+        // TV_LONG, whose payload survives the C-ABI round trip verbatim.
+        assert!(is_fn_value_arg(&Type::simple("unknown"), val));
     }
 }

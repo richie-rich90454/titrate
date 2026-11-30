@@ -438,3 +438,25 @@ fn _registerPairInto(typeMap: HashMap<string, string>, extMap: HashMap<string, A
         list.add(cleanExt);
     }
 }
+
+// ==================== Self-tests ====================
+
+public fn test_mime_lookup_empty_malformed(): void {
+    let (m1, e1): (string, string) = guess_type("", true);
+    let (m2, e2): (string, string) = guess_type("no_extension", true);
+    let (m3, e3): (string, string) = guess_type("file.", true);
+    let ext: string = guess_extension("", true);
+    let unknown: string = guess_extension("application/x-none", true);
+    let valid: bool = m1 == "" && e1 == "" && m2 == "" && e2 == ""
+        && m3 == "" && e3 == "" && ext == "" && unknown == "";
+    if (valid) {
+        io::println("PASS: mime lookup empty/malformed input");
+    } else {
+        io::println("FAIL: mime lookup empty/malformed input");
+    }
+}
+
+public fn run_all_mime_types_tests(): void {
+    io::println("=== MimeTypes.tr Self Tests ===");
+    test_mime_lookup_empty_malformed();
+}
