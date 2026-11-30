@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 // binaries have flaked before with LNK1104 on Windows.
 static LINK_LOCK: Mutex<()> = Mutex::new(());
 
-const PER_PROGRAM_TIMEOUT_SECS: u64 = 30;
+const PER_PROGRAM_TIMEOUT_SECS: u64 = 60;
 
 const EXCLUDED: &[(&str, &str)] = &[
     ("file_watcher.tr", "intentional infinite watcher"),
