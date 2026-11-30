@@ -69,7 +69,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = ["utilapiset", "winuser", "playsoundapi"] }
-winreg = "0.55"
+winreg = "0.56"
 
 # Release profiles (including lto and pgo) are defined at the workspace root;
 # per-package profile sections are ignored by Cargo.
