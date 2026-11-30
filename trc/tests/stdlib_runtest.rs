@@ -289,8 +289,11 @@ fn stdlib_runtest_all() {
         let count: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
         if count > 1 && index < count {
             files.retain(|path| {
-                let sum: usize = path.to_string_lossy().bytes().map(|b| b as usize).sum();
-                sum % count == index
+                let xor: usize = path
+                    .to_string_lossy()
+                    .bytes()
+                    .fold(0usize, |acc, b| acc ^ (b as usize));
+                xor % count == index
             });
         }
     }
