@@ -1,0 +1,207 @@
+// Growable byte buffer with a read position and configurable endianness.
+import tt::util::ArrayList;
+
+public class ByteBuffer {
+    private ArrayList<int> data;
+    private int pos;
+    private bool bigEndian;
+
+    public fn init() {
+        this.data = new ArrayList<int>();
+        this.pos = 0;
+        this.bigEndian = true;
+    }
+
+    public fn initOrder(bigEndian: bool): void {
+        this.data = new ArrayList<int>();
+        this.pos = 0;
+        this.bigEndian = bigEndian;
+    }
+
+    public fn order(bigEndian: bool): void {
+        this.bigEndian = bigEndian;
+    }
+
+    public fn isBigEndian(): bool {
+        return this.bigEndian;
+    }
+
+    // ---- writes ----
+
+    private fn write(value: int, byteCount: int, bigEndian: bool): void {
+        if (bigEndian) {
+            var i: int = byteCount - 1;
+            while (i >= 0) {
+                this.data.add((value >> (i * 8)) & 0xFF);
+                i = i - 1;
+            }
+        } else {
+            var i: int = 0;
+            while (i < byteCount) {
+                this.data.add((value >> (i * 8)) & 0xFF);
+                i = i + 1;
+            }
+        }
+    }
+
+    public fn putByte(value: int): void {
+        this.data.add(value & 0xFF);
+    }
+
+    public fn putShort(value: int): void {
+        this.write(value, 2, this.bigEndian);
+    }
+
+    public fn putShortBE(value: int): void {
+        this.write(value, 2, true);
+    }
+
+    public fn putShortLE(value: int): void {
+        this.write(value, 2, false);
+    }
+
+    public fn putInt(value: int): void {
+        this.write(value, 4, this.bigEndian);
+    }
+
+    public fn putIntBE(value: int): void {
+        this.write(value, 4, true);
+    }
+
+    public fn putIntLE(value: int): void {
+        this.write(value, 4, false);
+    }
+
+    // ---- reads (advance position) ----
+
+    private fn read(byteCount: int, bigEndian: bool): int {
+        if (this.pos + byteCount > this.data.size()) {
+            throw "IndexError: not enough bytes to read";
+        }
+        var value: long = 0;
+        if (bigEndian) {
+            var i: int = 0;
+            while (i < byteCount) {
+                value = (value << 8) | ((this.data.get(this.pos + i) as long) & 0xFF);
+                i = i + 1;
+            }
+        } else {
+            var i: int = byteCount - 1;
+            while (i >= 0) {
+                value = (value << 8) | ((this.data.get(this.pos + i) as long) & 0xFF);
+                i = i - 1;
+            }
+        }
+        this.pos = this.pos + byteCount;
+        return value as int;
+    }
+
+    public fn getByte(): int {
+        if (this.pos >= this.data.size()) {
+            throw "IndexError: not enough bytes to read";
+        }
+        let value: int = this.data.get(this.pos);
+        this.pos = this.pos + 1;
+        return value;
+    }
+
+    public fn getShort(): int {
+        return this.read(2, this.bigEndian);
+    }
+
+    public fn getShortBE(): int {
+        return this.read(2, true);
+    }
+
+    public fn getShortLE(): int {
+        return this.read(2, false);
+    }
+
+    public fn getInt(): int {
+        return this.read(4, this.bigEndian);
+    }
+
+    public fn getIntBE(): int {
+        return this.read(4, true);
+    }
+
+    public fn getIntLE(): int {
+        return this.read(4, false);
+    }
+
+    // ---- position and lifecycle ----
+
+    public fn position(): int {
+        return this.pos;
+    }
+
+    public fn setPosition(newPosition: int): void {
+        if (newPosition < 0) { newPosition = 0; }
+        if (newPosition > this.data.size()) { newPosition = this.data.size(); }
+        this.pos = newPosition;
+    }
+
+    public fn size(): int {
+        return this.data.size();
+    }
+
+    public fn remaining(): int {
+        return this.data.size() - this.pos;
+    }
+
+    public fn hasRemaining(): bool {
+        return this.pos < this.data.size();
+    }
+
+    // Rewind for reading from the start.
+    public fn flip(): void {
+        this.pos = 0;
+    }
+
+    // Drop all bytes and reset the position.
+    public fn clear(): void {
+        this.data.clear();
+        this.pos = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_byte_buffer(): void {
+    let b: ByteBuffer = new ByteBuffer();
+
+    let emptyOk: bool = b.size() == 0 && b.remaining() == 0 && b.position() == 0;
+
+    b.putByte(0xAB);
+    let singletonOk: bool = b.size() == 1 && b.remaining() == 1 && b.getByte() == 0xAB && b.remaining() == 0;
+    b.flip();
+    let flipOk: bool = b.position() == 0 && b.remaining() == 1;
+
+    b.clear();
+    b.putIntBE(0x01020304);
+    b.order(false);
+    b.putInt(0x01020304);
+    let multiOk: bool = b.size() == 8
+            && b.getIntBE() == 0x01020304
+            && b.getIntLE() == 0x01020304
+            && b.remaining() == 0;
+
+    b.clear();
+    b.putShortBE(0x0102);
+    b.putShortLE(0x0102);
+    let shortOk: bool = b.getShortBE() == 0x0102 && b.getShortLE() == 0x0102;
+
+    b.clear();
+    let clearOk: bool = b.size() == 0 && b.position() == 0;
+
+    if (emptyOk && singletonOk && flipOk && multiOk && shortOk && clearOk) {
+        io::println("PASS: byte buffer");
+    } else {
+        io::println("FAIL: byte buffer");
+    }
+}
+
+public fn run_all_byte_buffer_tests(): void {
+    io::println("=== io/ByteBuffer.tr Tests ===");
+    test_byte_buffer();
+}

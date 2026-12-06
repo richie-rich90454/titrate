@@ -1,0 +1,166 @@
+// QuickSortExt: in-place quicksort with median-of-three pivot selection.
+// Works over ArrayList<int> and ArrayList<string>.
+import tt::util::ArrayList;
+
+// In-place quicksort for integers.
+// Time: O(n log n) average, O(n^2) worst  Space: O(log n) recursion
+public fn quickSortInts(arr: ArrayList<int>): void {
+    _quickSortExtRange<int>(arr, 0, arr.size() - 1, fn(a: int, b: int): int => a < b ? -1 : (a > b ? 1 : 0));
+}
+
+// In-place quicksort for strings (lexicographic).
+// Time: O(n log n) average, O(n^2) worst  Space: O(log n) recursion
+public fn quickSortStrings(arr: ArrayList<string>): void {
+    _quickSortExtRange<string>(arr, 0, arr.size() - 1, fn(a: string, b: string): int => String.compareTo(a, b));
+}
+
+fn _swapQuickSortExt<T>(arr: ArrayList<T>, i: int, j: int): void {
+    let temp: T = arr.get(i);
+    arr.set(i, arr.get(j));
+    arr.set(j, temp);
+}
+
+// Orders arr[lo] <= arr[mid] <= arr[hi] and returns the index of the median.
+fn _medianOfThree<T>(arr: ArrayList<T>, lo: int, hi: int, cmp: fn(T, T): int): int {
+    let mid: int = lo + (hi - lo) / 2;
+    if (cmp(arr.get(mid), arr.get(lo)) < 0) {
+        _swapQuickSortExt<T>(arr, mid, lo);
+    }
+    if (cmp(arr.get(hi), arr.get(lo)) < 0) {
+        _swapQuickSortExt<T>(arr, hi, lo);
+    }
+    if (cmp(arr.get(hi), arr.get(mid)) < 0) {
+        _swapQuickSortExt<T>(arr, hi, mid);
+    }
+    return mid;
+}
+
+fn _partitionQuickSortExt<T>(arr: ArrayList<T>, lo: int, hi: int, cmp: fn(T, T): int): int {
+    let mid: int = _medianOfThree<T>(arr, lo, hi, cmp);
+    _swapQuickSortExt<T>(arr, mid, hi);
+    let pivot: T = arr.get(hi);
+    let i: int = lo - 1;
+    let j: int = lo;
+    while (j < hi) {
+        if (cmp(arr.get(j), pivot) <= 0) {
+            i = i + 1;
+            _swapQuickSortExt<T>(arr, i, j);
+        }
+        j = j + 1;
+    }
+    _swapQuickSortExt<T>(arr, i + 1, hi);
+    return i + 1;
+}
+
+fn _quickSortExtRange<T>(arr: ArrayList<T>, lo: int, hi: int, cmp: fn(T, T): int): void {
+    if (lo < hi) {
+        let p: int = _partitionQuickSortExt<T>(arr, lo, hi, cmp);
+        _quickSortExtRange<T>(arr, lo, p - 1, cmp);
+        _quickSortExtRange<T>(arr, p + 1, hi, cmp);
+    }
+}
+
+fn _reportQuickSortExt(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _eqQuickSortExt<T>(a: ArrayList<T>, b: ArrayList<T>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_quick_sort_ext_empty(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    quickSortInts(input);
+    _reportQuickSortExt("quick sort ext empty", input.size() == 0);
+}
+
+public fn test_quick_sort_ext_singleton(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(7);
+    quickSortInts(input);
+    _reportQuickSortExt("quick sort ext singleton", input.size() == 1 && input.get(0) == 7);
+}
+
+public fn test_quick_sort_ext_duplicates(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(3);
+    input.add(1);
+    input.add(3);
+    input.add(2);
+    input.add(1);
+    input.add(3);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(3);
+    expected.add(3);
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("pear");
+    words.add("apple");
+    words.add("pear");
+    words.add("banana");
+    let expectedWords: ArrayList<string> = new ArrayList<string>();
+    expectedWords.add("apple");
+    expectedWords.add("banana");
+    expectedWords.add("pear");
+    expectedWords.add("pear");
+    quickSortInts(input);
+    quickSortStrings(words);
+    let ok: bool = _eqQuickSortExt<int>(input, expected)
+        && _eqQuickSortExt<string>(words, expectedWords);
+    _reportQuickSortExt("quick sort ext duplicates", ok);
+}
+
+public fn test_quick_sort_ext_sorted(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(1);
+    input.add(2);
+    input.add(3);
+    input.add(4);
+    input.add(5);
+    let expected: ArrayList<int> = input.clone();
+    quickSortInts(input);
+    _reportQuickSortExt("quick sort ext sorted", _eqQuickSortExt<int>(input, expected));
+}
+
+public fn test_quick_sort_ext_reverse(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(5);
+    input.add(4);
+    input.add(3);
+    input.add(2);
+    input.add(1);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(4);
+    expected.add(5);
+    quickSortInts(input);
+    _reportQuickSortExt("quick sort ext reverse", _eqQuickSortExt<int>(input, expected));
+}
+
+public fn run_all_quick_sort_ext_tests(): void {
+    io::println("=== algorithms/QuickSortExt.tr Tests ===");
+    test_quick_sort_ext_empty();
+    test_quick_sort_ext_singleton();
+    test_quick_sort_ext_duplicates();
+    test_quick_sort_ext_sorted();
+    test_quick_sort_ext_reverse();
+}

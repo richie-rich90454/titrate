@@ -1,0 +1,160 @@
+// MergeSortExt: stable top-down merge sort that returns a new list.
+// Works over ArrayList<int> and ArrayList<string>.
+import tt::util::ArrayList;
+
+// Stable merge sort for integers. Returns a new sorted list; input untouched.
+// Time: O(n log n)  Space: O(n)
+public fn mergeSortInts(arr: ArrayList<int>): ArrayList<int> {
+    return _mergeSortExtCmp<int>(arr, fn(a: int, b: int): int => a < b ? -1 : (a > b ? 1 : 0));
+}
+
+// Stable merge sort for strings (lexicographic). Returns a new sorted list.
+// Time: O(n log n)  Space: O(n)
+public fn mergeSortStrings(arr: ArrayList<string>): ArrayList<string> {
+    return _mergeSortExtCmp<string>(arr, fn(a: string, b: string): int => String.compareTo(a, b));
+}
+
+fn _mergeSortExtCmp<T>(arr: ArrayList<T>, cmp: fn(T, T): int): ArrayList<T> {
+    if (arr.size() <= 1) {
+        return arr.clone();
+    }
+    return _mergeSortExtRange<T>(arr, 0, arr.size() - 1, cmp);
+}
+
+fn _mergeSortExtRange<T>(arr: ArrayList<T>, lo: int, hi: int, cmp: fn(T, T): int): ArrayList<T> {
+    if (lo == hi) {
+        let single: ArrayList<T> = new ArrayList<T>();
+        single.add(arr.get(lo));
+        return single;
+    }
+    let mid: int = lo + (hi - lo) / 2;
+    let left: ArrayList<T> = _mergeSortExtRange<T>(arr, lo, mid, cmp);
+    let right: ArrayList<T> = _mergeSortExtRange<T>(arr, mid + 1, hi, cmp);
+    return _mergeExt<T>(left, right, cmp);
+}
+
+fn _mergeExt<T>(left: ArrayList<T>, right: ArrayList<T>, cmp: fn(T, T): int): ArrayList<T> {
+    let result: ArrayList<T> = new ArrayList<T>();
+    let i: int = 0;
+    let j: int = 0;
+    while (i < left.size() && j < right.size()) {
+        // Strict comparison keeps equal elements from the left run first (stable).
+        if (cmp(right.get(j), left.get(i)) < 0) {
+            result.add(right.get(j));
+            j = j + 1;
+        } else {
+            result.add(left.get(i));
+            i = i + 1;
+        }
+    }
+    while (i < left.size()) {
+        result.add(left.get(i));
+        i = i + 1;
+    }
+    while (j < right.size()) {
+        result.add(right.get(j));
+        j = j + 1;
+    }
+    return result;
+}
+
+fn _reportMergeSortExt(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _eqMergeSortExt<T>(a: ArrayList<T>, b: ArrayList<T>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_merge_sort_ext_empty(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    let out: ArrayList<int> = mergeSortInts(input);
+    _reportMergeSortExt("merge sort ext empty", out.size() == 0 && input.size() == 0);
+}
+
+public fn test_merge_sort_ext_singleton(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(7);
+    let out: ArrayList<int> = mergeSortInts(input);
+    _reportMergeSortExt("merge sort ext singleton", out.size() == 1 && out.get(0) == 7);
+}
+
+public fn test_merge_sort_ext_duplicates(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(3);
+    input.add(1);
+    input.add(3);
+    input.add(2);
+    input.add(1);
+    input.add(3);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(3);
+    expected.add(3);
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("pear");
+    words.add("apple");
+    words.add("pear");
+    words.add("banana");
+    let expectedWords: ArrayList<string> = new ArrayList<string>();
+    expectedWords.add("apple");
+    expectedWords.add("banana");
+    expectedWords.add("pear");
+    expectedWords.add("pear");
+    let ok: bool = _eqMergeSortExt<int>(mergeSortInts(input), expected)
+        && _eqMergeSortExt<string>(mergeSortStrings(words), expectedWords);
+    _reportMergeSortExt("merge sort ext duplicates", ok);
+}
+
+public fn test_merge_sort_ext_sorted(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(1);
+    input.add(2);
+    input.add(3);
+    input.add(4);
+    input.add(5);
+    let expected: ArrayList<int> = input.clone();
+    _reportMergeSortExt("merge sort ext sorted", _eqMergeSortExt<int>(mergeSortInts(input), expected));
+}
+
+public fn test_merge_sort_ext_reverse(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(5);
+    input.add(4);
+    input.add(3);
+    input.add(2);
+    input.add(1);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(4);
+    expected.add(5);
+    _reportMergeSortExt("merge sort ext reverse", _eqMergeSortExt<int>(mergeSortInts(input), expected));
+}
+
+public fn run_all_merge_sort_ext_tests(): void {
+    io::println("=== algorithms/MergeSortExt.tr Tests ===");
+    test_merge_sort_ext_empty();
+    test_merge_sort_ext_singleton();
+    test_merge_sort_ext_duplicates();
+    test_merge_sort_ext_sorted();
+    test_merge_sort_ext_reverse();
+}
