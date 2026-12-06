@@ -60,7 +60,7 @@
       "name": "Queue",
       "family": "jvm",
       "status": "implemented",
-      "file": "lib/tt/util/Queue.tr",
+      "file": "lib/tt/concurrent/Asyncio.tr",
       "reason": ""
     },
     {
@@ -306,7 +306,7 @@
       "family": "cpp",
       "status": "implemented",
       "file": "lib/tt/datastruct/UnorderedMultiSet.tr",
-      "reason": ""
+      "reason": "alias: unordered_multiset represented by Titrate class UnorderedMultiSet"
     },
     {
       "name": "map",
@@ -334,7 +334,7 @@
       "family": "cpp",
       "status": "implemented",
       "file": "lib/tt/datastruct/UnorderedMultiMap.tr",
-      "reason": ""
+      "reason": "alias: unordered_multimap represented by Titrate class UnorderedMultiMap"
     },
     {
       "name": "bitset",
@@ -347,7 +347,7 @@
       "name": "queue",
       "family": "cpp",
       "status": "implemented",
-      "file": "lib/tt/util/Queue.tr",
+      "file": "lib/tt/concurrent/Asyncio.tr",
       "reason": ""
     },
     {

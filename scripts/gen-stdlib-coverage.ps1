@@ -68,8 +68,8 @@ $domainConfig = [ordered]@{
         Name       = "System/OS"
         Reference  = "Python os/sys/subprocess/logging + java.nio"
         Directories = @(
-            "compression", "ffi", "file", "io", "logging", "os", "platform", "subprocess",
-            "sys", "tempfile"
+            "compression", "ffi", "file", "io", "logging", "os", "platform", "security",
+            "subprocess", "sys", "tempfile"
         )
     }
     "graphics" = @{
