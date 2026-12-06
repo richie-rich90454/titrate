@@ -1,0 +1,200 @@
+// Histogram module: bin a sample into counts with explicit bin edges.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+// A histogram holds bin edges (length bins + 1) and per-bin counts (length bins).
+public class Histogram {
+    public ArrayList<double> edges;
+    public ArrayList<int> counts;
+
+    public fn init(edges: ArrayList<double>, counts: ArrayList<int>) {
+        this.edges = edges;
+        this.counts = counts;
+    }
+
+    // Number of bins.
+    public fn bins(): int {
+        return this.counts.size();
+    }
+
+    // Total number of observations counted.
+    public fn total(): int {
+        var s: int = 0;
+        var i: int = 0;
+        while (i < this.counts.size()) {
+            s = s + this.counts.get(i);
+            i = i + 1;
+        }
+        return s;
+    }
+
+    // Largest bin count.
+    public fn maxCount(): int {
+        var m: int = 0;
+        var i: int = 0;
+        while (i < this.counts.size()) {
+            if (this.counts.get(i) > m) { m = this.counts.get(i); }
+            i = i + 1;
+        }
+        return m;
+    }
+
+    // Bin index for a value (last bin is closed on the right).
+    public fn binIndex(value: double): int {
+        if (this.counts.size() == 0) { return -1; }
+        var i: int = 0;
+        while (i < this.counts.size()) {
+            if (value < this.edges.get(i + 1)) { return i; }
+            i = i + 1;
+        }
+        return this.counts.size() - 1;
+    }
+
+    // Normalized density per bin (count / (total * width)).
+    public fn density(): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        let n: int = this.total();
+        if (n == 0) { return result; }
+        var i: int = 0;
+        while (i < this.counts.size()) {
+            let width: double = this.edges.get(i + 1) - this.edges.get(i);
+            if (width > 0.0) {
+                result.add((this.counts.get(i) as double) / ((n as double) * width));
+            } else {
+                result.add(0.0);
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// Uniform-width histogram over [min, max]. O(n) time, O(bins) space.
+public fn histogram(data: ArrayList<double>, bins: int): Histogram {
+    let edges: ArrayList<double> = new ArrayList<double>();
+    let counts: ArrayList<int> = new ArrayList<int>();
+    if (data.size() == 0 || bins <= 0) {
+        return new Histogram(edges, counts);
+    }
+    var lo: double = data.get(0);
+    var hi: double = data.get(0);
+    var i: int = 1;
+    while (i < data.size()) {
+        if (data.get(i) < lo) { lo = data.get(i); }
+        if (data.get(i) > hi) { hi = data.get(i); }
+        i = i + 1;
+    }
+    // Degenerate range (all equal) is widened so the width stays positive.
+    if (hi <= lo) { hi = lo + 1.0; }
+    let width: double = (hi - lo) / (bins as double);
+    i = 0;
+    while (i <= bins) {
+        edges.add(lo + (i as double) * width);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < bins) { counts.add(0); i = i + 1; }
+    i = 0;
+    while (i < data.size()) {
+        var idx: int = Math.floor((data.get(i) - lo) / width) as int;
+        if (idx < 0) { idx = 0; }
+        if (idx >= bins) { idx = bins - 1; }
+        counts.set(idx, counts.get(idx) + 1);
+        i = i + 1;
+    }
+    return new Histogram(edges, counts);
+}
+
+// Histogram with caller-supplied edges; values outside [first, last] are dropped. O(n * bins) time.
+public fn histogramWithEdges(data: ArrayList<double>, edges: ArrayList<double>): Histogram {
+    let counts: ArrayList<int> = new ArrayList<int>();
+    if (edges.size() < 2) {
+        return new Histogram(new ArrayList<double>(), counts);
+    }
+    let bins: int = edges.size() - 1;
+    var i: int = 0;
+    while (i < bins) { counts.add(0); i = i + 1; }
+    let lo: double = edges.get(0);
+    let hi: double = edges.get(edges.size() - 1);
+    i = 0;
+    while (i < data.size()) {
+        let v: double = data.get(i);
+        if (v >= lo && v <= hi) {
+            var idx: int = 0;
+            while (idx < bins - 1 && v >= edges.get(idx + 1)) {
+                idx = idx + 1;
+            }
+            counts.set(idx, counts.get(idx) + 1);
+        }
+        i = i + 1;
+    }
+    return new Histogram(edges, counts);
+}
+
+// ==================== tests ====================
+
+fn _histApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000001;
+}
+
+public fn test_histogram_empty(): void {
+    let h: Histogram = histogram(new ArrayList<double>(), 5);
+    if (h.bins() == 0 && h.total() == 0 && h.density().size() == 0) {
+        io::println("PASS: histogram empty");
+    } else {
+        io::println("FAIL: histogram empty");
+    }
+}
+
+public fn test_histogram_singleton(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(5.0);
+    let h: Histogram = histogram(d, 3);
+    let ok: bool = h.bins() == 3
+        && h.total() == 1
+        && h.edges.size() == 4
+        && h.maxCount() == 1
+        && h.binIndex(5.0) == 0;
+    if (ok) {
+        io::println("PASS: histogram singleton");
+    } else {
+        io::println("FAIL: histogram singleton");
+    }
+}
+
+public fn test_histogram_multi(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(1.0);
+    d.add(2.0);
+    d.add(2.0);
+    d.add(3.0);
+    d.add(4.0);
+    let h: Histogram = histogram(d, 2);
+    let ok: bool = h.bins() == 2
+        && h.total() == 5
+        && h.counts.get(0) == 3
+        && h.counts.get(1) == 2
+        && _histApprox(h.density().get(0), 3.0 / 7.5);
+    // Explicit edges [1, 2.5, 4] must reproduce the same split.
+    let edges: ArrayList<double> = new ArrayList<double>();
+    edges.add(1.0);
+    edges.add(2.5);
+    edges.add(4.0);
+    let h2: Histogram = histogramWithEdges(d, edges);
+    let ok2: bool = h2.bins() == 2 && h2.total() == 5
+        && h2.counts.get(0) == 3 && h2.counts.get(1) == 2;
+    if (ok && ok2) {
+        io::println("PASS: histogram multi");
+    } else {
+        io::println("FAIL: histogram multi");
+    }
+}
+
+public fn run_all_histogram_tests(): void {
+    io::println("=== statistics/Histogram.tr Tests ===");
+    test_histogram_empty();
+    test_histogram_singleton();
+    test_histogram_multi();
+}

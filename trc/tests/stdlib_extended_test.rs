@@ -1502,6 +1502,15 @@ import tt::lang::StringSearch;
 import tt::math::ByteSize;
 import tt::math::FixedPoint;
 import tt::math::RomanNumerals;
+import tt::regex::GlobToRegex;
+import tt::regex::RegexEscape;
+import tt::regex::RegexSplit;
+import tt::statistics::Histogram;
+import tt::statistics::QuantileExt;
+import tt::statistics::RunningStats;
+import tt::linalg::JacobiEigen;
+import tt::linalg::LuDecomposition;
+import tt::linalg::QrDecomposition;
 
 public fn main(): void {
     AudioBuffer.run_all_audio_buffer_tests();
@@ -1698,6 +1707,15 @@ public fn main(): void {
     ByteSize.run_all_bytesize_tests();
     FixedPoint.run_all_fixedpoint_tests();
     RomanNumerals.run_all_roman_tests();
+    GlobToRegex.run_all_glob_to_regex_tests();
+    RegexEscape.run_all_regex_escape_tests();
+    RegexSplit.run_all_regex_split_tests();
+    Histogram.run_all_histogram_tests();
+    QuantileExt.run_all_quantile_ext_tests();
+    RunningStats.run_all_running_stats_tests();
+    JacobiEigen.run_all_jacobi_eigen_tests();
+    LuDecomposition.run_all_lu_decomposition_tests();
+    QrDecomposition.run_all_qr_decomposition_tests();
     Pair.run_all_pair_tests();
     Vec.run_all_vec_capacity_tests();
     Range.run_all_range_tests();

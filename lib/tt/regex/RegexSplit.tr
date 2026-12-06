@@ -1,0 +1,55 @@
+// RegexSplit splits text on a literal pattern, optionally keeping the delimiters.
+import tt::util::ArrayList;
+
+// Split text on every occurrence of the literal pattern.
+// When keepDelimiters is true each matched delimiter is emitted as its own part.
+// O(n) over the text using non-overlapping left-to-right searches.
+public fn splitLiteralKeep(text: string, pattern: string, keepDelimiters: bool): ArrayList<string> {
+    let parts: ArrayList<string> = new ArrayList<string>();
+    if (String.length(pattern) == 0) {
+        parts.add(text);
+        return parts;
+    }
+    var start: int = 0;
+    var idx: int = String.indexOf(text, pattern);
+    while (idx >= 0) {
+        parts.add(String.substring(text, start, idx));
+        if (keepDelimiters) {
+            parts.add(pattern);
+        }
+        start = idx + String.length(pattern);
+        idx = String.indexOf(text, pattern, start);
+    }
+    parts.add(String.substring(text, start, String.length(text)));
+    return parts;
+}
+
+// Split text on a literal pattern, discarding the delimiters.
+public fn splitLiteral(text: string, pattern: string): ArrayList<string> {
+    return splitLiteralKeep(text, pattern, false);
+}
+
+// --- Self tests ---
+
+public fn test_regex_split(): void {
+    let emptyIn: ArrayList<string> = splitLiteral("", ",");
+    let emptyOk: bool = emptyIn.size() == 1 && emptyIn.get(0) == "";
+    let singleIn: ArrayList<string> = splitLiteral("abc", ",");
+    let singleOk: bool = singleIn.size() == 1 && singleIn.get(0) == "abc";
+    let multiIn: ArrayList<string> = splitLiteral("a,b,c", ",");
+    let multiOk: bool = multiIn.size() == 3 && multiIn.get(0) == "a" && multiIn.get(1) == "b" && multiIn.get(2) == "c";
+    let keptIn: ArrayList<string> = splitLiteralKeep("a,b", ",", true);
+    let keptOk: bool = keptIn.size() == 3 && keptIn.get(0) == "a" && keptIn.get(1) == "," && keptIn.get(2) == "b";
+    let noPatIn: ArrayList<string> = splitLiteral("abc", "");
+    let noPatOk: bool = noPatIn.size() == 1 && noPatIn.get(0) == "abc";
+    if (emptyOk && singleOk && multiOk && keptOk && noPatOk) {
+        io::println("PASS: regex split");
+    } else {
+        io::println("FAIL: regex split");
+    }
+}
+
+public fn run_all_regex_split_tests(): void {
+    io::println("=== regex/RegexSplit.tr Tests ===");
+    test_regex_split();
+}

@@ -1,0 +1,116 @@
+// QuantileExt module: quantile, median and percentile with linear interpolation.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+// Copy and sort with insertion sort. O(n^2) time, O(n) space.
+fn _quantileSortedCopy(data: ArrayList<double>): ArrayList<double> {
+    let copy: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < data.size()) {
+        copy.add(data.get(i));
+        i = i + 1;
+    }
+    var j: int = 1;
+    while (j < copy.size()) {
+        let key: double = copy.get(j);
+        var k: int = j - 1;
+        while (k >= 0 && copy.get(k) > key) {
+            copy.set(k + 1, copy.get(k));
+            k = k - 1;
+        }
+        copy.set(k + 1, key);
+        j = j + 1;
+    }
+    return copy;
+}
+
+// Linear-interpolation quantile on already sorted data (q clamped to [0,1]). O(1) time.
+public fn quantileSorted(sorted: ArrayList<double>, q: double): double {
+    let n: int = sorted.size();
+    if (n == 0) { return 0.0; }
+    if (n == 1) { return sorted.get(0); }
+    var qq: double = q;
+    if (qq < 0.0) { qq = 0.0; }
+    if (qq > 1.0) { qq = 1.0; }
+    let pos: double = qq * ((n - 1) as double);
+    let lo: int = Math.floor(pos) as int;
+    let hi: int = lo + 1;
+    if (hi >= n) { return sorted.get(n - 1); }
+    let frac: double = pos - (lo as double);
+    return sorted.get(lo) + frac * (sorted.get(hi) - sorted.get(lo));
+}
+
+// Linear-interpolation quantile. O(n^2) time due to the sort, O(n) space.
+public fn quantile(data: ArrayList<double>, q: double): double {
+    return quantileSorted(_quantileSortedCopy(data), q);
+}
+
+// Median (q = 0.5). O(n^2) time due to the sort.
+public fn median(data: ArrayList<double>): double {
+    return quantile(data, 0.5);
+}
+
+// Percentile p in [0, 100] via linear interpolation. O(n^2) time due to the sort.
+public fn percentile(data: ArrayList<double>, p: double): double {
+    return quantile(data, p / 100.0);
+}
+
+// ==================== tests ====================
+
+fn _quantileApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000001;
+}
+
+public fn test_quantile_ext_empty(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    let ok: bool = _quantileApprox(quantile(d, 0.5), 0.0)
+        && _quantileApprox(median(d), 0.0)
+        && _quantileApprox(percentile(d, 90.0), 0.0);
+    if (ok) {
+        io::println("PASS: quantile ext empty");
+    } else {
+        io::println("FAIL: quantile ext empty");
+    }
+}
+
+public fn test_quantile_ext_singleton(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(5.0);
+    let ok: bool = _quantileApprox(quantile(d, 0.3), 5.0)
+        && _quantileApprox(median(d), 5.0)
+        && _quantileApprox(percentile(d, 99.0), 5.0);
+    if (ok) {
+        io::println("PASS: quantile ext singleton");
+    } else {
+        io::println("FAIL: quantile ext singleton");
+    }
+}
+
+public fn test_quantile_ext_multi(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(4.0);
+    d.add(1.0);
+    d.add(3.0);
+    d.add(2.0);
+    let ok: bool = _quantileApprox(median(d), 2.5)
+        && _quantileApprox(quantile(d, 0.25), 1.75)
+        && _quantileApprox(percentile(d, 75.0), 3.25)
+        && _quantileApprox(quantile(d, 0.0), 1.0)
+        && _quantileApprox(quantile(d, 1.0), 4.0);
+    let sorted: ArrayList<double> = _quantileSortedCopy(d);
+    let ok2: bool = _quantileApprox(quantileSorted(sorted, 0.5), 2.5);
+    if (ok && ok2) {
+        io::println("PASS: quantile ext multi");
+    } else {
+        io::println("FAIL: quantile ext multi");
+    }
+}
+
+public fn run_all_quantile_ext_tests(): void {
+    io::println("=== statistics/QuantileExt.tr Tests ===");
+    test_quantile_ext_empty();
+    test_quantile_ext_singleton();
+    test_quantile_ext_multi();
+}

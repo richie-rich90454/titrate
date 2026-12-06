@@ -1,0 +1,97 @@
+// GlobToRegex converts shell-style glob patterns into equivalent regular expressions.
+import tt::regex::RegexEscape;
+
+// Locate the "]" closing a character class, honoring a leading "!" or "]".
+// Returns -1 when the class is unterminated.
+fn _findClassEnd(glob: string, start: int): int {
+    var i: int = start;
+    if (i < String.length(glob) && String.charAt(glob, i) == "!") { i = i + 1; }
+    if (i < String.length(glob) && String.charAt(glob, i) == "]") { i = i + 1; }
+    while (i < String.length(glob)) {
+        if (String.charAt(glob, i) == "]") { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// Build a regex class from the glob body between "[" and "]".
+// A leading "!" becomes "^"; "\" and "]" are escaped.
+fn _convertClass(glob: string, start: int, end: int): string {
+    let body: string = "";
+    var i: int = start;
+    if (i < end && String.charAt(glob, i) == "!") {
+        body = body + "^";
+        i = i + 1;
+    }
+    while (i < end) {
+        let c: string = String.charAt(glob, i);
+        if (c == "\\" || c == "]") {
+            body = body + "\\";
+        }
+        body = body + c;
+        i = i + 1;
+    }
+    return "[" + body + "]";
+}
+
+// Convert a glob body: "*" => ".*", "?" => ".", classes copied, other metachars escaped.
+// O(n) single pass over the glob.
+public fn globToRegexBody(glob: string): string {
+    let result: string = "";
+    var i: int = 0;
+    let n: int = String.length(glob);
+    while (i < n) {
+        let c: string = String.charAt(glob, i);
+        if (c == "*") {
+            result = result + ".*";
+            i = i + 1;
+        } else if (c == "?") {
+            result = result + ".";
+            i = i + 1;
+        } else if (c == "[") {
+            let close: int = _findClassEnd(glob, i + 1);
+            if (close < 0) {
+                result = result + "\\[";
+                i = i + 1;
+            } else {
+                result = result + _convertClass(glob, i + 1, close);
+                i = close + 1;
+            }
+        } else {
+            if (RegexEscape.isRegexMeta(c)) {
+                result = result + "\\";
+            }
+            result = result + c;
+            i = i + 1;
+        }
+    }
+    return result;
+}
+
+// Convert a glob into a full-match regex (anchored with "^" and "$").
+public fn globToRegex(glob: string): string {
+    return "^" + globToRegexBody(glob) + "$";
+}
+
+// --- Self tests ---
+
+public fn test_glob_to_regex(): void {
+    let emptyOk: bool = globToRegex("") == "^$";
+    let starOk: bool = globToRegex("*") == "^.*$";
+    let questionOk: bool = globToRegex("?") == "^.$";
+    let mixedOk: bool = globToRegex("a*b?c") == "^a.*b.c$";
+    let classOk: bool = globToRegex("[abc]") == "^[abc]$";
+    let negatedOk: bool = globToRegex("[!abc]") == "^[^abc]$";
+    let escapeOk: bool = globToRegex("a.b") == "^a\\.b$";
+    let openOk: bool = globToRegex("[ab") == "^\\[ab$";
+    if (emptyOk && starOk && questionOk && mixedOk && classOk && negatedOk && escapeOk && openOk) {
+        io::println("PASS: glob to regex");
+    } else {
+        io::println("FAIL: glob to regex");
+    }
+}
+
+public fn run_all_glob_to_regex_tests(): void {
+    io::println("=== regex/GlobToRegex.tr Tests ===");
+    test_glob_to_regex();
+}

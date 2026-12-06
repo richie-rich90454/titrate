@@ -1,0 +1,261 @@
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+// Householder QR decomposition: A = Q * R for an m x n matrix.
+// Matrices are ArrayList<ArrayList<double>>, row-major.
+// Q is m x m orthogonal, R is m x n upper triangular.
+
+public class QrResult {
+    public ArrayList<ArrayList<double>> q;
+    public ArrayList<ArrayList<double>> r;
+
+    public fn init(q: ArrayList<ArrayList<double>>, r: ArrayList<ArrayList<double>>) {
+        this.q = q;
+        this.r = r;
+    }
+}
+
+fn _emptyMatrix(): ArrayList<ArrayList<double>> {
+    return new ArrayList<ArrayList<double>>();
+}
+
+fn _copyMatrix(a: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < a.size()) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        var j: int = 0;
+        while (j < a.get(i).size()) {
+            row.add(a.get(i).get(j));
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _identity(n: int): ArrayList<ArrayList<double>> {
+    let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < n) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        var j: int = 0;
+        while (j < n) {
+            row.add(i == j ? 1.0 : 0.0);
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _transpose(a: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    if (a.size() == 0) {
+        return out;
+    }
+    let cols: int = a.get(0).size();
+    var j: int = 0;
+    while (j < cols) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < a.size()) {
+            row.add(a.get(i).get(j));
+            i = i + 1;
+        }
+        out.add(row);
+        j = j + 1;
+    }
+    return out;
+}
+
+fn _matMul(a: ArrayList<ArrayList<double>>, b: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    if (a.size() == 0 || b.size() == 0) {
+        return out;
+    }
+    let inner: int = b.size();
+    let cols: int = b.get(0).size();
+    var i: int = 0;
+    while (i < a.size()) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        var j: int = 0;
+        while (j < cols) {
+            var sum: double = 0.0;
+            var k: int = 0;
+            while (k < inner) {
+                sum = sum + a.get(i).get(k) * b.get(k).get(j);
+                k = k + 1;
+            }
+            row.add(sum);
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _maxAbsDiff(a: ArrayList<ArrayList<double>>, b: ArrayList<ArrayList<double>>): double {
+    var maxDiff: double = 0.0;
+    var i: int = 0;
+    while (i < a.size()) {
+        var j: int = 0;
+        while (j < a.get(i).size()) {
+            let d: double = Math.abs(a.get(i).get(j) - b.get(i).get(j));
+            if (d > maxDiff) { maxDiff = d; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return maxDiff;
+}
+
+fn _report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+// Householder QR: O(m * n * min(m, n)) time, O(m^2 + m * n) space.
+public fn qrHouseholder(a: ArrayList<ArrayList<double>>): QrResult {
+    let m: int = a.size();
+    if (m == 0) {
+        return new QrResult(_emptyMatrix(), _emptyMatrix());
+    }
+    let n: int = a.get(0).size();
+    if (n == 0) {
+        return new QrResult(_emptyMatrix(), _emptyMatrix());
+    }
+
+    let r: ArrayList<ArrayList<double>> = _copyMatrix(a);
+    let q: ArrayList<ArrayList<double>> = _identity(m);
+    let k: int = Math.min(m, n);
+
+    var col: int = 0;
+    while (col < k) {
+        let v: ArrayList<double> = new ArrayList<double>();
+        var row: int = col;
+        while (row < m) {
+            v.add(r.get(row).get(col));
+            row = row + 1;
+        }
+        let vLen: int = v.size();
+
+        var norm: double = 0.0;
+        var i: int = 0;
+        while (i < vLen) {
+            norm = norm + v.get(i) * v.get(i);
+            i = i + 1;
+        }
+        norm = MathAdvanced.sqrt(norm);
+
+        if (norm > 1e-15) {
+            // Pick the sign that avoids cancellation in v[0].
+            let sign: double = v.get(0) >= 0.0 ? 1.0 : -1.0;
+            v.set(0, v.get(0) + sign * norm);
+
+            var vNorm: double = 0.0;
+            i = 0;
+            while (i < vLen) {
+                vNorm = vNorm + v.get(i) * v.get(i);
+                i = i + 1;
+            }
+            vNorm = MathAdvanced.sqrt(vNorm);
+            if (vNorm > 1e-15) {
+                i = 0;
+                while (i < vLen) {
+                    v.set(i, v.get(i) / vNorm);
+                    i = i + 1;
+                }
+            }
+
+            // R = (I - 2 v v^T) R
+            var j: int = col;
+            while (j < n) {
+                var dot: double = 0.0;
+                i = 0;
+                while (i < vLen) {
+                    dot = dot + v.get(i) * r.get(col + i).get(j);
+                    i = i + 1;
+                }
+                i = 0;
+                while (i < vLen) {
+                    r.get(col + i).set(j, r.get(col + i).get(j) - 2.0 * v.get(i) * dot);
+                    i = i + 1;
+                }
+                j = j + 1;
+            }
+
+            // Q = Q (I - 2 v v^T)
+            i = 0;
+            while (i < m) {
+                var dot: double = 0.0;
+                var vi: int = 0;
+                while (vi < vLen) {
+                    dot = dot + q.get(i).get(col + vi) * v.get(vi);
+                    vi = vi + 1;
+                }
+                vi = 0;
+                while (vi < vLen) {
+                    q.get(i).set(col + vi, q.get(i).get(col + vi) - 2.0 * dot * v.get(vi));
+                    vi = vi + 1;
+                }
+                i = i + 1;
+            }
+        }
+        col = col + 1;
+    }
+    return new QrResult(q, r);
+}
+
+public fn test_qr_empty(): void {
+    let a: ArrayList<ArrayList<double>> = _emptyMatrix();
+    let res: QrResult = qrHouseholder(a);
+    _report("qr empty", res.q.size() == 0 && res.r.size() == 0);
+}
+
+public fn test_qr_singleton(): void {
+    let a: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let row: ArrayList<double> = new ArrayList<double>();
+    row.add(5.0);
+    a.add(row);
+    let res: QrResult = qrHouseholder(a);
+    let reconstructOk: bool = _maxAbsDiff(_matMul(res.q, res.r), a) < 1e-9;
+    let orthoOk: bool = _maxAbsDiff(_matMul(_transpose(res.q), res.q), _identity(1)) < 1e-9;
+    _report("qr singleton", reconstructOk && orthoOk);
+}
+
+public fn test_qr_multi(): void {
+    let a: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let r0: ArrayList<double> = new ArrayList<double>();
+    r0.add(1.0);
+    r0.add(2.0);
+    let r1: ArrayList<double> = new ArrayList<double>();
+    r1.add(3.0);
+    r1.add(4.0);
+    let r2: ArrayList<double> = new ArrayList<double>();
+    r2.add(5.0);
+    r2.add(6.0);
+    a.add(r0);
+    a.add(r1);
+    a.add(r2);
+
+    let res: QrResult = qrHouseholder(a);
+    let reconstructOk: bool = _maxAbsDiff(_matMul(res.q, res.r), a) < 1e-9;
+    let orthoOk: bool = _maxAbsDiff(_matMul(_transpose(res.q), res.q), _identity(3)) < 1e-9;
+    _report("qr multi", reconstructOk && orthoOk);
+}
+
+public fn run_all_qr_decomposition_tests(): void {
+    io::println("=== linalg/QrDecomposition.tr Tests ===");
+    test_qr_empty();
+    test_qr_singleton();
+    test_qr_multi();
+}
