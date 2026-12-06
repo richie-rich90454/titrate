@@ -1,93 +1,109 @@
-# Diagnostics Output Formats
+# Diagnostics
 
-`trc` reports compiler errors in one of two formats: human-readable **text**
-(the default) and machine-readable **JSON lines**. The format is selected with
-the `--diagnostics-format` flag.
+`trc` reports compiler errors with a stable error code. The catalog lives in
+`trc/src/errors.rs`; this page documents the `E0xxx` lexical range.
 
+## Stable identifiers
+
+Error codes are stable identifiers: once a code is assigned to a kind of error
+it does not change meaning. Match on the code (not the message text) in tooling,
+CI filters, editor plugins, and tests. Message templates may gain detail over
+time, but the code for a given class of error stays the same.
+
+The catalog is split by compiler phase:
+
+| Range | Phase |
+|-------|-------|
+| `E0xxx` | Lexer (this page) |
+| `E1xxx` | Parser |
+| `E2xxx` | Analyzer (semantic) |
+| `E3xxx` | Codegen |
+
+`E0xx99`/`E1999`/`E2999`/`E3999` are per-phase "unknown" fallbacks.
+
+## How the CLI prints them
+
+The default output is text:
+
+```text
+error[E0001]: Unterminated string
+  --> bad.tr:1:9
+   |
+ 1 | let s = "abc
+   |         ^
 ```
-trc <file.tr> [--diagnostics-format=json|text] [other options]
-```
 
-| Value | Behavior |
-|-------|----------|
-| `text` | Default. Canonical `error[E0XXX]: <message>` output with source location and caret. |
-| `json` | One JSON value per line, written to stderr. No source excerpt or caret. |
+Semantic errors can add `  help: ...` lines after the caret.
 
-The flag only changes how errors from the lexer, parser, and analyzer are
-rendered. It does not change which diagnostics are produced, exit codes, or
-any other output (module-resolution, native-backend, and runtime errors, plus
-warnings, remain plain text).
+With `--diagnostics-format=json` the same diagnostics go to stderr as JSON:
 
-## JSON lines
-
-With `--diagnostics-format=json`, every failing compile phase writes a single
-line to stderr:
-
-- Lexer and parser errors emit one JSON **object** per line.
-- Analyzer (semantic) errors emit one JSON **array** of objects per line, so a
-  program with several semantic errors still produces exactly one line.
-
-Successful compiles and program output are unchanged. A clean run writes no
-diagnostic lines.
-
-## Schema
-
-Each diagnostic object has a fixed key order:
+- Lexer and parser errors: one object per line.
+- Analyzer errors: one array of objects per line, even when there are several.
 
 ```json
-{"code":"E2000","message":"undeclared identifier: 'missingName'","line":1,"column":32,"suggestions":[]}
-```
-
-| Key | Type | Description |
-|-----|------|-------------|
-| `code` | string | Stable error code from the catalog in `trc/src/errors.rs` (`E0xxx` lexer, `E1xxx` parser, `E2xxx` semantic). |
-| `message` | string | Primary message with any trailing ` at L:C` suffix removed. |
-| `line` | number or `null` | 1-based source line, or `null` when unknown. |
-| `column` | number or `null` | 1-based source column, or `null` when unknown. |
-| `suggestions` | array | Zero or more suggested fixes (see below). |
-
-A suggestion object has the shape:
-
-```json
-{"message":"a similar name exists in scope","replacement":"missingName"}
-```
-
-| Key | Type | Description |
-|-----|------|-------------|
-| `message` | string | Human-readable hint (the text after `help:` in text mode). |
-| `replacement` | string or `null` | Machine-applicable replacement text, or `null` when the hint has no exact edit. |
-
-JSON strings use standard escaping (`\"`, `\\`, `\n`, `\r`, `\t`, `\b`, `\f`,
-and `\u00xx` for other control characters). Non-ASCII characters are emitted
-verbatim as UTF-8.
-
-## Examples
-
-Lexer error:
-
-```console
-$ trc bad.tr --diagnostics-format=json
 {"code":"E0001","message":"Unterminated string","line":1,"column":9,"suggestions":[]}
 ```
 
-Parser error:
+Keys are always in this order: `code`, `message`, `line`, `column`,
+`suggestions`. `line`/`column` are 1-based or `null`. A suggestion is
+`{"message": "...", "replacement": "..."}` with `replacement` possibly `null`.
+The flag changes only rendering, not which diagnostics are produced or the exit
+code (1 on error). Warnings and module-resolution/runtime errors stay plain
+text.
 
-```console
-$ trc bad.tr --diagnostics-format=json
-{"code":"E1000","message":"Expected ;, found EOF","line":1,"column":11,"suggestions":[]}
-```
+## Strict vs `--compat` analysis
 
-Semantic errors (one array line, even for multiple errors):
+Analyzer errors (`E2xxx`) are produced after the lexer and parser succeed.
 
-```console
-$ trc bad.tr --diagnostics-format=json
-[{"code":"E2000","message":"undeclared identifier: 'missingName'","line":1,"column":32,"suggestions":[]}]
-```
+- **Strict (default):** `trc` loads imported modules, seeds the analyzer with
+  their public names, then checks the root program. Every analyzer error is
+  reported.
+- **`--compat`:** keeps the legacy permissive behavior. The analyzer runs
+  without imported modules, and if it fails on a file that has imports, those
+  analyzer errors are discarded instead of failing the build. Files without
+  imports still report errors normally.
 
-The same errors in the default text format:
+`--compat` does not change lexical or parse diagnostics.
 
-```console
-$ trc bad.tr
-error[E2000]: undeclared identifier: 'missingName'
-  --> bad.tr:1:32
-```
+## E0xxx catalog
+
+Every code below is defined in `trc/src/errors.rs`. "Message template" is the
+prefix the lexer message must have for `classify_lexer_error` to return that
+code. Codes marked *reserved* are defined but are not currently returned by the
+classifier, so they cannot appear in output today.
+
+| Code | Constant | Message template | Meaning | Trigger |
+|------|----------|------------------|---------|---------|
+| `E0001` | `LEX_UNTERMINATED_STRING` | `Unterminated string at {line}:{col}` | String literal reaches end of line or file. | `let s = "abc` |
+| `E0002` | `LEX_UNTERMINATED_CHAR` | `Unterminated char literal at {line}:{col}` | Char literal ends at end of file. | `let c = '` (end of file) |
+| `E0003` | `LEX_INVALID_STRING_ESCAPE` | `Unknown char escape \{ch} at {line}:{col}` or `Unterminated string escape at {line}:{col}` | Bad escape in a char literal, or a string escape cut off by EOF. | `let c = '\q';` |
+| `E0004` | `LEX_INVALID_HEX_ESCAPE` | `Invalid hex escape \x{hex} at {line}:{col}[: {reason}]` | `\x` escape is empty or not valid hex. | `let s = "\x";` |
+| `E0005` | `LEX_INVALID_UNICODE_ESCAPE` | `Invalid unicode escape \u{...} at {line}:{col}[: {reason}]` | `\u` escape has invalid digits or is not a Unicode scalar. | `let s = "\uZZZZ";` |
+| `E0006` | `LEX_EMPTY_UNICODE_ESCAPE` | `Empty unicode escape \u{} at {line}:{col}` | Braced `\u{}` escape contains no digits. | `let s = "\u{}";` |
+| `E0007` | `LEX_UNTERMINATED_UNICODE_ESCAPE` | `Unterminated unicode escape \u{hex} at {line}:{col}` | Unbraced `\uXXXX` escape hits EOF before four digits. | `let s = "\u12` (end of file) |
+| `E0008` | `LEX_INVALID_CHAR_ESCAPE` | *reserved* | Bad char escape. | — |
+| `E0009` | `LEX_INVALID_HEX_LITERAL` | `Invalid hex literal at {line}:{col}: {reason}` | `0x` literal has no digits or does not fit. | `let n = 0x;` |
+| `E0010` | `LEX_INVALID_OCT_LITERAL` | `Invalid octal literal at {line}:{col}: {reason}` | `0o` literal has no digits or does not fit. | `let n = 0o8;` |
+| `E0011` | `LEX_INVALID_BIN_LITERAL` | `Invalid binary literal at {line}:{col}: {reason}` | `0b` literal has no digits or does not fit. | `let n = 0b2;` |
+| `E0012` | `LEX_INVALID_DEC_LITERAL` | *reserved* | Bad decimal literal. | — |
+| `E0013` | `LEX_INVALID_FLOAT_LITERAL` | `Invalid float literal at {line}:{col}: {reason}` | Float text cannot be parsed. | `let x = 1e+;` |
+| `E0014` | `LEX_INVALID_CHAR_LITERAL` | *reserved* | Bad char literal. | — |
+| `E0015` | `LEX_INVALID_BYTE_LITERAL` | `Invalid byte literal character at {line}:{col}` | Byte literal contains a non-ASCII character. | `let b = b'é';` |
+| `E0016` | `LEX_NUMBER_OUT_OF_RANGE` | *reserved* (`... out of range ...`) | Numeric literal out of range. | — |
+| `E0017` | `LEX_INVALID_RAW_STRING_DELIM` | *reserved* | Bad raw-string delimiter. | — |
+| `E0018` | `LEX_UNTERMINATED_RAW_STRING` | `Unterminated raw string at {line}:{col}` | Raw string has no closing delimiter. | `let s = r"abc` |
+| `E0019` | `LEX_INVALID_NUMBER_SUFFIX` | *reserved* | Bad integer suffix. | — |
+| `E0020` | `LEX_INVALID_FLOAT_SUFFIX` | *reserved* | Bad float suffix. | — |
+| `E0021` | `LEX_MALFORMED_NUMBER` | *reserved* | Malformed number. | — |
+| `E0022` | `LEX_UNTERMINATED_BLOCK_COMMENT` | *reserved* | Unterminated `/* ... */`. | — |
+| `E0023` | `LEX_UNRECOGNIZED_CHAR` | *reserved* | Unrecognized character. | — |
+| `E0099` | `LEX_UNKNOWN` | anything unmatched by the above | Fallback for lexer messages with no specific code. | `let s = "\q";` |
+
+Some lexer failures deliberately land in `E0099` because their message does not
+match a specific prefix. For example an invalid escape in a *string*
+(`Unknown escape \q`) is not the char-literal message and falls through, while
+an unknown *char* escape is `E0003`.
+
+Note that an unrecognized character is currently emitted as a lexer
+`Error` token rather than a lexer error, and an unterminated block comment is
+consumed silently to EOF; neither currently produces `E0023`/`E0022`.
