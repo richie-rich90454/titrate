@@ -1,0 +1,91 @@
+// Kinematics.tr - 1D constant-acceleration kinematics.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+public class KinematicState {
+    public double displacement;
+    public double velocity;
+    public double time;
+
+    public fn init(s: double, v: double, t: double) {
+        this.displacement = s;
+        this.velocity = v;
+        this.time = t;
+    }
+}
+
+// O(1): displacement under constant acceleration.
+public fn displacementAt(u: double, a: double, t: double): double {
+    return u * t + 0.5 * a * t * t;
+}
+
+// O(1): velocity under constant acceleration.
+public fn velocityAt(u: double, a: double, t: double): double {
+    return u + a * t;
+}
+
+// O(1): velocity squared from displacement (time-free).
+public fn velocitySquaredFromDisplacement(u: double, a: double, s: double): double {
+    return u * u + 2.0 * a * s;
+}
+
+// O(1): bundle displacement, velocity and time into a result.
+public fn solve(u: double, a: double, t: double): KinematicState {
+    return new KinematicState(displacementAt(u, a, t), velocityAt(u, a, t), t);
+}
+
+// O(1): time to reach a target displacement.
+public fn timeForDisplacement(u: double, a: double, s: double): double {
+    // shortcut: only the positive root is returned, upgrade if reversed motion is needed.
+    if (Math.abs(a) < 1e-12) {
+        if (Math.abs(u) < 1e-12) { return 0.0; }
+        return s / u;
+    }
+    let disc: double = u * u + 2.0 * a * s;
+    if (disc < 0.0) { return -1.0; }
+    return (-u + MathAdvanced.sqrt(disc)) / a;
+}
+
+// ==================== tests ====================
+
+fn kinematicsApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_kinematics(): void {
+    let emptyOk: bool = kinematicsApprox(solve(0.0, 0.0, 0.0).displacement, 0.0, 1e-9)
+            && kinematicsApprox(displacementAt(5.0, 9.8, 0.0), 0.0, 1e-9)
+            && kinematicsApprox(velocityAt(5.0, 9.8, 0.0), 5.0, 1e-9);
+    let singleOk: bool = kinematicsApprox(velocityAt(0.0, 9.8, 1.0), 9.8, 1e-9)
+            && kinematicsApprox(displacementAt(0.0, 9.8, 1.0), 4.9, 1e-9)
+            && kinematicsApprox(solve(2.0, 3.0, 1.0).velocity, 5.0, 1e-9);
+    let u: double = 3.0;
+    let a: double = -2.0;
+    let times: ArrayList<double> = new ArrayList<double>();
+    times.add(0.5);
+    times.add(1.5);
+    times.add(2.0);
+    var multiOk: bool = true;
+    for (t in times) {
+        let s: double = displacementAt(u, a, t);
+        let v: double = velocityAt(u, a, t);
+        if (!kinematicsApprox(v * v, velocitySquaredFromDisplacement(u, a, s), 1e-9)) {
+            multiOk = false;
+        }
+        let tBack: double = timeForDisplacement(u, a, s);
+        if (!kinematicsApprox(displacementAt(u, a, tBack), s, 1e-6)) {
+            multiOk = false;
+        }
+    }
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: kinematics");
+    } else {
+        io::println("FAIL: kinematics");
+    }
+}
+
+public fn run_all_kinematics_tests(): void {
+    io::println("=== physics/Kinematics.tr Tests ===");
+    test_kinematics();
+}

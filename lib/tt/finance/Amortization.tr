@@ -1,0 +1,141 @@
+// Loan amortization: fixed-rate equal-payment schedule with per-period breakdown.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+// One payment row of an amortization schedule.
+public class AmortizationRow {
+    public int period;
+    public double payment;
+    public double principal;
+    public double interest;
+    public double balance;
+
+    public fn init(period: int, payment: double, principal: double, interest: double, balance: double) {
+        this.period = period;
+        this.payment = payment;
+        this.principal = principal;
+        this.interest = interest;
+        this.balance = balance;
+    }
+}
+
+// Full amortization result: schedule plus rolled-up totals.
+public class AmortizationResult {
+    public ArrayList<AmortizationRow> schedule;
+    public double periodicPayment;
+    public double totalPayment;
+    public double totalInterest;
+    public int periods;
+
+    public fn init(schedule: ArrayList<AmortizationRow>, periodicPayment: double, totalPayment: double, totalInterest: double, periods: int) {
+        this.schedule = schedule;
+        this.periodicPayment = periodicPayment;
+        this.totalPayment = totalPayment;
+        this.totalInterest = totalInterest;
+        this.periods = periods;
+    }
+
+    public fn lastBalance(): double {
+        if (this.schedule.size() == 0) {
+            return 0.0;
+        }
+        return this.schedule.get(this.schedule.size() - 1).balance;
+    }
+}
+
+// Equal-payment amortization: O(periods) time, O(periods) space for the schedule.
+public fn amortize(principal: double, annualRate: double, periods: int): AmortizationResult {
+    let schedule: ArrayList<AmortizationRow> = new ArrayList<AmortizationRow>();
+    if (principal <= 0.0 || periods <= 0) {
+        return new AmortizationResult(schedule, 0.0, 0.0, 0.0, 0);
+    }
+    let periodicRate: double = annualRate / 12.0;
+    var payment: double = 0.0;
+    if (periodicRate == 0.0) {
+        payment = principal / (periods as double);
+    } else {
+        let growth: double = MathAdvanced.pow(1.0 + periodicRate, -(periods as double));
+        payment = principal * periodicRate / (1.0 - growth);
+    }
+    var balance: double = principal;
+    var totalPayment: double = 0.0;
+    var totalInterest: double = 0.0;
+    var i: int = 1;
+    while (i <= periods) {
+        let interest: double = balance * periodicRate;
+        var principalPart: double = payment - interest;
+        // Final period clears the floating-point residual so the balance lands on zero.
+        if (i == periods) {
+            principalPart = balance;
+        }
+        let actualPayment: double = principalPart + interest;
+        balance = balance - principalPart;
+        if (balance < 0.0) {
+            balance = 0.0;
+        }
+        schedule.add(new AmortizationRow(i, actualPayment, principalPart, interest, balance));
+        totalPayment = totalPayment + actualPayment;
+        totalInterest = totalInterest + interest;
+        i = i + 1;
+    }
+    return new AmortizationResult(schedule, payment, totalPayment, totalInterest, periods);
+}
+
+// ==================== tests ====================
+
+fn amortApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_amortization_empty(): void {
+    let noPeriods: AmortizationResult = amortize(1000.0, 0.06, 0);
+    let noPrincipal: AmortizationResult = amortize(0.0, 0.06, 12);
+    if (noPeriods.schedule.size() == 0 && noPeriods.totalPayment == 0.0
+            && noPrincipal.schedule.size() == 0 && noPrincipal.lastBalance() == 0.0) {
+        io::println("PASS: amortization empty");
+    } else {
+        io::println("FAIL: amortization empty");
+    }
+}
+
+public fn test_amortization_singleton(): void {
+    let r: AmortizationResult = amortize(1000.0, 0.12, 1);
+    let row: AmortizationRow = r.schedule.get(0);
+    if (r.schedule.size() == 1
+            && amortApprox(row.interest, 10.0, 1e-9)
+            && amortApprox(row.principal, 1000.0, 1e-9)
+            && amortApprox(r.lastBalance(), 0.0, 1e-9)
+            && amortApprox(r.totalPayment, 1010.0, 1e-9)) {
+        io::println("PASS: amortization singleton");
+    } else {
+        io::println("FAIL: amortization singleton");
+    }
+}
+
+public fn test_amortization_multi(): void {
+    let r: AmortizationResult = amortize(10000.0, 0.12, 12);
+    var principalSum: double = 0.0;
+    var i: int = 0;
+    while (i < r.schedule.size()) {
+        principalSum = principalSum + r.schedule.get(i).principal;
+        i = i + 1;
+    }
+    if (r.schedule.size() == 12
+            && amortApprox(r.lastBalance(), 0.0, 1e-6)
+            && amortApprox(principalSum, 10000.0, 1e-6)
+            && amortApprox(r.totalPayment - 10000.0, r.totalInterest, 1e-6)
+            && r.totalInterest > 0.0
+            && r.periodicPayment > 0.0) {
+        io::println("PASS: amortization multi");
+    } else {
+        io::println("FAIL: amortization multi");
+    }
+}
+
+public fn run_all_amortization_tests(): void {
+    io::println("=== finance/Amortization.tr Tests ===");
+    test_amortization_empty();
+    test_amortization_singleton();
+    test_amortization_multi();
+}

@@ -688,12 +688,18 @@ impl<'ctx> LlvmBackend<'ctx> {
                         // different branch reuses this cell and must be
                         // dominated by its allocation.
                         let emit_at = self.builder.get_insert_block();
+                        // Initialize in the entry block, after the prologue
+                        // (parameter stores) and before any branch. Storing
+                        // the initial value here, not at the closure site,
+                        // keeps the cell valid on other branches too: the
+                        // enclosing variable is repointed at this cell for
+                        // the whole function.
                         if let Some(entry) = emit_at
                             .and_then(|b| b.get_parent())
                             .and_then(|f| f.get_first_basic_block())
                         {
-                            if let Some(first) = entry.get_first_instruction() {
-                                self.builder.position_before(&first);
+                            if let Some(terminator) = entry.get_terminator() {
+                                self.builder.position_before(&terminator);
                             } else {
                                 self.builder.position_at_end(entry);
                             }
@@ -706,9 +712,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 &format!("{}.capture{}.cell", tramp_name, i),
                             )
                             .map_err(|e| format!("capture cell malloc: {:?}", e))?;
-                        if let Some(block) = emit_at {
-                            self.builder.position_at_end(block);
-                        }
                         let cell = match cell_call.try_as_basic_value() {
                             inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
                             _ => return Err("capture cell malloc returned non-value".to_string()),
@@ -724,6 +727,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                         self.builder
                             .build_store(cell, val)
                             .map_err(|e| format!("capture cell store: {:?}", e))?;
+                        if let Some(block) = emit_at {
+                            self.builder.position_at_end(block);
+                        }
                         // Repoint the enclosing frame's variable at the same
                         // cell so writes through the closure are visible to
                         // code outside it (VM reference semantics).

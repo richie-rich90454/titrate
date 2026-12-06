@@ -1,0 +1,99 @@
+// ProjectileMotion.tr - projectile trajectory sampling under gravity.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+
+public class ProjectilePoint {
+    public double x;
+    public double y;
+
+    public fn init(px: double, py: double) {
+        this.x = px;
+        this.y = py;
+    }
+}
+
+// O(1): horizontal position at time t.
+public fn horizontal(v0: double, angle: double, t: double): double {
+    return v0 * MathTrig.cos(angle) * t;
+}
+
+// O(1): vertical position at time t under gravity.
+public fn vertical(v0: double, angle: double, gravity: double, t: double): double {
+    return v0 * MathTrig.sin(angle) * t - 0.5 * gravity * t * t;
+}
+
+// O(steps): sample the trajectory at fixed dt intervals.
+public fn sampleTrajectory(v0: double, angle: double, gravity: double, dt: double, steps: int): ArrayList<ProjectilePoint> {
+    let points: ArrayList<ProjectilePoint> = new ArrayList<ProjectilePoint>();
+    var i: int = 0;
+    while (i < steps) {
+        let t: double = i * dt;
+        points.add(new ProjectilePoint(horizontal(v0, angle, t), vertical(v0, angle, gravity, t)));
+        i = i + 1;
+    }
+    return points;
+}
+
+// O(1): time of flight for a level launch.
+public fn timeOfFlight(v0: double, angle: double, gravity: double): double {
+    if (Math.abs(gravity) < 1e-12) { return 0.0; }
+    return 2.0 * v0 * MathTrig.sin(angle) / gravity;
+}
+
+// O(1): analytic peak height.
+public fn maxHeight(v0: double, angle: double, gravity: double): double {
+    if (Math.abs(gravity) < 1e-12) { return 0.0; }
+    let vy: double = v0 * MathTrig.sin(angle);
+    return vy * vy / (2.0 * gravity);
+}
+
+// O(1): analytic horizontal range.
+public fn range(v0: double, angle: double, gravity: double): double {
+    return v0 * MathTrig.cos(angle) * timeOfFlight(v0, angle, gravity);
+}
+
+// ==================== tests ====================
+
+fn projectileApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_projectile_motion(): void {
+    let angle: double = Math.PI() / 4.0;
+    let g: double = 9.8;
+    let emptyOk: bool = sampleTrajectory(10.0, angle, g, 0.1, 0).isEmpty();
+    let single: ArrayList<ProjectilePoint> = sampleTrajectory(10.0, angle, g, 0.1, 1);
+    let singleOk: bool = single.size() == 1
+            && projectileApprox(single.get(0).x, 0.0, 1e-9)
+            && projectileApprox(single.get(0).y, 0.0, 1e-9);
+    let dt: double = 0.01;
+    let steps: int = 200;
+    let multi: ArrayList<ProjectilePoint> = sampleTrajectory(10.0, angle, g, dt, steps);
+    var peak: double = 0.0;
+    let tFlight: double = timeOfFlight(10.0, angle, g);
+    var staysAboveGround: bool = true;
+    var i: int = 0;
+    while (i < multi.size()) {
+        let p: ProjectilePoint = multi.get(i);
+        if (p.y > peak) { peak = p.y; }
+        if (i * dt <= tFlight + 1e-9 && p.y < -1e-9) { staysAboveGround = false; }
+        i = i + 1;
+    }
+    let expectedRange: double = range(10.0, angle, g);
+    let expectedX: double = horizontal(10.0, angle, tFlight);
+    let multiOk: bool = multi.size() == steps
+            && projectileApprox(peak, maxHeight(10.0, angle, g), 0.05)
+            && projectileApprox(expectedX, expectedRange, 1e-9)
+            && staysAboveGround;
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: projectile_motion");
+    } else {
+        io::println("FAIL: projectile_motion");
+    }
+}
+
+public fn run_all_projectile_motion_tests(): void {
+    io::println("=== physics/ProjectileMotion.tr Tests ===");
+    test_projectile_motion();
+}

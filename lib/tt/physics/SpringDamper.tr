@@ -1,0 +1,90 @@
+// SpringDamper.tr - damped spring simulation over fixed timesteps.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+public class SpringState {
+    public double x;
+    public double v;
+    public double t;
+
+    public fn init(px: double, pv: double, pt: double) {
+        this.x = px;
+        this.v = pv;
+        this.t = pt;
+    }
+}
+
+// O(1): acceleration a = -(k x + c v) / m.
+public fn acceleration(x: double, v: double, k: double, damping: double, mass: double): double {
+    if (mass <= 0.0) { return 0.0; }
+    return -(k * x + damping * v) / mass;
+}
+
+// O(steps): semi-implicit Euler integration at fixed dt.
+public fn simulate(mass: double, k: double, damping: double, x0: double, v0: double, dt: double, steps: int): ArrayList<SpringState> {
+    let states: ArrayList<SpringState> = new ArrayList<SpringState>();
+    var x: double = x0;
+    var v: double = v0;
+    var i: int = 0;
+    while (i < steps) {
+        let a: double = acceleration(x, v, k, damping, mass);
+        v = v + a * dt;
+        x = x + v * dt;
+        states.add(new SpringState(x, v, (i + 1) * dt));
+        i = i + 1;
+    }
+    return states;
+}
+
+// O(1): total mechanical energy E = 0.5 k x^2 + 0.5 m v^2.
+public fn energy(x: double, v: double, k: double, mass: double): double {
+    return 0.5 * k * x * x + 0.5 * mass * v * v;
+}
+
+// O(1): natural angular frequency sqrt(k/m).
+public fn naturalFrequency(k: double, mass: double): double {
+    if (mass <= 0.0) { return 0.0; }
+    return MathAdvanced.sqrt(k / mass);
+}
+
+// O(1): damping ratio c / (2 sqrt(k m)).
+public fn dampingRatio(damping: double, k: double, mass: double): double {
+    if (k <= 0.0 || mass <= 0.0) { return 0.0; }
+    return damping / (2.0 * MathAdvanced.sqrt(k * mass));
+}
+
+// ==================== tests ====================
+
+fn springApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_spring_damper(): void {
+    let emptyOk: bool = simulate(1.0, 10.0, 1.0, 1.0, 0.0, 0.01, 0).isEmpty();
+    let single: ArrayList<SpringState> = simulate(1.0, 10.0, 1.0, 1.0, 0.0, 0.01, 1);
+    let singleOk: bool = single.size() == 1 && springApprox(single.get(0).t, 0.01, 1e-12);
+    let dt: double = 0.001;
+    let steps: int = 2000;
+    let multi: ArrayList<SpringState> = simulate(1.0, 10.0, 1.0, 1.0, 0.0, dt, steps);
+    let last: SpringState = multi.get(multi.size() - 1);
+    let e0: double = energy(1.0, 0.0, 10.0, 1.0);
+    let ef: double = energy(last.x, last.v, 10.0, 1.0);
+    let multiOk: bool = multi.size() == steps
+            && ef < e0
+            && springApprox(last.t, steps * dt, 1e-9)
+            && springApprox(dampingRatio(1.0, 10.0, 1.0), 0.1 / MathAdvanced.sqrt(10.0), 1e-9);
+    let undamped: ArrayList<SpringState> = simulate(1.0, 10.0, 0.0, 1.0, 0.0, dt, steps);
+    let uLast: SpringState = undamped.get(undamped.size() - 1);
+    let conserveOk: bool = springApprox(energy(uLast.x, uLast.v, 10.0, 1.0), e0, 0.05 * e0);
+    if (emptyOk && singleOk && multiOk && conserveOk) {
+        io::println("PASS: spring_damper");
+    } else {
+        io::println("FAIL: spring_damper");
+    }
+}
+
+public fn run_all_spring_damper_tests(): void {
+    io::println("=== physics/SpringDamper.tr Tests ===");
+    test_spring_damper();
+}

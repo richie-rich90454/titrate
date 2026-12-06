@@ -1511,6 +1511,12 @@ import tt::statistics::RunningStats;
 import tt::linalg::JacobiEigen;
 import tt::linalg::LuDecomposition;
 import tt::linalg::QrDecomposition;
+import tt::physics::Kinematics;
+import tt::physics::ProjectileMotion;
+import tt::physics::SpringDamper;
+import tt::finance::Amortization;
+import tt::finance::DrawdownStats;
+import tt::finance::RateCurveBootstrapping;
 
 public fn main(): void {
     AudioBuffer.run_all_audio_buffer_tests();
@@ -1716,6 +1722,12 @@ public fn main(): void {
     JacobiEigen.run_all_jacobi_eigen_tests();
     LuDecomposition.run_all_lu_decomposition_tests();
     QrDecomposition.run_all_qr_decomposition_tests();
+    Kinematics.run_all_kinematics_tests();
+    ProjectileMotion.run_all_projectile_motion_tests();
+    SpringDamper.run_all_spring_damper_tests();
+    Amortization.run_all_amortization_tests();
+    DrawdownStats.run_all_drawdown_tests();
+    RateCurveBootstrapping.run_all_rate_curve_tests();
     Pair.run_all_pair_tests();
     Vec.run_all_vec_capacity_tests();
     Range.run_all_range_tests();

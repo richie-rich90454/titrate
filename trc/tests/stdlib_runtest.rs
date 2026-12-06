@@ -735,7 +735,10 @@ fn stdlib_runtest_native() {
             tmp.join(format!("{}_native", tmp_stem))
         };
         let mut run_cmd = Command::new(&native_exe);
-        let run_output = match run_with_timeout(&mut run_cmd, 10) {
+        // 30s matches the compile budget: large suites (e.g. chem/test_atom)
+        // legitimately take >10s on unoptimized native code, and a timeout
+        // here would misreport them as hard crashes.
+        let run_output = match run_with_timeout(&mut run_cmd, 30) {
             Ok(o) => o,
             Err(e) => {
                 let _ = fs::remove_file(&native_exe);
