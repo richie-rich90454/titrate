@@ -57,17 +57,7 @@ jobs:
           echo "exe=$exe"
           mapfile -t files < <(
             cd tests/stdlib/src/tests
-            find . -name '*.tr' | sed 's|^\./||' | sort | python3 -c '
-import sys
-want, count = (int(x) for x in sys.argv[1].split("/"))
-for rel in sys.stdin.read().split():
-    path = "../tests/stdlib/src/tests/" + rel
-    h = 0
-    for b in path.encode():
-        h ^= b
-    if h % count == want:
-        print(rel)
-' "$SHARD"
+            find . -name '*.tr' | sed 's|^\./||' | sort | python3 ../../../../scripts/shard_files.py "$SHARD"
           )
           echo "shard files: ${#files[@]}"
           index=0

@@ -302,37 +302,37 @@ fn _isValidHexGroup(s: string): bool {
     return true;
 }
 
-fn _isValidIpv6(address: string): bool {
-    let n: int = String.length(address);
-    if (n == 0) { return false; }
-    let doubleColon: int = String.indexOf(address, "::");
-    if (doubleColon >= 0 && String.indexOf(address, "::", doubleColon + 2) >= 0) {
-        return false;
-    }
-    var groups: int = 0;
+fn _isValidHexGroupList(groups: ArrayList<string>): bool {
     var i: int = 0;
-    while (i < n) {
-        if (String.charAt(address, i) == ":") {
-            if (i + 1 < n && String.charAt(address, i + 1) == ":") {
-                i = i + 2;
-                if (i >= n) { break; }
-            } else {
-                return false;
-            }
-        }
-        let start: int = i;
-        while (i < n && String.charAt(address, i) != ":") {
-            i = i + 1;
-        }
-        if (!_isValidHexGroup(String.substring(address, start, i))) {
-            return false;
-        }
-        groups = groups + 1;
+    while (i < groups.size()) {
+        if (!_isValidHexGroup(groups.get(i))) { return false; }
+        i = i + 1;
     }
-    if (doubleColon >= 0) {
-        return groups < 8;
+    return true;
+}
+
+fn _isValidIpv6(address: string): bool {
+    if (String.length(address) == 0) { return false; }
+    let parts: ArrayList<string> = String.split(address, "::");
+    if (parts.size() == 1) {
+        let groups: ArrayList<string> = String.split(address, ":");
+        return groups.size() == 8 && _isValidHexGroupList(groups);
     }
-    return groups == 8;
+    if (parts.size() != 2) { return false; }
+    let head: string = parts.get(0);
+    let tail: string = parts.get(1);
+    var count: int = 0;
+    if (String.length(head) > 0) {
+        let headGroups: ArrayList<string> = String.split(head, ":");
+        if (!_isValidHexGroupList(headGroups)) { return false; }
+        count = count + headGroups.size();
+    }
+    if (String.length(tail) > 0) {
+        let tailGroups: ArrayList<string> = String.split(tail, ":");
+        if (!_isValidHexGroupList(tailGroups)) { return false; }
+        count = count + tailGroups.size();
+    }
+    return count < 8;
 }
 
 // IPv4 network/subnet representation with calculation methods.

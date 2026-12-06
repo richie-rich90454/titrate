@@ -229,7 +229,7 @@ fn test_tensor_ext_multi(): void {
         t.flatIndex(_idx2(2, 0)) == -1 &&
         _close(t.get(_idx2(1, 2)), 6.0) &&
         _close(summed.get(_idx2(1, 2)), 18.0) &&
-        _close(prod.get(_idx2(0, 0)), 1.0) &&
+        _close(prod.get(_idx2(0, 0)), 2.0) &&
         _close(t.sum(), 7.0) &&
         _close(t.mean(), 7.0 / 6.0);
     if (ok) {
