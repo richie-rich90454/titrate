@@ -120,3 +120,39 @@ public class RingDeque<E> {
         this.capacity = newCapacity;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_ringdeque_empty(): void {
+    let d: RingDeque<int> = new RingDeque<int>();
+    if (d.isEmpty() && d.size() == 0 && !d.contains(1)) {
+        io::println("PASS: ringdeque empty");
+    } else {
+        io::println("FAIL: ringdeque empty");
+    }
+}
+
+public fn test_ringdeque_multi(): void {
+    let d: RingDeque<int> = new RingDeque<int>();
+    d.pushBack(1);
+    d.pushBack(2);
+    d.pushFront(0);
+    let ok: bool = d.size() == 3 && d.peekFront() == 0 && d.peekBack() == 2 && d.contains(1);
+    let f: int = d.popFront();
+    let b: int = d.popBack();
+    ok = ok && f == 0 && b == 2 && d.size() == 1;
+    let arr: ArrayList<int> = d.toArray();
+    ok = ok && arr.size() == 1 && arr.get(0) == 1;
+    d.clear();
+    if (ok && d.isEmpty()) {
+        io::println("PASS: ringdeque multi");
+    } else {
+        io::println("FAIL: ringdeque multi");
+    }
+}
+
+public fn run_all_ringdeque_tests(): void {
+    io::println("=== util/RingDeque.tr Tests ===");
+    test_ringdeque_empty();
+    test_ringdeque_multi();
+}

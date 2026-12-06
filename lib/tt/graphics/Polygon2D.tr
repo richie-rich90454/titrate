@@ -1,0 +1,164 @@
+// Polygon2D — area, centroid and point-in-polygon for a vertex list.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+public class Polygon2D {
+    public ArrayList<double> xs;
+    public ArrayList<double> ys;
+
+    public fn init() {
+        this.xs = new ArrayList<double>();
+        this.ys = new ArrayList<double>();
+    }
+
+    public fn addVertex(x: double, y: double): void {
+        this.xs.add(x);
+        this.ys.add(y);
+    }
+
+    public fn count(): int {
+        return this.xs.size();
+    }
+
+    // Shoelace formula; positive for counter-clockwise winding.
+    public fn signedArea(): double {
+        let n: int = this.xs.size();
+        if (n < 3) { return 0.0; }
+        var sum: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            let j: int = (i + 1) % n;
+            sum = sum + this.xs.get(i) * this.ys.get(j) - this.xs.get(j) * this.ys.get(i);
+            i = i + 1;
+        }
+        return sum * 0.5;
+    }
+
+    public fn area(): double {
+        return Math.abs(this.signedArea());
+    }
+
+    public fn centroidX(): double {
+        let n: int = this.xs.size();
+        if (n == 0) { return 0.0; }
+        let a: double = this.signedArea();
+        if (Math.abs(a) < 0.0000001) { return this.average(this.xs); }
+        var sum: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            let j: int = (i + 1) % n;
+            let cross: double = this.xs.get(i) * this.ys.get(j) - this.xs.get(j) * this.ys.get(i);
+            sum = sum + (this.xs.get(i) + this.xs.get(j)) * cross;
+            i = i + 1;
+        }
+        return sum / (6.0 * a);
+    }
+
+    public fn centroidY(): double {
+        let n: int = this.ys.size();
+        if (n == 0) { return 0.0; }
+        let a: double = this.signedArea();
+        if (Math.abs(a) < 0.0000001) { return this.average(this.ys); }
+        var sum: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            let j: int = (i + 1) % n;
+            let cross: double = this.xs.get(i) * this.ys.get(j) - this.xs.get(j) * this.ys.get(i);
+            sum = sum + (this.ys.get(i) + this.ys.get(j)) * cross;
+            i = i + 1;
+        }
+        return sum / (6.0 * a);
+    }
+
+    // Ray casting; boundary points are not guaranteed either way.
+    public fn contains(px: double, py: double): bool {
+        let n: int = this.xs.size();
+        if (n < 3) { return false; }
+        var inside: bool = false;
+        var j: int = n - 1;
+        var i: int = 0;
+        while (i < n) {
+            let xi: double = this.xs.get(i);
+            let yi: double = this.ys.get(i);
+            let xj: double = this.xs.get(j);
+            let yj: double = this.ys.get(j);
+            let crosses: bool = ((yi > py) && (yj <= py)) || ((yi <= py) && (yj > py));
+            if (crosses) {
+                let xAtY: double = (xj - xi) * (py - yi) / (yj - yi) + xi;
+                if (px < xAtY) { inside = !inside; }
+            }
+            j = i;
+            i = i + 1;
+        }
+        return inside;
+    }
+
+    private fn average(values: ArrayList<double>): double {
+        if (values.size() == 0) { return 0.0; }
+        var sum: double = 0.0;
+        var i: int = 0;
+        while (i < values.size()) {
+            sum = sum + values.get(i);
+            i = i + 1;
+        }
+        return sum / values.size() as double;
+    }
+}
+
+fn near(a: double, b: double): bool {
+    return Math.abs(a - b) < 0.000001;
+}
+
+public fn test_polygon2d(): void {
+    let square: Polygon2D = new Polygon2D();
+    square.addVertex(0.0, 0.0);
+    square.addVertex(4.0, 0.0);
+    square.addVertex(4.0, 4.0);
+    square.addVertex(0.0, 4.0);
+    if (near(square.area(), 16.0) && near(square.centroidX(), 2.0)
+            && near(square.centroidY(), 2.0)) {
+        io::println("PASS: Polygon2D square area and centroid");
+    } else {
+        io::println("FAIL: Polygon2D square area and centroid");
+    }
+    if (square.contains(2.0, 2.0) && !square.contains(5.0, 5.0)) {
+        io::println("PASS: Polygon2D square containment");
+    } else {
+        io::println("FAIL: Polygon2D square containment");
+    }
+}
+
+public fn run_all_polygon2d_tests(): void {
+    io::println("=== Polygon2D.tr Tests ===");
+    test_polygon2d();
+
+    let empty: Polygon2D = new Polygon2D();
+    if (empty.count() == 0 && empty.area() == 0.0 && empty.centroidX() == 0.0
+            && !empty.contains(0.0, 0.0)) {
+        io::println("PASS: Polygon2D empty polygon");
+    } else {
+        io::println("FAIL: Polygon2D empty polygon");
+    }
+
+    let single: Polygon2D = new Polygon2D();
+    single.addVertex(3.0, 5.0);
+    if (single.count() == 1 && single.area() == 0.0 && near(single.centroidX(), 3.0)
+            && near(single.centroidY(), 5.0) && !single.contains(3.0, 5.0)) {
+        io::println("PASS: Polygon2D singleton polygon");
+    } else {
+        io::println("FAIL: Polygon2D singleton polygon");
+    }
+
+    let triangle: Polygon2D = new Polygon2D();
+    triangle.addVertex(0.0, 0.0);
+    triangle.addVertex(4.0, 0.0);
+    triangle.addVertex(0.0, 3.0);
+    if (triangle.count() == 3 && near(triangle.area(), 6.0)
+            && near(triangle.centroidX(), 4.0 / 3.0)
+            && near(triangle.centroidY(), 1.0) && triangle.contains(1.0, 1.0)
+            && !triangle.contains(3.0, 3.0)) {
+        io::println("PASS: Polygon2D triangle");
+    } else {
+        io::println("FAIL: Polygon2D triangle");
+    }
+}

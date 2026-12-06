@@ -1,0 +1,181 @@
+// ConfusionMatrix.tr — multiclass confusion matrix and derived statistics.
+// Rows are actual labels, columns are predicted labels.
+
+import tt::util::ArrayList;
+
+public class ConfusionMatrix {
+    public int numClasses;
+    public int total;
+    public ArrayList<ArrayList<int>> matrix;
+
+    public fn init(numClasses: int) {
+        this.numClasses = numClasses;
+        this.total = 0;
+        this.matrix = new ArrayList<ArrayList<int>>();
+        var i: int = 0;
+        while (i < numClasses) {
+            let row: ArrayList<int> = new ArrayList<int>();
+            var j: int = 0;
+            while (j < numClasses) {
+                row.add(0);
+                j = j + 1;
+            }
+            this.matrix.add(row);
+            i = i + 1;
+        }
+    }
+
+    // O(n) fill over the shared prefix; out-of-range labels are ignored.
+    public fn fit(predicted: ArrayList<int>, actual: ArrayList<int>): void {
+        var n: int = predicted.size();
+        if (actual.size() < n) { n = actual.size(); }
+        var i: int = 0;
+        while (i < n) {
+            let a: int = actual.get(i);
+            let p: int = predicted.get(i);
+            if (a >= 0 && a < this.numClasses && p >= 0 && p < this.numClasses) {
+                let row: ArrayList<int> = this.matrix.get(a);
+                row.set(p, row.get(p) + 1);
+                this.total = this.total + 1;
+            }
+            i = i + 1;
+        }
+    }
+
+    // O(1) bounds-safe cell lookup.
+    public fn get(actual: int, predicted: int): int {
+        if (actual < 0 || actual >= this.numClasses || predicted < 0 || predicted >= this.numClasses) {
+            return 0;
+        }
+        return this.matrix.get(actual).get(predicted);
+    }
+
+    // O(c) diagonal sum.
+    public fn correct(): int {
+        var c: int = 0;
+        var sum: int = 0;
+        while (c < this.numClasses) {
+            sum = sum + this.get(c, c);
+            c = c + 1;
+        }
+        return sum;
+    }
+
+    // O(c) accuracy over counted samples.
+    public fn accuracy(): double {
+        if (this.total == 0) { return 0.0; }
+        return this.correct() as double / (this.total as double);
+    }
+
+    // O(c) predicted-positive column sum.
+    public fn predictedCount(label: int): int {
+        var a: int = 0;
+        var sum: int = 0;
+        while (a < this.numClasses) {
+            sum = sum + this.get(a, label);
+            a = a + 1;
+        }
+        return sum;
+    }
+
+    // O(c) actual-positive row sum.
+    public fn actualCount(label: int): int {
+        var p: int = 0;
+        var sum: int = 0;
+        while (p < this.numClasses) {
+            sum = sum + this.get(label, p);
+            p = p + 1;
+        }
+        return sum;
+    }
+
+    // O(c) precision for one label.
+    public fn precision(label: int): double {
+        let denom: int = this.predictedCount(label);
+        if (denom == 0) { return 0.0; }
+        return this.get(label, label) as double / (denom as double);
+    }
+
+    // O(c) recall for one label.
+    public fn recall(label: int): double {
+        let denom: int = this.actualCount(label);
+        if (denom == 0) { return 0.0; }
+        return this.get(label, label) as double / (denom as double);
+    }
+
+    // O(c) F1 score for one label.
+    public fn f1(label: int): double {
+        let p: double = this.precision(label);
+        let r: double = this.recall(label);
+        if (p + r == 0.0) { return 0.0; }
+        return 2.0 * p * r / (p + r);
+    }
+
+    // O(c^2) macro-averaged F1 across all classes.
+    public fn macroF1(): double {
+        if (this.numClasses == 0) { return 0.0; }
+        var c: int = 0;
+        var sum: double = 0.0;
+        while (c < this.numClasses) {
+            sum = sum + this.f1(c);
+            c = c + 1;
+        }
+        return sum / (this.numClasses as double);
+    }
+}
+
+fn _cmApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn test_confusionmatrix_empty(): void {
+    let cm: ConfusionMatrix = new ConfusionMatrix(2);
+    if (cm.total == 0 && cm.correct() == 0 && _cmApprox(cm.accuracy(), 0.0)
+            && _cmApprox(cm.precision(0), 0.0) && _cmApprox(cm.macroF1(), 0.0)) {
+        io::println("PASS: confusionmatrix empty");
+    } else {
+        io::println("FAIL: confusionmatrix empty");
+    }
+}
+
+fn test_confusionmatrix_singleton(): void {
+    let cm: ConfusionMatrix = new ConfusionMatrix(1);
+    let predicted: ArrayList<int> = new ArrayList<int>();
+    predicted.add(0);
+    let actual: ArrayList<int> = new ArrayList<int>();
+    actual.add(0);
+    cm.fit(predicted, actual);
+    if (cm.total == 1 && cm.correct() == 1 && _cmApprox(cm.accuracy(), 1.0)
+            && _cmApprox(cm.precision(0), 1.0) && _cmApprox(cm.recall(0), 1.0)
+            && _cmApprox(cm.f1(0), 1.0)) {
+        io::println("PASS: confusionmatrix singleton");
+    } else {
+        io::println("FAIL: confusionmatrix singleton");
+    }
+}
+
+fn test_confusionmatrix_multi(): void {
+    let cm: ConfusionMatrix = new ConfusionMatrix(2);
+    let predicted: ArrayList<int> = new ArrayList<int>();
+    predicted.add(0); predicted.add(1); predicted.add(1); predicted.add(0);
+    let actual: ArrayList<int> = new ArrayList<int>();
+    actual.add(0); actual.add(1); actual.add(0); actual.add(0);
+    cm.fit(predicted, actual);
+    if (cm.total == 4 && cm.correct() == 3 && cm.get(0, 0) == 2 && cm.get(0, 1) == 1
+            && cm.get(1, 1) == 1 && _cmApprox(cm.accuracy(), 0.75)
+            && _cmApprox(cm.precision(0), 1.0) && _cmApprox(cm.recall(0), 2.0 / 3.0)
+            && _cmApprox(cm.f1(0), 0.8) && _cmApprox(cm.macroF1(), 11.0 / 15.0)) {
+        io::println("PASS: confusionmatrix multi");
+    } else {
+        io::println("FAIL: confusionmatrix multi");
+    }
+}
+
+public fn run_all_confusionmatrix_tests(): void {
+    io::println("=== ml/ConfusionMatrix.tr Tests ===");
+    test_confusionmatrix_empty();
+    test_confusionmatrix_singleton();
+    test_confusionmatrix_multi();
+}

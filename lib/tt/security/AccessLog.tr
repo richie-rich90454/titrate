@@ -1,0 +1,110 @@
+// AccessLog.tr — append-only log of access decisions.
+// Entries are (subject, action, resource, decision) tuples; there is no remove or clear.
+
+import tt::lang::Integer;
+import tt::util::ArrayList;
+
+public class AccessLog {
+    private ArrayList<(string, string, string, string)> entries;
+
+    public fn init() {
+        this.entries = new ArrayList<(string, string, string, string)>();
+    }
+
+    public fn record(subject: string, action: string, resource: string, decision: string): void {
+        this.entries.add((subject, action, resource, decision));
+    }
+
+    public fn size(): int {
+        return this.entries.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.entries.isEmpty();
+    }
+
+    public fn snapshot(): ArrayList<(string, string, string, string)> {
+        return this.entries.clone();
+    }
+
+    public fn filterBySubject(subject: string): ArrayList<(string, string, string, string)> {
+        let result: ArrayList<(string, string, string, string)> = new ArrayList<(string, string, string, string)>();
+        var i: int = 0;
+        while (i < this.entries.size()) {
+            let (s, a, r, d) = this.entries.get(i);
+            if (s == subject) {
+                result.add((s, a, r, d));
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn countByDecision(decision: string): int {
+        var count: int = 0;
+        var i: int = 0;
+        while (i < this.entries.size()) {
+            let (s, a, r, d) = this.entries.get(i);
+            if (d == decision) {
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        return count;
+    }
+
+    public fn summary(): string {
+        let total: int = this.entries.size();
+        let allows: int = this.countByDecision("allow");
+        let denies: int = this.countByDecision("deny");
+        return "total=" + Integer.toString(total)
+            + " allow=" + Integer.toString(allows)
+            + " deny=" + Integer.toString(denies);
+    }
+}
+
+// ==================== tests ====================
+
+fn test_access_log(): void {
+    let empty: AccessLog = new AccessLog();
+    let emptyOk: bool = empty.isEmpty()
+        && empty.size() == 0
+        && empty.summary() == "total=0 allow=0 deny=0";
+
+    let single: AccessLog = new AccessLog();
+    single.record("alice", "read", "doc:1", "allow");
+    let singleOk: bool = !single.isEmpty()
+        && single.size() == 1
+        && single.filterBySubject("alice").size() == 1
+        && single.filterBySubject("bob").size() == 0
+        && single.summary() == "total=1 allow=1 deny=0";
+
+    let multi: AccessLog = new AccessLog();
+    multi.record("alice", "read", "doc:1", "allow");
+    multi.record("bob", "write", "doc:2", "deny");
+    multi.record("alice", "write", "doc:1", "allow");
+    let multiOk: bool = multi.size() == 3
+        && multi.snapshot().size() == 3
+        && multi.filterBySubject("alice").size() == 2
+        && multi.filterBySubject("bob").size() == 1
+        && multi.countByDecision("allow") == 2
+        && multi.countByDecision("deny") == 1
+        && multi.summary() == "total=3 allow=2 deny=1";
+
+    let appended: AccessLog = new AccessLog();
+    appended.record("alice", "read", "doc:1", "allow");
+    appended.record("alice", "read", "doc:1", "deny");
+    let appendOk: bool = appended.size() == 2
+        && appended.summary() == "total=2 allow=1 deny=1";
+
+    if (emptyOk && singleOk && multiOk && appendOk) {
+        io::println("PASS: access log");
+    } else {
+        io::println("FAIL: access log");
+    }
+}
+
+public fn run_all_access_log_tests(): void {
+    io::println("=== security/AccessLog.tr Tests ===");
+    test_access_log();
+}

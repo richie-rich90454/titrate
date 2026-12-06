@@ -1,0 +1,93 @@
+// Persistent collections demo: each update returns a new version and leaves
+// every earlier snapshot intact.
+//
+// APIs used (verified against lib/tt/datastruct):
+//   PersistentSet<E>   .add(v) .remove(v) .contains(v) .size() .toList()
+//   DeterministicMap<K,V> .put(k,v) .get(k) .containsKey(k) .remove(k) .size() .keys() .values()
+//   OrderedMultiSet<E> .add(v) .count(v) .remove(v) .elements() .size()
+
+import tt::datastruct::PersistentSet;
+import tt::datastruct::DeterministicMap;
+import tt::datastruct::OrderedMultiSet;
+import tt::util::ArrayList;
+
+fn demoPersistentSet(): void {
+    let empty: PersistentSet<string> = new PersistentSet<string>();
+    let one: PersistentSet<string> = empty.add("a");
+    let two: PersistentSet<string> = one.add("b");
+    let three: PersistentSet<string> = two.add("c");
+    let withoutB: PersistentSet<string> = three.remove("b");
+
+    // The original `three` snapshot must still contain "b".
+    if (empty.size() == 0
+            && one.size() == 1 && one.contains("a") && !one.contains("b")
+            && three.size() == 3 && three.contains("b")
+            && withoutB.size() == 2 && withoutB.contains("a") && !withoutB.contains("b")
+            && three.contains("b")) {
+        io::println("PASS: PersistentSet snapshots");
+    } else {
+        io::println("FAIL: PersistentSet snapshots");
+    }
+}
+
+fn demoDeterministicMap(): void {
+    let m: DeterministicMap<string, int> = new DeterministicMap<string, int>();
+    m.put("first", 1);
+    m.put("second", 2);
+    m.put("third", 3);
+    m.put("second", 20); // update: keeps original position
+
+    let keys: ArrayList<string> = m.keys();
+    let values: ArrayList<int> = m.values();
+    if (m.size() == 3
+            && keys.get(0) == "first" && keys.get(1) == "second" && keys.get(2) == "third"
+            && values.get(0) == 1 && values.get(1) == 20 && values.get(2) == 3) {
+        io::println("PASS: DeterministicMap insertion order");
+    } else {
+        io::println("FAIL: DeterministicMap insertion order");
+    }
+
+    m.remove("second");
+    let afterKeys: ArrayList<string> = m.keys();
+    if (m.size() == 2 && !m.containsKey("second") && m.get("second") == null
+            && afterKeys.get(0) == "first" && afterKeys.get(1) == "third") {
+        io::println("PASS: DeterministicMap remove");
+    } else {
+        io::println("FAIL: DeterministicMap remove");
+    }
+}
+
+fn demoOrderedMultiSet(): void {
+    let s: OrderedMultiSet<string> = new OrderedMultiSet<string>();
+    s.add("x");
+    s.add("y");
+    s.add("x");
+    s.add("z");
+    s.add("x");
+
+    let elems: ArrayList<string> = s.elements();
+    if (s.size() == 5 && s.count("x") == 3 && s.count("y") == 1 && s.count("z") == 1
+            && elems.size() == 5
+            && elems.get(0) == "x" && elems.get(1) == "x" && elems.get(2) == "x"
+            && elems.get(3) == "y" && elems.get(4) == "z") {
+        io::println("PASS: OrderedMultiSet counts and order");
+    } else {
+        io::println("FAIL: OrderedMultiSet counts and order");
+    }
+
+    s.remove("x");
+    let after: ArrayList<string> = s.elements();
+    if (s.size() == 4 && s.count("x") == 2
+            && after.get(0) == "x" && after.get(1) == "x" && after.get(2) == "y") {
+        io::println("PASS: OrderedMultiSet remove one occurrence");
+    } else {
+        io::println("FAIL: OrderedMultiSet remove one occurrence");
+    }
+}
+
+public fn main(): void {
+    io::println("=== Persistent Collections Demo ===");
+    demoPersistentSet();
+    demoDeterministicMap();
+    demoOrderedMultiSet();
+}

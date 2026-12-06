@@ -1,0 +1,144 @@
+// LruSet<E> is a capacity-bounded set ordered by recency. Adding an existing
+// member refreshes it; adding a new member to a full set evicts the least
+// recently used one. Capacity zero accepts nothing.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class LruSet<E> {
+    private ArrayList<E> order;
+    private HashMap<E, bool> members;
+    private int capacityLimit;
+
+    public fn init(capacity: int) {
+        var c: int = capacity;
+        if (c < 0) { c = 0; }
+        this.capacityLimit = c;
+        this.order = new ArrayList<E>();
+        this.members = new HashMap<E, bool>();
+    }
+
+    // Add value; returns true only when it was newly inserted.
+    public fn add(value: E): bool {
+        if (this.members.containsKey(value)) {
+            this.touch(value);
+            return false;
+        }
+        if (this.capacityLimit == 0) { return false; }
+        while (this.order.size() >= this.capacityLimit) {
+            let victim: E = this.order.remove(0);
+            this.members.remove(victim);
+        }
+        this.order.add(value);
+        this.members.put(value, true);
+        return true;
+    }
+
+    // Move an existing member to the most-recent end.
+    private fn touch(value: E): void {
+        let idx: int = this.order.indexOf(value);
+        if (idx >= 0) {
+            this.order.remove(idx);
+            this.order.add(value);
+        }
+    }
+
+    public fn contains(value: E): bool { return this.members.containsKey(value); }
+
+    public fn remove(value: E): bool {
+        if (!this.members.containsKey(value)) { return false; }
+        this.order.remove(this.order.indexOf(value));
+        this.members.remove(value);
+        return true;
+    }
+
+    // Drop every member; capacity is unchanged.
+    public fn clear(): void {
+        this.order.clear();
+        this.members.clear();
+    }
+
+    public fn leastRecent(): E {
+        if (this.order.size() == 0) { return null; }
+        return this.order.get(0);
+    }
+
+    public fn mostRecent(): E {
+        if (this.order.size() == 0) { return null; }
+        return this.order.get(this.order.size() - 1);
+    }
+
+    public fn size(): int { return this.order.size(); }
+    public fn capacity(): int { return this.capacityLimit; }
+    public fn isEmpty(): bool { return this.order.size() == 0; }
+    public fn toArray(): ArrayList<E> { return this.order.clone(); }
+}
+
+// ==================== tests ====================
+
+public fn test_lruset_empty_and_singleton(): void {
+    let s: LruSet<string> = new LruSet<string>(3);
+    let emptyState: bool = s.isEmpty() && s.size() == 0 && s.leastRecent() == null
+            && s.mostRecent() == null && !s.contains("a");
+    let added: bool = s.add("a");
+    if (emptyState && added && s.size() == 1 && s.contains("a")
+            && s.leastRecent() == "a" && s.mostRecent() == "a") {
+        io::println("PASS: lruset empty and singleton");
+    } else {
+        io::println("FAIL: lruset empty and singleton");
+    }
+}
+
+public fn test_lruset_duplicates_refresh(): void {
+    let s: LruSet<string> = new LruSet<string>(2);
+    let a: bool = s.add("a");
+    let b: bool = s.add("b");
+    let again: bool = s.add("a");
+    if (a && b && !again && s.size() == 2 && s.contains("a")
+            && s.leastRecent() == "b" && s.mostRecent() == "a") {
+        io::println("PASS: lruset duplicates refresh");
+    } else {
+        io::println("FAIL: lruset duplicates refresh");
+    }
+}
+
+public fn test_lruset_capacity_bounds(): void {
+    let s: LruSet<int> = new LruSet<int>(2);
+    s.add(1);
+    s.add(2);
+    s.add(3);
+    let zero: LruSet<int> = new LruSet<int>(0);
+    let refused: bool = zero.add(7);
+    let clamped: LruSet<int> = new LruSet<int>(-4);
+    if (s.size() == 2 && !s.contains(1) && s.contains(2) && s.contains(3)
+            && s.leastRecent() == 2 && s.mostRecent() == 3
+            && !refused && zero.size() == 0 && zero.isEmpty()
+            && zero.capacity() == 0 && clamped.capacity() == 0) {
+        io::println("PASS: lruset capacity bounds");
+    } else {
+        io::println("FAIL: lruset capacity bounds");
+    }
+}
+
+public fn test_lruset_remove_and_clear(): void {
+    let s: LruSet<string> = new LruSet<string>(2);
+    s.add("a");
+    s.add("b");
+    let removed: bool = s.remove("a");
+    let missing: bool = s.remove("a");
+    let values: ArrayList<string> = s.toArray();
+    s.clear();
+    if (removed && !missing && values.size() == 1 && values.get(0) == "b"
+            && s.isEmpty() && s.size() == 0 && s.leastRecent() == null) {
+        io::println("PASS: lruset remove and clear");
+    } else {
+        io::println("FAIL: lruset remove and clear");
+    }
+}
+
+public fn run_all_lruset_tests(): void {
+    io::println("=== datastruct/LruSet.tr Tests ===");
+    test_lruset_empty_and_singleton();
+    test_lruset_duplicates_refresh();
+    test_lruset_capacity_bounds();
+    test_lruset_remove_and_clear();
+}

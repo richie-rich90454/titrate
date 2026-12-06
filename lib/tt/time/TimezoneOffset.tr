@@ -1,0 +1,121 @@
+// TimezoneOffset represents a fixed UTC offset in minutes.
+// Parsing, formatting and applying offsets uses plain integers only.
+import tt::lang::String;
+import tt::lang::Integer;
+import tt::io::IO;
+
+public class TimezoneOffset {
+    public int offsetMinutes;
+    public bool valid;
+
+    public fn init(offsetMinutes: int, valid: bool) {
+        this.offsetMinutes = offsetMinutes;
+        this.valid = valid;
+    }
+}
+
+// Parse a fixed offset such as "Z", "+05:30", "-08:00", "+0530", "UTC+2", "GMT-8".
+// Returns an invalid offset (valid == false) for empty or malformed input.
+public fn parseOffset(input: string): TimezoneOffset {
+    var s: string = String.trim(input);
+    if (String.length(s) == 0) {
+        return new TimezoneOffset(0, false);
+    }
+    if (s == "Z" || s == "z") {
+        return new TimezoneOffset(0, true);
+    }
+    if (String.startsWith(s, "UTC") || String.startsWith(s, "GMT")) {
+        s = String.trim(String.substring(s, 3, String.length(s)));
+        if (String.length(s) == 0) {
+            return new TimezoneOffset(0, true);
+        }
+    }
+    let sign: int = 1;
+    let first: string = String.charAt(s, 0);
+    if (first == "-") {
+        sign = -1;
+    } else if (first != "+") {
+        return new TimezoneOffset(0, false);
+    }
+    let body: string = String.replace(String.substring(s, 1, String.length(s)), ":", "");
+    if (!String.isDigit(body)) {
+        return new TimezoneOffset(0, false);
+    }
+    var hours: int = 0;
+    var minutes: int = 0;
+    let len: int = String.length(body);
+    if (len == 1 || len == 2) {
+        hours = Integer.parseInt(body);
+    } else if (len == 3) {
+        hours = Integer.parseInt(String.substring(body, 0, 1));
+        minutes = Integer.parseInt(String.substring(body, 1, 3));
+    } else if (len == 4) {
+        hours = Integer.parseInt(String.substring(body, 0, 2));
+        minutes = Integer.parseInt(String.substring(body, 2, 4));
+    } else {
+        return new TimezoneOffset(0, false);
+    }
+    if (hours > 23 || minutes > 59) {
+        return new TimezoneOffset(0, false);
+    }
+    return new TimezoneOffset(sign * (hours * 60 + minutes), true);
+}
+
+// Format an offset as "+HH:MM" or "-HH:MM".
+public fn formatOffset(tz: TimezoneOffset): string {
+    var total: int = tz.offsetMinutes;
+    var sign: string = "+";
+    if (total < 0) {
+        sign = "-";
+        total = -total;
+    }
+    let hours: int = total / 60;
+    let minutes: int = total % 60;
+    return sign + String.padLeft(Integer.toString(hours), 2, "0") + ":" + String.padLeft(Integer.toString(minutes), 2, "0");
+}
+
+// Convert UTC minutes since epoch to local minutes.
+public fn applyOffset(utcMinutes: long, tz: TimezoneOffset): long {
+    return utcMinutes + (tz.offsetMinutes as long);
+}
+
+// Convert local minutes since epoch back to UTC minutes.
+public fn removeOffset(localMinutes: long, tz: TimezoneOffset): long {
+    return localMinutes - (tz.offsetMinutes as long);
+}
+
+public fn test_timezone_offset(): void {
+    let ok: bool = true;
+    let plus530: TimezoneOffset = parseOffset("+05:30");
+    ok = ok && plus530.valid && plus530.offsetMinutes == 330;
+    ok = ok && formatOffset(plus530) == "+05:30";
+    let minus8: TimezoneOffset = parseOffset("-08:00");
+    ok = ok && minus8.valid && minus8.offsetMinutes == -480;
+    ok = ok && formatOffset(minus8) == "-08:00";
+    let zulu: TimezoneOffset = parseOffset("Z");
+    ok = ok && zulu.valid && zulu.offsetMinutes == 0;
+    ok = ok && formatOffset(zulu) == "+00:00";
+    let utcPlus2: TimezoneOffset = parseOffset("UTC+2");
+    ok = ok && utcPlus2.valid && utcPlus2.offsetMinutes == 120;
+    // empty
+    ok = ok && !parseOffset("").valid;
+    // malformed
+    ok = ok && !parseOffset("abc").valid;
+    ok = ok && !parseOffset("+25:00").valid;
+    ok = ok && !parseOffset("+05:70").valid;
+    // apply / remove round trip
+    let utc: long = 1000;
+    let local: long = applyOffset(utc, plus530);
+    ok = ok && local == 1330;
+    ok = ok && removeOffset(local, plus530) == utc;
+    if (ok) {
+        io::println("PASS: timezone offset");
+    } else {
+        io::println("FAIL: timezone offset");
+    }
+}
+
+public fn run_all_timezone_offset_tests(): void {
+    io::println("=== time/TimezoneOffset.tr Tests ===");
+    test_timezone_offset();
+}

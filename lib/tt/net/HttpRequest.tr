@@ -1,0 +1,160 @@
+// HTTP request model: request line, headers and body parse/render.
+// Pure parsing and serialization only; no sockets and no native calls.
+import tt::util::ArrayList;
+import tt::net::HttpHeaders;
+
+public class HttpRequest {
+    public string method;
+    public string target;
+    public string version;
+    public HttpHeaders headers;
+    public string body;
+
+    public fn init() {
+        this.method = "GET";
+        this.target = "/";
+        this.version = "HTTP/1.1";
+        this.headers = new HttpHeaders();
+        this.body = "";
+    }
+
+    public fn header(name: string): string {
+        return this.headers.get(name);
+    }
+
+    public fn setHeader(name: string, value: string): void {
+        this.headers.set(name, value);
+    }
+
+    // Request line, headers and body in wire format.
+    public fn render(): string {
+        return this.method + " " + this.target + " " + this.version + "\r\n"
+            + this.headers.toString() + "\r\n" + this.body;
+    }
+}
+
+// Parse a raw HTTP request. Empty input keeps every default. A malformed
+// request line keeps the defaults it cannot fill; headers and body are still
+// parsed when present.
+public fn parseRequest(raw: string): HttpRequest {
+    let request: HttpRequest = new HttpRequest();
+    if (raw == null || String.length(raw) == 0) {
+        return request;
+    }
+    var head: string = raw;
+    var terminator: int = String.indexOf(raw, "\r\n\r\n");
+    var separator: int = 4;
+    if (terminator < 0) {
+        terminator = String.indexOf(raw, "\n\n");
+        separator = 2;
+    }
+    if (terminator >= 0) {
+        head = String.substring(raw, 0, terminator);
+        request.body = String.substring(raw, terminator + separator);
+    }
+    let lineEnd: int = String.indexOf(head, "\n");
+    var requestLine: string = head;
+    var headerBlock: string = "";
+    if (lineEnd >= 0) {
+        requestLine = String.substring(head, 0, lineEnd);
+        headerBlock = String.substring(head, lineEnd + 1);
+    }
+    requestLine = String.trim(requestLine);
+    let firstSpace: int = String.indexOf(requestLine, " ");
+    if (firstSpace > 0) {
+        request.method = String.substring(requestLine, 0, firstSpace);
+        let afterMethod: string = String.substring(requestLine, firstSpace + 1);
+        let secondSpace: int = String.indexOf(afterMethod, " ");
+        if (secondSpace > 0) {
+            request.target = String.substring(afterMethod, 0, secondSpace);
+            request.version = String.trim(String.substring(afterMethod, secondSpace + 1));
+        } else {
+            request.target = afterMethod;
+            request.version = "";
+        }
+    } else if (String.length(requestLine) > 0) {
+        request.method = requestLine;
+    }
+    _parseRequestHeaders(headerBlock, request.headers);
+    return request;
+}
+
+// Header lines into an HttpHeaders collection. Lines without a colon are
+// ignored, matching HttpHeaders.parse.
+fn _parseRequestHeaders(block: string, headers: HttpHeaders): void {
+    if (block == null || String.length(block) == 0) {
+        return;
+    }
+    let lines: ArrayList<string> = String.split(block, "\n");
+    var i: int = 0;
+    while (i < lines.size()) {
+        let line: string = String.trim(lines.get(i));
+        let colon: int = String.indexOf(line, ":");
+        if (colon > 0) {
+            let name: string = String.trim(String.substring(line, 0, colon));
+            let value: string = String.trim(String.substring(line, colon + 1));
+            if (String.length(name) > 0) {
+                headers.set(name, value);
+            }
+        }
+        i = i + 1;
+    }
+}
+
+// ==================== Tests ====================
+
+fn _requestReport(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_http_request_parse(): void {
+    let raw: string = "POST /submit?x=1 HTTP/1.1\r\nHost: example.com\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello";
+    let request: HttpRequest = parseRequest(raw);
+    let ok: bool = request.method == "POST"
+        && request.target == "/submit?x=1"
+        && request.version == "HTTP/1.1"
+        && request.header("host") == "example.com"
+        && request.header("Content-Type") == "text/plain"
+        && request.body == "hello";
+    _requestReport("http request parse", ok);
+}
+
+public fn test_http_request_render(): void {
+    let request: HttpRequest = new HttpRequest();
+    request.method = "GET";
+    request.target = "/a";
+    request.setHeader("X-Test", "1");
+    let rendered: string = request.render();
+    let round: HttpRequest = parseRequest(rendered);
+    let ok: bool = rendered == "GET /a HTTP/1.1\r\nX-Test: 1\r\n\r\n"
+        && round.method == "GET"
+        && round.target == "/a"
+        && round.header("x-test") == "1"
+        && round.body == "";
+    _requestReport("http request render/round-trip", ok);
+}
+
+public fn test_http_request_empty_malformed(): void {
+    let empty: HttpRequest = parseRequest("");
+    let nul: HttpRequest = parseRequest(null);
+    let garbage: HttpRequest = parseRequest("GARBAGE");
+    let noTarget: HttpRequest = parseRequest("GET\r\n\r\nbody");
+    let bare: HttpRequest = parseRequest("GET /x HTTP/1.0\nA: b\n\nbody");
+    let ok: bool = empty.method == "GET" && empty.target == "/" && empty.version == "HTTP/1.1"
+        && nul.body == "" && nul.header("a") == ""
+        && garbage.method == "GARBAGE" && garbage.target == "/"
+        && noTarget.method == "GET" && noTarget.body == "body"
+        && bare.version == "HTTP/1.0" && bare.header("a") == "b" && bare.body == "body";
+    _requestReport("http request empty/malformed", ok);
+}
+
+public fn run_all_http_request_tests(): void {
+    io::println("=== HttpRequest.tr Tests ===");
+    test_http_request_parse();
+    test_http_request_render();
+    test_http_request_empty_malformed();
+}

@@ -82,3 +82,37 @@ public class Stack<E> {
         return s;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_stack_empty(): void {
+    let s: Stack<int> = new Stack<int>();
+    if (s.isEmpty() && s.size() == 0 && s.search(1) == -1) {
+        io::println("PASS: stack empty");
+    } else {
+        io::println("FAIL: stack empty");
+    }
+}
+
+public fn test_stack_multi(): void {
+    let s: Stack<int> = new Stack<int>();
+    s.push(1);
+    s.push(2);
+    s.push(3);
+    let ok: bool = s.size() == 3 && s.peek() == 3 && s.contains(2);
+    let top: int = s.pop();
+    let next: int = s.pop();
+    ok = ok && top == 3 && next == 2 && s.size() == 1;
+    s.clear();
+    if (ok && s.isEmpty()) {
+        io::println("PASS: stack multi");
+    } else {
+        io::println("FAIL: stack multi");
+    }
+}
+
+public fn run_all_stack_tests(): void {
+    io::println("=== util/Stack.tr Tests ===");
+    test_stack_empty();
+    test_stack_multi();
+}

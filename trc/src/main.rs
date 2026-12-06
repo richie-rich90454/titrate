@@ -17,6 +17,13 @@ enum DiagnosticsFormat {
     Json,
 }
 
+/// Developer subcommand that operates on a source file without compiling it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Command {
+    Fmt,
+    Lint,
+}
+
 /// Parsed command-line arguments.
 struct Args {
     file: Option<String>,
@@ -33,6 +40,10 @@ struct Args {
     program_args: Vec<String>,
     /// Emit compiler errors as machine-readable JSON lines instead of text.
     diagnostics_format: DiagnosticsFormat,
+    /// Developer subcommand (`fmt` or `lint`), if one was given.
+    command: Option<Command>,
+    /// Rewrite the input file in place (`fmt --write`).
+    write: bool,
     help: bool,
 }
 
@@ -57,6 +68,8 @@ fn parse_args(args: &[String]) -> Args {
         untrusted: false,
         program_args: Vec::new(),
         diagnostics_format: DiagnosticsFormat::Text,
+        command: None,
+        write: false,
         help: false,
     };
     for arg in args.iter().skip(1) {
@@ -67,6 +80,7 @@ fn parse_args(args: &[String]) -> Args {
             "--emit-ir" => parsed.emit_ir = true,
             "--compat" => parsed.compat = true,
             "--untrusted" => parsed.untrusted = true,
+            "--write" => parsed.write = true,
             s if s.starts_with("--diagnostics-format=") => {
                 let value = &s["--diagnostics-format=".len()..];
                 match value {
@@ -82,7 +96,13 @@ fn parse_args(args: &[String]) -> Args {
                 eprintln!("warning: unknown flag '{}'", s);
             }
             s => {
-                if parsed.file.is_none() {
+                if parsed.file.is_none() && parsed.command.is_none() {
+                    match s {
+                        "fmt" => parsed.command = Some(Command::Fmt),
+                        "lint" => parsed.command = Some(Command::Lint),
+                        _ => parsed.file = Some(s.to_string()),
+                    }
+                } else if parsed.file.is_none() {
                     parsed.file = Some(s.to_string());
                 } else {
                     parsed.program_args.push(s.to_string());
@@ -444,6 +464,57 @@ fn emit_semantic_errors(errs: &[String], file: &str, source: &str, format: Diagn
     }
 }
 
+/// Run a developer subcommand (`fmt` or `lint`) against a source file.
+///
+/// `fmt` prints the formatted source to stdout, or rewrites the file when
+/// `--write` is given. `lint` prints diagnostics and exits with status 1 when
+/// any warning was produced.
+fn run_dx(command: Command, parsed: &Args) {
+    let path = match &parsed.file {
+        Some(path) => path,
+        None => {
+            eprintln!("error: '{}' requires a file argument", command_name(command));
+            process::exit(1);
+        }
+    };
+    let source = match fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(e) => {
+            eprintln!("Error reading '{}': {}", path, e);
+            process::exit(1);
+        }
+    };
+    match command {
+        Command::Fmt => {
+            let formatted = trc::dx::fmt::format_source(&source);
+            if parsed.write {
+                if let Err(e) = fs::write(path, &formatted) {
+                    eprintln!("Error writing '{}': {}", path, e);
+                    process::exit(1);
+                }
+            } else {
+                print!("{}", formatted);
+            }
+        }
+        Command::Lint => {
+            let diagnostics = trc::dx::lint::lint_source(&source);
+            for diagnostic in &diagnostics {
+                println!("{}", diagnostic);
+            }
+            if !diagnostics.is_empty() {
+                process::exit(1);
+            }
+        }
+    }
+}
+
+fn command_name(command: Command) -> &'static str {
+    match command {
+        Command::Fmt => "fmt",
+        Command::Lint => "lint",
+    }
+}
+
 fn print_usage() {
     eprintln!("titrate compiler (trc) v{}", env!("CARGO_PKG_VERSION"));
     eprintln!();
@@ -458,7 +529,12 @@ fn print_usage() {
     eprintln!("    --untrusted   Deny FFI/process/network, confine paths, cap resources");
     eprintln!("    --diagnostics-format=json|text");
     eprintln!("                  Emit compiler errors as JSON lines (default: text)");
+    eprintln!("    --write       Rewrite the file in place (fmt only)");
     eprintln!("    --help, -h    Show this help message");
+    eprintln!();
+    eprintln!("COMMANDS:");
+    eprintln!("    fmt <file>    Print formatted source (or rewrite it with --write)");
+    eprintln!("    lint <file>   Print lint warnings; exits 1 when any are found");
     eprintln!();
     eprintln!("MODES:");
     eprintln!("    Default        Run the file using the bytecode VM");
@@ -485,6 +561,11 @@ fn main() {
     if parsed.help {
         print_usage();
         process::exit(0);
+    }
+
+    if let Some(command) = parsed.command {
+        run_dx(command, &parsed);
+        return;
     }
 
     let path = match parsed.file {

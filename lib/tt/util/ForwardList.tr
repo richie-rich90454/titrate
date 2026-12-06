@@ -164,3 +164,39 @@ class ForwardListIterator<T> implements Iterator<T> {
         return value;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_forwardlist_empty(): void {
+    let l: ForwardList<int> = new ForwardList<int>();
+    if (l.isEmpty() && l.size() == 0 && !l.contains(1)) {
+        io::println("PASS: forwardlist empty");
+    } else {
+        io::println("FAIL: forwardlist empty");
+    }
+}
+
+public fn test_forwardlist_multi(): void {
+    let l: ForwardList<int> = new ForwardList<int>();
+    l.pushFront(1);
+    l.pushFront(2);
+    l.pushFront(3);
+    let ok: bool = l.size() == 3 && l.front() == 3 && l.contains(2);
+    l.reverse();
+    let arr: ArrayList<int> = l.toArray();
+    ok = ok && arr.size() == 3 && arr.get(0) == 1 && arr.get(2) == 3;
+    let popped: int = l.popFront();
+    ok = ok && popped == 1 && l.size() == 2;
+    l.clear();
+    if (ok && l.isEmpty()) {
+        io::println("PASS: forwardlist multi");
+    } else {
+        io::println("FAIL: forwardlist multi");
+    }
+}
+
+public fn run_all_forwardlist_tests(): void {
+    io::println("=== util/ForwardList.tr Tests ===");
+    test_forwardlist_empty();
+    test_forwardlist_multi();
+}

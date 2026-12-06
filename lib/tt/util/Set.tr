@@ -169,3 +169,44 @@ public class Set<E> implements Iterable<E> {
         return result;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_set_empty(): void {
+    let s: Set<int> = new Set<int>();
+    if (s.isEmpty() && s.size() == 0 && !s.contains(1) && s.indexOf(1) == -1) {
+        io::println("PASS: set empty");
+    } else {
+        io::println("FAIL: set empty");
+    }
+}
+
+public fn test_set_multi(): void {
+    let s: Set<int> = new Set<int>();
+    s.add(1);
+    s.add(2);
+    s.add(2);
+    s.add(3);
+    let ok: bool = s.size() == 3 && s.contains(2) && s.indexOf(3) == 2;
+    let other: Set<int> = new Set<int>();
+    other.add(2);
+    other.add(4);
+    let u: Set<int> = s.union(other);
+    let i: Set<int> = s.intersection(other);
+    let d: Set<int> = s.difference(other);
+    ok = ok && u.size() == 4 && i.size() == 1 && i.contains(2) && d.size() == 2 && !d.contains(2);
+    ok = ok && i.isSubsetOf(s) && s.isSupersetOf(i);
+    ok = ok && s.remove(1) && !s.remove(1);
+    s.clear();
+    if (ok && s.isEmpty()) {
+        io::println("PASS: set multi");
+    } else {
+        io::println("FAIL: set multi");
+    }
+}
+
+public fn run_all_set_tests(): void {
+    io::println("=== util/Set.tr Tests ===");
+    test_set_empty();
+    test_set_multi();
+}

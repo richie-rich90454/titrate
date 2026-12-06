@@ -1,0 +1,83 @@
+// JSON Pointer (RFC 6901) demo over JsonValue.
+//
+// APIs used (verified against lib/tt/json):
+//   Json.parse(s) -> JsonValue
+//   JsonPointer.pointerGet(data, pointer) -> JsonValue
+//   JsonPointer.pointerSet(data, pointer, value) -> JsonValue
+//   JsonValue .isObject() .isArray() .isNumber() .isString() .isNull()
+//             .asNumber() .asString() .asBool()
+//             .ofStr() .ofNum() .ofBool() .ofNull() .ofObject() .ofArray()
+
+import tt::json::Json;
+import tt::json::JsonValue;
+import tt::json::JsonPointer;
+import tt::util::HashMap;
+
+fn demoPointerGet(): void {
+    let root: JsonValue = Json.parse("{\"user\":{\"name\":\"Ada\",\"tags\":[\"math\",\"code\"]},\"active\":true}");
+
+    let name: JsonValue = JsonPointer.pointerGet(root, "/user/name");
+    let tag: JsonValue = JsonPointer.pointerGet(root, "/user/tags/1");
+    let missing: JsonValue = JsonPointer.pointerGet(root, "/user/missing");
+    let whole: JsonValue = JsonPointer.pointerGet(root, "");
+
+    if (name.isString() && name.asString() == "Ada"
+            && tag.isString() && tag.asString() == "code"
+            && missing.isNull()
+            && whole.isObject()) {
+        io::println("PASS: JsonPointer get");
+    } else {
+        io::println("FAIL: JsonPointer get");
+    }
+}
+
+fn demoPointerSet(): void {
+    let root: JsonValue = Json.parse("{\"user\":{\"name\":\"Ada\",\"tags\":[\"math\",\"code\"]},\"active\":true}");
+
+    let updated: JsonValue = JsonPointer.pointerSet(root, "/user/tags/1", JsonValue.ofStr("systems"));
+    let added: JsonValue = JsonPointer.pointerSet(root, "/user/role", JsonValue.ofStr("admin"));
+
+    let changed: JsonValue = JsonPointer.pointerGet(updated, "/user/tags/1");
+    let original: JsonValue = JsonPointer.pointerGet(root, "/user/tags/1");
+    let newKey: JsonValue = JsonPointer.pointerGet(added, "/user/role");
+
+    // pointerSet returns a copy: the original document is unchanged.
+    if (changed.isString() && changed.asString() == "systems"
+            && original.isString() && original.asString() == "code"
+            && newKey.isString() && newKey.asString() == "admin") {
+        io::println("PASS: JsonPointer set");
+    } else {
+        io::println("FAIL: JsonPointer set");
+    }
+
+    let replaced: JsonValue = JsonPointer.pointerSet(root, "", JsonValue.ofBool(true));
+    if (replaced.isBool() && replaced.asBool()) {
+        io::println("PASS: JsonPointer replace root");
+    } else {
+        io::println("FAIL: JsonPointer replace root");
+    }
+}
+
+fn demoPointerEscape(): void {
+    let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    obj.put("a/b", JsonValue.ofNum(1.0));
+    obj.put("m~n", JsonValue.ofNum(2.0));
+    let data: JsonValue = JsonValue.ofObject(obj);
+
+    // ~1 -> '/', ~0 -> '~'
+    let slash: JsonValue = JsonPointer.pointerGet(data, "/a~1b");
+    let tilde: JsonValue = JsonPointer.pointerGet(data, "/m~0n");
+    if (slash.isNumber() && slash.asNumber() == 1.0
+            && tilde.isNumber() && tilde.asNumber() == 2.0) {
+        io::println("PASS: JsonPointer escape");
+    } else {
+        io::println("FAIL: JsonPointer escape");
+    }
+}
+
+public fn main(): void {
+    io::println("=== JSON Pointer Demo ===");
+    demoPointerGet();
+    demoPointerSet();
+    demoPointerEscape();
+}

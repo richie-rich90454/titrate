@@ -1,0 +1,128 @@
+// PathGlob.tr — glob matching over a caller-supplied name list.
+// Pure string processing: no filesystem access, no native calls. Supports the
+// '*' (any run of characters, including none) and '?' (exactly one character)
+// wildcards.
+// shortcut: '*' and '?' only; character classes ([abc], [!a-z]) are not
+// supported, add them here if shell-style classes are ever needed.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// True if `name` matches the glob `pattern`.
+public fn match(pattern: string, name: string): bool {
+    let plen: int = String.length(pattern);
+    let nlen: int = String.length(name);
+    var p: int = 0;
+    var n: int = 0;
+    var starIdx: int = -1;
+    var matchIdx: int = 0;
+    while (n < nlen) {
+        if (p < plen) {
+            let pc: string = String.charAt(pattern, p);
+            if (pc == "?" || pc == String.charAt(name, n)) {
+                p = p + 1;
+                n = n + 1;
+                continue;
+            }
+            if (pc == "*") {
+                starIdx = p;
+                matchIdx = n;
+                p = p + 1;
+                continue;
+            }
+        }
+        if (starIdx >= 0) {
+            p = starIdx + 1;
+            matchIdx = matchIdx + 1;
+            n = matchIdx;
+        } else {
+            return false;
+        }
+    }
+    while (p < plen && String.charAt(pattern, p) == "*") {
+        p = p + 1;
+    }
+    return p == plen;
+}
+
+// True if the pattern contains any wildcard.
+public fn hasGlob(pattern: string): bool {
+    return String.contains(pattern, "*") || String.contains(pattern, "?");
+}
+
+// Return the names matching `pattern`, preserving the input order.
+public fn filterNames(names: ArrayList<string>, pattern: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < names.size()) {
+        let name: string = names.get(i);
+        if (match(pattern, name)) {
+            result.add(name);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_glob_empty(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    if (match("", "") && !match("", "a") && match("*", "")
+            && !match("?", "") && filterNames(empty, "*").size() == 0) {
+        io::println("PASS: glob empty");
+    } else {
+        io::println("FAIL: glob empty");
+    }
+}
+
+public fn test_glob_singleton(): void {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("a.txt");
+    let hit: ArrayList<string> = filterNames(names, "*.txt");
+    let miss: ArrayList<string> = filterNames(names, "*.md");
+    if (match("a.txt", "a.txt") && match("a?txt", "a.txt")
+            && !match("a?txt", "a.ttxt")
+            && hit.size() == 1 && hit.get(0) == "a.txt"
+            && miss.size() == 0) {
+        io::println("PASS: glob singleton");
+    } else {
+        io::println("FAIL: glob singleton");
+    }
+}
+
+public fn test_glob_multi(): void {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("a.tr");
+    names.add("b.tr");
+    names.add("c.txt");
+    names.add("d");
+    let tr: ArrayList<string> = filterNames(names, "*.tr");
+    let single: ArrayList<string> = filterNames(names, "?");
+    let all: ArrayList<string> = filterNames(names, "*");
+    if (tr.size() == 2 && tr.get(0) == "a.tr" && tr.get(1) == "b.tr"
+            && single.size() == 1 && single.get(0) == "d"
+            && all.size() == 4) {
+        io::println("PASS: glob multi");
+    } else {
+        io::println("FAIL: glob multi");
+    }
+}
+
+public fn test_glob_malformed(): void {
+    if (match("a**b", "ab") && match("a**b", "axxb")
+            && match("**", "anything") && match("a[b", "a[b")
+            && match("[", "[") && !hasGlob("abc") && hasGlob("a*")
+            && hasGlob("a?")) {
+        io::println("PASS: glob malformed");
+    } else {
+        io::println("FAIL: glob malformed");
+    }
+}
+
+public fn run_all_path_glob_tests(): void {
+    io::println("=== os/PathGlob.tr Tests ===");
+    test_glob_empty();
+    test_glob_singleton();
+    test_glob_multi();
+    test_glob_malformed();
+}

@@ -158,3 +158,42 @@ public fn byteSpan(source: ArrayList<byte>): Span<byte> {
 public fn byteSpanOf(source: ArrayList<byte>, start: int, length: int): Span<byte> {
     return new Span<byte>(source, start, length);
 }
+
+// ==================== tests ====================
+
+public fn test_span_empty(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    let sp: Span<int> = span(arr);
+    if (sp.empty() && sp.isEmpty() && sp.size() == 0) {
+        io::println("PASS: span empty");
+    } else {
+        io::println("FAIL: span empty");
+    }
+}
+
+public fn test_span_multi(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(10);
+    arr.add(20);
+    arr.add(30);
+    arr.add(40);
+    let sp: Span<int> = spanOf(arr, 1, 2);
+    let ok: bool = sp.size() == 2 && sp.first() == 20 && sp.last() == 30;
+    let sub: Span<int> = sp.subspan(1, -1);
+    ok = ok && sub.size() == 1 && sub.get(0) == 30;
+    let copy: ArrayList<int> = sp.toArray();
+    ok = ok && copy.size() == 2 && copy.get(0) == 20;
+    sp.fill(7);
+    ok = ok && arr.get(1) == 7 && arr.get(2) == 7 && arr.get(0) == 10;
+    if (ok) {
+        io::println("PASS: span multi");
+    } else {
+        io::println("FAIL: span multi");
+    }
+}
+
+public fn run_all_span_tests(): void {
+    io::println("=== util/Span.tr Tests ===");
+    test_span_empty();
+    test_span_multi();
+}

@@ -81,3 +81,36 @@ public class UnionFind {
         return "UnionFind(count=" + Integer.toString(this.count) + ")";
     }
 }
+
+// ==================== tests ====================
+
+public fn test_unionfind_empty(): void {
+    let uf: UnionFind = new UnionFind(0);
+    if (uf.componentCount() == 0) {
+        io::println("PASS: unionfind empty");
+    } else {
+        io::println("FAIL: unionfind empty");
+    }
+}
+
+public fn test_unionfind_multi(): void {
+    let uf: UnionFind = new UnionFind(4);
+    uf.union(0, 1);
+    uf.union(1, 2);
+    let ok: bool = uf.connected(0, 2) && !uf.connected(0, 3);
+    ok = ok && uf.componentSize(0) == 3 && uf.setSize(2) == 3;
+    ok = ok && uf.componentCount() == 2;
+    uf.reset();
+    ok = ok && uf.componentCount() == 4 && !uf.connected(0, 1);
+    if (ok) {
+        io::println("PASS: unionfind multi");
+    } else {
+        io::println("FAIL: unionfind multi");
+    }
+}
+
+public fn run_all_unionfind_tests(): void {
+    io::println("=== util/UnionFind.tr Tests ===");
+    test_unionfind_empty();
+    test_unionfind_multi();
+}

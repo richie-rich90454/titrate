@@ -1,0 +1,198 @@
+// Bounded double-ended queue. Blocking operations are emulated with waiter
+// counters and precise Result errors instead of suspended threads.
+// shortcut: single-threaded emulation; add real locking before sharing across threads.
+import tt::util::ArrayList;
+
+public class BlockingDeque<E> {
+    private ArrayList<E> items;
+    private int capacity;
+    private int waitingTakers;
+    private int waitingPutters;
+
+    public fn init(capacity: int) {
+        if (capacity < 1) {
+            throw "IllegalArgumentException: capacity must be >= 1";
+        }
+        this.capacity = capacity;
+        this.items = new ArrayList<E>();
+        this.waitingTakers = 0;
+        this.waitingPutters = 0;
+    }
+
+    public fn offerFirst(value: E): Result<bool, string> {
+        if (this.items.size() >= this.capacity) {
+            return Err("DequeFull");
+        }
+        this.items.add(0, value);
+        if (this.waitingTakers > 0) { this.waitingTakers = this.waitingTakers - 1; }
+        return Ok(true);
+    }
+
+    public fn offerLast(value: E): Result<bool, string> {
+        if (this.items.size() >= this.capacity) {
+            return Err("DequeFull");
+        }
+        this.items.add(value);
+        if (this.waitingTakers > 0) { this.waitingTakers = this.waitingTakers - 1; }
+        return Ok(true);
+    }
+
+    public fn putFirst(value: E): Result<bool, string> {
+        if (this.items.size() >= this.capacity) {
+            this.waitingPutters = this.waitingPutters + 1;
+            return Err("DequeFull: blocking put cannot proceed");
+        }
+        return this.offerFirst(value);
+    }
+
+    public fn putLast(value: E): Result<bool, string> {
+        if (this.items.size() >= this.capacity) {
+            this.waitingPutters = this.waitingPutters + 1;
+            return Err("DequeFull: blocking put cannot proceed");
+        }
+        return this.offerLast(value);
+    }
+
+    public fn pollFirst(): Result<E, string> {
+        if (this.items.size() == 0) { return Err("DequeEmpty"); }
+        let value: E = this.items.remove(0);
+        if (this.waitingPutters > 0) { this.waitingPutters = this.waitingPutters - 1; }
+        return Ok(value);
+    }
+
+    public fn pollLast(): Result<E, string> {
+        if (this.items.size() == 0) { return Err("DequeEmpty"); }
+        let value: E = this.items.remove(this.items.size() - 1);
+        if (this.waitingPutters > 0) { this.waitingPutters = this.waitingPutters - 1; }
+        return Ok(value);
+    }
+
+    public fn takeFirst(): Result<E, string> {
+        if (this.items.size() == 0) {
+            this.waitingTakers = this.waitingTakers + 1;
+            return Err("DequeEmpty: blocking take cannot proceed");
+        }
+        return this.pollFirst();
+    }
+
+    public fn takeLast(): Result<E, string> {
+        if (this.items.size() == 0) {
+            this.waitingTakers = this.waitingTakers + 1;
+            return Err("DequeEmpty: blocking take cannot proceed");
+        }
+        return this.pollLast();
+    }
+
+    public fn peekFirst(): Result<E, string> {
+        if (this.items.size() == 0) { return Err("DequeEmpty"); }
+        return Ok(this.items.get(0));
+    }
+
+    public fn peekLast(): Result<E, string> {
+        if (this.items.size() == 0) { return Err("DequeEmpty"); }
+        return Ok(this.items.get(this.items.size() - 1));
+    }
+
+    public fn size(): int { return this.items.size(); }
+    public fn capacity(): int { return this.capacity; }
+    public fn remainingCapacity(): int { return this.capacity - this.items.size(); }
+    public fn isFull(): bool { return this.items.size() >= this.capacity; }
+    public fn isEmpty(): bool { return this.items.size() == 0; }
+    public fn waitingTakerCount(): int { return this.waitingTakers; }
+    public fn waitingPutterCount(): int { return this.waitingPutters; }
+
+    public fn clear(): void { this.items.clear(); }
+}
+
+// ==================== tests ====================
+
+public fn test_bdq_offer_poll_ends(): void {
+    let d: BlockingDeque<int> = new BlockingDeque<int>(3);
+    let emptyFirst: Result<int, string> = d.pollFirst();
+    let emptyLast: Result<int, string> = d.pollLast();
+    let a: Result<bool, string> = d.offerLast(1);
+    let b: Result<bool, string> = d.offerLast(2);
+    let c: Result<bool, string> = d.offerFirst(0);
+    let full: Result<bool, string> = d.offerLast(3);
+    let first: Result<int, string> = d.pollFirst();
+    let last: Result<int, string> = d.pollLast();
+    let peek: Result<int, string> = d.peekFirst();
+    if (emptyFirst.isErr() && emptyFirst.unwrapErr() == "DequeEmpty"
+            && emptyLast.isErr() && emptyLast.unwrapErr() == "DequeEmpty"
+            && a.isOk() && b.isOk() && c.isOk()
+            && full.isErr() && full.unwrapErr() == "DequeFull"
+            && first.isOk() && first.unwrap() == 0
+            && last.isOk() && last.unwrap() == 2
+            && peek.isOk() && peek.unwrap() == 1
+            && d.size() == 1 && d.remainingCapacity() == 2) {
+        io::println("PASS: bdq offer/poll ends");
+    } else {
+        io::println("FAIL: bdq offer/poll ends");
+    }
+}
+
+public fn test_bdq_blocking_errors(): void {
+    let d: BlockingDeque<int> = new BlockingDeque<int>(1);
+    let noTake: Result<int, string> = d.takeFirst();
+    let waitingTaker: int = d.waitingTakerCount();
+    let put: Result<bool, string> = d.putLast(5);
+    let wokenTaker: int = d.waitingTakerCount();
+    let fullPut: Result<bool, string> = d.putFirst(6);
+    let waitingPutter: int = d.waitingPutterCount();
+    let taken: Result<int, string> = d.takeLast();
+    let wokenPutter: int = d.waitingPutterCount();
+    if (noTake.isErr()
+            && noTake.unwrapErr() == "DequeEmpty: blocking take cannot proceed"
+            && waitingTaker == 1 && put.isOk() && wokenTaker == 0
+            && fullPut.isErr()
+            && fullPut.unwrapErr() == "DequeFull: blocking put cannot proceed"
+            && waitingPutter == 1 && taken.isOk() && taken.unwrap() == 5
+            && wokenPutter == 0 && d.isEmpty()) {
+        io::println("PASS: bdq blocking errors");
+    } else {
+        io::println("FAIL: bdq blocking errors");
+    }
+}
+
+public fn test_bdq_capacity_and_clear(): void {
+    let d: BlockingDeque<string> = new BlockingDeque<string>(2);
+    let initial: bool = d.isEmpty() && !d.isFull() && d.remainingCapacity() == 2;
+    d.offerFirst("a");
+    d.offerLast("b");
+    let full: bool = d.isFull() && d.remainingCapacity() == 0;
+    let peekFirst: Result<string, string> = d.peekFirst();
+    let peekLast: Result<string, string> = d.peekLast();
+    d.clear();
+    let afterPeek: Result<string, string> = d.peekFirst();
+    if (initial && full && peekFirst.unwrap() == "a" && peekLast.unwrap() == "b"
+            && d.isEmpty() && d.size() == 0 && d.remainingCapacity() == 2
+            && afterPeek.isErr()) {
+        io::println("PASS: bdq capacity and clear");
+    } else {
+        io::println("FAIL: bdq capacity and clear");
+    }
+}
+
+public fn test_bdq_duplicates(): void {
+    let d: BlockingDeque<string> = new BlockingDeque<string>(3);
+    d.offerLast("a");
+    d.offerLast("b");
+    d.offerLast("a");
+    let last: Result<string, string> = d.pollLast();
+    let first: Result<string, string> = d.pollFirst();
+    let middle: Result<string, string> = d.pollFirst();
+    if (d.isEmpty() && last.unwrap() == "a" && first.unwrap() == "a"
+            && middle.unwrap() == "b") {
+        io::println("PASS: bdq duplicates");
+    } else {
+        io::println("FAIL: bdq duplicates");
+    }
+}
+
+public fn run_all_bdq_tests(): void {
+    io::println("=== datastruct/BlockingDeque.tr Tests ===");
+    test_bdq_offer_poll_ends();
+    test_bdq_blocking_errors();
+    test_bdq_capacity_and_clear();
+    test_bdq_duplicates();
+}

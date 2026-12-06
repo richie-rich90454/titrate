@@ -1,0 +1,130 @@
+// TsvReader.tr — tab-separated values reader/writer.
+// Pure string processing: no I/O, no native calls. Each row is one line split
+// on '\t'. Ragged rows are preserved as-is; use fieldAt for safe access.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// Split one TSV line into fields. An empty line yields a single empty field.
+public fn parseLine(line: string): ArrayList<string> {
+    return String.split(line, "\t");
+}
+
+// Parse TSV text into rows. LF, CRLF and lone CR are accepted as line breaks;
+// a trailing line break does not produce an extra empty row.
+public fn parseText(text: string): ArrayList<ArrayList<string>> {
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    if (String.length(text) == 0) {
+        return rows;
+    }
+    let lines: ArrayList<string> = String.lines(text);
+    var i: int = 0;
+    while (i < lines.size()) {
+        rows.add(parseLine(lines.get(i)));
+        i = i + 1;
+    }
+    return rows;
+}
+
+// Safe cell access: returns "" when the row or column is out of range.
+public fn fieldAt(rows: ArrayList<ArrayList<string>>, rowIndex: int, colIndex: int): string {
+    if (rowIndex < 0 || rowIndex >= rows.size()) {
+        return "";
+    }
+    let row: ArrayList<string> = rows.get(rowIndex);
+    if (colIndex < 0 || colIndex >= row.size()) {
+        return "";
+    }
+    return row.get(colIndex);
+}
+
+// Join fields with a tab.
+public fn formatRow(row: ArrayList<string>): string {
+    return joinParts(row, "\t");
+}
+
+// Format rows as TSV text, one row per line (LF).
+public fn formatRows(rows: ArrayList<ArrayList<string>>): string {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < rows.size()) {
+        lines.add(formatRow(rows.get(i)));
+        i = i + 1;
+    }
+    return joinParts(lines, "\n");
+}
+
+fn joinParts(parts: ArrayList<string>, delim: string): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (i > 0) { result = result + delim; }
+        result = result + parts.get(i);
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_tsv_empty(): void {
+    let rows: ArrayList<ArrayList<string>> = parseText("");
+    let line: ArrayList<string> = parseLine("");
+    let emptyRows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    if (rows.size() == 0 && line.size() == 1 && line.get(0) == ""
+            && formatRows(emptyRows) == "") {
+        io::println("PASS: tsv empty");
+    } else {
+        io::println("FAIL: tsv empty");
+    }
+}
+
+public fn test_tsv_singleton(): void {
+    let row: ArrayList<string> = parseLine("only");
+    let two: ArrayList<string> = parseLine("a\tb");
+    let rows: ArrayList<ArrayList<string>> = parseText("x\ty");
+    if (row.size() == 1 && row.get(0) == "only"
+            && two.size() == 2 && two.get(0) == "a" && two.get(1) == "b"
+            && rows.size() == 1 && rows.get(0).get(1) == "y"
+            && formatRow(two) == "a\tb") {
+        io::println("PASS: tsv singleton");
+    } else {
+        io::println("FAIL: tsv singleton");
+    }
+}
+
+public fn test_tsv_multi(): void {
+    let rows: ArrayList<ArrayList<string>> = parseText("a\tb\nc\td\n");
+    let crlf: ArrayList<ArrayList<string>> = parseText("a\tb\r\nc\td");
+    let blank: ArrayList<ArrayList<string>> = parseText("a\n\nb");
+    if (rows.size() == 2 && rows.get(1).get(0) == "c" && rows.get(1).get(1) == "d"
+            && crlf.size() == 2 && crlf.get(1).get(1) == "d"
+            && blank.size() == 3 && blank.get(1).size() == 1
+            && blank.get(1).get(0) == "") {
+        io::println("PASS: tsv multi");
+    } else {
+        io::println("FAIL: tsv multi");
+    }
+}
+
+public fn test_tsv_malformed(): void {
+    let trailing: ArrayList<ArrayList<string>> = parseText("a\tb\t\n");
+    let ragged: ArrayList<ArrayList<string>> = parseText("a\nb\tc");
+    if (trailing.size() == 1 && trailing.get(0).size() == 3
+            && trailing.get(0).get(2) == ""
+            && ragged.size() == 2 && ragged.get(0).size() == 1
+            && ragged.get(1).size() == 2
+            && fieldAt(ragged, 0, 5) == "" && fieldAt(ragged, 9, 0) == ""
+            && fieldAt(ragged, 1, 1) == "c") {
+        io::println("PASS: tsv malformed");
+    } else {
+        io::println("FAIL: tsv malformed");
+    }
+}
+
+public fn run_all_tsv_reader_tests(): void {
+    io::println("=== serialization/TsvReader.tr Tests ===");
+    test_tsv_empty();
+    test_tsv_singleton();
+    test_tsv_multi();
+    test_tsv_malformed();
+}

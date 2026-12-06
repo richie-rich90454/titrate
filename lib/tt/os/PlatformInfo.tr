@@ -1,0 +1,129 @@
+// PlatformInfo.tr — pure platform description formatting.
+// No native calls: every field is supplied as a string by the caller, so the
+// output is deterministic and testable on any host.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class PlatformInfo {
+    public string system;
+    public string release;
+    public string machine;
+    public string node;
+
+    public fn init(system: string, release: string, machine: string, node: string) {
+        this.system = system;
+        this.release = release;
+        this.machine = machine;
+        this.node = node;
+    }
+
+    // One-line uname-style summary: "System Node Release Machine".
+    public fn uname(): string {
+        return this.system + " " + this.node + " " + this.release + " " + this.machine;
+    }
+}
+
+// Classify a system name into "windows", "unix" or "unknown" (case-insensitive).
+public fn platformFamily(system: string): string {
+    if (String.length(system) == 0) {
+        return "unknown";
+    }
+    let lower: string = String.toLowerCase(system);
+    if (String.contains(lower, "windows")) {
+        return "windows";
+    }
+    if (String.contains(lower, "linux") || String.contains(lower, "darwin")
+            || String.contains(lower, "bsd") || String.contains(lower, "unix")) {
+        return "unix";
+    }
+    return "unknown";
+}
+
+public fn isWindows(system: string): bool {
+    return platformFamily(system) == "windows";
+}
+
+public fn isUnix(system: string): bool {
+    return platformFamily(system) == "unix";
+}
+
+// Multi-line, aligned "Label: value" block.
+public fn formatInfo(info: PlatformInfo): string {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    lines.add(String.padRight("System", 7, " ") + ": " + info.system);
+    lines.add(String.padRight("Release", 7, " ") + ": " + info.release);
+    lines.add(String.padRight("Machine", 7, " ") + ": " + info.machine);
+    lines.add(String.padRight("Node", 7, " ") + ": " + info.node);
+    return joinParts(lines, "\n");
+}
+
+fn joinParts(parts: ArrayList<string>, delim: string): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (i > 0) { result = result + delim; }
+        result = result + parts.get(i);
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_platform_empty(): void {
+    let info: PlatformInfo = new PlatformInfo("", "", "", "");
+    let lines: ArrayList<string> = String.split(formatInfo(info), "\n");
+    if (String.length(info.uname()) == 3
+            && platformFamily("") == "unknown"
+            && lines.size() == 4
+            && String.startsWith(lines.get(0), "System")) {
+        io::println("PASS: platform empty");
+    } else {
+        io::println("FAIL: platform empty");
+    }
+}
+
+public fn test_platform_singleton(): void {
+    let info: PlatformInfo = new PlatformInfo("Linux", "", "", "");
+    if (platformFamily("Linux") == "unix" && isUnix("Linux")
+            && !isWindows("Linux")
+            && String.startsWith(info.uname(), "Linux")) {
+        io::println("PASS: platform singleton");
+    } else {
+        io::println("FAIL: platform singleton");
+    }
+}
+
+public fn test_platform_multi(): void {
+    let info: PlatformInfo = new PlatformInfo("Windows", "10.0", "AMD64", "pc");
+    let lines: ArrayList<string> = String.split(formatInfo(info), "\n");
+    if (info.uname() == "Windows pc 10.0 AMD64"
+            && platformFamily("Windows") == "windows"
+            && isWindows("Windows") && !isUnix("Windows")
+            && lines.size() == 4
+            && lines.get(2) == "Machine: AMD64"
+            && lines.get(3) == "Node   : pc") {
+        io::println("PASS: platform multi");
+    } else {
+        io::println("FAIL: platform multi");
+    }
+}
+
+public fn test_platform_malformed(): void {
+    if (platformFamily("Plan9") == "unknown"
+            && platformFamily("FreeBSD") == "unix"
+            && platformFamily("Darwin") == "unix"
+            && platformFamily("WINDOWS") == "windows") {
+        io::println("PASS: platform malformed");
+    } else {
+        io::println("FAIL: platform malformed");
+    }
+}
+
+public fn run_all_platform_info_tests(): void {
+    io::println("=== os/PlatformInfo.tr Tests ===");
+    test_platform_empty();
+    test_platform_singleton();
+    test_platform_multi();
+    test_platform_malformed();
+}

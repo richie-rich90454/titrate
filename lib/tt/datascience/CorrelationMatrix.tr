@@ -1,0 +1,163 @@
+// CorrelationMatrix.tr — pairwise Pearson correlation over ragged rows.
+// Only rows that contain both columns contribute to a pair.
+
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+public class CorrelationMatrix {
+    public ArrayList<ArrayList<double>> data;
+    public int featureCount;
+    public double epsilon;
+    public ArrayList<ArrayList<double>> matrix;
+
+    public fn init(data: ArrayList<ArrayList<double>>, epsilon: double) {
+        this.data = data;
+        this.epsilon = epsilon;
+        this.featureCount = 0;
+        if (data.size() > 0) { this.featureCount = data.get(0).size(); }
+        this.matrix = new ArrayList<ArrayList<double>>();
+        this.compute();
+    }
+
+    // O(f^2 * r) recomputation of the full symmetric matrix.
+    public fn compute(): void {
+        this.matrix = new ArrayList<ArrayList<double>>();
+        var i: int = 0;
+        while (i < this.featureCount) {
+            let row: ArrayList<double> = new ArrayList<double>();
+            var j: int = 0;
+            while (j < this.featureCount) {
+                row.add(this.pearson(i, j));
+                j = j + 1;
+            }
+            this.matrix.add(row);
+            i = i + 1;
+        }
+    }
+
+    // O(r) Pearson correlation over rows holding both columns; 0 on zero variance.
+    public fn pearson(i: int, j: int): double {
+        var n: int = 0;
+        var mx: double = 0.0;
+        var my: double = 0.0;
+        var r: int = 0;
+        while (r < this.data.size()) {
+            let row: ArrayList<double> = this.data.get(r);
+            if (i >= 0 && j >= 0 && i < row.size() && j < row.size()) {
+                mx = mx + row.get(i);
+                my = my + row.get(j);
+                n = n + 1;
+            }
+            r = r + 1;
+        }
+        if (n == 0) { return 0.0; }
+        mx = mx / (n as double);
+        my = my / (n as double);
+
+        var cov: double = 0.0;
+        var vx: double = 0.0;
+        var vy: double = 0.0;
+        r = 0;
+        while (r < this.data.size()) {
+            let row: ArrayList<double> = this.data.get(r);
+            if (i >= 0 && j >= 0 && i < row.size() && j < row.size()) {
+                let dx: double = row.get(i) - mx;
+                let dy: double = row.get(j) - my;
+                cov = cov + dx * dy;
+                vx = vx + dx * dx;
+                vy = vy + dy * dy;
+            }
+            r = r + 1;
+        }
+        if (vx <= this.epsilon || vy <= this.epsilon) { return 0.0; }
+        let denom: double = MathAdvanced.sqrt(vx) * MathAdvanced.sqrt(vy);
+        if (denom <= this.epsilon) { return 0.0; }
+        return cov / denom;
+    }
+
+    // O(r) extraction of one column, skipping rows shorter than the index.
+    public fn column(index: int): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var r: int = 0;
+        while (r < this.data.size()) {
+            let row: ArrayList<double> = this.data.get(r);
+            if (index >= 0 && index < row.size()) { out.add(row.get(index)); }
+            r = r + 1;
+        }
+        return out;
+    }
+
+    // O(1) bounds-safe matrix lookup.
+    public fn get(i: int, j: int): double {
+        if (i < 0 || i >= this.matrix.size()) { return 0.0; }
+        let row: ArrayList<double> = this.matrix.get(i);
+        if (j < 0 || j >= row.size()) { return 0.0; }
+        return row.get(j);
+    }
+}
+
+fn _corrmApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn _corrmRow(a: double, b: double): ArrayList<double> {
+    let row: ArrayList<double> = new ArrayList<double>();
+    row.add(a);
+    row.add(b);
+    return row;
+}
+
+fn test_correlationmatrix_empty(): void {
+    let data: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let cm: CorrelationMatrix = new CorrelationMatrix(data, 1e-12);
+    if (cm.featureCount == 0 && cm.matrix.size() == 0
+            && _corrmApprox(cm.get(0, 0), 0.0) && _corrmApprox(cm.pearson(0, 0), 0.0)) {
+        io::println("PASS: correlationmatrix empty");
+    } else {
+        io::println("FAIL: correlationmatrix empty");
+    }
+}
+
+fn test_correlationmatrix_singleton(): void {
+    let data: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    data.add(_corrmRow(1.0, 2.0));
+    let cm: CorrelationMatrix = new CorrelationMatrix(data, 1e-12);
+    if (cm.featureCount == 2 && cm.matrix.size() == 2
+            && _corrmApprox(cm.get(0, 1), 0.0) && _corrmApprox(cm.get(0, 0), 0.0)
+            && cm.column(0).size() == 1) {
+        io::println("PASS: correlationmatrix singleton");
+    } else {
+        io::println("FAIL: correlationmatrix singleton");
+    }
+}
+
+fn test_correlationmatrix_multi(): void {
+    let data: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    data.add(_corrmRow(1.0, 2.0));
+    data.add(_corrmRow(2.0, 4.0));
+    data.add(_corrmRow(3.0, 6.0));
+    data.add(_corrmRow(4.0, 8.0));
+    let cm: CorrelationMatrix = new CorrelationMatrix(data, 1e-12);
+
+    let anti: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    anti.add(_corrmRow(1.0, 3.0));
+    anti.add(_corrmRow(2.0, 2.0));
+    anti.add(_corrmRow(3.0, 1.0));
+    let cmAnti: CorrelationMatrix = new CorrelationMatrix(anti, 1e-12);
+
+    if (_corrmApprox(cm.get(0, 1), 1.0) && _corrmApprox(cm.get(1, 0), 1.0)
+            && _corrmApprox(cm.get(0, 0), 1.0) && _corrmApprox(cmAnti.get(0, 1), -1.0)) {
+        io::println("PASS: correlationmatrix multi");
+    } else {
+        io::println("FAIL: correlationmatrix multi");
+    }
+}
+
+public fn run_all_correlationmatrix_tests(): void {
+    io::println("=== datascience/CorrelationMatrix.tr Tests ===");
+    test_correlationmatrix_empty();
+    test_correlationmatrix_singleton();
+    test_correlationmatrix_multi();
+}

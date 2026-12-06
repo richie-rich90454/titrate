@@ -1,0 +1,196 @@
+// CsvExt.tr — quote-aware CSV splitting and joining (RFC 4180 style).
+// Pure string processing: no I/O, no native calls. Fields may be quoted with
+// '"'; a doubled quote ("") inside a quoted field is a literal quote. Quoted
+// fields may contain the delimiter and embedded newlines.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// Parse one CSV record (a single line without embedded newlines).
+public fn parseLine(line: string): ArrayList<string> {
+    let rows: ArrayList<ArrayList<string>> = parseText(line);
+    if (rows.size() == 0) {
+        return new ArrayList<string>();
+    }
+    return rows.get(0);
+}
+
+// Parse CSV text into rows of fields. Handles LF, CRLF and lone CR record
+// separators, quoted fields, doubled-quote escapes and embedded newlines.
+public fn parseText(text: string): ArrayList<ArrayList<string>> {
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    var row: ArrayList<string> = new ArrayList<string>();
+    var field: string = "";
+    var inQuotes: bool = false;
+    var pending: bool = false;
+    let n: int = String.length(text);
+    var i: int = 0;
+    while (i < n) {
+        let c: string = String.charAt(text, i);
+        if (inQuotes) {
+            if (c == "\"") {
+                if (i + 1 < n && String.charAt(text, i + 1) == "\"") {
+                    field = field + "\"";
+                    pending = true;
+                    i = i + 2;
+                    continue;
+                }
+                inQuotes = false;
+                pending = true;
+                i = i + 1;
+                continue;
+            }
+            field = field + c;
+            pending = true;
+            i = i + 1;
+            continue;
+        }
+        if (c == "\"") {
+            inQuotes = true;
+            pending = true;
+            i = i + 1;
+            continue;
+        }
+        if (c == ",") {
+            row.add(field);
+            field = "";
+            pending = true;
+            i = i + 1;
+            continue;
+        }
+        if (c == "\n" || c == "\r") {
+            row.add(field);
+            rows.add(row);
+            row = new ArrayList<string>();
+            field = "";
+            pending = false;
+            i = i + 1;
+            if (c == "\r" && i < n && String.charAt(text, i) == "\n") {
+                i = i + 1;
+            }
+            continue;
+        }
+        field = field + c;
+        pending = true;
+        i = i + 1;
+    }
+    if (pending) {
+        row.add(field);
+        rows.add(row);
+    }
+    return rows;
+}
+
+// True when a field must be quoted to round-trip through parseText.
+fn needsQuoting(value: string): bool {
+    return String.contains(value, ",") || String.contains(value, "\"")
+        || String.contains(value, "\n") || String.contains(value, "\r");
+}
+
+// Quote a single field if needed, doubling any embedded quotes.
+public fn formatField(value: string): string {
+    if (!needsQuoting(value)) {
+        return value;
+    }
+    return "\"" + String.replace(value, "\"", "\"\"") + "\"";
+}
+
+// Format one row of fields as a CSV record.
+public fn formatRow(row: ArrayList<string>): string {
+    let parts: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < row.size()) {
+        parts.add(formatField(row.get(i)));
+        i = i + 1;
+    }
+    return joinParts(parts, ",");
+}
+
+// Format rows as CSV text, one record per line (LF).
+public fn formatRows(rows: ArrayList<ArrayList<string>>): string {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < rows.size()) {
+        lines.add(formatRow(rows.get(i)));
+        i = i + 1;
+    }
+    return joinParts(lines, "\n");
+}
+
+fn joinParts(parts: ArrayList<string>, delim: string): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (i > 0) { result = result + delim; }
+        result = result + parts.get(i);
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_csv_empty(): void {
+    let rows: ArrayList<ArrayList<string>> = parseText("");
+    let line: ArrayList<string> = parseLine("");
+    let emptyRows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    if (rows.size() == 0 && line.size() == 0 && formatRows(emptyRows) == "") {
+        io::println("PASS: csv empty");
+    } else {
+        io::println("FAIL: csv empty");
+    }
+}
+
+public fn test_csv_singleton(): void {
+    let plain: ArrayList<string> = parseLine("a");
+    let quoted: ArrayList<string> = parseLine("\"a,b\"");
+    let spaced: ArrayList<string> = parseLine("  x  ");
+    if (plain.size() == 1 && plain.get(0) == "a"
+            && quoted.size() == 1 && quoted.get(0) == "a,b"
+            && spaced.size() == 1 && spaced.get(0) == "  x  "
+            && formatRow(plain) == "a"
+            && formatRow(quoted) == "\"a,b\"") {
+        io::println("PASS: csv singleton");
+    } else {
+        io::println("FAIL: csv singleton");
+    }
+}
+
+public fn test_csv_multi(): void {
+    let rows: ArrayList<ArrayList<string>> = parseText("a,b\nc,d\n");
+    let crlf: ArrayList<ArrayList<string>> = parseText("a,b\r\nc,d");
+    let embedded: ArrayList<ArrayList<string>> = parseText("\"line1\nline2\",x");
+    let roundTrip: ArrayList<ArrayList<string>> = parseText(formatRows(rows));
+    if (rows.size() == 2 && rows.get(0).size() == 2
+            && rows.get(0).get(0) == "a" && rows.get(0).get(1) == "b"
+            && rows.get(1).get(0) == "c" && rows.get(1).get(1) == "d"
+            && crlf.size() == 2 && crlf.get(1).get(1) == "d"
+            && embedded.size() == 1 && embedded.get(0).size() == 2
+            && embedded.get(0).get(0) == "line1\nline2" && embedded.get(0).get(1) == "x"
+            && roundTrip.size() == 2 && roundTrip.get(1).get(0) == "c") {
+        io::println("PASS: csv multi");
+    } else {
+        io::println("FAIL: csv multi");
+    }
+}
+
+public fn test_csv_malformed(): void {
+    let unterminated: ArrayList<string> = parseLine("\"a,b");
+    let escaped: ArrayList<string> = parseLine("x,\"he said \"\"hi\"\"\"");
+    let trailing: ArrayList<string> = parseLine("a,b,");
+    if (unterminated.size() == 1 && unterminated.get(0) == "a,b"
+            && escaped.size() == 2 && escaped.get(0) == "x"
+            && escaped.get(1) == "he said \"hi\""
+            && trailing.size() == 3 && trailing.get(2) == "") {
+        io::println("PASS: csv malformed");
+    } else {
+        io::println("FAIL: csv malformed");
+    }
+}
+
+public fn run_all_csv_ext_tests(): void {
+    io::println("=== serialization/CsvExt.tr Tests ===");
+    test_csv_empty();
+    test_csv_singleton();
+    test_csv_multi();
+    test_csv_malformed();
+}

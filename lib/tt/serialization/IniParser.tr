@@ -1,0 +1,198 @@
+// IniParser.tr — INI section/key parsing and rendering.
+// Pure string processing: no I/O, no native calls. Keys before the first
+// section header live in the global section named "". Lines starting with ';'
+// or '#' are comments; blank lines and malformed lines are ignored.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+
+public class IniParser {
+    private HashMap<string, HashMap<string, string>> map;
+
+    public fn init() {
+        this.map = new HashMap<string, HashMap<string, string>>();
+    }
+
+    public fn hasSection(name: string): bool {
+        return this.map.containsKey(name);
+    }
+
+    // Return the section map, creating it if it does not exist yet.
+    public fn getSection(name: string): HashMap<string, string> {
+        if (!this.map.containsKey(name)) {
+            this.map.put(name, new HashMap<string, string>());
+        }
+        return this.map.get(name);
+    }
+
+    public fn get(section: string, key: string): string {
+        if (!this.map.containsKey(section)) {
+            return "";
+        }
+        return this.map.get(section).getOrDefault(key, "");
+    }
+
+    public fn set(section: string, key: string, value: string): void {
+        this.getSection(section).put(key, value);
+    }
+
+    public fn has(section: string, key: string): bool {
+        if (!this.map.containsKey(section)) {
+            return false;
+        }
+        return this.map.get(section).containsKey(key);
+    }
+
+    // Section names, sorted for deterministic output ("" is the global section).
+    public fn sectionNames(): ArrayList<string> {
+        var names: ArrayList<string> = this.map.keys();
+        names.sort();
+        return names;
+    }
+
+    // Key names within a section, sorted for deterministic output.
+    public fn keys(section: string): ArrayList<string> {
+        var result: ArrayList<string> = new ArrayList<string>();
+        if (!this.map.containsKey(section)) {
+            return result;
+        }
+        result = this.map.get(section).keys();
+        result.sort();
+        return result;
+    }
+}
+
+// Parse INI text into an IniParser.
+public fn parse(text: string): IniParser {
+    let ini: IniParser = new IniParser();
+    let lines: ArrayList<string> = String.lines(text);
+    var current: string = "";
+    var i: int = 0;
+    while (i < lines.size()) {
+        let raw: string = String.strip(lines.get(i));
+        if (String.length(raw) == 0) {
+            i = i + 1;
+            continue;
+        }
+        let first: string = String.charAt(raw, 0);
+        if (first == ";" || first == "#") {
+            i = i + 1;
+            continue;
+        }
+        if (first == "[" && String.endsWith(raw, "]")) {
+            current = String.strip(String.substring(raw, 1, String.length(raw) - 1));
+            ini.getSection(current);
+            i = i + 1;
+            continue;
+        }
+        let eq: int = String.indexOf(raw, "=");
+        if (eq < 0) {
+            i = i + 1;
+            continue;
+        }
+        let key: string = String.strip(String.substring(raw, 0, eq));
+        let value: string = String.strip(String.substring(raw, eq + 1, String.length(raw)));
+        if (String.length(key) > 0) {
+            ini.set(current, key, value);
+        }
+        i = i + 1;
+    }
+    return ini;
+}
+
+// Render an IniParser back to text. The global section is emitted first, then
+// sections and keys in sorted order. No trailing newline.
+public fn render(ini: IniParser): string {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    if (ini.hasSection("")) {
+        let gkeys: ArrayList<string> = ini.keys("");
+        var gi: int = 0;
+        while (gi < gkeys.size()) {
+            lines.add(gkeys.get(gi) + "=" + ini.get("", gkeys.get(gi)));
+            gi = gi + 1;
+        }
+    }
+    let names: ArrayList<string> = ini.sectionNames();
+    var i: int = 0;
+    while (i < names.size()) {
+        let name: string = names.get(i);
+        if (String.length(name) > 0) {
+            lines.add("[" + name + "]");
+            let ks: ArrayList<string> = ini.keys(name);
+            var ki: int = 0;
+            while (ki < ks.size()) {
+                lines.add(ks.get(ki) + "=" + ini.get(name, ks.get(ki)));
+                ki = ki + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return joinParts(lines, "\n");
+}
+
+fn joinParts(parts: ArrayList<string>, delim: string): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (i > 0) { result = result + delim; }
+        result = result + parts.get(i);
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_ini_empty(): void {
+    let ini: IniParser = parse("");
+    if (ini.sectionNames().size() == 0 && render(ini) == "") {
+        io::println("PASS: ini empty");
+    } else {
+        io::println("FAIL: ini empty");
+    }
+}
+
+public fn test_ini_singleton(): void {
+    let ini: IniParser = parse("key=value\n");
+    if (ini.get("", "key") == "value" && ini.has("", "key")
+            && ini.sectionNames().size() == 1
+            && render(ini) == "key=value") {
+        io::println("PASS: ini singleton");
+    } else {
+        io::println("FAIL: ini singleton");
+    }
+}
+
+public fn test_ini_multi(): void {
+    let ini: IniParser = parse("[b]\ny=2\n[a]\nx=1\nz=3\n");
+    let names: ArrayList<string> = ini.sectionNames();
+    let rendered: string = render(ini);
+    if (ini.get("a", "x") == "1" && ini.get("a", "z") == "3"
+            && ini.get("b", "y") == "2"
+            && names.size() == 2 && names.get(0) == "a" && names.get(1) == "b"
+            && rendered == "[a]\nx=1\nz=3\n[b]\ny=2") {
+        io::println("PASS: ini multi");
+    } else {
+        io::println("FAIL: ini multi");
+    }
+}
+
+public fn test_ini_malformed(): void {
+    let ini: IniParser = parse("; comment\n# comment\n[bad\nnoequals\n[a]\n=x\nk = v \n");
+    if (ini.hasSection("a") && ini.get("a", "k") == "v"
+            && !ini.hasSection("[bad")
+            && ini.get("a", "x") == ""
+            && ini.has("a", "k") && !ini.has("a", "missing")) {
+        io::println("PASS: ini malformed");
+    } else {
+        io::println("FAIL: ini malformed");
+    }
+}
+
+public fn run_all_ini_parser_tests(): void {
+    io::println("=== serialization/IniParser.tr Tests ===");
+    test_ini_empty();
+    test_ini_singleton();
+    test_ini_multi();
+    test_ini_malformed();
+}

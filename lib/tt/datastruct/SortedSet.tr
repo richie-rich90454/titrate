@@ -1,0 +1,125 @@
+// SortedSet<E> keeps members in comparator order while using a HashMap for
+// O(1) membership. The comparator must agree with equality: two values that
+// compare equal are expected to be equal, or duplicates can slip through.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class SortedSet<E> {
+    private ArrayList<E> items;
+    private HashMap<E, bool> index;
+    private fn(a: E, b: E): int comparator;
+
+    public fn init(comparator: fn(E, E): int) {
+        this.items = new ArrayList<E>();
+        this.index = new HashMap<E, bool>();
+        this.comparator = comparator;
+    }
+
+    public fn add(value: E): bool {
+        if (this.index.containsKey(value)) { return false; }
+        var pos: int = 0;
+        while (pos < this.items.size()) {
+            if (this.comparator(value, this.items.get(pos)) < 0) { break; }
+            pos = pos + 1;
+        }
+        this.items.add(pos, value);
+        this.index.put(value, true);
+        return true;
+    }
+
+    public fn contains(value: E): bool {
+        return this.index.containsKey(value);
+    }
+
+    public fn remove(value: E): bool {
+        if (!this.index.containsKey(value)) { return false; }
+        this.items.remove(this.items.indexOf(value));
+        this.index.remove(value);
+        return true;
+    }
+
+    public fn first(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(0);
+    }
+
+    public fn last(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(this.items.size() - 1);
+    }
+
+    public fn size(): int { return this.items.size(); }
+    public fn isEmpty(): bool { return this.items.size() == 0; }
+    public fn toArray(): ArrayList<E> { return this.items.clone(); }
+}
+
+// ==================== tests ====================
+
+public fn test_sortedset_empty_and_singleton(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    let emptyState: bool = s.isEmpty() && s.size() == 0 && s.first() == null
+            && s.last() == null && !s.contains(1) && s.toArray().size() == 0;
+    let added: bool = s.add(5);
+    if (emptyState && added && s.size() == 1 && s.first() == 5 && s.last() == 5
+            && s.contains(5)) {
+        io::println("PASS: sortedset empty and singleton");
+    } else {
+        io::println("FAIL: sortedset empty and singleton");
+    }
+}
+
+public fn test_sortedset_order_and_duplicates(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    s.add(3);
+    s.add(1);
+    s.add(2);
+    let dup: bool = s.add(2);
+    s.add(5);
+    s.add(4);
+    let items: ArrayList<int> = s.toArray();
+    if (!dup && s.size() == 5 && s.first() == 1 && s.last() == 5
+            && items.get(0) == 1 && items.get(1) == 2 && items.get(2) == 3
+            && items.get(3) == 4 && items.get(4) == 5) {
+        io::println("PASS: sortedset order and duplicates");
+    } else {
+        io::println("FAIL: sortedset order and duplicates");
+    }
+}
+
+public fn test_sortedset_remove_and_bounds(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    let missing: bool = s.remove(1);
+    s.add(1);
+    s.add(2);
+    s.add(3);
+    let removed: bool = s.remove(2);
+    let again: bool = s.remove(2);
+    if (!missing && removed && !again && s.size() == 2 && !s.contains(2)
+            && s.first() == 1 && s.last() == 3) {
+        io::println("PASS: sortedset remove and bounds");
+    } else {
+        io::println("FAIL: sortedset remove and bounds");
+    }
+}
+
+public fn run_all_sortedset_tests(): void {
+    io::println("=== datastruct/SortedSet.tr Tests ===");
+    test_sortedset_empty_and_singleton();
+    test_sortedset_order_and_duplicates();
+    test_sortedset_remove_and_bounds();
+}

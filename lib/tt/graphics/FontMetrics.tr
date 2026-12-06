@@ -1,0 +1,118 @@
+// FontMetrics — deterministic text extents for a fixed-width bitmap font.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class FontMetrics {
+    public int glyphWidth;
+    public int glyphHeight;
+    public int spacing;
+    public int tracking;
+    public double scale;
+
+    public fn init(glyphWidth: int, glyphHeight: int, spacing: int) {
+        this.glyphWidth = glyphWidth > 0 ? glyphWidth : 1;
+        this.glyphHeight = glyphHeight > 0 ? glyphHeight : 1;
+        this.spacing = spacing >= 0 ? spacing : 0;
+        this.tracking = 0;
+        this.scale = 1.0;
+    }
+
+    public fn setScale(value: double): void {
+        if (value > 0.0) { this.scale = value; }
+    }
+
+    public fn setTracking(value: int): void {
+        this.tracking = value >= 0 ? value : 0;
+    }
+
+    // Horizontal advance for one glyph, including spacing and tracking.
+    public fn advance(): double {
+        return (this.glyphWidth + this.spacing + this.tracking) as double * this.scale;
+    }
+
+    // Ink width of a single line; trailing spacing is excluded.
+    public fn textWidth(text: string): double {
+        let n: int = String.length(text);
+        if (n == 0) { return 0.0; }
+        let perGlyph: int = this.glyphWidth + this.spacing + this.tracking;
+        return (n * perGlyph - this.spacing) as double * this.scale;
+    }
+
+    public fn textHeight(): double {
+        return this.glyphHeight as double * this.scale;
+    }
+
+    // Baseline-to-baseline distance for stacked lines.
+    public fn lineHeight(): double {
+        return (this.glyphHeight + this.spacing) as double * this.scale;
+    }
+
+    // Widest line in a multi-line string.
+    public fn maxLineWidth(text: string): double {
+        let lines: ArrayList<string> = String.lines(text);
+        var widest: double = 0.0;
+        var i: int = 0;
+        while (i < lines.size()) {
+            let w: double = this.textWidth(lines.get(i));
+            if (w > widest) { widest = w; }
+            i = i + 1;
+        }
+        return widest;
+    }
+}
+
+fn nearMetrics(a: double, b: double): bool {
+    let d: double = a - b;
+    return d < 0.000001 && d > -0.000001;
+}
+
+public fn test_font_metrics(): void {
+    let m: FontMetrics = new FontMetrics(5, 7, 1);
+    if (nearMetrics(m.advance(), 6.0) && nearMetrics(m.textHeight(), 7.0)
+            && nearMetrics(m.lineHeight(), 8.0)) {
+        io::println("PASS: FontMetrics base metrics");
+    } else {
+        io::println("FAIL: FontMetrics base metrics");
+    }
+}
+
+public fn run_all_font_metrics_tests(): void {
+    io::println("=== FontMetrics.tr Tests ===");
+    test_font_metrics();
+
+    let m: FontMetrics = new FontMetrics(5, 7, 1);
+    if (nearMetrics(m.textWidth(""), 0.0)) {
+        io::println("PASS: FontMetrics empty text");
+    } else {
+        io::println("FAIL: FontMetrics empty text");
+    }
+
+    if (nearMetrics(m.textWidth("A"), 5.0)) {
+        io::println("PASS: FontMetrics singleton glyph");
+    } else {
+        io::println("FAIL: FontMetrics singleton glyph");
+    }
+
+    if (nearMetrics(m.textWidth("AB"), 11.0) && nearMetrics(m.maxLineWidth("AB\nA"), 11.0)) {
+        io::println("PASS: FontMetrics multi glyph and lines");
+    } else {
+        io::println("FAIL: FontMetrics multi glyph and lines");
+    }
+
+    m.setTracking(1);
+    m.setScale(2.0);
+    if (nearMetrics(m.advance(), 14.0) && nearMetrics(m.textWidth("AB"), 26.0)) {
+        io::println("PASS: FontMetrics tracking and scale");
+    } else {
+        io::println("FAIL: FontMetrics tracking and scale");
+    }
+
+    // A non-positive scale is ignored; negative tracking clamps to zero.
+    m.setScale(-1.0);
+    m.setTracking(-2);
+    if (nearMetrics(m.scale, 2.0) && m.tracking == 0) {
+        io::println("PASS: FontMetrics rejects invalid settings");
+    } else {
+        io::println("FAIL: FontMetrics rejects invalid settings");
+    }
+}

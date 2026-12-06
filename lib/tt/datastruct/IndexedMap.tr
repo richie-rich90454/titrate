@@ -1,0 +1,130 @@
+// IndexedMap<K, V> is a map that also exposes keys and values by insertion
+// position. Removal swaps the last entry into the freed slot so positional
+// access stays O(1); positions are re-derived from that order.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class IndexedMap<K, V> {
+    private ArrayList<K> order;
+    private HashMap<K, V> values;
+    private HashMap<K, int> positions;
+
+    public fn init() {
+        this.order = new ArrayList<K>();
+        this.values = new HashMap<K, V>();
+        this.positions = new HashMap<K, int>();
+    }
+
+    // Insert or update key; returns the previous value, or null when new.
+    public fn put(key: K, value: V): V {
+        if (this.values.containsKey(key)) {
+            let old: V = this.values.get(key);
+            this.values.put(key, value);
+            return old;
+        }
+        this.positions.put(key, this.order.size());
+        this.order.add(key);
+        this.values.put(key, value);
+        return null;
+    }
+
+    public fn get(key: K): V {
+        if (!this.values.containsKey(key)) { return null; }
+        return this.values.get(key);
+    }
+
+    public fn getAt(index: int): V {
+        if (index < 0 || index >= this.order.size()) { return null; }
+        return this.values.get(this.order.get(index));
+    }
+
+    public fn keyAt(index: int): K {
+        if (index < 0 || index >= this.order.size()) { return null; }
+        return this.order.get(index);
+    }
+
+    public fn containsKey(key: K): bool { return this.values.containsKey(key); }
+
+    public fn remove(key: K): V {
+        if (!this.values.containsKey(key)) { return null; }
+        let old: V = this.values.get(key);
+        let idx: int = this.positions.get(key);
+        let lastKey: K = this.order.get(this.order.size() - 1);
+        this.order.set(idx, lastKey);
+        this.positions.put(lastKey, idx);
+        this.order.remove(this.order.size() - 1);
+        this.positions.remove(key);
+        this.values.remove(key);
+        return old;
+    }
+
+    public fn size(): int { return this.values.size(); }
+    public fn isEmpty(): bool { return this.values.size() == 0; }
+    public fn keys(): ArrayList<K> { return this.order.clone(); }
+}
+
+// ==================== tests ====================
+
+public fn test_indexedmap_empty_and_singleton(): void {
+    let m: IndexedMap<string, int> = new IndexedMap<string, int>();
+    let emptyState: bool = m.isEmpty() && m.size() == 0 && m.get("a") == null
+            && m.getAt(0) == null && m.keyAt(0) == null && !m.containsKey("a");
+    let old: int = m.put("a", 10);
+    if (emptyState && old == null && m.size() == 1 && m.get("a") == 10
+            && m.getAt(0) == 10 && m.keyAt(0) == "a" && m.containsKey("a")) {
+        io::println("PASS: indexedmap empty and singleton");
+    } else {
+        io::println("FAIL: indexedmap empty and singleton");
+    }
+}
+
+public fn test_indexedmap_update_and_order(): void {
+    let m: IndexedMap<string, int> = new IndexedMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    m.put("c", 3);
+    let old: int = m.put("b", 20);
+    let keys: ArrayList<string> = m.keys();
+    if (old == 2 && m.size() == 3 && m.get("b") == 20
+            && keys.get(0) == "a" && keys.get(1) == "b" && keys.get(2) == "c"
+            && m.getAt(1) == 20 && m.keyAt(2) == "c") {
+        io::println("PASS: indexedmap update and order");
+    } else {
+        io::println("FAIL: indexedmap update and order");
+    }
+}
+
+public fn test_indexedmap_remove_swaps(): void {
+    let m: IndexedMap<string, int> = new IndexedMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    m.put("c", 3);
+    let removed: int = m.remove("b");
+    let missing: int = m.remove("b");
+    if (removed == 2 && missing == null && m.size() == 2 && !m.containsKey("b")
+            && m.get("b") == null && m.getAt(0) == 1 && m.getAt(1) == 3
+            && m.keyAt(1) == "c") {
+        io::println("PASS: indexedmap remove swaps");
+    } else {
+        io::println("FAIL: indexedmap remove swaps");
+    }
+}
+
+public fn test_indexedmap_bounds(): void {
+    let m: IndexedMap<string, int> = new IndexedMap<string, int>();
+    m.put("a", 1);
+    if (m.getAt(-1) == null && m.getAt(1) == null && m.keyAt(-1) == null
+            && m.keyAt(1) == null) {
+        io::println("PASS: indexedmap bounds");
+    } else {
+        io::println("FAIL: indexedmap bounds");
+    }
+}
+
+public fn run_all_indexedmap_tests(): void {
+    io::println("=== datastruct/IndexedMap.tr Tests ===");
+    test_indexedmap_empty_and_singleton();
+    test_indexedmap_update_and_order();
+    test_indexedmap_remove_swaps();
+    test_indexedmap_bounds();
+}
