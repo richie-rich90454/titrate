@@ -1,0 +1,142 @@
+// ByteSize — human-readable byte sizes and parsing back.
+// Binary units (B, KiB, MiB, GiB) with one fractional digit, trimmed when zero.
+import tt::lang::Integer;
+import tt::lang::String;
+import tt::lang::Double;
+import tt::util::ArrayList;
+
+// Format a byte count like "1.5 MiB".
+public fn format(bytes: int): string {
+    let negative: bool = bytes < 0;
+    var b: int = bytes;
+    if (negative) {
+        b = -b;
+    }
+    var idx: int = 0;
+    var divisor: int = 1;
+    while (idx < 3 && b >= divisor * 1024) {
+        divisor = divisor * 1024;
+        idx = idx + 1;
+    }
+    let value: double = b as double / divisor as double;
+    let scaled: int = (value * 10.0 + 0.5) as int;
+    let whole: int = scaled / 10;
+    let frac: int = scaled % 10;
+    var out: string = Integer.toString(whole);
+    if (frac != 0) {
+        out = out + "." + Integer.toString(frac);
+    }
+    out = out + " " + _unitSuffix(idx);
+    if (negative) {
+        out = "-" + out;
+    }
+    return out;
+}
+
+// Parse a byte-size string like "1.5 MiB" or "512 B". Throws on bad input.
+public fn parse(text: string): int {
+    let trimmed: string = String.trim(text);
+    if (String.length(trimmed) == 0) {
+        throw "ByteSize.parse: empty input";
+    }
+    let spaceIdx: int = String.indexOf(trimmed, " ");
+    var numStr: string = trimmed;
+    var unitStr: string = "B";
+    if (spaceIdx >= 0) {
+        numStr = String.trim(String.substring(trimmed, 0, spaceIdx));
+        unitStr = String.substring(trimmed, spaceIdx + 1);
+    }
+    let unit: string = String.toUpperCase(String.trim(unitStr));
+    var mult: int = 0;
+    if (unit == "B") {
+        mult = 1;
+    } else if (unit == "KB" || unit == "KIB") {
+        mult = 1024;
+    } else if (unit == "MB" || unit == "MIB") {
+        mult = 1048576;
+    } else if (unit == "GB" || unit == "GIB") {
+        mult = 1073741824;
+    } else {
+        throw "ByteSize.parse: unknown unit";
+    }
+    let value: double = Double.parse(numStr);
+    let raw: double = value * mult as double;
+    var rounded: double = raw + 0.5;
+    if (raw < 0.0) {
+        rounded = raw - 0.5;
+    }
+    return rounded as int;
+}
+
+fn _unitSuffix(idx: int): string {
+    if (idx == 1) { return "KiB"; }
+    if (idx == 2) { return "MiB"; }
+    if (idx == 3) { return "GiB"; }
+    return "B";
+}
+
+// ==================== tests ====================
+
+public fn test_bytesize_format(): void {
+    if (format(0) == "0 B"
+            && format(512) == "512 B"
+            && format(1024) == "1 KiB"
+            && format(1536) == "1.5 KiB"
+            && format(1048576) == "1 MiB"
+            && format(1572864) == "1.5 MiB"
+            && format(1073741824) == "1 GiB") {
+        io::println("PASS: bytesize format");
+    } else {
+        io::println("FAIL: bytesize format");
+    }
+}
+
+public fn test_bytesize_parse(): void {
+    if (parse("512 B") == 512
+            && parse("1 KiB") == 1024
+            && parse("1.5 MiB") == 1572864
+            && parse("2 MB") == 2097152) {
+        io::println("PASS: bytesize parse");
+    } else {
+        io::println("FAIL: bytesize parse");
+    }
+}
+
+public fn test_bytesize_roundtrip(): void {
+    let samples: ArrayList<int> = new ArrayList<int>();
+    samples.add(0); samples.add(512); samples.add(1024);
+    samples.add(1536); samples.add(1048576); samples.add(1572864);
+    var ok: bool = true;
+    var i: int = 0;
+    while (i < samples.size()) {
+        let n: int = samples.get(i);
+        if (parse(format(n)) != n) {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: bytesize roundtrip");
+    } else {
+        io::println("FAIL: bytesize roundtrip");
+    }
+}
+
+public fn test_bytesize_malformed(): void {
+    var failures: int = 0;
+    try { parse("12 XB"); failures = failures + 1; } catch (e: string) { }
+    try { parse(""); failures = failures + 1; } catch (e: string) { }
+    if (failures == 0) {
+        io::println("PASS: bytesize malformed");
+    } else {
+        io::println("FAIL: bytesize malformed");
+    }
+}
+
+public fn run_all_bytesize_tests(): void {
+    io::println("=== math/ByteSize.tr Tests ===");
+    test_bytesize_format();
+    test_bytesize_parse();
+    test_bytesize_roundtrip();
+    test_bytesize_malformed();
+}

@@ -1,0 +1,90 @@
+// SkipWhile: drop elements from the front of a list while a predicate holds.
+// Pure Titrate: no native calls, only ArrayList operations.
+import tt::util::ArrayList;
+
+// Returns a new list with the leading elements of arr skipped while pred is true.
+// Once pred is false, the remaining elements (including the first false one) are kept.
+public fn skipWhile<T>(arr: ArrayList<T>, pred: fn(T): bool): ArrayList<T> {
+    let result: ArrayList<T> = new ArrayList<T>();
+    let i: int = 0;
+    let skipping: bool = true;
+    while (i < arr.size()) {
+        if (skipping && pred(arr.get(i))) {
+            // skip
+        } else {
+            skipping = false;
+            result.add(arr.get(i));
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _listEqSkipWhile<T>(a: ArrayList<T>, b: ArrayList<T>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (!(a.get(i) == b.get(i))) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _reportSkipWhile(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_skip_while_empty(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    let expected: ArrayList<int> = new ArrayList<int>();
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportSkipWhile("skipWhile empty", _listEqSkipWhile<int>(skipWhile<int>(arr, pred), expected));
+}
+
+public fn test_skip_while_singleton(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(1);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportSkipWhile("skipWhile singleton", _listEqSkipWhile<int>(skipWhile<int>(arr, pred), expected));
+}
+
+public fn test_skip_while_multi(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(1);
+    arr.add(2);
+    arr.add(3);
+    arr.add(1);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(3);
+    expected.add(1);
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportSkipWhile("skipWhile multi", _listEqSkipWhile<int>(skipWhile<int>(arr, pred), expected));
+}
+
+public fn test_skip_while_none(): void {
+    let arr: ArrayList<string> = new ArrayList<string>();
+    arr.add("abc");
+    arr.add("d");
+    let expected: ArrayList<string> = new ArrayList<string>();
+    expected.add("abc");
+    expected.add("d");
+    let pred: fn(string): bool = fn(s: string): bool { return String.length(s) == 1; };
+    _reportSkipWhile("skipWhile none", _listEqSkipWhile<string>(skipWhile<string>(arr, pred), expected));
+}
+
+public fn run_all_skip_while_tests(): void {
+    io::println("=== itertools/SkipWhile.tr Tests ===");
+    test_skip_while_empty();
+    test_skip_while_singleton();
+    test_skip_while_multi();
+    test_skip_while_none();
+}

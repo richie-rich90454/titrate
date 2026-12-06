@@ -185,6 +185,22 @@ impl Compiler {
                     self.emit_u8(args.len() as u8, line);
                     return Ok(());
                 }
+                // The same rule for the module's own generic functions: an
+                // imported generic with the same name must not win (e.g.
+                // Chunked.chunked<T> vs another module's chunked).
+                if let Some(&idx) = self.generic_function_map.get(&local_mangled) {
+                    let type_param_count = self.generic_functions[idx].type_params.len();
+                    let type_args = Self::call_type_args(type_param_count, type_args);
+                    let fn_idx =
+                        self.instantiate_generic_function(&local_mangled, &type_args, args.len())?;
+                    for arg in args {
+                        self.compile_expr(arg)?;
+                    }
+                    self.emit_call_opcode(tail, line);
+                    self.emit_u16(fn_idx, line);
+                    self.emit_u8(args.len() as u8, line);
+                    return Ok(());
+                }
             }
 
             // Check the imported symbol table for functions BEFORE falling

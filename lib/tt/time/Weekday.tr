@@ -1,0 +1,145 @@
+// Weekday converts between weekday indices (Monday=0 .. Sunday=6), names and
+// abbreviated names, and computes the weekday of a date with plain integer math.
+// No OS clock or native calls are used.
+import tt::lang::String;
+import tt::io::IO;
+import tt::time::IsoDate;
+
+public const WEEKDAY_COUNT: int = 7;
+
+// Normalize any integer into 0..6 (Monday=0 .. Sunday=6).
+public fn normalizeWeekday(index: int): int {
+    var m: int = index % 7;
+    if (m < 0) { m = m + 7; }
+    return m;
+}
+
+// Weekday of a calendar date, Monday=0 .. Sunday=6.
+// Returns -1 for an invalid year/month/day.
+// Uses the proleptic Gregorian calendar, where 0001-01-01 is a Monday.
+public fn dayOfWeek(year: int, month: int, day: int): int {
+    if (year < 1 || month < 1 || month > 12) { return -1; }
+    if (day < 1 || day > IsoDate.daysInMonth(year, month)) { return -1; }
+    let y: int = year - 1;
+    var total: int = 365 * y + y / 4 - y / 100 + y / 400;
+    total = total + _daysBeforeMonth(year, month) + (day - 1);
+    return total % 7;
+}
+
+// Sum of the days in all months before `month` in `year`.
+fn _daysBeforeMonth(year: int, month: int): int {
+    var total: int = 0;
+    var m: int = 1;
+    while (m < month) {
+        total = total + IsoDate.daysInMonth(year, m);
+        m = m + 1;
+    }
+    return total;
+}
+
+// Full English weekday name for an index 0..6, or "" when out of range.
+public fn weekdayName(index: int): string {
+    if (index == 0) { return "Monday"; }
+    if (index == 1) { return "Tuesday"; }
+    if (index == 2) { return "Wednesday"; }
+    if (index == 3) { return "Thursday"; }
+    if (index == 4) { return "Friday"; }
+    if (index == 5) { return "Saturday"; }
+    if (index == 6) { return "Sunday"; }
+    return "";
+}
+
+// Three-letter English weekday abbreviation for an index 0..6, or "" when out of range.
+public fn weekdayAbbr(index: int): string {
+    if (index == 0) { return "Mon"; }
+    if (index == 1) { return "Tue"; }
+    if (index == 2) { return "Wed"; }
+    if (index == 3) { return "Thu"; }
+    if (index == 4) { return "Fri"; }
+    if (index == 5) { return "Sat"; }
+    if (index == 6) { return "Sun"; }
+    return "";
+}
+
+// Parse a full or abbreviated weekday name (case- and space-insensitive).
+// Returns -1 for empty or unknown input.
+public fn weekdayFromName(name: string): int {
+    let key: string = String.toLowerCase(String.trim(name));
+    if (key == "monday" || key == "mon") { return 0; }
+    if (key == "tuesday" || key == "tue") { return 1; }
+    if (key == "wednesday" || key == "wed") { return 2; }
+    if (key == "thursday" || key == "thu") { return 3; }
+    if (key == "friday" || key == "fri") { return 4; }
+    if (key == "saturday" || key == "sat") { return 5; }
+    if (key == "sunday" || key == "sun") { return 6; }
+    return -1;
+}
+
+// Move `delta` days from a weekday index, wrapping around the week.
+public fn addDays(index: int, delta: int): int {
+    return normalizeWeekday(index + delta);
+}
+
+// True for Saturday (5) or Sunday (6).
+public fn isWeekend(index: int): bool {
+    let i: int = normalizeWeekday(index);
+    return i == 5 || i == 6;
+}
+
+// True for Monday..Friday.
+public fn isWeekday(index: int): bool {
+    return !isWeekend(index);
+}
+
+public fn test_weekday(): void {
+    let ok: bool = true;
+    // Known dates, Monday=0.
+    ok = ok && dayOfWeek(2024, 1, 1) == 0;
+    ok = ok && dayOfWeek(2024, 1, 7) == 6;
+    ok = ok && dayOfWeek(2000, 1, 1) == 5;
+    ok = ok && dayOfWeek(1970, 1, 1) == 3;
+    ok = ok && dayOfWeek(2023, 2, 28) == 1;
+    // Malformed dates.
+    ok = ok && dayOfWeek(2024, 0, 1) == -1;
+    ok = ok && dayOfWeek(2024, 13, 1) == -1;
+    ok = ok && dayOfWeek(2023, 2, 29) == -1;
+    ok = ok && dayOfWeek(2024, 1, 0) == -1;
+    ok = ok && dayOfWeek(0, 1, 1) == -1;
+    // Name/abbreviation round trips for every weekday.
+    var i: int = 0;
+    while (i < WEEKDAY_COUNT) {
+        ok = ok && weekdayFromName(weekdayName(i)) == i;
+        ok = ok && weekdayFromName(weekdayAbbr(i)) == i;
+        i = i + 1;
+    }
+    // Empty and malformed names.
+    ok = ok && weekdayFromName("") == -1;
+    ok = ok && weekdayFromName("nope") == -1;
+    ok = ok && weekdayName(-1) == "";
+    ok = ok && weekdayName(7) == "";
+    ok = ok && weekdayAbbr(-1) == "";
+    // Case/space insensitive parsing.
+    ok = ok && weekdayFromName("  MONDAY ") == 0;
+    ok = ok && weekdayFromName("tue") == 1;
+    // Normalization and wrap-around.
+    ok = ok && normalizeWeekday(-1) == 6;
+    ok = ok && normalizeWeekday(7) == 0;
+    ok = ok && normalizeWeekday(14) == 0;
+    ok = ok && addDays(0, -1) == 6;
+    ok = ok && addDays(6, 1) == 0;
+    // Weekend classification.
+    ok = ok && isWeekend(5);
+    ok = ok && isWeekend(6);
+    ok = ok && !isWeekend(0);
+    ok = ok && isWeekday(4);
+    if (ok) {
+        io::println("PASS: weekday");
+    } else {
+        io::println("FAIL: weekday");
+    }
+}
+
+public fn run_all_weekday_tests(): void {
+    io::println("=== time/Weekday.tr Tests ===");
+    test_weekday();
+}

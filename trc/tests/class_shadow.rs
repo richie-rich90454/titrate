@@ -21,6 +21,45 @@ fn run_main(source: &str, root: &Path) -> Result<Vec<String>, String> {
 }
 
 #[test]
+fn module_own_generic_shadows_imported_generic() {
+    let root = std::env::temp_dir().join(format!("titrate_generic_shadow_{}", std::process::id()));
+    let dir = root.join("generic_shadow");
+    std::fs::create_dir_all(&dir).expect("create module dir");
+    std::fs::write(
+        dir.join("Owner.tr"),
+        r#"
+public fn pick<T>(value: T, n: int): string {
+    return "owner:" + value.toString();
+}
+public fn usePick(): string {
+    return pick<int>(1, 2);
+}
+"#,
+    )
+    .expect("write Owner.tr");
+    std::fs::write(
+        dir.join("Other.tr"),
+        r#"
+public fn pick<T>(values: ArrayList<T>, n: int): string {
+    return "other";
+}
+"#,
+    )
+    .expect("write Other.tr");
+
+    let main = r#"
+import generic_shadow::Owner;
+import generic_shadow::Other;
+public fn main(): void {
+    io::println(Owner.usePick());
+}
+"#;
+    let output = run_main(main, &root).expect("compile and run");
+    assert_eq!(output, vec!["owner:1".to_string()]);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn module_own_class_shadows_imported_class() {
     let root = std::env::temp_dir().join(format!("titrate_class_shadow_{}", std::process::id()));
     let dir = root.join("class_shadow");

@@ -1,0 +1,88 @@
+// TakeWhile: take elements from the front of a list while a predicate holds.
+// Pure Titrate: no native calls, only ArrayList operations.
+import tt::util::ArrayList;
+
+// Returns a new list with the leading elements of arr for which pred is true.
+// Stops at the first element where pred is false.
+public fn takeWhile<T>(arr: ArrayList<T>, pred: fn(T): bool): ArrayList<T> {
+    let result: ArrayList<T> = new ArrayList<T>();
+    let i: int = 0;
+    while (i < arr.size()) {
+        if (!pred(arr.get(i))) {
+            break;
+        }
+        result.add(arr.get(i));
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _listEqTakeWhile<T>(a: ArrayList<T>, b: ArrayList<T>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (!(a.get(i) == b.get(i))) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _reportTakeWhile(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_take_while_empty(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    let expected: ArrayList<int> = new ArrayList<int>();
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportTakeWhile("takeWhile empty", _listEqTakeWhile<int>(takeWhile<int>(arr, pred), expected));
+}
+
+public fn test_take_while_singleton(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(2);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(2);
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportTakeWhile("takeWhile singleton", _listEqTakeWhile<int>(takeWhile<int>(arr, pred), expected));
+}
+
+public fn test_take_while_multi(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(1);
+    arr.add(2);
+    arr.add(3);
+    arr.add(1);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    let pred: fn(int): bool = fn(x: int): bool { return x < 3; };
+    _reportTakeWhile("takeWhile multi", _listEqTakeWhile<int>(takeWhile<int>(arr, pred), expected));
+}
+
+public fn test_take_while_all_true(): void {
+    let arr: ArrayList<string> = new ArrayList<string>();
+    arr.add("a");
+    arr.add("b");
+    let expected: ArrayList<string> = new ArrayList<string>();
+    expected.add("a");
+    expected.add("b");
+    let pred: fn(string): bool = fn(s: string): bool { return String.length(s) == 1; };
+    _reportTakeWhile("takeWhile all true", _listEqTakeWhile<string>(takeWhile<string>(arr, pred), expected));
+}
+
+public fn run_all_take_while_tests(): void {
+    io::println("=== itertools/TakeWhile.tr Tests ===");
+    test_take_while_empty();
+    test_take_while_singleton();
+    test_take_while_multi();
+    test_take_while_all_true();
+}

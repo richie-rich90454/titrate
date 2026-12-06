@@ -1,0 +1,102 @@
+// Interleave: merge two lists by alternating their elements.
+// Pure Titrate: no native calls, only ArrayList operations.
+import tt::util::ArrayList;
+
+// Alternates elements from a and b (a0, b0, a1, b1, ...).
+// When one list runs out, the remaining tail of the longer list is appended in order.
+public fn interleave<T>(a: ArrayList<T>, b: ArrayList<T>): ArrayList<T> {
+    let result: ArrayList<T> = new ArrayList<T>();
+    let n: int = a.size();
+    if (b.size() > n) {
+        n = b.size();
+    }
+    let i: int = 0;
+    while (i < n) {
+        if (i < a.size()) {
+            result.add(a.get(i));
+        }
+        if (i < b.size()) {
+            result.add(b.get(i));
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _listEqInterleave<T>(a: ArrayList<T>, b: ArrayList<T>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (!(a.get(i) == b.get(i))) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _reportInterleave(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_interleave_empty(): void {
+    let a: ArrayList<int> = new ArrayList<int>();
+    let b: ArrayList<int> = new ArrayList<int>();
+    let expected: ArrayList<int> = new ArrayList<int>();
+    _reportInterleave("interleave empty", _listEqInterleave<int>(interleave<int>(a, b), expected));
+}
+
+public fn test_interleave_singleton(): void {
+    let a: ArrayList<int> = new ArrayList<int>();
+    a.add(1);
+    let b: ArrayList<int> = new ArrayList<int>();
+    b.add(2);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    _reportInterleave("interleave singleton", _listEqInterleave<int>(interleave<int>(a, b), expected));
+}
+
+public fn test_interleave_multi(): void {
+    let a: ArrayList<int> = new ArrayList<int>();
+    a.add(1);
+    a.add(3);
+    a.add(5);
+    let b: ArrayList<int> = new ArrayList<int>();
+    b.add(2);
+    b.add(4);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(4);
+    expected.add(5);
+    _reportInterleave("interleave multi", _listEqInterleave<int>(interleave<int>(a, b), expected));
+}
+
+public fn test_interleave_strings(): void {
+    let a: ArrayList<string> = new ArrayList<string>();
+    a.add("x");
+    let b: ArrayList<string> = new ArrayList<string>();
+    b.add("y");
+    b.add("z");
+    let expected: ArrayList<string> = new ArrayList<string>();
+    expected.add("x");
+    expected.add("y");
+    expected.add("z");
+    _reportInterleave("interleave strings", _listEqInterleave<string>(interleave<string>(a, b), expected));
+}
+
+public fn run_all_interleave_tests(): void {
+    io::println("=== itertools/Interleave.tr Tests ===");
+    test_interleave_empty();
+    test_interleave_singleton();
+    test_interleave_multi();
+    test_interleave_strings();
+}

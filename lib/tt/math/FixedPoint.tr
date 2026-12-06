@@ -1,0 +1,161 @@
+// FixedPoint — integer-backed decimal arithmetic with an explicit scale.
+// A value is stored as `raw` and represents raw / scale. Operations keep the
+// scale of the left operand; addition requires both operands to share a scale.
+import tt::lang::Integer;
+import tt::lang::String;
+
+public class FixedPoint {
+    public int raw;
+    public int scale;
+
+    public fn init(raw: int, scale: int) {
+        if (scale <= 0) {
+            throw "FixedPoint: scale must be positive";
+        }
+        this.raw = raw;
+        this.scale = scale;
+    }
+
+    // Return this + other. Both operands must have the same scale.
+    public fn add(other: FixedPoint): FixedPoint {
+        if (other.scale != this.scale) {
+            throw "FixedPoint.add: scale mismatch";
+        }
+        return new FixedPoint(this.raw + other.raw, this.scale);
+    }
+
+    // Return this - other. Both operands must have the same scale.
+    public fn sub(other: FixedPoint): FixedPoint {
+        if (other.scale != this.scale) {
+            throw "FixedPoint.sub: scale mismatch";
+        }
+        return new FixedPoint(this.raw - other.raw, this.scale);
+    }
+
+    // Return this * other, keeping this.scale.
+    public fn mul(other: FixedPoint): FixedPoint {
+        return new FixedPoint((this.raw * other.raw) / other.scale, this.scale);
+    }
+
+    // Return this / other, keeping this.scale.
+    public fn div(other: FixedPoint): FixedPoint {
+        if (other.raw == 0) {
+            throw "FixedPoint.div: division by zero";
+        }
+        return new FixedPoint((this.raw * other.scale) / other.raw, this.scale);
+    }
+
+    // Return the value as a double.
+    public fn toDouble(): double {
+        return this.raw as double / this.scale as double;
+    }
+
+    // Return a decimal string with exactly _scaleDigits(this.scale) fractional digits.
+    public fn toString(): string {
+        let negative: bool = this.raw < 0;
+        var absRaw: int = this.raw;
+        if (negative) {
+            absRaw = -absRaw;
+        }
+        let whole: int = absRaw / this.scale;
+        let frac: int = absRaw % this.scale;
+        let width: int = _scaleDigits(this.scale);
+        var out: string = Integer.toString(whole);
+        if (width > 0) {
+            out = out + "." + String.padLeft(Integer.toString(frac), width, "0");
+        }
+        if (negative) {
+            out = "-" + out;
+        }
+        return out;
+    }
+
+    // Compare by value. Returns -1, 0, or 1.
+    public fn compareTo(other: FixedPoint): int {
+        let left: int = this.raw * other.scale;
+        let right: int = other.raw * this.scale;
+        if (left < right) {
+            return -1;
+        }
+        if (left > right) {
+            return 1;
+        }
+        return 0;
+    }
+
+    // Return true when both values are equal regardless of scale.
+    public fn equals(other: FixedPoint): bool {
+        if (other == null) {
+            return false;
+        }
+        return this.compareTo(other) == 0;
+    }
+}
+
+// Number of decimal digits needed to print a power-of-ten scale.
+fn _scaleDigits(scale: int): int {
+    var s: int = scale;
+    var digits: int = 0;
+    while (s > 1) {
+        s = s / 10;
+        digits = digits + 1;
+    }
+    return digits;
+}
+
+// Create a FixedPoint from an integer value and a scale.
+public fn ofInt(value: int, scale: int): FixedPoint {
+    return new FixedPoint(value * scale, scale);
+}
+
+// ==================== tests ====================
+
+public fn test_fixedpoint_arithmetic(): void {
+    let a: FixedPoint = ofInt(3, 100);
+    let b: FixedPoint = ofInt(2, 100);
+    let sum: FixedPoint = a.add(b);
+    let diff: FixedPoint = a.sub(b);
+    let prod: FixedPoint = a.mul(b);
+    let quot: FixedPoint = a.div(b);
+    if (sum.raw == 500 && diff.raw == 100 && prod.raw == 600 && quot.raw == 150
+            && sum.toString() == "5.00" && quot.toString() == "1.50"
+            && quot.toDouble() == 1.5
+            && ofInt(-2, 100).toString() == "-2.00"
+            && a.equals(new FixedPoint(300, 100))
+            && a.compareTo(b) == 1 && b.compareTo(a) == -1
+            && a.compareTo(a) == 0) {
+        io::println("PASS: fixedpoint arithmetic");
+    } else {
+        io::println("FAIL: fixedpoint arithmetic");
+    }
+}
+
+public fn test_fixedpoint_errors(): void {
+    var caught: int = 0;
+    try {
+        ofInt(1, 10).add(ofInt(1, 100));
+    } catch (e: string) {
+        caught = caught + 1;
+    }
+    try {
+        ofInt(1, 10).div(ofInt(0, 10));
+    } catch (e: string) {
+        caught = caught + 1;
+    }
+    try {
+        new FixedPoint(1, 0);
+    } catch (e: string) {
+        caught = caught + 1;
+    }
+    if (caught == 3) {
+        io::println("PASS: fixedpoint errors");
+    } else {
+        io::println("FAIL: fixedpoint errors");
+    }
+}
+
+public fn run_all_fixedpoint_tests(): void {
+    io::println("=== math/FixedPoint.tr Tests ===");
+    test_fixedpoint_arithmetic();
+    test_fixedpoint_errors();
+}

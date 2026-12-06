@@ -33,7 +33,19 @@ fn run_source_with_modules(source: &str, root_dir: &str) -> Result<Vec<String>, 
     let mut vm = bytecode::Vm::new();
     vm.set_working_dir(PathBuf::from(root_dir));
     vm.load_program(compiled);
-    vm.run()?;
+    if let Err(e) = vm.run() {
+        // Aggregators print a "=== <module> Tests ===" header before running,
+        // so the tail of the output names the module that failed.
+        let tail: Vec<String> = vm
+            .output
+            .iter()
+            .rev()
+            .take(6)
+            .rev()
+            .cloned()
+            .collect();
+        return Err(format!("{}\nlast output:\n{}", e, tail.join("\n")));
+    }
 
     Ok(vm.output)
 }
@@ -1401,9 +1413,11 @@ import tt::net::UrlRouter;
 import tt::security::AccessLog;
 import tt::security::PermissionSet;
 import tt::security::PolicyRule;
+import tt::time::CalendarExt;
 import tt::time::DurationExt;
 import tt::time::IsoDate;
 import tt::time::TimezoneOffset;
+import tt::time::Weekday;
 import tt::util::BitSet;
 import tt::util::ForwardList;
 import tt::util::OrderedDict;
@@ -1475,6 +1489,19 @@ import tt::math::NumberTheoryExt;
 import tt::ml::FeatureScaling;
 import tt::ml::GridSearchExt;
 import tt::ml::MetricsExt;
+import tt::file::FileContent;
+import tt::file::PathList;
+import tt::file::TempNames;
+import tt::itertools::Chunked;
+import tt::itertools::Interleave;
+import tt::itertools::SkipWhile;
+import tt::itertools::TakeWhile;
+import tt::lang::StringCompareExt;
+import tt::lang::StringFormatExt;
+import tt::lang::StringSearch;
+import tt::math::ByteSize;
+import tt::math::FixedPoint;
+import tt::math::RomanNumerals;
 
 public fn main(): void {
     AudioBuffer.run_all_audio_buffer_tests();
@@ -1582,9 +1609,11 @@ public fn main(): void {
     AccessLog.run_all_access_log_tests();
     PermissionSet.run_all_permission_set_tests();
     PolicyRule.run_all_policy_rule_tests();
+    CalendarExt.run_all_calendar_ext_tests();
     DurationExt.run_all_duration_ext_tests();
     IsoDate.run_all_iso_date_tests();
     TimezoneOffset.run_all_timezone_offset_tests();
+    Weekday.run_all_weekday_tests();
     BitSet.run_all_bitset_tests();
     ForwardList.run_all_forwardlist_tests();
     OrderedDict.run_all_ordereddict_tests();
@@ -1656,6 +1685,19 @@ public fn main(): void {
     FeatureScaling.run_all_featurescaling_tests();
     GridSearchExt.run_all_gridsearchext_tests();
     MetricsExt.run_all_metricsext_tests();
+    FileContent.run_all_file_content_tests();
+    PathList.run_all_path_list_tests();
+    TempNames.run_all_temp_names_tests();
+    Chunked.run_all_chunked_tests();
+    Interleave.run_all_interleave_tests();
+    SkipWhile.run_all_skip_while_tests();
+    TakeWhile.run_all_take_while_tests();
+    StringCompareExt.run_all_string_compare_tests();
+    StringFormatExt.run_all_string_format_tests();
+    StringSearch.run_all_string_search_tests();
+    ByteSize.run_all_bytesize_tests();
+    FixedPoint.run_all_fixedpoint_tests();
+    RomanNumerals.run_all_roman_tests();
     Pair.run_all_pair_tests();
     Vec.run_all_vec_capacity_tests();
     Range.run_all_range_tests();
