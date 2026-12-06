@@ -1,0 +1,152 @@
+// MatrixRank: rank of a matrix stored as nested ArrayList<double> (row-major).
+import tt::util::ArrayList;
+
+// Rank with the default absolute tolerance 1e-9. O(rows * cols * min(rows, cols))
+public fn matrixRank(a: ArrayList<ArrayList<double>>): int {
+    return matrixRankWithTolerance(a, 0.000000001);
+}
+
+// Rank by Gaussian row reduction with partial pivoting. A pivot is kept when
+// its absolute value exceeds tol. Empty matrix has rank 0.
+// O(rows * cols * min(rows, cols))
+public fn matrixRankWithTolerance(a: ArrayList<ArrayList<double>>, tol: double): int {
+    let m = _rankCopy(a);
+    let rows: int = m.size();
+    if (rows == 0) { return 0; }
+    let cols: int = m.get(0).size();
+    var rank: int = 0;
+    var row: int = 0;
+    var col: int = 0;
+    while (col < cols && row < rows) {
+        var pivot: int = row;
+        var best: double = _rankAbs(m.get(row).get(col));
+        var r: int = row + 1;
+        while (r < rows) {
+            let v: double = _rankAbs(m.get(r).get(col));
+            if (v > best) {
+                best = v;
+                pivot = r;
+            }
+            r = r + 1;
+        }
+        if (best <= tol) {
+            col = col + 1;
+            continue;
+        }
+        if (pivot != row) {
+            let tmp: ArrayList<double> = m.get(row);
+            m.set(row, m.get(pivot));
+            m.set(pivot, tmp);
+        }
+        let pivotVal: double = m.get(row).get(col);
+        var rr: int = row + 1;
+        while (rr < rows) {
+            let factor: double = m.get(rr).get(col) / pivotVal;
+            var cc: int = col;
+            while (cc < cols) {
+                m.get(rr).set(cc, m.get(rr).get(cc) - factor * m.get(row).get(cc));
+                cc = cc + 1;
+            }
+            rr = rr + 1;
+        }
+        rank = rank + 1;
+        row = row + 1;
+        col = col + 1;
+    }
+    return rank;
+}
+
+fn _rankAbs(x: double): double {
+    if (x < 0.0) { return -x; }
+    return x;
+}
+
+fn _rankCopy(a: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let out = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < a.size()) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < a.get(i).size()) {
+            row.add(a.get(i).get(j));
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ==================== Tests ====================
+
+fn _checkRank(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _rankOnes(rows: int, cols: int): ArrayList<ArrayList<double>> {
+    let m = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < rows) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < cols) {
+            row.add(1.0);
+            j = j + 1;
+        }
+        m.add(row);
+        i = i + 1;
+    }
+    return m;
+}
+
+public fn test_matrix_rank_empty(): void {
+    let empty = new ArrayList<ArrayList<double>>();
+    _checkRank("rank empty", matrixRank(empty) == 0);
+    _checkRank("rank empty with tol", matrixRankWithTolerance(empty, 0.5) == 0);
+}
+
+public fn test_matrix_rank_singleton(): void {
+    let zero = _rankOnes(1, 1);
+    zero.get(0).set(0, 0.0);
+    _checkRank("rank 1x1 zero", matrixRank(zero) == 0);
+
+    let one = _rankOnes(1, 1);
+    one.get(0).set(0, 7.0);
+    _checkRank("rank 1x1 nonzero", matrixRank(one) == 1);
+}
+
+public fn test_matrix_rank_multi(): void {
+    let id = _rankOnes(3, 3);
+    id.get(0).set(0, 1.0); id.get(0).set(1, 0.0); id.get(0).set(2, 0.0);
+    id.get(1).set(0, 0.0); id.get(1).set(1, 1.0); id.get(1).set(2, 0.0);
+    id.get(2).set(0, 0.0); id.get(2).set(1, 0.0); id.get(2).set(2, 1.0);
+    _checkRank("rank 3x3 identity", matrixRank(id) == 3);
+
+    let dependent = _rankOnes(2, 2);
+    dependent.get(0).set(0, 1.0); dependent.get(0).set(1, 2.0);
+    dependent.get(1).set(0, 2.0); dependent.get(1).set(1, 4.0);
+    _checkRank("rank 2x2 dependent", matrixRank(dependent) == 1);
+
+    let tall = _rankOnes(3, 2);
+    tall.get(0).set(0, 1.0); tall.get(0).set(1, 2.0);
+    tall.get(1).set(0, 2.0); tall.get(1).set(1, 4.0);
+    tall.get(2).set(0, 3.0); tall.get(2).set(1, 6.0);
+    _checkRank("rank 3x2 dependent", matrixRank(tall) == 1);
+
+    let near = _rankOnes(2, 2);
+    near.get(0).set(0, 1.0); near.get(0).set(1, 1.0);
+    near.get(1).set(0, 1.0); near.get(1).set(1, 1.0001);
+    _checkRank("rank near-dependent default", matrixRank(near) == 2);
+    _checkRank("rank near-dependent loose tol", matrixRankWithTolerance(near, 0.001) == 1);
+}
+
+public fn run_all_matrix_rank_tests(): void {
+    io::println("=== math/MatrixRank.tr Tests ===");
+    test_matrix_rank_empty();
+    test_matrix_rank_singleton();
+    test_matrix_rank_multi();
+}

@@ -1,0 +1,125 @@
+// Rabin-Karp rolling-hash substring search.
+import tt::util::ArrayList;
+
+// All start indices where pattern occurs in text, overlaps included.
+// Expected O(n+m) time; hash collisions are verified character by character.
+public fn rabinKarpSearch(text: string, pattern: string): ArrayList<int> {
+    let result: ArrayList<int> = new ArrayList<int>();
+    let n: int = String.length(text);
+    let m: int = String.length(pattern);
+    if (m == 0 || m > n) {
+        return result;
+    }
+    const BASE: int = 256;
+    const MOD: int = 257;
+    var h: int = 1;
+    var i: int = 0;
+    while (i < m - 1) {
+        h = (h * BASE) % MOD;
+        i = i + 1;
+    }
+    var pHash: int = 0;
+    var tHash: int = 0;
+    i = 0;
+    while (i < m) {
+        pHash = (pHash * BASE + String.charAt(pattern, i) as int) % MOD;
+        tHash = (tHash * BASE + String.charAt(text, i) as int) % MOD;
+        i = i + 1;
+    }
+    i = 0;
+    while (i <= n - m) {
+        if (pHash == tHash) {
+            var j: int = 0;
+            var match: bool = true;
+            while (j < m) {
+                if (String.charAt(text, i + j) != String.charAt(pattern, j)) {
+                    match = false;
+                    break;
+                }
+                j = j + 1;
+            }
+            if (match) {
+                result.add(i);
+            }
+        }
+        if (i < n - m) {
+            tHash = tHash - (String.charAt(text, i) as int * h) % MOD;
+            if (tHash < 0) {
+                tHash = tHash + MOD;
+            }
+            tHash = (tHash * BASE + String.charAt(text, i + m) as int) % MOD;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _reportRabinKarp(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _sameRabinKarpPositions(actual: ArrayList<int>, expected: ArrayList<int>): bool {
+    if (actual.size() != expected.size()) {
+        return false;
+    }
+    var i: int = 0;
+    while (i < actual.size()) {
+        if (actual.get(i) != expected.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_rabin_karp_empty(): void {
+    let ok: bool = rabinKarpSearch("abc", "").size() == 0
+        && rabinKarpSearch("", "a").size() == 0
+        && rabinKarpSearch("", "").size() == 0;
+    _reportRabinKarp("rabin karp empty", ok);
+}
+
+public fn test_rabin_karp_singleton(): void {
+    let repeated: ArrayList<int> = new ArrayList<int>();
+    repeated.add(0);
+    repeated.add(1);
+    repeated.add(2);
+    repeated.add(3);
+    let single: ArrayList<int> = new ArrayList<int>();
+    single.add(1);
+    let ok: bool = _sameRabinKarpPositions(rabinKarpSearch("aaaa", "a"), repeated)
+        && _sameRabinKarpPositions(rabinKarpSearch("abc", "b"), single);
+    _reportRabinKarp("rabin karp singleton", ok);
+}
+
+public fn test_rabin_karp_multi(): void {
+    let overlap: ArrayList<int> = new ArrayList<int>();
+    overlap.add(0);
+    overlap.add(2);
+    overlap.add(4);
+    let blocks: ArrayList<int> = new ArrayList<int>();
+    blocks.add(0);
+    blocks.add(3);
+    blocks.add(6);
+    let ok: bool = _sameRabinKarpPositions(rabinKarpSearch("abababa", "aba"), overlap)
+        && _sameRabinKarpPositions(rabinKarpSearch("abcabcabc", "abc"), blocks);
+    _reportRabinKarp("rabin karp multi", ok);
+}
+
+public fn test_rabin_karp_no_match(): void {
+    let ok: bool = rabinKarpSearch("abcdef", "gh").size() == 0
+        && rabinKarpSearch("abc", "abcd").size() == 0;
+    _reportRabinKarp("rabin karp no match", ok);
+}
+
+public fn run_all_rabin_karp_tests(): void {
+    io::println("=== algo/RabinKarp.tr Tests ===");
+    test_rabin_karp_empty();
+    test_rabin_karp_singleton();
+    test_rabin_karp_multi();
+    test_rabin_karp_no_match();
+}

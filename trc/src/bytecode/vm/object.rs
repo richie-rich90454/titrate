@@ -290,12 +290,28 @@ impl Vm {
                 // Class names in the VM are mangled (e.g., "tt.crypto.Hash"),
                 // but STATIC_CALL operands use the simple name (e.g., "Hash").
                 // Try exact match first, then suffix match.
-                let class_def_idx = self.classes.iter().position(|c| c.name == class_name)
-                    .or_else(|| {
-                        let suffix = format!(".{}", class_name);
-                        self.classes.iter().position(|c| c.name.ends_with(&suffix))
-                    });
-                if let Some(ci) = class_def_idx {
+                // Several classes can share a simple name across modules
+                // (e.g. tt::net::Url and tt::encoding::Url). Prefer an exact
+                // match, then every suffix candidate that actually declares
+                // the method, so a method unique to one of them still
+                // dispatches to the right class.
+                let suffix = format!(".{}", class_name);
+                let mut candidates: Vec<usize> = self
+                    .classes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, c)| c.name == class_name)
+                    .map(|(i, _)| i)
+                    .collect();
+                candidates.extend(
+                    self.classes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| c.name.ends_with(&suffix))
+                        .map(|(i, _)| i),
+                );
+                let mut dispatch: Option<u16> = None;
+                for ci in candidates {
                     let cd = &self.classes[ci];
                     if let Some(indices) = cd.methods.get(&method_name) {
                         // Pick the overload whose arity matches the call site.
@@ -303,25 +319,29 @@ impl Vm {
                         let func_idx = indices.iter().copied().find(|&idx| {
                             self.functions[idx as usize].arity == arg_count as usize
                         }).or_else(|| indices.first().copied());
-                        if let Some(func_idx) = func_idx {
-                            // Instance methods expect `this` in slot 0. Static calls
-                            // don't have a receiver, so push a null placeholder before
-                            // the arguments to serve as `this`. This allows calling
-                            // instance methods that don't use `this` (e.g., Hash.md5
-                            // which just delegates to a native function).
-                            let arg_start = self.stack.len() - arg_count as usize;
-                            self.stack.insert(arg_start, Value::Null);
-                            let base = arg_start;
-                            let frame = Frame::new(func_idx, base);
-                            let local_count = self.functions[func_idx as usize].local_count;
-                            let needed = base + local_count;
-                            while self.stack.len() < needed {
-                                self.stack.push(Value::Null);
-                            }
-                            self.frames.push(frame);
-                            return Ok(());
+                        if func_idx.is_some() {
+                            dispatch = func_idx;
+                            break;
                         }
                     }
+                }
+                if let Some(func_idx) = dispatch {
+                    // Instance methods expect `this` in slot 0. Static calls
+                    // don't have a receiver, so push a null placeholder before
+                    // the arguments to serve as `this`. This allows calling
+                    // instance methods that don't use `this` (e.g., Hash.md5
+                    // which just delegates to a native function).
+                    let arg_start = self.stack.len() - arg_count as usize;
+                    self.stack.insert(arg_start, Value::Null);
+                    let base = arg_start;
+                    let frame = Frame::new(func_idx, base);
+                    let local_count = self.functions[func_idx as usize].local_count;
+                    let needed = base + local_count;
+                    while self.stack.len() < needed {
+                        self.stack.push(Value::Null);
+                    }
+                    self.frames.push(frame);
+                    return Ok(());
                 }
 
                 Err(format!(

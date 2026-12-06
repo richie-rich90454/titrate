@@ -1,0 +1,93 @@
+// Levenshtein edit distance between two strings.
+import tt::util::ArrayList;
+
+// Minimum number of single-character insertions, deletions or substitutions
+// turning a into b. O(n*m) time, O(m) space.
+public fn levenshtein(a: string, b: string): int {
+    let n: int = String.length(a);
+    let m: int = String.length(b);
+    if (n == 0) {
+        return m;
+    }
+    if (m == 0) {
+        return n;
+    }
+    var prev: ArrayList<int> = new ArrayList<int>();
+    var curr: ArrayList<int> = new ArrayList<int>();
+    var j: int = 0;
+    while (j <= m) {
+        prev.add(j);
+        curr.add(0);
+        j = j + 1;
+    }
+    var i: int = 1;
+    while (i <= n) {
+        curr.set(0, i);
+        j = 1;
+        while (j <= m) {
+            let cost: int = String.charAt(a, i - 1) == String.charAt(b, j - 1) ? 0 : 1;
+            let del: int = prev.get(j) + 1;
+            let ins: int = curr.get(j - 1) + 1;
+            let sub: int = prev.get(j - 1) + cost;
+            var best: int = del;
+            if (ins < best) {
+                best = ins;
+            }
+            if (sub < best) {
+                best = sub;
+            }
+            curr.set(j, best);
+            j = j + 1;
+        }
+        let tmp: ArrayList<int> = prev;
+        prev = curr;
+        curr = tmp;
+        i = i + 1;
+    }
+    return prev.get(m);
+}
+
+fn _reportLevenshtein(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_levenshtein_empty(): void {
+    let ok: bool = levenshtein("", "") == 0
+        && levenshtein("", "abc") == 3
+        && levenshtein("abc", "") == 3;
+    _reportLevenshtein("levenshtein empty", ok);
+}
+
+public fn test_levenshtein_singleton(): void {
+    let ok: bool = levenshtein("a", "a") == 0
+        && levenshtein("a", "b") == 1
+        && levenshtein("a", "") == 1
+        && levenshtein("", "a") == 1;
+    _reportLevenshtein("levenshtein singleton", ok);
+}
+
+public fn test_levenshtein_multi(): void {
+    let ok: bool = levenshtein("kitten", "sitting") == 3
+        && levenshtein("sunday", "saturday") == 3
+        && levenshtein("same", "same") == 0
+        && levenshtein("abc", "yabd") == 2;
+    _reportLevenshtein("levenshtein multi", ok);
+}
+
+public fn test_levenshtein_no_match(): void {
+    let ok: bool = levenshtein("abc", "xyz") == 3
+        && levenshtein("ab", "cdef") == 4;
+    _reportLevenshtein("levenshtein no match", ok);
+}
+
+public fn run_all_levenshtein_tests(): void {
+    io::println("=== algo/Levenshtein.tr Tests ===");
+    test_levenshtein_empty();
+    test_levenshtein_singleton();
+    test_levenshtein_multi();
+    test_levenshtein_no_match();
+}

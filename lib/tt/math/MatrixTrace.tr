@@ -1,0 +1,82 @@
+// MatrixTrace: trace of a matrix stored as nested ArrayList<double> (row-major).
+import tt::util::ArrayList;
+
+// Sum of the main diagonal entries. Rectangular matrices sum min(rows, cols)
+// entries; the empty matrix returns 0.0. O(min(rows, cols))
+public fn matrixTrace(a: ArrayList<ArrayList<double>>): double {
+    if (a.size() == 0) { return 0.0; }
+    var k: int = a.size();
+    let cols: int = a.get(0).size();
+    if (cols < k) { k = cols; }
+    var sum: double = 0.0;
+    var i: int = 0;
+    while (i < k) {
+        sum = sum + a.get(i).get(i);
+        i = i + 1;
+    }
+    return sum;
+}
+
+// ==================== Tests ====================
+
+fn _checkTrace(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _traceApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000000001;
+}
+
+public fn test_matrix_trace_empty(): void {
+    let empty = new ArrayList<ArrayList<double>>();
+    _checkTrace("trace empty", _traceApprox(matrixTrace(empty), 0.0));
+}
+
+public fn test_matrix_trace_singleton(): void {
+    let one = new ArrayList<ArrayList<double>>();
+    let row = new ArrayList<double>();
+    row.add(5.0);
+    one.add(row);
+    _checkTrace("trace 1x1", _traceApprox(matrixTrace(one), 5.0));
+}
+
+public fn test_matrix_trace_multi(): void {
+    let a = new ArrayList<ArrayList<double>>();
+    let r0 = new ArrayList<double>();
+    r0.add(1.0); r0.add(2.0);
+    let r1 = new ArrayList<double>();
+    r1.add(3.0); r1.add(4.0);
+    a.add(r0); a.add(r1);
+    _checkTrace("trace 2x2", _traceApprox(matrixTrace(a), 5.0));
+
+    let rect = new ArrayList<ArrayList<double>>();
+    let q0 = new ArrayList<double>();
+    q0.add(1.0); q0.add(2.0); q0.add(3.0);
+    let q1 = new ArrayList<double>();
+    q1.add(4.0); q1.add(5.0); q1.add(6.0);
+    rect.add(q0); rect.add(q1);
+    _checkTrace("trace rectangular 2x3", _traceApprox(matrixTrace(rect), 6.0));
+
+    let c = new ArrayList<ArrayList<double>>();
+    let c0 = new ArrayList<double>();
+    c0.add(2.0); c0.add(0.0); c0.add(0.0);
+    let c1 = new ArrayList<double>();
+    c1.add(0.0); c1.add(3.0); c1.add(0.0);
+    let c2 = new ArrayList<double>();
+    c2.add(0.0); c2.add(0.0); c2.add(4.0);
+    c.add(c0); c.add(c1); c.add(c2);
+    _checkTrace("trace 3x3 diagonal", _traceApprox(matrixTrace(c), 9.0));
+}
+
+public fn run_all_matrix_trace_tests(): void {
+    io::println("=== math/MatrixTrace.tr Tests ===");
+    test_matrix_trace_empty();
+    test_matrix_trace_singleton();
+    test_matrix_trace_multi();
+}

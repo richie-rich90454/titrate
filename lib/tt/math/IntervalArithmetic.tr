@@ -319,7 +319,8 @@ public fn test_interval_arithmetic_ops(): void {
     let absSpan: Interval = interval(-1.0, 2.0).abs();
     let inter: Interval = a.intersect(b);
     let hull: Interval = a.hull(interval(5.0, 6.0));
-    let overlap: bool = a.overlaps(b) && interval(1.0, 5.0).overlaps(b)
+    // a = 1..2 and b = 3..4 are disjoint; 1..5 contains b.
+    let overlap: bool = !a.overlaps(b) && interval(1.0, 5.0).overlaps(b)
         && !a.overlaps(interval(5.0, 6.0));
     let powEven: Interval = interval(-1.0, 2.0).pow(2);
     let powZero: Interval = a.pow(0);

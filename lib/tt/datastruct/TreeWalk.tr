@@ -1,0 +1,180 @@
+// TreeWalk: traversal helpers over a parent-to-children map.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class TreeWalk {
+    private HashMap<int, ArrayList<int>> children;
+
+    public fn init() {
+        this.children = new HashMap<int, ArrayList<int>>();
+    }
+
+    public fn addNode(v: int): void {
+        if (!this.children.containsKey(v)) {
+            this.children.put(v, new ArrayList<int>());
+        }
+    }
+
+    public fn addChild(parent: int, child: int): void {
+        this.addNode(parent);
+        let kids: ArrayList<int> = this.children.get(parent);
+        if (!kids.contains(child)) {
+            kids.add(child);
+        }
+    }
+
+    public fn preorder(root: int): ArrayList<int> {
+        let order: ArrayList<int> = new ArrayList<int>();
+        if (!this.isKnown(root)) {
+            return order;
+        }
+        this.walkPre(root, order);
+        return order;
+    }
+
+    public fn postorder(root: int): ArrayList<int> {
+        let order: ArrayList<int> = new ArrayList<int>();
+        if (!this.isKnown(root)) {
+            return order;
+        }
+        this.walkPost(root, order);
+        return order;
+    }
+
+    public fn leaves(): ArrayList<int> {
+        let result: ArrayList<int> = new ArrayList<int>();
+        let nodes: ArrayList<int> = this.allNodes();
+        var i: int = 0;
+        while (i < nodes.size()) {
+            let n: int = nodes.get(i);
+            if (!this.children.containsKey(n) || this.children.get(n).size() == 0) {
+                result.add(n);
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    private fn walkPre(node: int, order: ArrayList<int>): void {
+        order.add(node);
+        if (this.children.containsKey(node)) {
+            let kids: ArrayList<int> = this.children.get(node);
+            var i: int = 0;
+            while (i < kids.size()) {
+                this.walkPre(kids.get(i), order);
+                i = i + 1;
+            }
+        }
+    }
+
+    private fn walkPost(node: int, order: ArrayList<int>): void {
+        if (this.children.containsKey(node)) {
+            let kids: ArrayList<int> = this.children.get(node);
+            var i: int = 0;
+            while (i < kids.size()) {
+                this.walkPost(kids.get(i), order);
+                i = i + 1;
+            }
+        }
+        order.add(node);
+    }
+
+    private fn allNodes(): ArrayList<int> {
+        let nodes: ArrayList<int> = new ArrayList<int>();
+        let seen: HashMap<int, bool> = new HashMap<int, bool>();
+        let keys: ArrayList<int> = this.children.keys();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: int = keys.get(i);
+            if (!seen.containsKey(key)) {
+                seen.put(key, true);
+                nodes.add(key);
+            }
+            let kids: ArrayList<int> = this.children.get(key);
+            var j: int = 0;
+            while (j < kids.size()) {
+                let child: int = kids.get(j);
+                if (!seen.containsKey(child)) {
+                    seen.put(child, true);
+                    nodes.add(child);
+                }
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        return nodes;
+    }
+
+    private fn isKnown(v: int): bool {
+        let nodes: ArrayList<int> = this.allNodes();
+        return nodes.contains(v);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_treewalk_empty(): void {
+    let t: TreeWalk = new TreeWalk();
+    if (t.preorder(1).size() == 0 && t.postorder(1).size() == 0 && t.leaves().size() == 0) {
+        io::println("PASS: treewalk empty");
+    } else {
+        io::println("FAIL: treewalk empty");
+    }
+}
+
+public fn test_treewalk_singleton(): void {
+    let t: TreeWalk = new TreeWalk();
+    t.addNode(1);
+    let pre: ArrayList<int> = t.preorder(1);
+    let post: ArrayList<int> = t.postorder(1);
+    let leaf: ArrayList<int> = t.leaves();
+    if (pre.size() == 1 && pre.get(0) == 1
+            && post.size() == 1 && post.get(0) == 1
+            && leaf.size() == 1 && leaf.get(0) == 1) {
+        io::println("PASS: treewalk singleton");
+    } else {
+        io::println("FAIL: treewalk singleton");
+    }
+}
+
+public fn test_treewalk_multi(): void {
+    let t: TreeWalk = new TreeWalk();
+    t.addChild(1, 2);
+    t.addChild(1, 3);
+    t.addChild(2, 4);
+    let pre: ArrayList<int> = t.preorder(1);
+    let post: ArrayList<int> = t.postorder(1);
+    let leaf: ArrayList<int> = t.leaves();
+    if (pre.size() == 4 && pre.get(0) == 1 && pre.get(1) == 2
+            && pre.get(2) == 4 && pre.get(3) == 3
+            && post.size() == 4 && post.get(0) == 4 && post.get(3) == 1
+            && leaf.size() == 2 && leaf.contains(3) && leaf.contains(4)) {
+        io::println("PASS: treewalk multi");
+    } else {
+        io::println("FAIL: treewalk multi");
+    }
+}
+
+public fn test_treewalk_disconnected(): void {
+    let t: TreeWalk = new TreeWalk();
+    t.addChild(1, 2);
+    t.addChild(3, 4);
+    let preOne: ArrayList<int> = t.preorder(1);
+    let preThree: ArrayList<int> = t.preorder(3);
+    let leaf: ArrayList<int> = t.leaves();
+    if (preOne.size() == 2 && !preOne.contains(3)
+            && preThree.size() == 2 && preThree.get(0) == 3
+            && leaf.size() == 2 && leaf.contains(2) && leaf.contains(4)) {
+        io::println("PASS: treewalk disconnected");
+    } else {
+        io::println("FAIL: treewalk disconnected");
+    }
+}
+
+public fn run_all_treewalk_tests(): void {
+    io::println("=== datastruct/TreeWalk.tr Tests ===");
+    test_treewalk_empty();
+    test_treewalk_singleton();
+    test_treewalk_multi();
+    test_treewalk_disconnected();
+}
