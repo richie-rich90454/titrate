@@ -447,8 +447,8 @@ public fn test_url_encoding(): void {
     let parseOk: bool = parsed.scheme == "http" && parsed.netloc == "example.com" && parsed.path == "/a/b" && parsed.params == "x" && parsed.query == "q=1" && parsed.fragment == "frag";
     let roundOk: bool = unparse(parsed) == url;
     let joinOk: bool = join("http://a/b/c", "d") == "http://a/b/d";
-    let qs: HashMap<string, string> = parseQueryString("a=1&b=2");
-    let queryOk: bool = parseQueryString("").size() == 0 && qs.size() == 2 && qs.get("a") == "1" && qs.get("b") == "2";
+    let qs: HashMap<string, string> = Url.parseQueryString("a=1&b=2");
+    let queryOk: bool = Url.parseQueryString("").size() == 0 && qs.size() == 2 && qs.get("a") == "1" && qs.get("b") == "2";
     if (emptyOk && decodeOk && parseOk && roundOk && joinOk && queryOk) {
         io::println("PASS: url encoding");
     } else {

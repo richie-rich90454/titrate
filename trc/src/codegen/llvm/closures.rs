@@ -153,10 +153,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // load from it.
                 let v = self.compile_expr(inner)?;
                 let i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
-                let alloca = self
-                    .builder
-                    .build_alloca(i8_ptr_ty, "deref.tmp")
-                    .map_err(|e| format!("build_alloca deref.tmp failed: {:?}", e))?;
+                // Entry-block alloca: this can run inside a loop.
+                let alloca = self.build_entry_alloca(i8_ptr_ty.into(), "deref.tmp")?;
                 self.builder
                     .build_store(alloca, v)
                     .map_err(|e| format!("build_store deref.tmp failed: {:?}", e))?;
@@ -198,10 +196,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // Evaluate the expression and store it in a temporary alloca.
                 let v = self.compile_expr(inner)?;
                 let ty = v.get_type();
-                let alloca = self
-                    .builder
-                    .build_alloca(ty, "ref.tmp")
-                    .map_err(|e| format!("build_alloca ref.tmp failed: {:?}", e))?;
+                // Entry-block alloca: this can run inside a loop.
+                let alloca = self.build_entry_alloca(ty, "ref.tmp")?;
                 self.builder
                     .build_store(alloca, v)
                     .map_err(|e| format!("build_store ref.tmp failed: {:?}", e))?;
