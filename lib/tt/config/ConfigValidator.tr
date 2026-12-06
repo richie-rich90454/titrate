@@ -1,0 +1,238 @@
+// Typed validation helpers for configuration maps.
+// Each check returns a list of human-readable messages; an empty list means valid.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+
+// Report each required key that is missing from config.
+public fn validateRequired(config: HashMap<string, string>, required: ArrayList<string>): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < required.size()) {
+        let key: string = required.get(i);
+        if (!config.containsKey(key)) {
+            messages.add("missing required key: " + key);
+        }
+        i = i + 1;
+    }
+    return messages;
+}
+
+// Report a message if key is present but not a valid integer.
+public fn validateInt(config: HashMap<string, string>, key: string): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    if (!config.containsKey(key)) { return messages; }
+    let val: string = config.get(key);
+    if (!_isInt(String.trim(val))) {
+        messages.add("invalid int for key '" + key + "': " + val);
+    }
+    return messages;
+}
+
+// Report a message if key is present but not a valid boolean.
+public fn validateBool(config: HashMap<string, string>, key: string): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    if (!config.containsKey(key)) { return messages; }
+    let val: string = config.get(key);
+    if (!_isBool(String.trim(val))) {
+        messages.add("invalid bool for key '" + key + "': " + val);
+    }
+    return messages;
+}
+
+// Report a message if key is present but not a valid number.
+public fn validateDouble(config: HashMap<string, string>, key: string): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    if (!config.containsKey(key)) { return messages; }
+    let val: string = config.get(key);
+    if (!_isDouble(String.trim(val))) {
+        messages.add("invalid number for key '" + key + "': " + val);
+    }
+    return messages;
+}
+
+// Report a message if key is present but empty.
+public fn validateNonEmpty(config: HashMap<string, string>, key: string): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    if (!config.containsKey(key)) { return messages; }
+    if (String.length(config.get(key)) == 0) {
+        messages.add("empty value for key: " + key);
+    }
+    return messages;
+}
+
+// Run every check and combine the messages.
+public fn validateAll(config: HashMap<string, string>, required: ArrayList<string>, intKeys: ArrayList<string>, boolKeys: ArrayList<string>, doubleKeys: ArrayList<string>): ArrayList<string> {
+    let messages: ArrayList<string> = new ArrayList<string>();
+    messages.addAll(validateRequired(config, required));
+    var i: int = 0;
+    while (i < intKeys.size()) {
+        messages.addAll(validateInt(config, intKeys.get(i)));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < boolKeys.size()) {
+        messages.addAll(validateBool(config, boolKeys.get(i)));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < doubleKeys.size()) {
+        messages.addAll(validateDouble(config, doubleKeys.get(i)));
+        i = i + 1;
+    }
+    return messages;
+}
+
+fn _isInt(s: string): bool {
+    if (String.length(s) == 0) { return false; }
+    var i: int = 0;
+    if (String.charAt(s, 0) == "-" || String.charAt(s, 0) == "+") { i = 1; }
+    if (i >= String.length(s)) { return false; }
+    while (i < String.length(s)) {
+        let code: int = String.charAt(s, i) as int;
+        if (code < 48 || code > 57) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _isBool(s: string): bool {
+    let v: string = String.toLowerCase(s);
+    return v == "true" || v == "false" || v == "yes" || v == "no" || v == "on" || v == "off" || v == "1" || v == "0";
+}
+
+fn _isDouble(s: string): bool {
+    if (String.length(s) == 0) { return false; }
+    var i: int = 0;
+    if (String.charAt(s, 0) == "-" || String.charAt(s, 0) == "+") { i = 1; }
+    if (i >= String.length(s)) { return false; }
+    var hasDot: bool = false;
+    var hasDigit: bool = false;
+    while (i < String.length(s)) {
+        let ch: string = String.charAt(s, i);
+        let code: int = String.charAt(s, i) as int;
+        if (ch == ".") {
+            if (hasDot) { return false; }
+            hasDot = true;
+        } else if (code >= 48 && code <= 57) {
+            hasDigit = true;
+        } else {
+            return false;
+        }
+        i = i + 1;
+    }
+    return hasDigit;
+}
+
+// ==================== tests ====================
+
+public fn test_validateRequired(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let noReq: ArrayList<string> = new ArrayList<string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "1");
+    let reqA: ArrayList<string> = new ArrayList<string>();
+    reqA.add("a");
+    let reqAB: ArrayList<string> = new ArrayList<string>();
+    reqAB.add("a");
+    reqAB.add("b");
+    if (validateRequired(empty, noReq).size() == 0
+            && validateRequired(empty, reqA).size() == 1
+            && validateRequired(single, reqA).size() == 0
+            && validateRequired(single, reqAB).size() == 1
+            && validateRequired(single, reqAB).get(0) == "missing required key: b") {
+        io::println("PASS: validateRequired");
+    } else {
+        io::println("FAIL: validateRequired");
+    }
+}
+
+public fn test_validateInt(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "42");
+    let bad: HashMap<string, string> = new HashMap<string, string>();
+    bad.put("a", "4x");
+    let multi: HashMap<string, string> = new HashMap<string, string>();
+    multi.put("a", "-7");
+    multi.put("b", "3.5");
+    if (validateInt(empty, "a").size() == 0
+            && validateInt(single, "a").size() == 0
+            && validateInt(single, "missing").size() == 0
+            && validateInt(bad, "a").size() == 1
+            && validateInt(multi, "a").size() == 0
+            && validateInt(multi, "b").size() == 1) {
+        io::println("PASS: validateInt");
+    } else {
+        io::println("FAIL: validateInt");
+    }
+}
+
+public fn test_validateBool(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "TRUE");
+    let bad: HashMap<string, string> = new HashMap<string, string>();
+    bad.put("a", "maybe");
+    let multi: HashMap<string, string> = new HashMap<string, string>();
+    multi.put("a", "off");
+    multi.put("b", "2");
+    if (validateBool(empty, "a").size() == 0
+            && validateBool(single, "a").size() == 0
+            && validateBool(bad, "a").size() == 1
+            && validateBool(multi, "a").size() == 0
+            && validateBool(multi, "b").size() == 1) {
+        io::println("PASS: validateBool");
+    } else {
+        io::println("FAIL: validateBool");
+    }
+}
+
+public fn test_validateDouble(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "3.14");
+    let bad: HashMap<string, string> = new HashMap<string, string>();
+    bad.put("a", "1.2.3");
+    let multi: HashMap<string, string> = new HashMap<string, string>();
+    multi.put("a", "42");
+    multi.put("b", "x");
+    if (validateDouble(empty, "a").size() == 0
+            && validateDouble(single, "a").size() == 0
+            && validateDouble(bad, "a").size() == 1
+            && validateDouble(multi, "a").size() == 0
+            && validateDouble(multi, "b").size() == 1) {
+        io::println("PASS: validateDouble");
+    } else {
+        io::println("FAIL: validateDouble");
+    }
+}
+
+public fn test_validateNonEmpty(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "");
+    let filled: HashMap<string, string> = new HashMap<string, string>();
+    filled.put("a", "x");
+    let multi: HashMap<string, string> = new HashMap<string, string>();
+    multi.put("a", "x");
+    multi.put("b", "");
+    if (validateNonEmpty(empty, "a").size() == 0
+            && validateNonEmpty(single, "a").size() == 1
+            && validateNonEmpty(filled, "a").size() == 0
+            && validateNonEmpty(multi, "a").size() == 0
+            && validateNonEmpty(multi, "b").size() == 1) {
+        io::println("PASS: validateNonEmpty");
+    } else {
+        io::println("FAIL: validateNonEmpty");
+    }
+}
+
+public fn run_all_configvalidator_tests(): void {
+    io::println("=== config/ConfigValidator.tr Tests ===");
+    test_validateRequired();
+    test_validateInt();
+    test_validateBool();
+    test_validateDouble();
+    test_validateNonEmpty();
+}

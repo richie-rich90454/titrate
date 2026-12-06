@@ -169,3 +169,42 @@ public fn byteSwap64(value: long): long {
     return (b0 << 56) | (b1 << 48) | (b2 << 40) | (b3 << 32)
          | (b4 << 24) | (b5 << 16) | (b6 << 8) | b7;
 }
+
+// ==================== tests ====================
+
+public fn test_bit_zero(): void {
+    if (popcount(0) == 0 && countlZero(0) == 32 && countrZero(0) == 32
+            && bitWidth(0) == 0 && floor2(0) == 0 && ceil2(0) == 1
+            && !hasSingleBit(0) && mask(0) == 0 && reverseBits(0) == 0) {
+        io::println("PASS: bit zero");
+    } else {
+        io::println("FAIL: bit zero");
+    }
+}
+
+public fn test_bit_values(): void {
+    let x: long = 0x1122334455667788;
+    if (popcount(7) == 3 && popcount(8) == 1
+            && countlZero(1) == 31 && countrZero(8) == 3
+            && hasSingleBit(1) && hasSingleBit(8) && !hasSingleBit(6)
+            && bitWidth(8) == 4 && floor2(5) == 4 && ceil2(5) == 8
+            && bitFloor(5) == 4 && bitCeil(5) == 8 && bitCast(9) == 9
+            && getBit(5, 0) == 1 && getBit(5, 1) == 0 && getBit(5, 2) == 1
+            && setBit(0, 3) == 8 && clearBit(15, 3) == 7
+            && toggleBit(0, 3) == 8 && toggleBit(8, 3) == 0
+            && mask(4) == 15
+            && rotl(5, 0) == 5 && rotr(5, 0) == 5 && rotl(1, 1) == 2 && rotr(2, 1) == 1
+            && reverseBits(reverseBits(5)) == 5
+            && byteSwap16(0x1234) == 0x3412
+            && byteSwap64(byteSwap64(x)) == x) {
+        io::println("PASS: bit values");
+    } else {
+        io::println("FAIL: bit values");
+    }
+}
+
+public fn run_all_bit_tests(): void {
+    io::println("=== math/Bit.tr Tests ===");
+    test_bit_zero();
+    test_bit_values();
+}

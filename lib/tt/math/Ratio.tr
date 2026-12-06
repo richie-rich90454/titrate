@@ -368,3 +368,39 @@ public fn parse(s: string): Ratio {
     let d: int = Integer.parseInt(denStr);
     return new Ratio(n, d);
 }
+
+// ==================== tests ====================
+
+public fn test_ratio_identity(): void {
+    let z: Ratio = zero();
+    let o: Ratio = one();
+    if (z.toDouble() == 0.0 && o.toDouble() == 1.0
+            && o.add(z).equal(o) && o.multiply(o).equal(o)
+            && z.equal(new Ratio(0, 5))) {
+        io::println("PASS: ratio zero and one");
+    } else {
+        io::println("FAIL: ratio zero and one");
+    }
+}
+
+public fn test_ratio_arithmetic(): void {
+    let h: Ratio = half();
+    let q: Ratio = quarter();
+    if (h.add(h).equal(one()) && h.multiply(h).equal(q)
+            && new Ratio(2, 4).equal(h)
+            && h.less(one()) && one().greater(h)
+            && h.reciprocal().equal(new Ratio(2, 1))
+            && h.pow(2).equal(q)
+            && new Ratio(-1, 2).abs().equal(h)
+            && h.toString() == "1/2") {
+        io::println("PASS: ratio arithmetic");
+    } else {
+        io::println("FAIL: ratio arithmetic");
+    }
+}
+
+public fn run_all_ratio_tests(): void {
+    io::println("=== math/Ratio.tr Tests ===");
+    test_ratio_identity();
+    test_ratio_arithmetic();
+}

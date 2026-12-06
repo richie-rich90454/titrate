@@ -1,0 +1,155 @@
+// TransactionLog — append-only in-memory log of transaction control records
+// (BEGIN / COMMIT / ROLLBACK) with counters and a textual summary. It records
+// events only: it never opens a database connection or calls a native SQL
+// function.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+
+public class TxnRecord {
+    public string kind;
+    public int id;
+    public string note;
+
+    public fn init(kind: string, id: int, note: string) {
+        this.kind = kind;
+        this.id = id;
+        this.note = note;
+    }
+
+    public fn toString(): string {
+        if (this.note == "") {
+            return this.kind + "#" + Integer.toString(this.id);
+        }
+        return this.kind + "#" + Integer.toString(this.id) + " (" + this.note + ")";
+    }
+}
+
+public class TransactionLog {
+    private ArrayList<TxnRecord> records;
+    private int nextId;
+    private int activeCount;
+
+    public fn init() {
+        this.records = new ArrayList<TxnRecord>();
+        this.nextId = 1;
+        this.activeCount = 0;
+    }
+
+    // Append a BEGIN record and return its transaction id.
+    public fn begin(note: string): int {
+        let id: int = this.nextId;
+        this.nextId = this.nextId + 1;
+        this.records.add(new TxnRecord("BEGIN", id, note));
+        this.activeCount = this.activeCount + 1;
+        return id;
+    }
+
+    // Append a COMMIT record for the given transaction id.
+    public fn commit(id: int, note: string): void {
+        this.records.add(new TxnRecord("COMMIT", id, note));
+        if (this.activeCount > 0) {
+            this.activeCount = this.activeCount - 1;
+        }
+    }
+
+    // Append a ROLLBACK record for the given transaction id.
+    public fn rollback(id: int, note: string): void {
+        this.records.add(new TxnRecord("ROLLBACK", id, note));
+        if (this.activeCount > 0) {
+            this.activeCount = this.activeCount - 1;
+        }
+    }
+
+    public fn size(): int {
+        return this.records.size();
+    }
+
+    public fn get(index: int): TxnRecord {
+        return this.records.get(index);
+    }
+
+    public fn records(): ArrayList<TxnRecord> {
+        return this.records;
+    }
+
+    public fn last(): TxnRecord {
+        if (this.records.size() == 0) {
+            return null;
+        }
+        return this.records.get(this.records.size() - 1);
+    }
+
+    public fn activeCount(): int {
+        return this.activeCount;
+    }
+
+    public fn countKind(kind: string): int {
+        var n: int = 0;
+        var i: int = 0;
+        while (i < this.records.size()) {
+            if (this.records.get(i).kind == kind) {
+                n = n + 1;
+            }
+            i = i + 1;
+        }
+        return n;
+    }
+
+    public fn summary(): string {
+        return "records=" + Integer.toString(this.records.size())
+            + " begin=" + Integer.toString(this.countKind("BEGIN"))
+            + " commit=" + Integer.toString(this.countKind("COMMIT"))
+            + " rollback=" + Integer.toString(this.countKind("ROLLBACK"))
+            + " active=" + Integer.toString(this.activeCount);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_transaction_log_empty(): void {
+    let log: TransactionLog = new TransactionLog();
+    let ok: bool = log.size() == 0 && log.activeCount() == 0 && log.last() == null;
+    ok = ok && log.summary() == "records=0 begin=0 commit=0 rollback=0 active=0";
+    if (ok) {
+        io::println("PASS: transaction log empty");
+    } else {
+        io::println("FAIL: transaction log empty");
+    }
+}
+
+public fn test_transaction_log_singleton(): void {
+    let log: TransactionLog = new TransactionLog();
+    let id: int = log.begin("create");
+    let ok: bool = id == 1 && log.size() == 1 && log.activeCount() == 1;
+    ok = ok && log.get(0).kind == "BEGIN" && log.last().id == 1;
+    if (ok) {
+        io::println("PASS: transaction log singleton");
+    } else {
+        io::println("FAIL: transaction log singleton");
+    }
+}
+
+public fn test_transaction_log_multi(): void {
+    let log: TransactionLog = new TransactionLog();
+    let a: int = log.begin("a");
+    let b: int = log.begin("b");
+    log.commit(a, "ok");
+    log.rollback(b, "cancel");
+    let ok: bool = log.size() == 4 && log.activeCount() == 0;
+    ok = ok && log.countKind("BEGIN") == 2;
+    ok = ok && log.countKind("COMMIT") == 1;
+    ok = ok && log.countKind("ROLLBACK") == 1;
+    ok = ok && log.summary() == "records=4 begin=2 commit=1 rollback=1 active=0";
+    if (ok) {
+        io::println("PASS: transaction log multi");
+    } else {
+        io::println("FAIL: transaction log multi");
+    }
+}
+
+public fn run_all_transaction_log_tests(): void {
+    io::println("=== db/TransactionLog.tr Tests ===");
+    test_transaction_log_empty();
+    test_transaction_log_singleton();
+    test_transaction_log_multi();
+}

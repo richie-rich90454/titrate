@@ -1,0 +1,91 @@
+// Line-oriented reader that numbers each line as it is consumed.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+public class LineReader {
+    private string _source;
+    private int _pos;
+    private int _lineNumber;
+
+    public fn init(source: string) {
+        this._source = source;
+        this._pos = 0;
+        this._lineNumber = 0;
+    }
+
+    // O(n) read; returns the next line without its terminator and advances the line counter.
+    public fn readLine(): string {
+        if (this._pos >= String.length(this._source)) {
+            return "";
+        }
+        let result: string = "";
+        while (this._pos < String.length(this._source)) {
+            let ch: string = String.charAt(this._source, this._pos);
+            this._pos = this._pos + 1;
+            if (ch == "\n") {
+                this._lineNumber = this._lineNumber + 1;
+                return result;
+            }
+            if (ch == "\r") {
+                if (this._pos < String.length(this._source) && String.charAt(this._source, this._pos) == "\n") {
+                    this._pos = this._pos + 1;
+                }
+                this._lineNumber = this._lineNumber + 1;
+                return result;
+            }
+            result = result + ch;
+        }
+        this._lineNumber = this._lineNumber + 1;
+        return result;
+    }
+
+    // O(1) whether more input remains.
+    public fn hasNext(): bool {
+        return this._pos < String.length(this._source);
+    }
+
+    // O(1) number of lines consumed so far.
+    public fn lineNumber(): int {
+        return this._lineNumber;
+    }
+
+    // O(n) consume and return every remaining line.
+    public fn readAll(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        while (this.hasNext()) {
+            result.add(this.readLine());
+        }
+        return result;
+    }
+}
+
+public fn test_line_reader(): void {
+    let empty: LineReader = new LineReader("");
+    let emptyOk: bool = !empty.hasNext() && empty.lineNumber() == 0 && empty.readLine() == "";
+
+    let one: LineReader = new LineReader("only");
+    let oneLine: string = one.readLine();
+    let singletonOk: bool = oneLine == "only" && one.lineNumber() == 1 && !one.hasNext();
+
+    let multi: LineReader = new LineReader("a\nb\nc");
+    let lines: ArrayList<string> = multi.readAll();
+    let multiOk: bool = lines.size() == 3 && lines.get(0) == "a" && lines.get(1) == "b" && lines.get(2) == "c" && multi.lineNumber() == 3;
+
+    let numbered: LineReader = new LineReader("x\ny");
+    let first: string = numbered.readLine();
+    let firstNo: int = numbered.lineNumber();
+    let second: string = numbered.readLine();
+    let secondNo: int = numbered.lineNumber();
+    let numberingOk: bool = first == "x" && firstNo == 1 && second == "y" && secondNo == 2;
+
+    if (emptyOk && singletonOk && multiOk && numberingOk) {
+        io::println("PASS: line_reader");
+    } else {
+        io::println("FAIL: line_reader");
+    }
+}
+
+public fn run_all_line_reader_tests(): void {
+    io::println("=== io/LineReader.tr Tests ===");
+    test_line_reader();
+}

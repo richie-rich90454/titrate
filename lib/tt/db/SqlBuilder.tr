@@ -1,0 +1,142 @@
+// SqlBuilder — fluent SQL text builder. Escapes quoted identifiers and
+// string literals so the produced SQL is safe to concatenate. Pure string
+// assembly: it never opens a database or calls a native SQL function.
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::lang::Integer;
+
+public class SqlBuilder {
+    private string buffer;
+
+    public fn init() {
+        this.buffer = "";
+    }
+
+    // Append text verbatim.
+    public fn raw(text: string): SqlBuilder {
+        this.buffer = this.buffer + text;
+        return this;
+    }
+
+    // Append a keyword, keeping a single separating space.
+    public fn keyword(word: string): SqlBuilder {
+        this._ensureSpace();
+        this.buffer = this.buffer + word + " ";
+        return this;
+    }
+
+    // Append a quoted identifier (double quotes, embedded quotes doubled).
+    public fn identifier(name: string): SqlBuilder {
+        this.buffer = this.buffer + "\"" + String.replace(name, "\"", "\"\"") + "\"";
+        return this;
+    }
+
+    // Append a quoted string literal (single quotes, embedded quotes doubled).
+    public fn literal(value: string): SqlBuilder {
+        this.buffer = this.buffer + "'" + String.replace(value, "'", "''") + "'";
+        return this;
+    }
+
+    // Append an integer literal.
+    public fn number(value: int): SqlBuilder {
+        this.buffer = this.buffer + Integer.toString(value);
+        return this;
+    }
+
+    // Append a comma separator.
+    public fn comma(): SqlBuilder {
+        this.buffer = this.buffer + ", ";
+        return this;
+    }
+
+    // SELECT "col", "col" ...
+    public fn select(columns: ArrayList<string>): SqlBuilder {
+        this.keyword("SELECT");
+        var i: int = 0;
+        while (i < columns.size()) {
+            if (i > 0) {
+                this.comma();
+            }
+            this.identifier(columns.get(i));
+            i = i + 1;
+        }
+        return this;
+    }
+
+    // FROM "table"
+    public fn from(table: string): SqlBuilder {
+        this.keyword("FROM");
+        this.identifier(table);
+        return this;
+    }
+
+    // WHERE "column" = 'value'
+    public fn whereEquals(column: string, value: string): SqlBuilder {
+        this.keyword("WHERE");
+        this.identifier(column);
+        this.buffer = this.buffer + " = ";
+        this.literal(value);
+        return this;
+    }
+
+    // Return the assembled SQL, trimmed.
+    public fn build(): string {
+        return String.trim(this.buffer);
+    }
+
+    // Clear the buffer for reuse.
+    public fn reset(): SqlBuilder {
+        this.buffer = "";
+        return this;
+    }
+
+    private fn _ensureSpace(): void {
+        let n: int = String.length(this.buffer);
+        if (n > 0 && String.charAt(this.buffer, n - 1) != " ") {
+            this.buffer = this.buffer + " ";
+        }
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_sql_builder_empty(): void {
+    let b: SqlBuilder = new SqlBuilder();
+    if (b.build() == "") {
+        io::println("PASS: sql builder empty");
+    } else {
+        io::println("FAIL: sql builder empty");
+    }
+}
+
+public fn test_sql_builder_singleton(): void {
+    let b: SqlBuilder = new SqlBuilder();
+    b.literal("O'Brien");
+    let expected: string = "'O''Brien'";
+    if (b.build() == expected) {
+        io::println("PASS: sql builder singleton");
+    } else {
+        io::println("FAIL: sql builder singleton");
+    }
+}
+
+public fn test_sql_builder_multi(): void {
+    let columns: ArrayList<string> = new ArrayList<string>();
+    columns.add("id");
+    columns.add("name");
+    let b: SqlBuilder = new SqlBuilder();
+    b.select(columns).from("users").whereEquals("name", "O'Brien");
+    let expected: string = "SELECT \"id\", \"name\" FROM \"users\" WHERE \"name\" = 'O''Brien'";
+    if (b.build() == expected) {
+        io::println("PASS: sql builder multi");
+    } else {
+        io::println("FAIL: sql builder multi");
+    }
+}
+
+public fn run_all_sql_builder_tests(): void {
+    io::println("=== db/SqlBuilder.tr Tests ===");
+    test_sql_builder_empty();
+    test_sql_builder_singleton();
+    test_sql_builder_multi();
+}

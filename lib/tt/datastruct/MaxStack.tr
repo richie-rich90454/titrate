@@ -1,0 +1,120 @@
+// MaxStack: a stack that also reports the maximum element in O(1).
+import tt::util::ArrayList;
+
+public class MaxStack<T> {
+    private ArrayList<T> items;
+    private ArrayList<T> maxes;
+    private fn(a: T, b: T): int comparator;
+
+    public fn init(comparator: fn(T, T): int) {
+        this.items = new ArrayList<T>();
+        this.maxes = new ArrayList<T>();
+        this.comparator = comparator;
+    }
+
+    public fn push(value: T): void {
+        this.items.add(value);
+        if (this.maxes.size() == 0
+                || this.comparator(value, this.maxes.get(this.maxes.size() - 1)) >= 0) {
+            this.maxes.add(value);
+        } else {
+            this.maxes.add(this.maxes.get(this.maxes.size() - 1));
+        }
+    }
+
+    public fn pop(): T {
+        if (this.items.size() == 0) { return null; }
+        this.maxes.remove(this.maxes.size() - 1);
+        return this.items.remove(this.items.size() - 1);
+    }
+
+    public fn peek(): T {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(this.items.size() - 1);
+    }
+
+    public fn getMax(): T {
+        if (this.maxes.size() == 0) { return null; }
+        return this.maxes.get(this.maxes.size() - 1);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_maxstack_empty_and_singleton(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: MaxStack<int> = new MaxStack<int>(cmp);
+    let emptyOk: bool = s.isEmpty() && s.size() == 0 && s.peek() == null
+            && s.getMax() == null && s.pop() == null;
+    s.push(9);
+    if (emptyOk && s.size() == 1 && !s.isEmpty() && s.peek() == 9
+            && s.getMax() == 9) {
+        io::println("PASS: maxstack empty and singleton");
+    } else {
+        io::println("FAIL: maxstack empty and singleton");
+    }
+}
+
+public fn test_maxstack_duplicates(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: MaxStack<int> = new MaxStack<int>(cmp);
+    s.push(4);
+    s.push(4);
+    s.push(4);
+    let a: int = s.pop();
+    let stillMax: bool = s.getMax() == 4;
+    let b: int = s.pop();
+    let c: int = s.pop();
+    if (a == 4 && stillMax && b == 4 && c == 4 && s.isEmpty()
+            && s.getMax() == null) {
+        io::println("PASS: maxstack duplicates");
+    } else {
+        io::println("FAIL: maxstack duplicates");
+    }
+}
+
+public fn test_maxstack_order_and_bounds(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let s: MaxStack<int> = new MaxStack<int>(cmp);
+    s.push(1);
+    s.push(5);
+    s.push(3);
+    let top: int = s.peek();
+    let max: int = s.getMax();
+    let popped: int = s.pop();
+    let afterMax: int = s.getMax();
+    if (top == 3 && max == 5 && popped == 3 && afterMax == 5
+            && s.pop() == 5 && s.getMax() == 1 && s.pop() == 1
+            && s.pop() == null) {
+        io::println("PASS: maxstack order and bounds");
+    } else {
+        io::println("FAIL: maxstack order and bounds");
+    }
+}
+
+public fn run_all_maxstack_tests(): void {
+    io::println("=== datastruct/MaxStack.tr Tests ===");
+    test_maxstack_empty_and_singleton();
+    test_maxstack_duplicates();
+    test_maxstack_order_and_bounds();
+}

@@ -1,0 +1,126 @@
+// In-memory path list model. Pure data operations: no filesystem access.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+public class PathList {
+    private ArrayList<string> items;
+
+    public fn init() {
+        this.items = new ArrayList<string>();
+    }
+
+    public fn add(p: string): void {
+        this.items.add(p);
+    }
+
+    public fn contains(p: string): bool {
+        return this.items.contains(p);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn get(index: int): string {
+        return this.items.get(index);
+    }
+
+    public fn sort(): void {
+        this.items.sort();
+    }
+
+    // Keep entries whose extension matches ext (".tr" and "tr" are the same).
+    public fn filterByExtension(ext: string): PathList {
+        let wanted: string = ext;
+        if (String.startsWith(wanted, ".")) {
+            wanted = String.substring(wanted, 1, String.length(wanted));
+        }
+        let result: PathList = new PathList();
+        var i: int = 0;
+        while (i < this.items.size()) {
+            if (extensionOf(this.items.get(i)) == wanted) {
+                result.add(this.items.get(i));
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn toString(): string {
+        return this.items.toString();
+    }
+}
+
+// Extension after the last dot in the final segment, without the dot.
+public fn extensionOf(p: string): string {
+    let dot: int = String.lastIndexOf(p, ".");
+    let slash: int = String.lastIndexOf(p, "/");
+    let backslash: int = String.lastIndexOf(p, "\\");
+    var sep: int = slash;
+    if (backslash > sep) { sep = backslash; }
+    if (dot < 0 || dot < sep || dot == String.length(p) - 1) { return ""; }
+    return String.substring(p, dot + 1, String.length(p));
+}
+
+// --- Self tests ---
+
+public fn test_path_list_empty(): void {
+    let list: PathList = new PathList();
+    let filtered: PathList = list.filterByExtension("tr");
+    let ok: bool = list.size() == 0 && !list.contains("a.tr") && filtered.size() == 0;
+    if (ok) {
+        io::println("PASS: path list empty");
+    } else {
+        io::println("FAIL: path list empty");
+    }
+}
+
+public fn test_path_list_single(): void {
+    let list: PathList = new PathList();
+    list.add("main.tr");
+    let baseOk: bool = list.size() == 1 && list.contains("main.tr") && list.get(0) == "main.tr";
+    let filtered: PathList = list.filterByExtension(".tr");
+    let filterOk: bool = filtered.size() == 1 && filtered.get(0) == "main.tr";
+    if (baseOk && filterOk) {
+        io::println("PASS: path list single");
+    } else {
+        io::println("FAIL: path list single");
+    }
+}
+
+public fn test_path_list_multi(): void {
+    let list: PathList = new PathList();
+    list.add("b.tr");
+    list.add("a.tr");
+    list.add("c.md");
+    list.sort();
+    let sortedOk: bool = list.get(0) == "a.tr" && list.get(1) == "b.tr" && list.get(2) == "c.md";
+    let trOk: bool = list.filterByExtension("tr").size() == 2;
+    let mdOk: bool = list.filterByExtension(".md").size() == 1;
+    let noneOk: bool = list.filterByExtension("rs").size() == 0;
+    if (sortedOk && trOk && mdOk && noneOk) {
+        io::println("PASS: path list multi");
+    } else {
+        io::println("FAIL: path list multi");
+    }
+}
+
+public fn test_path_extension(): void {
+    let noneOk: bool = extensionOf("noext") == "";
+    let simpleOk: bool = extensionOf("file.tar.gz") == "gz";
+    let dottedDirOk: bool = extensionOf("a/b.c/d") == "";
+    let trailingDotOk: bool = extensionOf("file.") == "";
+    if (noneOk && simpleOk && dottedDirOk && trailingDotOk) {
+        io::println("PASS: path extension");
+    } else {
+        io::println("FAIL: path extension");
+    }
+}
+
+public fn run_all_path_list_tests(): void {
+    io::println("=== file/PathList.tr Tests ===");
+    test_path_list_empty();
+    test_path_list_single();
+    test_path_list_multi();
+    test_path_extension();
+}

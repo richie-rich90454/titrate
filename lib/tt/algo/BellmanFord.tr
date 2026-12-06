@@ -1,0 +1,215 @@
+// Bellman-Ford shortest paths over an adjacency map with a weight callback.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+const INF = 999999999.0;
+
+// Single-source shortest paths allowing negative weights. Returns the
+// distance map and whether a reachable negative cycle was detected.
+// O(V * E) time, O(V) space.
+public fn bellmanFordExt(adj: HashMap<int, ArrayList<int>>, start: int, weight: fn(int, int): double): (HashMap<int, double>, bool) {
+    let vertices: ArrayList<int> = _verticesOf(adj);
+    if (!vertices.contains(start)) {
+        vertices.add(start);
+    }
+    let dist: HashMap<int, double> = new HashMap<int, double>();
+    var i: int = 0;
+    while (i < vertices.size()) {
+        dist.put(vertices.get(i), INF);
+        i = i + 1;
+    }
+    dist.put(start, 0.0);
+    var iter: int = 0;
+    while (iter < vertices.size() - 1) {
+        var a: int = 0;
+        while (a < vertices.size()) {
+            let from: int = vertices.get(a);
+            if (dist.get(from) < INF) {
+                let nbrs: ArrayList<int> = _neighbors(adj, from);
+                var b: int = 0;
+                while (b < nbrs.size()) {
+                    let to: int = nbrs.get(b);
+                    let alt: double = dist.get(from) + weight(from, to);
+                    if (alt < dist.get(to)) {
+                        dist.put(to, alt);
+                    }
+                    b = b + 1;
+                }
+            }
+            a = a + 1;
+        }
+        iter = iter + 1;
+    }
+    var hasNegativeCycle: bool = false;
+    var c: int = 0;
+    while (c < vertices.size()) {
+        let from: int = vertices.get(c);
+        if (dist.get(from) < INF) {
+            let nbrs: ArrayList<int> = _neighbors(adj, from);
+            var d: int = 0;
+            while (d < nbrs.size()) {
+                let to: int = nbrs.get(d);
+                if (dist.get(from) + weight(from, to) < dist.get(to)) {
+                    hasNegativeCycle = true;
+                }
+                d = d + 1;
+            }
+        }
+        c = c + 1;
+    }
+    return (dist, hasNegativeCycle);
+}
+
+fn _neighbors(adj: HashMap<int, ArrayList<int>>, v: int): ArrayList<int> {
+    if (adj.containsKey(v)) {
+        return adj.get(v);
+    }
+    return new ArrayList<int>();
+}
+
+fn _verticesOf(adj: HashMap<int, ArrayList<int>>): ArrayList<int> {
+    let seen: HashMap<int, bool> = new HashMap<int, bool>();
+    let result: ArrayList<int> = new ArrayList<int>();
+    let keys: ArrayList<int> = adj.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let k: int = keys.get(i);
+        if (!seen.containsKey(k)) {
+            seen.put(k, true);
+            result.add(k);
+        }
+        let nbrs: ArrayList<int> = _neighbors(adj, k);
+        var j: int = 0;
+        while (j < nbrs.size()) {
+            let w: int = nbrs.get(j);
+            if (!seen.containsKey(w)) {
+                seen.put(w, true);
+                result.add(w);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _addEdge(adj: HashMap<int, ArrayList<int>>, u: int, v: int): void {
+    let lst: ArrayList<int> = adj.getOrDefault(u, new ArrayList<int>());
+    lst.add(v);
+    adj.put(u, lst);
+}
+
+fn _approx(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) {
+        d = -d;
+    }
+    return d < 0.000001;
+}
+
+public fn test_bellman_empty(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let (dist, neg) = bellmanFordExt(g, 0, w);
+    if (dist.size() == 1 && _approx(dist.get(0), 0.0) && !neg) {
+        io::println("PASS: bellman empty");
+    } else {
+        io::println("FAIL: bellman empty");
+    }
+}
+
+public fn test_bellman_singleton(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    g.put(9, new ArrayList<int>());
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let (dist, neg) = bellmanFordExt(g, 9, w);
+    if (dist.size() == 1 && _approx(dist.get(9), 0.0) && !neg) {
+        io::println("PASS: bellman singleton");
+    } else {
+        io::println("FAIL: bellman singleton");
+    }
+}
+
+public fn test_bellman_multi(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 0, 2);
+    _addEdge(g, 1, 2);
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        if (u == 0 && v == 1) {
+            return 4.0;
+        }
+        if (u == 0 && v == 2) {
+            return 5.0;
+        }
+        if (u == 1 && v == 2) {
+            return -3.0;
+        }
+        return 100.0;
+    };
+    let (dist, neg) = bellmanFordExt(g, 0, w);
+    let ok: bool = _approx(dist.get(0), 0.0)
+        && _approx(dist.get(1), 4.0)
+        && _approx(dist.get(2), 1.0)
+        && !neg;
+    if (ok) {
+        io::println("PASS: bellman multi");
+    } else {
+        io::println("FAIL: bellman multi");
+    }
+}
+
+public fn test_bellman_negative_cycle(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 0);
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        if (u == 0 && v == 1) {
+            return 1.0;
+        }
+        if (u == 1 && v == 0) {
+            return -2.0;
+        }
+        return 0.0;
+    };
+    let (dist, neg) = bellmanFordExt(g, 0, w);
+    if (neg) {
+        io::println("PASS: bellman negative cycle");
+    } else {
+        io::println("FAIL: bellman negative cycle");
+    }
+}
+
+public fn test_bellman_disconnected(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    g.put(2, new ArrayList<int>());
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 3.0;
+    };
+    let (dist, neg) = bellmanFordExt(g, 0, w);
+    let ok: bool = _approx(dist.get(0), 0.0)
+        && _approx(dist.get(1), 3.0)
+        && dist.get(2) >= INF
+        && !neg;
+    if (ok) {
+        io::println("PASS: bellman disconnected");
+    } else {
+        io::println("FAIL: bellman disconnected");
+    }
+}
+
+public fn run_all_bellman_ford_tests(): void {
+    io::println("=== algo/BellmanFord.tr Tests ===");
+    test_bellman_empty();
+    test_bellman_singleton();
+    test_bellman_multi();
+    test_bellman_negative_cycle();
+    test_bellman_disconnected();
+}

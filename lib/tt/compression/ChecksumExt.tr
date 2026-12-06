@@ -1,0 +1,116 @@
+// ChecksumExt provides CRC-32, Adler-32 and FNV-1a checksums over byte lists
+// (each element 0..255) using 32-bit signed int arithmetic. Results are the
+// 32-bit patterns reinterpreted as int, so they may be negative. No native calls.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+// CRC-32/ISO-HDLC (reflected poly 0xEDB88320): O(n) time, O(1) space.
+// The right shift is arithmetic, so the sign bit is masked off after each shift.
+public fn crc32(bytes: ArrayList<int>): int {
+    var crc: int = -1;
+    var i: int = 0;
+    while (i < bytes.size()) {
+        crc = crc ^ (bytes.get(i) & 255);
+        var bit: int = 0;
+        while (bit < 8) {
+            if ((crc & 1) != 0) {
+                crc = ((crc >> 1) & 0x7FFFFFFF) ^ -306674912;
+            } else {
+                crc = (crc >> 1) & 0x7FFFFFFF;
+            }
+            bit = bit + 1;
+        }
+        i = i + 1;
+    }
+    return crc ^ -1;
+}
+
+// Adler-32 (mod 65521): O(n) time, O(1) space.
+public fn adler32(bytes: ArrayList<int>): int {
+    var a: int = 1;
+    var b: int = 0;
+    var i: int = 0;
+    while (i < bytes.size()) {
+        a = (a + (bytes.get(i) & 255)) % 65521;
+        b = (b + a) % 65521;
+        i = i + 1;
+    }
+    return (b << 16) | a;
+}
+
+// FNV-1a 32-bit (offset 0x811C9DC5, prime 16777619): O(n) time, O(1) space.
+// int multiplication wraps in 32 bits, which is the required behaviour here.
+public fn fnv1a(bytes: ArrayList<int>): int {
+    var hash: int = -2128831035;
+    var i: int = 0;
+    while (i < bytes.size()) {
+        hash = hash ^ (bytes.get(i) & 255);
+        // Truncate to the low 32 bits and reinterpret as signed: int
+        // arithmetic may be wider than 32 bits on this VM.
+        let product: long = (hash as long) * 16777619;
+        let low: long = product & 4294967295;
+        if (low >= 2147483648) {
+            hash = (low - 4294967296) as int;
+        } else {
+            hash = low as int;
+        }
+        i = i + 1;
+    }
+    return hash;
+}
+
+// Convert a string to its code-point byte list: O(n) time.
+fn toBytes(s: string): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < String.length(s)) {
+        out.add(String.charAt(s, i) as int);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ==================== tests ====================
+
+public fn test_checksum_ext_crc32(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let digits: ArrayList<int> = toBytes("123456789");
+    if (crc32(empty) == 0 && crc32(digits) == -873187034) {
+        io::println("PASS: checksum crc32");
+    } else {
+        io::println("FAIL: checksum crc32");
+    }
+}
+
+public fn test_checksum_ext_adler32(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let one: ArrayList<int> = new ArrayList<int>();
+    one.add(65);
+    let digits: ArrayList<int> = toBytes("123456789");
+    if (adler32(empty) == 1 && adler32(one) == 4325442
+            && adler32(digits) == 152961502) {
+        io::println("PASS: checksum adler32");
+    } else {
+        io::println("FAIL: checksum adler32");
+    }
+}
+
+public fn test_checksum_ext_fnv1a(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let a: ArrayList<int> = toBytes("a");
+    let ab: ArrayList<int> = toBytes("ab");
+    let ba: ArrayList<int> = toBytes("ba");
+    if (fnv1a(empty) == -2128831035 && fnv1a(a) == -468965076
+            && fnv1a(ab) != fnv1a(a) && fnv1a(ab) != fnv1a(ba)) {
+        io::println("PASS: checksum fnv1a");
+    } else {
+        io::println("FAIL: checksum fnv1a");
+    }
+}
+
+public fn run_all_checksum_ext_tests(): void {
+    io::println("=== compression/ChecksumExt.tr Tests ===");
+    test_checksum_ext_crc32();
+    test_checksum_ext_adler32();
+    test_checksum_ext_fnv1a();
+}

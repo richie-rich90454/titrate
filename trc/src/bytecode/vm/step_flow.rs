@@ -8,6 +8,13 @@ use std::rc::Rc;
 
 use super::Vm;
 
+/// Base class name of a possibly module-qualified, possibly specialized name:
+/// "tt.lang.Optional.Optional__int" -> "Optional".
+fn simple_class_name(name: &str) -> &str {
+    let base = name.split("__").next().unwrap_or(name);
+    base.rsplit('.').next().unwrap_or(base)
+}
+
 impl Vm {
     fn apply_relative_jump(&mut self, offset: i32) -> Result<(), String> {
         let ip = self.current_frame().ip as i64;
@@ -673,10 +680,14 @@ impl Vm {
                         // stored with a mangled module-qualified name (e.g.
                         // "tt.lang.Variant"), so we accept both a prefix match
                         // (covers generic specializations like "ArrayList__int")
-                        // and a "<module>.<class>" suffix match.
+                        // and a "<module>.<class>" suffix match. A module-
+                        // qualified specialization ("tt.lang.Optional.Optional__int")
+                        // matches neither, so also compare the base name with
+                        // the generic suffix and module prefix removed.
                         cn.starts_with(&class_name)
                             || cn.strip_suffix(class_name.as_str())
                                 .is_some_and(|prefix| prefix.ends_with('.'))
+                            || simple_class_name(cn) == class_name
                     }
                     Value::EnumInstance { enum_name: en, .. } |
                     Value::EnumVariant { enum_name: en, .. } => {

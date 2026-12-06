@@ -1,0 +1,69 @@
+// WordWrap greedily wraps text at a column width without splitting words.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+// Collapse whitespace runs into words: O(n) time, O(words) space.
+fn splitWords(text: string): ArrayList<string> {
+    let words: ArrayList<string> = new ArrayList<string>();
+    var current: string = "";
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let ch: string = String.charAt(text, i);
+        if (String.isSpace(ch)) {
+            if (String.length(current) > 0) {
+                words.add(current);
+                current = "";
+            }
+        } else {
+            current = current + ch;
+        }
+        i = i + 1;
+    }
+    if (String.length(current) > 0) { words.add(current); }
+    return words;
+}
+
+// Greedy word wrap: O(words) time; a word longer than width gets its own line.
+public fn wrap(text: string, width: int): string {
+    if (width <= 0) { return text; }
+    let words: ArrayList<string> = splitWords(text);
+    var result: string = "";
+    var lineLen: int = 0;
+    var i: int = 0;
+    while (i < words.size()) {
+        let word: string = words.get(i);
+        let wlen: int = String.length(word);
+        if (lineLen == 0) {
+            result = result + word;
+            lineLen = wlen;
+        } else if (lineLen + 1 + wlen <= width) {
+            result = result + " " + word;
+            lineLen = lineLen + 1 + wlen;
+        } else {
+            result = result + "\n" + word;
+            lineLen = wlen;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_wordwrap(): void {
+    let emptyOk: bool = wrap("", 10) == "";
+    let singleOk: bool = wrap("hello", 10) == "hello";
+    let multiOk: bool = wrap("the quick brown fox", 9) == "the quick\nbrown fox";
+    let longWordOk: bool = wrap("supercalifragilistic x", 5) == "supercalifragilistic\nx";
+    let spacesOk: bool = wrap("  a   b  ", 10) == "a b";
+    if (emptyOk && singleOk && multiOk && longWordOk && spacesOk) {
+        io::println("PASS: wordwrap");
+    } else {
+        io::println("FAIL: wordwrap");
+    }
+}
+
+public fn run_all_wordwrap_tests(): void {
+    io::println("=== text/WordWrap.tr Tests ===");
+    test_wordwrap();
+}

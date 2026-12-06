@@ -1,0 +1,107 @@
+// Lz78 implements the LZ78 dictionary compressor for strings. Encoded tokens are
+// written as "<index>,<char>"; a trailing token with no char references the last
+// dictionary phrase. Pure Titrate, no native calls.
+import tt::lang::Integer;
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Compress text into tokens: O(n) expected time with the hash dictionary.
+public fn encode(text: string): string {
+    let dict: HashMap<string, int> = new HashMap<string, int>();
+    var out: string = "";
+    var nextIndex: int = 1;
+    var w: string = "";
+    var i: int = 0;
+    let n: int = String.length(text);
+    while (i < n) {
+        let ch: string = String.charAt(text, i);
+        let wc: string = w + ch;
+        if (dict.containsKey(wc)) {
+            w = wc;
+        } else {
+            let idx: int = w == "" ? 0 : dict.get(w);
+            out = out + Integer.toString(idx) + "," + ch;
+            dict.put(wc, nextIndex);
+            nextIndex = nextIndex + 1;
+            w = "";
+        }
+        i = i + 1;
+    }
+    if (w != "") {
+        out = out + Integer.toString(dict.get(w)) + ",";
+    }
+    return out;
+}
+
+// Decompress tokens, rebuilding the dictionary: O(n) time.
+public fn decode(encoded: string): string {
+    let dict: ArrayList<string> = new ArrayList<string>();
+    dict.add("");
+    var out: string = "";
+    var i: int = 0;
+    let n: int = String.length(encoded);
+    while (i < n) {
+        var j: int = i;
+        while (j < n && String.charAt(encoded, j) != ",") {
+            j = j + 1;
+        }
+        if (j >= n) {
+            break;
+        }
+        let idx: int = Integer.parseInt(String.substring(encoded, i, j));
+        if (idx < 0 || idx >= dict.size()) {
+            break;
+        }
+        var ch: string = "";
+        if (j + 1 < n) {
+            ch = String.charAt(encoded, j + 1);
+            i = j + 2;
+        } else {
+            i = j + 1;
+        }
+        let entry: string = dict.get(idx) + ch;
+        out = out + entry;
+        dict.add(entry);
+    }
+    return out;
+}
+
+// Encode then decode and compare with the original: O(n) time.
+public fn roundTrip(text: string): bool {
+    return decode(encode(text)) == text;
+}
+
+// ==================== tests ====================
+
+public fn test_lz78_encode(): void {
+    if (encode("") == "" && encode("a") == "0,a" && encode("ab") == "0,a0,b") {
+        io::println("PASS: lz78 encode");
+    } else {
+        io::println("FAIL: lz78 encode");
+    }
+}
+
+public fn test_lz78_decode(): void {
+    if (decode("") == "" && decode("0,a") == "a" && decode("0,a1,") == "aa") {
+        io::println("PASS: lz78 decode");
+    } else {
+        io::println("FAIL: lz78 decode");
+    }
+}
+
+public fn test_lz78_roundtrip(): void {
+    if (roundTrip("") && roundTrip("a") && roundTrip("aa") && roundTrip("ababab")
+            && roundTrip("hello hello world") && roundTrip("to be or not to be")) {
+        io::println("PASS: lz78 roundtrip");
+    } else {
+        io::println("FAIL: lz78 roundtrip");
+    }
+}
+
+public fn run_all_lz78_tests(): void {
+    io::println("=== compression/Lz78.tr Tests ===");
+    test_lz78_encode();
+    test_lz78_decode();
+    test_lz78_roundtrip();
+}

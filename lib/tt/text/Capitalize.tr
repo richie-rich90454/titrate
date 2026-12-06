@@ -1,0 +1,57 @@
+// Capitalize provides word, title and sentence casing helpers.
+import tt::lang::String;
+
+// O(n): uppercase the first character and lowercase the rest.
+public fn capitalize(word: string): string {
+    if (String.length(word) == 0) { return ""; }
+    return String.toUpperCase(String.charAt(word, 0))
+        + String.toLowerCase(String.substring(word, 1, String.length(word)));
+}
+
+// O(n) scan; capitalizes the first letter of each whitespace-delimited word.
+public fn titleCase(text: string): string {
+    var result: string = "";
+    var atWordStart: bool = true;
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let ch: string = String.charAt(text, i);
+        if (String.isSpace(ch)) {
+            result = result + ch;
+            atWordStart = true;
+        } else if (atWordStart) {
+            result = result + String.toUpperCase(ch);
+            atWordStart = false;
+        } else {
+            result = result + String.toLowerCase(ch);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// O(n): uppercase the first character, lowercase the remainder.
+public fn sentenceCase(text: string): string {
+    if (String.length(text) == 0) { return ""; }
+    return String.toUpperCase(String.charAt(text, 0))
+        + String.toLowerCase(String.substring(text, 1, String.length(text)));
+}
+
+// ==================== tests ====================
+
+public fn test_capitalize(): void {
+    let emptyOk: bool = capitalize("") == "" && titleCase("") == "" && sentenceCase("") == "";
+    let singleOk: bool = capitalize("hELLO") == "Hello" && sentenceCase("x") == "X";
+    let multiOk: bool = titleCase("hello WORLD") == "Hello World"
+            && titleCase("a-b c") == "A-b C"
+            && sentenceCase("hELLO wORLD") == "Hello world";
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: capitalize");
+    } else {
+        io::println("FAIL: capitalize");
+    }
+}
+
+public fn run_all_capitalize_tests(): void {
+    io::println("=== text/Capitalize.tr Tests ===");
+    test_capitalize();
+}

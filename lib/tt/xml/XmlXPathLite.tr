@@ -1,0 +1,186 @@
+// XmlXPathLite is a minimal path query over XmlNode trees.
+// Supports "/a/b[0]" style paths: direct-child matching by tag with an
+// optional 0-based index applied per parent. No native calls.
+import tt::xml::XmlNode;
+import tt::util::ArrayList;
+
+public class XmlXPathLite {
+    // Select every node matching the path. Returns an empty list for an
+    // empty, malformed, or non-matching path.
+    public fn select(root: XmlNode, path: string): ArrayList<XmlNode> {
+        let result: ArrayList<XmlNode> = new ArrayList<XmlNode>();
+        if (root == null || String.length(path) == 0) {
+            return result;
+        }
+        let parts: ArrayList<string> = String.split(path, "/");
+        let current: ArrayList<XmlNode> = new ArrayList<XmlNode>();
+        current.add(root);
+        let p: int = 0;
+        var first: bool = true;
+        while (p < parts.size()) {
+            let seg: string = parts.get(p);
+            p = p + 1;
+            if (String.length(seg) == 0) { continue; }
+            let parsed: (string, int) = _xpathParseSegment(seg);
+            let name: string = parsed.0;
+            let idx: int = parsed.1;
+            if (String.length(name) == 0) { return result; }
+            // The context node is the root element itself, so a leading
+            // "/root" names it rather than one of its children.
+            if (first && root.tag == name) {
+                first = false;
+                if (idx > 0) { return result; }
+                continue;
+            }
+            first = false;
+            let next: ArrayList<XmlNode> = new ArrayList<XmlNode>();
+            let c: int = 0;
+            while (c < current.size()) {
+                let matches: ArrayList<XmlNode> = new ArrayList<XmlNode>();
+                let kids: ArrayList<XmlNode> = current.get(c).getChildren();
+                let k: int = 0;
+                while (k < kids.size()) {
+                    if (kids.get(k).tag == name) {
+                        matches.add(kids.get(k));
+                    }
+                    k = k + 1;
+                }
+                if (idx < 0) {
+                    let m: int = 0;
+                    while (m < matches.size()) {
+                        next.add(matches.get(m));
+                        m = m + 1;
+                    }
+                } else if (idx < matches.size()) {
+                    next.add(matches.get(idx));
+                }
+                c = c + 1;
+            }
+            current = next;
+        }
+        let r: int = 0;
+        while (r < current.size()) {
+            result.add(current.get(r));
+            r = r + 1;
+        }
+        return result;
+    }
+
+    // Select the first matching node, or null when nothing matches.
+    public fn selectOne(root: XmlNode, path: string): XmlNode {
+        let found: ArrayList<XmlNode> = this.select(root, path);
+        if (found.size() == 0) { return null; }
+        return found.get(0);
+    }
+}
+
+// Parse a segment like "b" or "b[1]". Returns ("", -1) when malformed.
+fn _xpathParseSegment(seg: string): (string, int) {
+    let bracket: int = String.indexOf(seg, "[");
+    if (bracket < 0) {
+        return (seg, -1);
+    }
+    let close: int = String.indexOf(seg, "]", bracket + 1);
+    if (close < 0 || close != String.length(seg) - 1) {
+        return ("", -1);
+    }
+    let name: string = String.substring(seg, 0, bracket);
+    let idx: int = _xpathParseIndex(String.substring(seg, bracket + 1, close));
+    if (idx < 0) {
+        return ("", -1);
+    }
+    return (name, idx);
+}
+
+fn _xpathParseIndex(s: string): int {
+    if (String.length(s) == 0) { return -1; }
+    let value: int = 0;
+    let i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") { return -1; }
+        value = value * 10 + ((String.charAt(c, 0) as int) - 48);
+        i = i + 1;
+    }
+    return value;
+}
+
+fn _xpathSampleTree(): XmlNode {
+    let root: XmlNode = new XmlNode("root");
+    let a1: XmlNode = new XmlNode("a");
+    let b1: XmlNode = new XmlNode("b");
+    b1.text = "first";
+    let b2: XmlNode = new XmlNode("b");
+    b2.text = "second";
+    a1.addChild(b1);
+    a1.addChild(b2);
+    let a2: XmlNode = new XmlNode("a");
+    let b3: XmlNode = new XmlNode("b");
+    b3.text = "third";
+    a2.addChild(b3);
+    root.addChild(a1);
+    root.addChild(a2);
+    return root;
+}
+
+fn _reportXmlXPath(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_xml_xpath_empty(): void {
+    let q: XmlXPathLite = new XmlXPathLite();
+    let root: XmlNode = _xpathSampleTree();
+    _reportXmlXPath("xml xpath empty", q.select(root, "").size() == 0);
+}
+
+public fn test_xml_xpath_malformed(): void {
+    let q: XmlXPathLite = new XmlXPathLite();
+    let root: XmlNode = _xpathSampleTree();
+    let ok: bool = q.select(root, "/root/a[").size() == 0
+        && q.select(root, "/root/a[x]").size() == 0
+        && q.select(root, "/root/a[0]x").size() == 0;
+    _reportXmlXPath("xml xpath malformed", ok);
+}
+
+public fn test_xml_xpath_simple(): void {
+    let q: XmlXPathLite = new XmlXPathLite();
+    let root: XmlNode = _xpathSampleTree();
+    let ok: bool = q.select(root, "/root").size() == 1
+        && q.select(root, "/root/a").size() == 2
+        && q.select(root, "/root/zzz").size() == 0
+        && q.select(root, "/root/a/b[9]").size() == 0;
+    _reportXmlXPath("xml xpath simple", ok);
+}
+
+public fn test_xml_xpath_multi(): void {
+    let q: XmlXPathLite = new XmlXPathLite();
+    let root: XmlNode = _xpathSampleTree();
+    let ok: bool = q.select(root, "/root/a/b").size() == 3
+        && q.select(root, "/root/a/b[0]").size() == 2
+        && q.select(root, "/root/a[0]/b").size() == 2;
+    _reportXmlXPath("xml xpath multi", ok);
+}
+
+public fn test_xml_xpath_index_and_one(): void {
+    let q: XmlXPathLite = new XmlXPathLite();
+    let root: XmlNode = _xpathSampleTree();
+    let second: XmlNode = q.selectOne(root, "/root/a/b[1]");
+    let missing: XmlNode = q.selectOne(root, "/root/nope");
+    let ok: bool = second != null
+        && second.text == "second"
+        && missing == null;
+    _reportXmlXPath("xml xpath index and one", ok);
+}
+
+public fn run_all_xml_xpath_lite_tests(): void {
+    io::println("=== xml/XmlXPathLite.tr Tests ===");
+    test_xml_xpath_empty();
+    test_xml_xpath_malformed();
+    test_xml_xpath_simple();
+    test_xml_xpath_multi();
+    test_xml_xpath_index_and_one();
+}

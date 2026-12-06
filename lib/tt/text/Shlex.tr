@@ -108,3 +108,26 @@ public fn join(parts: ArrayList<string>): string {
     }
     return result;
 }
+
+// ==================== tests ====================
+
+public fn test_shlex_split(): void {
+    let sh: Shlex = new Shlex();
+    let emptyOk: bool = sh.split("").size() == 0;
+    let parts: ArrayList<string> = sh.split("a b\tc");
+    let multiOk: bool = parts.size() == 3
+            && parts.get(0) == "a" && parts.get(1) == "b" && parts.get(2) == "c";
+    let quoted: ArrayList<string> = sh.split("'a b' c");
+    let quotedOk: bool = quoted.size() == 2
+            && quoted.get(0) == "a b" && quoted.get(1) == "c";
+    if (emptyOk && multiOk && quotedOk) {
+        io::println("PASS: shlex split");
+    } else {
+        io::println("FAIL: shlex split");
+    }
+}
+
+public fn run_all_shlex_tests(): void {
+    io::println("=== text/Shlex.tr Tests ===");
+    test_shlex_split();
+}

@@ -1,0 +1,98 @@
+// ShuffleExt provides seeded Fisher-Yates shuffles.
+// The caller supplies the seed; RandomChoice's LCG makes runs reproducible.
+import tt::util::ArrayList;
+import tt::random::RandomChoice;
+
+// Fisher-Yates shuffle in place. The seed advances once per swap.
+public fn shuffleSeeded<T>(list: ArrayList<T>, seed: int): void {
+    let n: int = list.size();
+    var state: int = seed;
+    var i: int = n - 1;
+    while (i > 0) {
+        state = RandomChoice.lcgNext(state);
+        let j: int = state % (i + 1);
+        let tmp: T = list.get(i);
+        list.set(i, list.get(j));
+        list.set(j, tmp);
+        i = i - 1;
+    }
+}
+
+// Return a shuffled copy, leaving the input untouched.
+public fn shuffledCopy<T>(list: ArrayList<T>, seed: int): ArrayList<T> {
+    let copy: ArrayList<T> = new ArrayList<T>();
+    var i: int = 0;
+    while (i < list.size()) {
+        copy.add(list.get(i));
+        i = i + 1;
+    }
+    shuffleSeeded(copy, seed);
+    return copy;
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _sameOrder(a: ArrayList<int>, b: ArrayList<int>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _sameMultiset(a: ArrayList<int>, b: ArrayList<int>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        var countA: int = 0;
+        var countB: int = 0;
+        var j: int = 0;
+        while (j < a.size()) {
+            if (a.get(j) == a.get(i)) { countA = countA + 1; }
+            if (b.get(j) == a.get(i)) { countB = countB + 1; }
+            j = j + 1;
+        }
+        if (countA != countB) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_shuffle_ext(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    shuffleSeeded(empty, 1);
+    _check("ShuffleExt empty", empty.size() == 0);
+
+    let single: ArrayList<int> = new ArrayList<int>();
+    single.add(42);
+    shuffleSeeded(single, 9);
+    _check("ShuffleExt singleton", single.size() == 1 && single.get(0) == 42);
+
+    let source: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 8) {
+        source.add(i);
+        i = i + 1;
+    }
+    let a: ArrayList<int> = shuffledCopy(source, 2024);
+    let b: ArrayList<int> = shuffledCopy(source, 2024);
+    _check("ShuffleExt multi is permutation", _sameMultiset(source, a));
+    _check("ShuffleExt deterministic", _sameOrder(a, b));
+    _check("ShuffleExt leaves source intact", source.size() == 8 && source.get(0) == 0 && source.get(7) == 7);
+
+    let negative: ArrayList<int> = shuffledCopy(source, -123);
+    _check("ShuffleExt negative seed is permutation", _sameMultiset(source, negative));
+}
+
+public fn run_all_shuffle_ext_tests(): void {
+    io::println("=== ShuffleExt.tr Tests ===");
+    test_shuffle_ext();
+}

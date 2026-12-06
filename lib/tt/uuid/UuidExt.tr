@@ -1,0 +1,139 @@
+// UuidExt formats and inspects UUID strings without native calls.
+import tt::lang::String;
+
+public class UuidExt {
+    public bool valid;
+    public string hex;
+    public string canonical;
+    public int version;
+    public int variant;
+    public string variantName;
+
+    public fn init(input: string) {
+        this.hex = normalize(input);
+        this.valid = String.length(this.hex) == 32;
+        if (this.valid) {
+            this.canonical = format(this.hex);
+            this.version = _hexVal(String.charAt(this.hex, 12));
+            let v: int = _hexVal(String.charAt(this.hex, 16));
+            if ((v & 0x8) == 0) {
+                this.variant = 0;
+                this.variantName = "NCS";
+            } else if ((v & 0xC) == 0x8) {
+                this.variant = 1;
+                this.variantName = "RFC4122";
+            } else if ((v & 0xE) == 0xC) {
+                this.variant = 2;
+                this.variantName = "Microsoft";
+            } else {
+                this.variant = 3;
+                this.variantName = "Future";
+            }
+        } else {
+            this.canonical = "";
+            this.version = 0;
+            this.variant = -1;
+            this.variantName = "invalid";
+        }
+    }
+
+    public fn toString(): string {
+        return this.canonical;
+    }
+}
+
+// Accept canonical, braced, urn:uuid:, or bare-hex input; return 32 lowercase
+// hex chars, or "" when the input cannot be parsed.
+public fn normalize(input: string): string {
+    if (input == null) { return ""; }
+    var s: string = String.toLowerCase(input);
+    if (String.length(s) >= 9 && String.substring(s, 0, 9) == "urn:uuid:") {
+        s = String.substring(s, 9, String.length(s));
+    }
+    if (String.length(s) == 38 && String.charAt(s, 0) == "{" && String.charAt(s, 37) == "}") {
+        s = String.substring(s, 1, 37);
+    }
+    var out: string = "";
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c != "-") {
+            if (!_isHex(c)) { return ""; }
+            out = out + c;
+        }
+        i = i + 1;
+    }
+    if (String.length(out) != 32) { return ""; }
+    return out;
+}
+
+// Dash a 32-char hex string as 8-4-4-4-12, or "" if it is not 32 chars.
+public fn format(hex32: string): string {
+    if (String.length(hex32) != 32) { return ""; }
+    return String.substring(hex32, 0, 8) + "-" + String.substring(hex32, 8, 12) + "-" + String.substring(hex32, 12, 16) + "-" + String.substring(hex32, 16, 20) + "-" + String.substring(hex32, 20, 32);
+}
+
+public fn isValid(input: string): bool {
+    return String.length(normalize(input)) == 32;
+}
+
+fn _isHex(c: string): bool {
+    if (c >= "0" && c <= "9") { return true; }
+    if (c >= "a" && c <= "f") { return true; }
+    return false;
+}
+
+fn _hexVal(c: string): int {
+    if (c >= "0" && c <= "9") { return (c as int) - 48; }
+    if (c >= "a" && c <= "f") { return (c as int) - 87; }
+    return 0;
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_uuid_ext(): void {
+    let empty: UuidExt = new UuidExt("");
+    _check("UuidExt empty", !empty.valid && empty.canonical == "" && empty.variant == -1);
+
+    let malformed: UuidExt = new UuidExt("not-a-uuid");
+    _check("UuidExt malformed text", !malformed.valid && malformed.version == 0 && malformed.variantName == "invalid");
+
+    let badHex: UuidExt = new UuidExt("550e8400-e29b-41d4-a716-44665544zzzz");
+    _check("UuidExt malformed hex", !badHex.valid);
+
+    let short: UuidExt = new UuidExt("550e8400-e29b-41d4-a716-44665544000");
+    _check("UuidExt malformed length", !short.valid);
+
+    let v4: UuidExt = new UuidExt("550e8400-e29b-41d4-a716-446655440000");
+    _check("UuidExt singleton canonical", v4.valid && v4.version == 4 && v4.variant == 1 && v4.variantName == "RFC4122");
+    _check("UuidExt canonical format", v4.canonical == "550e8400-e29b-41d4-a716-446655440000");
+
+    let upper: UuidExt = new UuidExt("550E8400-E29B-41D4-A716-446655440000");
+    let braced: UuidExt = new UuidExt("{550e8400-e29b-41d4-a716-446655440000}");
+    let urn: UuidExt = new UuidExt("urn:uuid:550e8400-e29b-41d4-a716-446655440000");
+    let bare: UuidExt = new UuidExt("550e8400e29b41d4a716446655440000");
+    _check("UuidExt multi forms agree", upper.hex == v4.hex && braced.hex == v4.hex && urn.hex == v4.hex && bare.hex == v4.hex);
+
+    let v1: UuidExt = new UuidExt("f47ac10b-58cc-11d0-a718-0d1e9d2b0c3a");
+    _check("UuidExt version 1", v1.valid && v1.version == 1);
+
+    let ms: UuidExt = new UuidExt("550e8400-e29b-41d4-c716-446655440000");
+    _check("UuidExt Microsoft variant", ms.variant == 2 && ms.variantName == "Microsoft");
+
+    let ncs: UuidExt = new UuidExt("550e8400-e29b-41d4-0716-446655440000");
+    _check("UuidExt NCS variant", ncs.variant == 0 && ncs.variantName == "NCS");
+
+    let future: UuidExt = new UuidExt("550e8400-e29b-41d4-e716-446655440000");
+    _check("UuidExt future variant", future.variant == 3 && future.variantName == "Future");
+}
+
+public fn run_all_uuid_ext_tests(): void {
+    io::println("=== UuidExt.tr Tests ===");
+    test_uuid_ext();
+}

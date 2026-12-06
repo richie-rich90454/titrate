@@ -1,0 +1,145 @@
+// Future combinators over already-computed values.
+// shortcut: combinators on a pending future return a pending future instead of
+// registering callbacks; upgrade by wiring Future.addDoneCallback if needed.
+import tt::concurrent::Future;
+
+public class FutureExt<T> {
+    private Future<T> future;
+
+    public fn init(future: Future<T>) {
+        this.future = future;
+    }
+
+    public fn future(): Future<T> {
+        return this.future;
+    }
+
+    public fn isDone(): bool {
+        return this.future.isDone();
+    }
+
+    public fn isSuccess(): bool {
+        return this.future.isDone() && !this.future.hasError();
+    }
+
+    public fn map<R>(mapper: fn(T): R): Future<R> {
+        let result: Future<R> = new Future<R>();
+        if (this.future.isDone() && !this.future.hasError()) {
+            result.complete(mapper(this.future.get()));
+        } else if (this.future.isDone()) {
+            result.completeExceptionally(this.future.getError());
+        }
+        return result;
+    }
+
+    public fn flatMap<R>(mapper: fn(T): Future<R>): Future<R> {
+        let result: Future<R> = new Future<R>();
+        if (this.future.isDone() && !this.future.hasError()) {
+            return mapper(this.future.get());
+        } else if (this.future.isDone()) {
+            result.completeExceptionally(this.future.getError());
+        }
+        return result;
+    }
+
+    public fn filter(predicate: fn(T): bool): Future<T> {
+        let result: Future<T> = new Future<T>();
+        if (this.future.isDone() && !this.future.hasError()) {
+            let value: T = this.future.get();
+            if (predicate(value)) {
+                result.complete(value);
+            } else {
+                result.completeExceptionally("predicate failed");
+            }
+        } else if (this.future.isDone()) {
+            result.completeExceptionally(this.future.getError());
+        }
+        return result;
+    }
+
+    public fn recover(handler: fn(string): T): Future<T> {
+        let result: Future<T> = new Future<T>();
+        if (this.future.isDone()) {
+            if (this.future.hasError()) {
+                result.complete(handler(this.future.getError()));
+            } else {
+                result.complete(this.future.get());
+            }
+        }
+        return result;
+    }
+
+    public fn getOrElse(defaultValue: T): T {
+        if (this.future.isDone() && !this.future.hasError()) {
+            return this.future.get();
+        }
+        return defaultValue;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_future_ext_empty(): void {
+    let pending: Future<int> = new Future<int>();
+    let ext: FutureExt<int> = new FutureExt<int>(pending);
+    let mapped: Future<int> = ext.map(fn(x: int): int {
+        return x + 1;
+    });
+    if (ext.isDone() || ext.isSuccess() || mapped.isDone() || ext.getOrElse(7) != 7) {
+        io::println("FAIL: future ext empty");
+    } else {
+        io::println("PASS: future ext empty");
+    }
+}
+
+public fn test_future_ext_singleton(): void {
+    let f: Future<int> = new Future<int>();
+    f.complete(10);
+    let ext: FutureExt<int> = new FutureExt<int>(f);
+    let mapped: Future<int> = ext.map(fn(x: int): int {
+        return x * 2;
+    });
+    let kept: Future<int> = ext.filter(fn(x: int): bool {
+        return x > 5;
+    });
+    let rejected: Future<int> = ext.filter(fn(x: int): bool {
+        return x > 50;
+    });
+    if (!ext.isSuccess() || ext.getOrElse(0) != 10
+            || !mapped.isDone() || mapped.get() != 20
+            || !kept.isDone() || kept.get() != 10
+            || !rejected.hasError()) {
+        io::println("FAIL: future ext singleton");
+    } else {
+        io::println("PASS: future ext singleton");
+    }
+}
+
+public fn test_future_ext_multi(): void {
+    let f: Future<int> = new Future<int>();
+    f.complete(3);
+    let ext: FutureExt<int> = new FutureExt<int>(f);
+    let flat: Future<int> = ext.flatMap(fn(x: int): Future<int> {
+        let inner: Future<int> = new Future<int>();
+        inner.complete(x * x);
+        return inner;
+    });
+    let failed: Future<int> = new Future<int>();
+    failed.completeExceptionally("boom");
+    let failedExt: FutureExt<int> = new FutureExt<int>(failed);
+    let recovered: Future<int> = failedExt.recover(fn(err: string): int {
+        return 99;
+    });
+    if (!flat.isDone() || flat.get() != 9 || !recovered.isDone() || recovered.get() != 99) {
+        io::println("FAIL: future ext multi");
+    } else {
+        io::println("PASS: future ext multi");
+    }
+}
+
+public fn run_all_future_ext_tests(): void {
+    io::println("=== async/FutureExt.tr Tests ===");
+    test_future_ext_empty();
+    test_future_ext_singleton();
+    test_future_ext_multi();
+}

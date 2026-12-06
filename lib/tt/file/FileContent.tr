@@ -1,0 +1,131 @@
+// Text/binary classification for file content. Pure string work: no filesystem access.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+// A line is text when it has no NUL, no DEL and no control byte other than tab or CR.
+public fn isTextLine(line: string): bool {
+    var i: int = 0;
+    while (i < String.length(line)) {
+        let code: int = String.charAt(line, i) as int;
+        if (code == 0) { return false; }
+        if (code == 127) { return false; }
+        if (code < 32 && code != 9 && code != 13) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn isBinaryLine(line: string): bool {
+    return !isTextLine(line);
+}
+
+public fn classifyLine(line: string): string {
+    if (isTextLine(line)) {
+        return "text";
+    }
+    return "binary";
+}
+
+// One label per line. Empty content has no lines.
+public fn classifyLines(content: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    if (String.length(content) == 0) { return result; }
+    let parts: ArrayList<string> = String.split(content, "\n");
+    var i: int = 0;
+    while (i < parts.size()) {
+        result.add(classifyLine(parts.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+public fn textLines(content: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    if (String.length(content) == 0) { return result; }
+    let parts: ArrayList<string> = String.split(content, "\n");
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (isTextLine(parts.get(i))) { result.add(parts.get(i)); }
+        i = i + 1;
+    }
+    return result;
+}
+
+public fn binaryLines(content: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    if (String.length(content) == 0) { return result; }
+    let parts: ArrayList<string> = String.split(content, "\n");
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (isBinaryLine(parts.get(i))) { result.add(parts.get(i)); }
+        i = i + 1;
+    }
+    return result;
+}
+
+public fn countBinaryLines(content: string): int {
+    var count: int = 0;
+    if (String.length(content) == 0) { return count; }
+    let parts: ArrayList<string> = String.split(content, "\n");
+    var i: int = 0;
+    while (i < parts.size()) {
+        if (isBinaryLine(parts.get(i))) { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+public fn isTextContent(content: string): bool {
+    return countBinaryLines(content) == 0;
+}
+
+// --- Self tests ---
+
+public fn test_file_content_line(): void {
+    let emptyOk: bool = isTextLine("");
+    let textOk: bool = isTextLine("hello, world");
+    let tabOk: bool = isTextLine("a\tb");
+    let nulOk: bool = !isTextLine("a\0b");
+    let ctrlOk: bool = !isTextLine("a" + String.fromCharCode(1) + "b");
+    let delOk: bool = !isTextLine("a" + String.fromCharCode(127) + "b");
+    if (emptyOk && textOk && tabOk && nulOk && ctrlOk && delOk) {
+        io::println("PASS: file content isTextLine");
+    } else {
+        io::println("FAIL: file content isTextLine");
+    }
+}
+
+public fn test_file_content_classify(): void {
+    let emptyOk: bool = classifyLines("").size() == 0;
+    let singleOk: bool = classifyLines("hello").size() == 1 && classifyLines("hello").get(0) == "text";
+    let content: string = "hello\n" + "bad" + String.fromCharCode(0) + "line\nworld";
+    let labels: ArrayList<string> = classifyLines(content);
+    let multiOk: bool = labels.size() == 3 && labels.get(0) == "text" && labels.get(1) == "binary" && labels.get(2) == "text";
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: file content classifyLines");
+    } else {
+        io::println("FAIL: file content classifyLines");
+    }
+}
+
+public fn test_file_content_split(): void {
+    let content: string = "hello\n" + "bad" + String.fromCharCode(0) + "line\nworld";
+    let textOk: bool = textLines(content).size() == 2;
+    let binaryOk: bool = binaryLines(content).size() == 1;
+    let countOk: bool = countBinaryLines(content) == 1;
+    let textContentOk: bool = isTextContent("plain text\nsecond line");
+    let binaryContentOk: bool = !isTextContent(content);
+    let emptyOk: bool = isTextContent("") && countBinaryLines("") == 0;
+    if (textOk && binaryOk && countOk && textContentOk && binaryContentOk && emptyOk) {
+        io::println("PASS: file content text/binary split");
+    } else {
+        io::println("FAIL: file content text/binary split");
+    }
+}
+
+public fn run_all_file_content_tests(): void {
+    io::println("=== file/FileContent.tr Tests ===");
+    test_file_content_line();
+    test_file_content_classify();
+    test_file_content_split();
+}

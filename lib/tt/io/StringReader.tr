@@ -70,3 +70,27 @@ public class StringReader implements Reader {
         return this._pos < String.length(this._source);
     }
 }
+
+// ==================== tests ====================
+
+public fn test_string_reader(): void {
+    let empty: StringReader = new StringReader("");
+    let emptyOk: bool = !empty.hasMore() && empty.read() == ""
+            && empty.readLine() == "" && empty.readAll() == "";
+    let r: StringReader = new StringReader("ab\ncd");
+    let a: string = r.read();
+    let line: string = r.readLine();
+    let rest: string = r.readAll();
+    let multiOk: bool = a == "a" && line == "b" && rest == "cd"
+            && !r.hasMore() && r.pos() == 5;
+    if (emptyOk && multiOk) {
+        io::println("PASS: string reader");
+    } else {
+        io::println("FAIL: string reader");
+    }
+}
+
+public fn run_all_string_reader_tests(): void {
+    io::println("=== io/StringReader.tr Tests ===");
+    test_string_reader();
+}

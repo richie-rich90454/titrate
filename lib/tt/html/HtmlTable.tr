@@ -1,0 +1,112 @@
+// HtmlTable renders an HTML table from a header row and body rows.
+// Cell content is escaped through HtmlEscape. Pure Titrate, no native calls.
+import tt::html::HtmlEscape;
+import tt::util::ArrayList;
+
+// Render a full <table>. An empty header omits <thead>; an empty rows
+// list leaves <tbody> empty.
+public fn renderTable(headers: ArrayList<string>, rows: ArrayList<ArrayList<string>>): string {
+    let h: HtmlEscape = new HtmlEscape();
+    let out: string = "<table>";
+    if (headers.size() > 0) {
+        out = out + "<thead><tr>";
+        let i: int = 0;
+        while (i < headers.size()) {
+            out = out + "<th>" + h.escape(headers.get(i)) + "</th>";
+            i = i + 1;
+        }
+        out = out + "</tr></thead>";
+    }
+    out = out + "<tbody>";
+    let r: int = 0;
+    while (r < rows.size()) {
+        let row: ArrayList<string> = rows.get(r);
+        out = out + "<tr>";
+        let c: int = 0;
+        while (c < row.size()) {
+            out = out + "<td>" + h.escape(row.get(c)) + "</td>";
+            c = c + 1;
+        }
+        out = out + "</tr>";
+        r = r + 1;
+    }
+    out = out + "</tbody></table>";
+    return out;
+}
+
+fn _reportHtmlTable(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _tableHeaders(): ArrayList<string> {
+    let headers: ArrayList<string> = new ArrayList<string>();
+    headers.add("Name");
+    headers.add("Age");
+    return headers;
+}
+
+fn _tableRow(a: string, b: string): ArrayList<string> {
+    let row: ArrayList<string> = new ArrayList<string>();
+    row.add(a);
+    row.add(b);
+    return row;
+}
+
+public fn test_html_table_empty(): void {
+    let headers: ArrayList<string> = new ArrayList<string>();
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let expected: string = "<table><tbody></tbody></table>";
+    _reportHtmlTable("html table empty", renderTable(headers, rows) == expected);
+}
+
+public fn test_html_table_header_only(): void {
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let expected: string = "<table><thead><tr><th>Name</th><th>Age</th></tr></thead><tbody></tbody></table>";
+    _reportHtmlTable("html table header only", renderTable(_tableHeaders(), rows) == expected);
+}
+
+public fn test_html_table_rows_only(): void {
+    let headers: ArrayList<string> = new ArrayList<string>();
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    rows.add(_tableRow("a", "b"));
+    let expected: string = "<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>";
+    _reportHtmlTable("html table rows only", renderTable(headers, rows) == expected);
+}
+
+public fn test_html_table_multi(): void {
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    rows.add(_tableRow("Alice", "30"));
+    rows.add(_tableRow("Bob", "25"));
+    let out: string = renderTable(_tableHeaders(), rows);
+    let ok: bool = String.contains(out, "<th>Name</th>")
+        && String.contains(out, "<td>Alice</td>")
+        && String.contains(out, "<td>25</td>")
+        && String.contains(out, "<tr><td>Bob</td><td>25</td></tr>");
+    _reportHtmlTable("html table multi", ok);
+}
+
+public fn test_html_table_escapes_cells(): void {
+    let headers: ArrayList<string> = new ArrayList<string>();
+    headers.add("<h>");
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let row: ArrayList<string> = new ArrayList<string>();
+    row.add("<td>&");
+    rows.add(row);
+    let out: string = renderTable(headers, rows);
+    let ok: bool = String.contains(out, "<th>&lt;h&gt;</th>")
+        && String.contains(out, "<td>&lt;td&gt;&amp;</td>");
+    _reportHtmlTable("html table escapes cells", ok);
+}
+
+public fn run_all_html_table_tests(): void {
+    io::println("=== html/HtmlTable.tr Tests ===");
+    test_html_table_empty();
+    test_html_table_header_only();
+    test_html_table_rows_only();
+    test_html_table_multi();
+    test_html_table_escapes_cells();
+}

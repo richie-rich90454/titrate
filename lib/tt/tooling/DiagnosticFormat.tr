@@ -1,0 +1,99 @@
+// DiagnosticFormat.tr — render a diagnostic header plus a caret line
+// under a span. Columns are 1-based; endCol is exclusive.
+
+import tt::lang::String;
+
+public class Diagnostic {
+    public string severity;
+    public string code;
+    public string message;
+    public int line;
+    public int startCol;
+    public int endCol;
+
+    public fn init(severity: string, code: string, message: string, line: int, startCol: int, endCol: int) {
+        this.severity = severity;
+        this.code = code;
+        this.message = message;
+        this.line = line;
+        this.startCol = startCol;
+        this.endCol = endCol;
+    }
+
+    // e.g. "error[E0001]: msg"
+    public fn header(): string {
+        return this.severity + "[" + this.code + "]: " + this.message;
+    }
+
+    // Caret line aligned under the span. Tabs in the source are preserved
+    // so alignment survives tab-indented code.
+    public fn caretLine(sourceLine: string): string {
+        var prefix: string = "";
+        var i: int = 0;
+        let limit: int = this.startCol - 1;
+        while (i < limit) {
+            if (i < String.length(sourceLine) && String.charAt(sourceLine, i) == "\t") {
+                prefix = prefix + "\t";
+            } else {
+                prefix = prefix + " ";
+            }
+            i = i + 1;
+        }
+        var width: int = this.endCol - this.startCol;
+        if (width < 1) { width = 1; }
+        return prefix + String.repeat("^", width);
+    }
+
+    // Three lines: header, source line, caret line.
+    public fn render(sourceLine: string): string {
+        return this.header() + "\n" + sourceLine + "\n" + this.caretLine(sourceLine);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_diagnosticformat_empty(): void {
+    let d: Diagnostic = new Diagnostic("error", "E0001", "", 1, 1, 1);
+    let ok: bool = d.header() == "error[E0001]: "
+        && d.caretLine("") == "^"
+        && d.render("") == "error[E0001]: \n\n^";
+    if (ok) {
+        io::println("PASS: diagnosticformat empty");
+    } else {
+        io::println("FAIL: diagnosticformat empty");
+    }
+}
+
+public fn test_diagnosticformat_singleton(): void {
+    let d: Diagnostic = new Diagnostic("error", "E0001", "bad token", 1, 3, 4);
+    let ok: bool = d.header() == "error[E0001]: bad token"
+        && d.caretLine("let x") == "  ^";
+    let tabbed: Diagnostic = new Diagnostic("warning", "W0002", "tab", 2, 2, 3);
+    let ok2: bool = tabbed.caretLine("\tx") == "\t^";
+    if (ok && ok2) {
+        io::println("PASS: diagnosticformat singleton");
+    } else {
+        io::println("FAIL: diagnosticformat singleton");
+    }
+}
+
+public fn test_diagnosticformat_multi(): void {
+    let d: Diagnostic = new Diagnostic("error", "E0042", "mismatched", 5, 5, 10);
+    let ok: bool = d.caretLine("abcdefghij") == "    ^^^^^"
+        && d.render("abcdefghij") == "error[E0042]: mismatched\nabcdefghij\n    ^^^^^";
+    // A reversed span still renders at least one caret.
+    let reversed: Diagnostic = new Diagnostic("error", "E0001", "x", 1, 4, 2);
+    let ok2: bool = reversed.caretLine("abc") == "   ^";
+    if (ok && ok2) {
+        io::println("PASS: diagnosticformat multi");
+    } else {
+        io::println("FAIL: diagnosticformat multi");
+    }
+}
+
+public fn run_all_diagnosticformat_tests(): void {
+    io::println("=== tooling/DiagnosticFormat.tr Tests ===");
+    test_diagnosticformat_empty();
+    test_diagnosticformat_singleton();
+    test_diagnosticformat_multi();
+}

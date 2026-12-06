@@ -1,0 +1,278 @@
+// MimeMessage -- a simple MIME message model: ordered headers, a text body,
+// rendering to wire format, and parsing back. Pure Titrate, no sockets.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class MimeMessage {
+    private HashMap<string, string> _headers;
+    private ArrayList<string> _order;
+    private string _body;
+
+    public fn init() {
+        this._headers = new HashMap<string, string>();
+        this._order = new ArrayList<string>();
+        this._body = "";
+    }
+
+    // Set a header, replacing any existing one with the same name
+    // (case-insensitive) or appending a new one. Insertion order is kept.
+    public fn setHeader(name: string, value: string): void {
+        let key: string = this._findKey(name);
+        if (String.length(key) > 0) {
+            this._headers.put(key, value);
+        } else {
+            this._headers.put(name, value);
+            this._order.add(name);
+        }
+    }
+
+    public fn getHeader(name: string): string {
+        let key: string = this._findKey(name);
+        if (String.length(key) > 0) {
+            return this._headers.get(key);
+        }
+        return "";
+    }
+
+    public fn hasHeader(name: string): bool {
+        return String.length(this._findKey(name)) > 0;
+    }
+
+    // Remove a header. Returns true when one was removed.
+    public fn removeHeader(name: string): bool {
+        let key: string = this._findKey(name);
+        if (String.length(key) == 0) {
+            return false;
+        }
+        this._headers.remove(key);
+        this._order.remove(this._order.indexOf(key));
+        return true;
+    }
+
+    // Header names in insertion order.
+    public fn getHeaderNames(): ArrayList<string> {
+        return this._order;
+    }
+
+    public fn setBody(body: string): void {
+        this._body = body;
+    }
+
+    public fn appendBody(text: string): void {
+        this._body = this._body + text;
+    }
+
+    public fn getBody(): string {
+        return this._body;
+    }
+
+    // Render headers followed by a blank line and the text body, using CRLF
+    // line endings as required by RFC 2822.
+    public fn render(): string {
+        let out: string = "";
+        let i: int = 0;
+        while (i < this._order.size()) {
+            let name: string = this._order.get(i);
+            out = out + name + ": " + this._headers.get(name) + "\r\n";
+            i = i + 1;
+        }
+        out = out + "\r\n" + this._body;
+        return out;
+    }
+
+    public fn toString(): string {
+        return this.render();
+    }
+
+    // Replace this message's headers and body from raw RFC 2822 text.
+    // Continuation lines (leading space/tab) are folded into their header.
+    // A header line without a colon is kept with an empty value.
+    public fn parse(raw: string): void {
+        this._headers = new HashMap<string, string>();
+        this._order = new ArrayList<string>();
+        this._body = "";
+        let sep: int = _headerSeparatorIndex(raw);
+        let headerText: string;
+        let bodyText: string;
+        if (sep < 0) {
+            headerText = raw;
+            bodyText = "";
+        } else {
+            headerText = String.substring(raw, 0, sep);
+            bodyText = String.substring(raw, sep + _headerSeparatorLength(raw, sep), String.length(raw));
+        }
+        let lines: ArrayList<string> = String.split(headerText, "\n");
+        let current: string = "";
+        let i: int = 0;
+        while (i < lines.size()) {
+            let line: string = lines.get(i);
+            if (String.endsWith(line, "\r")) {
+                line = String.substring(line, 0, String.length(line) - 1);
+            }
+            if (String.length(line) == 0) {
+                i = i + 1;
+                continue;
+            }
+            let first: string = String.charAt(line, 0);
+            if (first == " " || first == "\t") {
+                current = current + " " + String.trim(line);
+            } else {
+                if (String.length(current) > 0) {
+                    this._applyHeaderLine(current);
+                }
+                current = line;
+            }
+            i = i + 1;
+        }
+        if (String.length(current) > 0) {
+            this._applyHeaderLine(current);
+        }
+        this._body = bodyText;
+    }
+
+    private fn _applyHeaderLine(line: string): void {
+        let colon: int = String.indexOf(line, ":");
+        if (colon < 0) {
+            this.setHeader(String.trim(line), "");
+            return;
+        }
+        let name: string = String.trim(String.substring(line, 0, colon));
+        let value: string = String.trim(String.substring(line, colon + 1, String.length(line)));
+        this.setHeader(name, value);
+    }
+
+    private fn _findKey(name: string): string {
+        let wanted: string = String.toLowerCase(name);
+        let i: int = 0;
+        while (i < this._order.size()) {
+            let key: string = this._order.get(i);
+            if (String.toLowerCase(key) == wanted) {
+                return key;
+            }
+            i = i + 1;
+        }
+        return "";
+    }
+}
+
+// Build a MimeMessage from raw RFC 2822 text.
+public fn parseMimeMessage(raw: string): MimeMessage {
+    let message: MimeMessage = new MimeMessage();
+    message.parse(raw);
+    return message;
+}
+
+// ---- Internal helpers ----
+
+// Index of the blank line separating headers from the body, or -1.
+fn _headerSeparatorIndex(raw: string): int {
+    let crlf: int = String.indexOf(raw, "\r\n\r\n");
+    let lf: int = String.indexOf(raw, "\n\n");
+    if (crlf >= 0 && (lf < 0 || crlf <= lf)) {
+        return crlf;
+    }
+    return lf;
+}
+
+// Length of the separator at idx: 4 for CRLFCRLF, otherwise 2.
+fn _headerSeparatorLength(raw: string, idx: int): int {
+    if (idx + 3 < String.length(raw)
+            && String.charAt(raw, idx) == "\r"
+            && String.charAt(raw, idx + 1) == "\n"
+            && String.charAt(raw, idx + 2) == "\r"
+            && String.charAt(raw, idx + 3) == "\n") {
+        return 4;
+    }
+    return 2;
+}
+
+// ---- Self tests ----
+
+public fn test_render_basic(): void {
+    let m: MimeMessage = new MimeMessage();
+    m.setHeader("From", "a@example.com");
+    m.setHeader("Subject", "hi");
+    m.setBody("hello");
+    let expected: string = "From: a@example.com\r\nSubject: hi\r\n\r\nhello";
+    if (m.render() == expected && m.toString() == expected) {
+        io::println("PASS: mime render basic");
+    } else {
+        io::println("FAIL: mime render basic");
+    }
+}
+
+public fn test_parse_roundtrip(): void {
+    let m: MimeMessage = new MimeMessage();
+    m.setHeader("From", "a@example.com");
+    m.setHeader("To", "b@example.com");
+    m.setHeader("Subject", "hi");
+    m.setBody("line1\n\nline2");
+    let parsed: MimeMessage = parseMimeMessage(m.render());
+    let ok: bool = parsed.getHeader("From") == "a@example.com"
+        && parsed.getHeader("to") == "b@example.com"
+        && parsed.getHeader("Subject") == "hi"
+        && parsed.getBody() == "line1\n\nline2";
+    if (ok) {
+        io::println("PASS: mime parse roundtrip");
+    } else {
+        io::println("FAIL: mime parse roundtrip");
+    }
+}
+
+public fn test_empty(): void {
+    let m: MimeMessage = new MimeMessage();
+    let parsed: MimeMessage = parseMimeMessage("");
+    let ok: bool = m.render() == "\r\n"
+        && parsed.getHeaderNames().size() == 0
+        && parsed.getBody() == ""
+        && !parsed.hasHeader("Subject");
+    if (ok) {
+        io::println("PASS: mime empty");
+    } else {
+        io::println("FAIL: mime empty");
+    }
+}
+
+public fn test_malformed(): void {
+    let parsed: MimeMessage = parseMimeMessage("NoColon\nSubject: x\n\nbody");
+    let ok: bool = parsed.hasHeader("NoColon")
+        && parsed.getHeader("NoColon") == ""
+        && parsed.getHeader("Subject") == "x"
+        && parsed.getBody() == "body";
+    if (ok) {
+        io::println("PASS: mime malformed");
+    } else {
+        io::println("FAIL: mime malformed");
+    }
+}
+
+public fn test_multi(): void {
+    let folded: MimeMessage = parseMimeMessage("Subject: hello\n world\n\nbody");
+    let m: MimeMessage = new MimeMessage();
+    m.setHeader("A", "1");
+    m.setHeader("B", "2");
+    m.setHeader("A", "3");
+    m.appendBody("x");
+    m.appendBody("y");
+    let removed: bool = m.removeHeader("B");
+    let ok: bool = folded.getHeader("Subject") == "hello world"
+        && m.getHeader("A") == "3"
+        && m.getHeaderNames().size() == 1
+        && removed
+        && !m.hasHeader("B")
+        && m.getBody() == "xy";
+    if (ok) {
+        io::println("PASS: mime multi");
+    } else {
+        io::println("FAIL: mime multi");
+    }
+}
+
+public fn run_all_mime_message_tests(): void {
+    io::println("=== mail/MimeMessage.tr Tests ===");
+    test_render_basic();
+    test_parse_roundtrip();
+    test_empty();
+    test_malformed();
+    test_multi();
+}

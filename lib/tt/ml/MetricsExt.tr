@@ -1,0 +1,164 @@
+// MetricsExt.tr — classification and regression metrics over predicted/actual lists.
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+fn _mexMinInt(a: int, b: int): int {
+    if (a < b) { return a; }
+    return b;
+}
+
+fn _mexAbs(d: double): double {
+    if (d < 0.0) { return -d; }
+    return d;
+}
+
+fn _mexApprox(a: double, b: double): bool {
+    return _mexAbs(a - b) < 1e-9;
+}
+
+public fn accuracy(predicted: ArrayList<int>, actual: ArrayList<int>): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    if (n == 0) { return 0.0; }
+    var correct: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        if (predicted.get(i) == actual.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    return correct as double / n as double;
+}
+
+public fn precision(predicted: ArrayList<int>, actual: ArrayList<int>, positiveClass: int): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    var tp: int = 0;
+    var fp: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        if (predicted.get(i) == positiveClass) {
+            if (actual.get(i) == positiveClass) { tp = tp + 1; }
+            else { fp = fp + 1; }
+        }
+        i = i + 1;
+    }
+    let denom: int = tp + fp;
+    if (denom == 0) { return 0.0; }
+    return tp as double / denom as double;
+}
+
+public fn recall(predicted: ArrayList<int>, actual: ArrayList<int>, positiveClass: int): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    var tp: int = 0;
+    var fnCount: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        if (actual.get(i) == positiveClass) {
+            if (predicted.get(i) == positiveClass) { tp = tp + 1; }
+            else { fnCount = fnCount + 1; }
+        }
+        i = i + 1;
+    }
+    let denom: int = tp + fnCount;
+    if (denom == 0) { return 0.0; }
+    return tp as double / denom as double;
+}
+
+public fn f1(predicted: ArrayList<int>, actual: ArrayList<int>, positiveClass: int): double {
+    let p: double = precision(predicted, actual, positiveClass);
+    let r: double = recall(predicted, actual, positiveClass);
+    let denom: double = p + r;
+    if (denom == 0.0) { return 0.0; }
+    return 2.0 * p * r / denom;
+}
+
+// Mean absolute error over the shared prefix of both lists.
+public fn mae(predicted: ArrayList<double>, actual: ArrayList<double>): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    if (n == 0) { return 0.0; }
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + _mexAbs(predicted.get(i) - actual.get(i));
+        i = i + 1;
+    }
+    return total / n as double;
+}
+
+// Root mean squared error over the shared prefix of both lists.
+public fn rmse(predicted: ArrayList<double>, actual: ArrayList<double>): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    if (n == 0) { return 0.0; }
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let d: double = predicted.get(i) - actual.get(i);
+        total = total + d * d;
+        i = i + 1;
+    }
+    return MathAdvanced.sqrt(total / n as double);
+}
+
+fn test_metricsext_empty(): void {
+    let p: ArrayList<int> = new ArrayList<int>();
+    let a: ArrayList<int> = new ArrayList<int>();
+    let pd: ArrayList<double> = new ArrayList<double>();
+    let ad: ArrayList<double> = new ArrayList<double>();
+    if (_mexApprox(accuracy(p, a), 0.0)
+            && _mexApprox(precision(p, a, 1), 0.0)
+            && _mexApprox(recall(p, a, 1), 0.0)
+            && _mexApprox(f1(p, a, 1), 0.0)
+            && _mexApprox(mae(pd, ad), 0.0)
+            && _mexApprox(rmse(pd, ad), 0.0)) {
+        io::println("PASS: metricsext empty");
+    } else {
+        io::println("FAIL: metricsext empty");
+    }
+}
+
+fn test_metricsext_singleton(): void {
+    let p: ArrayList<int> = new ArrayList<int>();
+    p.add(1);
+    let a: ArrayList<int> = new ArrayList<int>();
+    a.add(1);
+    let pd: ArrayList<double> = new ArrayList<double>();
+    pd.add(2.0);
+    let ad: ArrayList<double> = new ArrayList<double>();
+    ad.add(2.0);
+    if (_mexApprox(accuracy(p, a), 1.0)
+            && _mexApprox(precision(p, a, 1), 1.0)
+            && _mexApprox(recall(p, a, 1), 1.0)
+            && _mexApprox(f1(p, a, 1), 1.0)
+            && _mexApprox(mae(pd, ad), 0.0)
+            && _mexApprox(rmse(pd, ad), 0.0)) {
+        io::println("PASS: metricsext singleton");
+    } else {
+        io::println("FAIL: metricsext singleton");
+    }
+}
+
+fn test_metricsext_multi(): void {
+    let p: ArrayList<int> = new ArrayList<int>();
+    p.add(0); p.add(1); p.add(1); p.add(0);
+    let a: ArrayList<int> = new ArrayList<int>();
+    a.add(0); a.add(1); a.add(0); a.add(0);
+    let pd: ArrayList<double> = new ArrayList<double>();
+    pd.add(1.0); pd.add(2.0); pd.add(3.0);
+    let ad: ArrayList<double> = new ArrayList<double>();
+    ad.add(1.5); ad.add(2.5); ad.add(2.5);
+    if (_mexApprox(accuracy(p, a), 0.75)
+            && _mexApprox(precision(p, a, 1), 0.5)
+            && _mexApprox(recall(p, a, 1), 1.0)
+            && _mexApprox(f1(p, a, 1), 2.0 / 3.0)
+            && _mexApprox(mae(pd, ad), 0.5)
+            && _mexApprox(rmse(pd, ad), 0.5)) {
+        io::println("PASS: metricsext multi");
+    } else {
+        io::println("FAIL: metricsext multi");
+    }
+}
+
+public fn run_all_metricsext_tests(): void {
+    io::println("=== ml/MetricsExt.tr Tests ===");
+    test_metricsext_empty();
+    test_metricsext_singleton();
+    test_metricsext_multi();
+}

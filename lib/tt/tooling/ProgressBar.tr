@@ -1,0 +1,83 @@
+// ProgressBar.tr — deterministic progress bar strings from current/total.
+// Pure Titrate, no native calls.
+
+import tt::lang::String;
+
+// Percentage completed, clamped to 0..100. A non-positive total is 0%.
+public fn percent(current: int, total: int): int {
+    if (total <= 0) { return 0; }
+    var done: int = current;
+    if (done < 0) { done = 0; }
+    if (done > total) { done = total; }
+    return (done * 100) / total;
+}
+
+// Bar of the given width, e.g. "[#####-----] 50%".
+// A non-positive width yields just the percentage.
+public fn bar(current: int, total: int, width: int): string {
+    let pct: int = percent(current, total);
+    if (width <= 0) {
+        return "" + pct + "%";
+    }
+    var filled: int = 0;
+    if (total > 0) {
+        var done: int = current;
+        if (done < 0) { done = 0; }
+        if (done > total) { done = total; }
+        filled = (done * width) / total;
+    }
+    if (filled > width) { filled = width; }
+    let empty: int = width - filled;
+    return "[" + String.repeat("#", filled) + String.repeat("-", empty) + "] " + pct + "%";
+}
+
+// Bar with the default width of 20 columns.
+public fn barDefault(current: int, total: int): string {
+    return bar(current, total, 20);
+}
+
+// ==================== tests ====================
+
+public fn test_progressbar_empty(): void {
+    let ok: bool = percent(0, 0) == 0
+        && bar(0, 0, 10) == "[----------] 0%"
+        && bar(5, 0, 10) == "[----------] 0%";
+    if (ok) {
+        io::println("PASS: progressbar empty");
+    } else {
+        io::println("FAIL: progressbar empty");
+    }
+}
+
+public fn test_progressbar_singleton(): void {
+    let ok: bool = percent(1, 2) == 50
+        && bar(1, 2, 10) == "[#####-----] 50%"
+        && bar(0, 1, 4) == "[----] 0%"
+        && bar(1, 1, 4) == "[####] 100%";
+    if (ok) {
+        io::println("PASS: progressbar singleton");
+    } else {
+        io::println("FAIL: progressbar singleton");
+    }
+}
+
+public fn test_progressbar_multi(): void {
+    let ok: bool = percent(5, 10) == 50
+        && bar(5, 10, 10) == "[#####-----] 50%"
+        && bar(3, 10, 10) == "[###-------] 30%"
+        && bar(12, 10, 10) == "[##########] 100%"
+        && bar(-4, 10, 10) == "[----------] 0%"
+        && bar(5, 10, 20) == "[##########----------] 50%";
+    if (ok) {
+        io::println("PASS: progressbar multi");
+    } else {
+        io::println("FAIL: progressbar multi");
+    }
+}
+
+public fn run_all_progressbar_tests(): void {
+    io::println("=== tooling/ProgressBar.tr Tests ===");
+    test_progressbar_empty();
+    test_progressbar_singleton();
+    test_progressbar_multi();
+}

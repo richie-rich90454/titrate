@@ -122,3 +122,34 @@ public fn tupleCat2<A, B, C, D>(t1: Tuple2<A, B>, t2: Tuple2<C, D>): Tuple4<A, B
 public fn tupleCat23<A, B, C, D>(t1: Tuple2<A, B>, t2: Tuple3<C, D, Variant>): Tuple4<A, B, C, D> {
     return new Tuple4<A, B, C, D>(t1._0, t1._1, t2._0, t2._1);
 }
+
+// ==================== tests ====================
+
+public fn test_tuple2(): void {
+    let a: Tuple2<int, string> = makeTuple2(1, "x");
+    let b: Tuple2<int, string> = makeTuple2(1, "x");
+    let c: Tuple2<int, string> = makeTuple2(2, "y");
+    if (a.get0() == 1 && a.get1() == "x" && a.equals(b) && !a.equals(c)) {
+        io::println("PASS: tuple2");
+    } else {
+        io::println("FAIL: tuple2");
+    }
+}
+
+public fn test_tuple_cat(): void {
+    let p: Tuple2<int, string> = makeTuple2(1, "a");
+    let q: Tuple2<int, string> = makeTuple2(2, "b");
+    let r: Tuple4<int, string, int, string> = tupleCat2(p, q);
+    if (r.get0() == 1 && r.get1() == "a" && r.get2() == 2 && r.get3() == "b"
+            && r.equals(makeTuple4(1, "a", 2, "b"))) {
+        io::println("PASS: tuple cat");
+    } else {
+        io::println("FAIL: tuple cat");
+    }
+}
+
+public fn run_all_tuple_tests(): void {
+    io::println("=== lang/Tuple.tr Tests ===");
+    test_tuple2();
+    test_tuple_cat();
+}

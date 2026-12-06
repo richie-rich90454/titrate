@@ -1,0 +1,204 @@
+// HuffmanCodec builds a Huffman tree from character frequencies and uses it to
+// encode text as a bit string and decode it back. Pure Titrate, no native calls.
+import tt::lang::String;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// One node of the Huffman tree. A leaf has a non-empty ch and no children;
+// an internal node has ch == "" and two children.
+public class HuffmanNode {
+    public int freq;
+    public string ch;
+    public HuffmanNode left;
+    public HuffmanNode right;
+
+    public fn init(f: int, c: string) {
+        this.freq = f;
+        this.ch = c;
+        this.left = null;
+        this.right = null;
+    }
+}
+
+// Count occurrences of each character: O(n) time, O(k) space.
+public fn frequencyTable(text: string): HashMap<string, int> {
+    let table: HashMap<string, int> = new HashMap<string, int>();
+    var i: int = 0;
+    let n: int = String.length(text);
+    while (i < n) {
+        let ch: string = String.charAt(text, i);
+        if (table.containsKey(ch)) {
+            table.put(ch, table.get(ch) + 1);
+        } else {
+            table.put(ch, 1);
+        }
+        i = i + 1;
+    }
+    return table;
+}
+
+// Index of the lowest-frequency node, ignoring one index: O(k) time.
+fn minIndex(nodes: ArrayList<HuffmanNode>, skip: int): int {
+    var best: int = -1;
+    var i: int = 0;
+    while (i < nodes.size()) {
+        if (i != skip && (best == -1 || nodes.get(i).freq < nodes.get(best).freq)) {
+            best = i;
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+// Build the Huffman tree, or null for empty text: O(k^2) time with selection.
+public fn buildTree(text: string): HuffmanNode {
+    let table: HashMap<string, int> = frequencyTable(text);
+    let nodes: ArrayList<HuffmanNode> = new ArrayList<HuffmanNode>();
+    for (ch in table.keys()) {
+        nodes.add(new HuffmanNode(table.get(ch), ch));
+    }
+    if (nodes.size() == 0) {
+        return null;
+    }
+    while (nodes.size() > 1) {
+        let i1: int = minIndex(nodes, -1);
+        let i2: int = minIndex(nodes, i1);
+        let n1: HuffmanNode = nodes.get(i1);
+        let n2: HuffmanNode = nodes.get(i2);
+        let parent: HuffmanNode = new HuffmanNode(n1.freq + n2.freq, "");
+        parent.left = n1;
+        parent.right = n2;
+        let hi: int = i1 > i2 ? i1 : i2;
+        let lo: int = i1 > i2 ? i2 : i1;
+        nodes.remove(hi);
+        nodes.remove(lo);
+        nodes.add(parent);
+    }
+    return nodes.get(0);
+}
+
+fn assignCodesRec(node: HuffmanNode, prefix: string, codes: HashMap<string, string>): void {
+    if (node.left == null && node.right == null) {
+        codes.put(node.ch, prefix == "" ? "0" : prefix);
+        return;
+    }
+    if (node.left != null) {
+        assignCodesRec(node.left, prefix + "0", codes);
+    }
+    if (node.right != null) {
+        assignCodesRec(node.right, prefix + "1", codes);
+    }
+}
+
+// Map every leaf character to its bit code: O(k) time.
+public fn assignCodes(tree: HuffmanNode): HashMap<string, string> {
+    let codes: HashMap<string, string> = new HashMap<string, string>();
+    if (tree != null) {
+        assignCodesRec(tree, "", codes);
+    }
+    return codes;
+}
+
+// Encode text as a string of '0'/'1': O(n + k^2) time, O(n) output.
+public fn encode(text: string): string {
+    let tree: HuffmanNode = buildTree(text);
+    let codes: HashMap<string, string> = assignCodes(tree);
+    var out: string = "";
+    var i: int = 0;
+    let n: int = String.length(text);
+    while (i < n) {
+        out = out + codes.get(String.charAt(text, i));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Decode a bit string using the tree it was encoded with: O(bits) time.
+public fn decode(bits: string, tree: HuffmanNode): string {
+    var out: string = "";
+    if (tree == null) {
+        return out;
+    }
+    let n: int = String.length(bits);
+    if (tree.left == null && tree.right == null) {
+        var count: int = 0;
+        var i: int = 0;
+        while (i < n) {
+            if (String.charAt(bits, i) == "0") {
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        var k: int = 0;
+        while (k < count) {
+            out = out + tree.ch;
+            k = k + 1;
+        }
+        return out;
+    }
+    var node: HuffmanNode = tree;
+    var i: int = 0;
+    while (i < n) {
+        if (String.charAt(bits, i) == "0") {
+            node = node.left;
+        } else {
+            node = node.right;
+        }
+        if (node == null) {
+            break;
+        }
+        if (node.left == null && node.right == null) {
+            out = out + node.ch;
+            node = tree;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Encode then decode and compare with the original: O(n + k^2) time.
+public fn roundTrip(text: string): bool {
+    let tree: HuffmanNode = buildTree(text);
+    return decode(encode(text), tree) == text;
+}
+
+// ==================== tests ====================
+
+public fn test_huffman_frequency(): void {
+    let t1: HashMap<string, int> = frequencyTable("aab");
+    let t2: HashMap<string, int> = frequencyTable("");
+    if (t1.size() == 2 && t1.get("a") == 2 && t1.get("b") == 1
+            && t2.size() == 0) {
+        io::println("PASS: huffman frequency");
+    } else {
+        io::println("FAIL: huffman frequency");
+    }
+}
+
+public fn test_huffman_codes(): void {
+    let codes: HashMap<string, string> = assignCodes(buildTree("aab"));
+    let ca: string = codes.get("a");
+    let cb: string = codes.get("b");
+    if (codes.size() == 2 && ca != cb && String.length(ca) >= 1
+            && String.length(cb) >= 1) {
+        io::println("PASS: huffman codes");
+    } else {
+        io::println("FAIL: huffman codes");
+    }
+}
+
+public fn test_huffman_roundtrip(): void {
+    if (roundTrip("") && roundTrip("a") && roundTrip("aabbbccdddd")
+            && roundTrip("hello world") && roundTrip("aaaaaaaa")) {
+        io::println("PASS: huffman roundtrip");
+    } else {
+        io::println("FAIL: huffman roundtrip");
+    }
+}
+
+public fn run_all_huffman_tests(): void {
+    io::println("=== compression/HuffmanCodec.tr Tests ===");
+    test_huffman_frequency();
+    test_huffman_codes();
+    test_huffman_roundtrip();
+}
