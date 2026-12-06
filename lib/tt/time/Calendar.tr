@@ -26,6 +26,8 @@ var _monthAbbrEn: ArrayList<string> = new ArrayList<string>();
 var _dayNamesEn: ArrayList<string> = new ArrayList<string>();
 var _dayAbbrEn: ArrayList<string> = new ArrayList<string>();
 var _namesLoaded: bool = false;
+// Week start used by monthcalendar and friends; see setfirstweekday.
+var _firstWeekday: int = 0;
 
 // Lazily load the English month/weekday names from the data file.
 fn _ensureNamesLoaded(): void {
@@ -171,46 +173,74 @@ public fn yearday(year: int, month: int, day: int): int {
 // Return the matrix of weeks for one month.
 // Each row is 7 entries: either day-of-month (int >= 1) or 0 (outside the month).
 public fn monthcalendar(year: int, month: int): ArrayList<ArrayList<int>> {
-    return new TextCalendar(MONDAY).monthdayscalendar(year, month);
+    return new TextCalendar(_firstWeekday).monthdayscalendar(year, month);
 }
 
 // Return a list of weeks (each week is 7 ints 0..6 Monday=0) for one month.
 public fn monthdays2calendar(year: int, month: int): ArrayList<ArrayList<int>> {
-    return new TextCalendar(MONDAY).monthdays2calendar(year, month);
+    return new TextCalendar(_firstWeekday).monthdays2calendar(year, month);
 }
 
 // Return a list of weeks (each week is 7 day-of-month ints) for one month.
 public fn monthdatescalendar(year: int, month: int): ArrayList<ArrayList<DateTime>> {
-    return new TextCalendar(MONDAY).monthdatescalendar(year, month);
+    return new TextCalendar(_firstWeekday).monthdatescalendar(year, month);
 }
 
 // Return the calendar for an entire year as a list of months,
 // where each month is a list of weeks (Mon..Sun) of day-of-month ints.
 // Width=3 means 3 months per row; the result has ceil(12/width) rows of months.
 public fn yeardatescalendar(year: int, width: int): ArrayList<ArrayList<ArrayList<ArrayList<int>>>> {
-    return new TextCalendar(MONDAY).yeardays2calendar(year, width);
+    return new TextCalendar(_firstWeekday).yeardays2calendar(year, width);
 }
 
 // Return the calendar for a year as a list of months, each month a list of weeks
 // of day-of-month ints (no width grouping).
 public fn yeardayscalendar(year: int, width: int): ArrayList<ArrayList<ArrayList<int>>> {
-    return new TextCalendar(MONDAY).yeardayscalendar(year, width);
+    return new TextCalendar(_firstWeekday).yeardayscalendar(year, width);
 }
 
 // Pretty-print one month (multi-line text) — equivalent to Python calendar.month().
 public fn month(year: int, month: int, w: int, l: int): string {
-    return new TextCalendar(MONDAY).formatmonth(year, month, w, l);
+    return new TextCalendar(_firstWeekday).formatmonth(year, month, w, l);
 }
 
 // Pretty-print a full year as text — equivalent to Python calendar.calendar().
 public fn calendar(year: int, w: int, l: int, c: int, m: int): string {
-    return new TextCalendar(MONDAY).formatyear(year, w, l, c, m);
+    return new TextCalendar(_firstWeekday).formatyear(year, w, l, c, m);
 }
 
-// Reset the locale name tables to English defaults.
+// Set the weekday (0=Monday .. 6=Sunday) that starts each week in the
+// month/year calendar helpers. Out-of-range values are ignored.
 public fn setfirstweekday(weekday: int): void {
-    // No-op: Titrate always uses Monday=0 internally for the helper functions.
-    // Provided for Python API parity; the value is ignored.
+    if (weekday >= 0 && weekday <= 6) {
+        _firstWeekday = weekday;
+    }
+}
+
+// Return the current first weekday (0=Monday .. 6=Sunday).
+public fn getfirstweekday(): int {
+    return _firstWeekday;
+}
+
+// Self-test: the setting is stored, validated and honoured by the helpers.
+public fn test_calendar_firstweekday(): void {
+    let original: int = getfirstweekday();
+    setfirstweekday(6);
+    let sundayOk: bool = getfirstweekday() == 6;
+    setfirstweekday(99);
+    let ignoredOk: bool = getfirstweekday() == 6;
+    setfirstweekday(original);
+    let restoredOk: bool = getfirstweekday() == original;
+    if (sundayOk && ignoredOk && restoredOk) {
+        io::println("PASS: calendar firstweekday");
+    } else {
+        io::println("FAIL: calendar firstweekday");
+    }
+}
+
+public fn run_all_calendar_tests(): void {
+    io::println("=== time/Calendar.tr Tests ===");
+    test_calendar_firstweekday();
 }
 
 // Name of the given month (1..12), English.

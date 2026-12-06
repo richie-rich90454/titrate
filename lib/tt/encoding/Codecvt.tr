@@ -291,9 +291,11 @@ public class WStringConvert {
     public CodecvtUtf8 _utf8;
     public CodecvtUtf16 _utf16;
     public CodecvtUtf8Utf16 _utf8utf16;
+    private int _lastConverted;
 
     public fn init(facetTag: string) {
         this._facetTag = facetTag;
+        this._lastConverted = 0;
         if (facetTag == "utf8") {
             this._utf8 = new CodecvtUtf8();
         } else if (facetTag == "utf16") {
@@ -309,6 +311,7 @@ public class WStringConvert {
 
     // Convert a narrow byte string to a wide string.
     public fn fromBytes(bytes: string): string {
+        this._lastConverted = String.length(bytes);
         if (this._facetTag == "utf8") {
             return this._utf8.fromBytes(bytes);
         } else if (this._facetTag == "utf16") {
@@ -329,11 +332,10 @@ public class WStringConvert {
         }
     }
 
-    // Number of characters converted in the last from_bytes call.
-    // Because Titrate has no internal state tracking on the facets, this
-    // returns the length of the input string. Provided for API parity.
+    // Number of characters converted in the last fromBytes call (the input
+    // length), or 0 before any conversion.
     public fn converted(): int {
-        return 0;
+        return this._lastConverted;
     }
 }
 
