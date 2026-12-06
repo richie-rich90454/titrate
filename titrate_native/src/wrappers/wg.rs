@@ -20,3 +20,28 @@ pub unsafe extern "C" fn titrate_StructExt_packInto(args: *const TitrateValue, a
 pub unsafe extern "C" fn titrate_StructExt_unpackFrom(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("StructExt_unpackFrom", args, arg_count) }
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Subprocess_popenSpawn(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Subprocess_popenSpawn", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Subprocess_popenPid(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Subprocess_popenPid", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Subprocess_popenRunning(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Subprocess_popenRunning", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Subprocess_popenSignal(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Subprocess_popenSignal", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Subprocess_popenWait(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Subprocess_popenWait", args, arg_count) }
+}
