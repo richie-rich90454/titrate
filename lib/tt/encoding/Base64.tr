@@ -156,8 +156,12 @@ public class Base64 {
             }
             i = i + 4;
         }
-        // Unpadded trailing group of 2 or 3 characters.
+        // Unpadded trailing group of 2 or 3 characters. A lone character
+        // encodes no complete byte, so stop before reading past the end.
         if (i < n) {
+            if (i + 1 >= n) {
+                return result;
+            }
             let c0: int = Base64._val(String.charAt(data, i));
             let c1: int = Base64._val(String.charAt(data, i + 1));
             let c2: int = 0;

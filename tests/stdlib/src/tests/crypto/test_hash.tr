@@ -166,7 +166,7 @@ public fn test_hasher_incremental(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Hasher invoked (native may be unavailable)");
+        io::println("SKIP: Hasher invoked (native may be unavailable)");
     } else if (hex == null || String.length(hex) == 0) {
         io::println("FAIL: Hasher.hexDigest returned empty");
     } else {

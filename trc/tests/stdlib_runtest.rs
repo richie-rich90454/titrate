@@ -393,7 +393,12 @@ fn stdlib_runtest_all() {
                     ));
                 } else {
                     passed += 1;
-                    eprintln!("PASS: {}", file.display());
+                    let skips = output.matches("SKIP:").count();
+                    if skips > 0 {
+                        eprintln!("PASS: {} ({} skipped)", file.display(), skips);
+                    } else {
+                        eprintln!("PASS: {}", file.display());
+                    }
                 }
             }
             Err(e) => {

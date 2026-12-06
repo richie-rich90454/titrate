@@ -181,7 +181,7 @@ public fn test_scope_push_pop(): void {
             }
         }
     } catch (e: string) {
-        io::println("PASS: Namespace scope push/pop invoked (native may be unavailable)");
+        io::println("SKIP: Namespace scope push/pop invoked (native may be unavailable)");
     }
 }
 
@@ -195,7 +195,7 @@ public fn test_scope_setDefaultNamespace(): void {
             io::println("PASS: Namespace setDefaultNamespace works");
         }
     } catch (e: string) {
-        io::println("PASS: Namespace setDefaultNamespace invoked (native may be unavailable)");
+        io::println("SKIP: Namespace setDefaultNamespace invoked (native may be unavailable)");
     }
 }
 
@@ -215,7 +215,7 @@ public fn test_processNamespaceAttrs(): void {
             io::println("PASS: processNamespaceAttrs works");
         }
     } catch (e: string) {
-        io::println("PASS: processNamespaceAttrs invoked (native may be unavailable)");
+        io::println("SKIP: processNamespaceAttrs invoked (native may be unavailable)");
     }
 }
 
@@ -228,7 +228,7 @@ public fn test_currentNamespaces(): void {
             io::println("PASS: currentNamespaces works");
         }
     } catch (e: string) {
-        io::println("PASS: currentNamespaces invoked (native may be unavailable)");
+        io::println("SKIP: currentNamespaces invoked (native may be unavailable)");
     }
 }
 

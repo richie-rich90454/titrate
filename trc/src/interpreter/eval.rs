@@ -295,9 +295,9 @@ impl Interpreter {
         }
 
         match op {
-            ast::Operator::Add => self.arith_binop(|a, b| a.wrapping_add(b), |a, b| a + b, &left_val, &right_val),
-            ast::Operator::Sub => self.arith_binop(|a, b| a.wrapping_sub(b), |a, b| a - b, &left_val, &right_val),
-            ast::Operator::Mul => self.arith_binop(|a, b| a.wrapping_mul(b), |a, b| a * b, &left_val, &right_val),
+            ast::Operator::Add => self.arith_binop(|a, b| a.wrapping_add(b), |a, b| a.wrapping_add(b), |a, b| a + b, &left_val, &right_val),
+            ast::Operator::Sub => self.arith_binop(|a, b| a.wrapping_sub(b), |a, b| a.wrapping_sub(b), |a, b| a - b, &left_val, &right_val),
+            ast::Operator::Mul => self.arith_binop(|a, b| a.wrapping_mul(b), |a, b| a.wrapping_mul(b), |a, b| a * b, &left_val, &right_val),
             ast::Operator::Div => self.div_binop(&left_val, &right_val),
             ast::Operator::Mod => self.mod_binop(&left_val, &right_val),
             ast::Operator::Eq => Ok(Value::Bool(left_val == right_val)),

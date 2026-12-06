@@ -436,3 +436,27 @@ fn _isScheme(s: string): bool {
     }
     return true;
 }
+
+// ==================== tests ====================
+
+public fn test_url_encoding(): void {
+    let emptyOk: bool = Url.decodeComponent("") == "" && parse("").path == "";
+    let decodeOk: bool = Url.decodeComponent("a%20b") == "a b" && Url.decodeComponent("a+b") == "a b" && Url.decodeComponent("%41%42") == "AB";
+    let url: string = "http://example.com/a/b;x?q=1#frag";
+    let parsed: ParseResult = parse(url);
+    let parseOk: bool = parsed.scheme == "http" && parsed.netloc == "example.com" && parsed.path == "/a/b" && parsed.params == "x" && parsed.query == "q=1" && parsed.fragment == "frag";
+    let roundOk: bool = unparse(parsed) == url;
+    let joinOk: bool = join("http://a/b/c", "d") == "http://a/b/d";
+    let qs: HashMap<string, string> = parseQueryString("a=1&b=2");
+    let queryOk: bool = parseQueryString("").size() == 0 && qs.size() == 2 && qs.get("a") == "1" && qs.get("b") == "2";
+    if (emptyOk && decodeOk && parseOk && roundOk && joinOk && queryOk) {
+        io::println("PASS: url encoding");
+    } else {
+        io::println("FAIL: url encoding");
+    }
+}
+
+public fn run_all_url_encoding_tests(): void {
+    io::println("=== encoding/Url.tr Tests ===");
+    test_url_encoding();
+}

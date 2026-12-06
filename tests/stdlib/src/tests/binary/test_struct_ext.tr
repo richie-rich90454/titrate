@@ -143,7 +143,7 @@ public fn test_structformat_pack_int(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: StructFormat.pack invoked (native may be unavailable)");
+        io::println("SKIP: StructFormat.pack invoked (native may be unavailable)");
     } else if (String.length(data) != 4) {
         io::println("FAIL: StructFormat.pack int len=" + Integer.toString(String.length(data)));
     } else {
@@ -164,7 +164,7 @@ public fn test_structformat_unpack_int(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: StructFormat.unpack invoked (native may be unavailable)");
+        io::println("SKIP: StructFormat.unpack invoked (native may be unavailable)");
     } else if (result.size() != 1) {
         io::println("FAIL: StructFormat.unpack size=" + Integer.toString(result.size()));
     } else {
@@ -189,7 +189,7 @@ public fn test_structformat_iterUnpack(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: StructFormat.iterUnpack invoked (native may be unavailable)");
+        io::println("SKIP: StructFormat.iterUnpack invoked (native may be unavailable)");
     } else if (count != 2) {
         io::println("FAIL: StructFormat.iterUnpack count=" + Integer.toString(count));
     } else {
@@ -209,7 +209,7 @@ public fn test_structformat_packInto(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: StructFormat.packInto invoked (native may be unavailable)");
+        io::println("SKIP: StructFormat.packInto invoked (native may be unavailable)");
     } else {
         io::println("PASS: StructFormat.packInto works");
     }
@@ -229,7 +229,7 @@ public fn test_structformat_unpackFrom(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: StructFormat.unpackFrom invoked (native may be unavailable)");
+        io::println("SKIP: StructFormat.unpackFrom invoked (native may be unavailable)");
     } else if (count != 1) {
         io::println("FAIL: StructFormat.unpackFrom count=" + Integer.toString(count));
     } else {
@@ -254,7 +254,7 @@ public fn test_packInto_top_level(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: packInto top-level invoked (native may be unavailable)");
+        io::println("SKIP: packInto top-level invoked (native may be unavailable)");
     } else if (buffer.size() != 8) {
         io::println("FAIL: packInto top-level buffer size=" + Integer.toString(buffer.size()));
     } else {
@@ -279,7 +279,7 @@ public fn test_packInto_top_level_offset(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: packInto offset invoked (native may be unavailable)");
+        io::println("SKIP: packInto offset invoked (native may be unavailable)");
     } else if (buffer.get(0) != 0 || buffer.get(1) != 0) {
         io::println("FAIL: packInto offset overwrote prefix");
     } else {

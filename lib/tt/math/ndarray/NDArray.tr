@@ -226,15 +226,15 @@ public class NDArray<T> {
     // ---- Operator overloading (for numeric NDArrays) ----
 
     fn operator+(self, other: NDArray<T>): NDArray<T> {
-        return self.zipMap(other, fn(a: T, b: T): T => a + b);
+        return NDArrayMath.zipMap<T>(self, other, fn(a: T, b: T): T => a + b);
     }
 
     fn operator-(self, other: NDArray<T>): NDArray<T> {
-        return self.zipMap(other, fn(a: T, b: T): T => a - b);
+        return NDArrayMath.zipMap<T>(self, other, fn(a: T, b: T): T => a - b);
     }
 
     fn operator*(self, scalar: double): NDArray<T> {
-        return self.map(fn(a: T): T => a * scalar);
+        return NDArrayMath.map<T>(self, fn(a: T): T => a * scalar);
     }
 
     // ---- Utility ----

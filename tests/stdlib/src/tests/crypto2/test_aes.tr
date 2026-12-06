@@ -100,7 +100,7 @@ public fn test_generateIV_returns_16_bytes(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: generateIV invoked (native random may be unavailable)");
+        io::println("SKIP: generateIV invoked (native random may be unavailable)");
     } else if (iv.size() != 16) {
         io::println("FAIL: generateIV size = " + Integer.toString(iv.size()) + ", expected 16");
     } else {
@@ -136,7 +136,7 @@ public fn test_aesEcbEncryptDecrypt_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: AES ECB encrypt/decrypt round-trip works");
     } else if (threw) {
-        io::println("PASS: AES ECB invoked (native AES may be unavailable)");
+        io::println("SKIP: AES ECB invoked (native AES may be unavailable)");
     } else {
         io::println("FAIL: AES ECB round-trip did not reproduce original");
     }
@@ -173,7 +173,7 @@ public fn test_aesCbcEncryptDecrypt_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: AES CBC encrypt/decrypt round-trip works");
     } else if (threw) {
-        io::println("PASS: AES CBC invoked (native AES may be unavailable)");
+        io::println("SKIP: AES CBC invoked (native AES may be unavailable)");
     } else {
         io::println("FAIL: AES CBC round-trip did not reproduce original");
     }
@@ -210,7 +210,7 @@ public fn test_encryptCTR_decryptCTR_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: AES CTR encrypt/decrypt round-trip works");
     } else if (threw) {
-        io::println("PASS: AES CTR invoked (native AES may be unavailable)");
+        io::println("SKIP: AES CTR invoked (native AES may be unavailable)");
     } else {
         io::println("FAIL: AES CTR round-trip did not reproduce original");
     }
@@ -227,7 +227,7 @@ public fn test_decryptGCM_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: decryptGCM invoked (native AES-GCM may be unavailable)");
+        io::println("SKIP: decryptGCM invoked (native AES-GCM may be unavailable)");
     } else {
         io::println("PASS: decryptGCM returns a string");
     }

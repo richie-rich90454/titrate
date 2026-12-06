@@ -52,14 +52,19 @@ public class Span<T> {
         return this.subspan(offset, -1);
     }
     // C++ <span> first<count>() — take first count elements as a sub-span.
+    // A count larger than the span is clamped to the whole span.
     public fn firstN(count: int): Span<T> {
-        return new Span<T>(this._source, this._start, count);
+        let c: int = count > this._length ? this._length : count;
+        if (c < 0) { c = 0; }
+        return new Span<T>(this._source, this._start, c);
     }
     // C++ <span> last<count>() — take last count elements as a sub-span.
+    // A count larger than the span is clamped to the whole span.
     public fn lastN(count: int): Span<T> {
-        let startIdx: int = this._start + this._length - count;
-        if (count > this._length) { startIdx = this._start; }
-        return new Span<T>(this._source, startIdx, count);
+        let c: int = count > this._length ? this._length : count;
+        if (c < 0) { c = 0; }
+        let startIdx: int = this._start + this._length - c;
+        return new Span<T>(this._source, startIdx, c);
     }
 
     public fn first(): T { return this._source.get(this._start); }

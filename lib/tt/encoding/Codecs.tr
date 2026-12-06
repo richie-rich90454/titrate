@@ -431,3 +431,24 @@ public fn lookup(encoding: string): string {
     }
     return "";
 }
+
+// ==================== tests ====================
+
+public fn test_codecs(): void {
+    let emptyOk: bool = encode("", "utf-8") == "" && decode("", "utf-8") == "";
+    let plainOk: bool = encode("abc", "utf-8") == "abc" && decode("abc", "utf-8") == "abc";
+    let rotOk: bool = encode("Hello", "rot_13") == "Uryyb" && decode("Uryyb", "rot_13") == "Hello";
+    let asciiOk: bool = encode("é", "ascii") == "?" && decode("é", "ascii") == "?";
+    let latinOk: bool = encode("é", "latin-1") == "é" && decode("é", "latin-1") == "é";
+    let lookupOk: bool = lookup("") == "";
+    if (emptyOk && plainOk && rotOk && asciiOk && latinOk && lookupOk) {
+        io::println("PASS: codecs");
+    } else {
+        io::println("FAIL: codecs");
+    }
+}
+
+public fn run_all_codecs_tests(): void {
+    io::println("=== encoding/Codecs.tr Tests ===");
+    test_codecs();
+}

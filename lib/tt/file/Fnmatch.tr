@@ -263,3 +263,29 @@ fn _matchExact(name: string, pattern: string, ni: int, pi: int): bool {
     }
     return ni >= String.length(name);
 }
+
+// ==================== tests ====================
+
+public fn test_fnmatch(): void {
+    let emptyOk: bool = fnmatch("", "") && !fnmatch("a", "");
+    let wildOk: bool = fnmatch("abc", "*") && fnmatch("a.txt", "*.txt") && !fnmatch("a.txt", "*.md");
+    let singleOk: bool = fnmatch("abc", "a?c") && !fnmatch("ac", "a?c");
+    let classOk: bool = fnmatch("file1.txt", "file[0-9].txt") && !fnmatch("filex.txt", "file[0-9].txt");
+    let caseOk: bool = fnmatch("ABC", "abc") && !fnmatchCase("ABC", "abc") && fnmatchCase("abc", "abc");
+    let translateOk: bool = translate("*.txt") == ".*\\.txt";
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("a.txt");
+    names.add("b.md");
+    names.add("c.txt");
+    let filterOk: bool = filter(names, "*.txt").size() == 2 && filter(new ArrayList<string>(), "*").size() == 0;
+    if (emptyOk && wildOk && singleOk && classOk && caseOk && translateOk && filterOk) {
+        io::println("PASS: fnmatch");
+    } else {
+        io::println("FAIL: fnmatch");
+    }
+}
+
+public fn run_all_fnmatch_tests(): void {
+    io::println("=== file/Fnmatch.tr Tests ===");
+    test_fnmatch();
+}

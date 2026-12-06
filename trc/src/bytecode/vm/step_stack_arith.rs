@@ -748,7 +748,7 @@ impl Vm {
                 match (&a, &b) {
                     (Value::Int(x), Value::Int(y)) => {
                         // Unsigned (logical) right shift: cast to u32, shift, cast back
-                        self.push(Value::Int(((*x as u32) >> (*y as u32)) as i32));
+                        self.push(Value::Int(((*x as u32).wrapping_shr(*y as u32)) as i32));
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
@@ -765,7 +765,7 @@ impl Vm {
                 match (&a, &b) {
                     (Value::Long(x), Value::Long(y)) => {
                         // Unsigned (logical) right shift: cast to u64, shift, cast back
-                        self.push(Value::Long(((*x as u64) >> (*y as u32)) as i64));
+                        self.push(Value::Long(((*x as u64).wrapping_shr(*y as u32)) as i64));
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {

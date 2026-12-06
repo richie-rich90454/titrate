@@ -54,7 +54,7 @@ public fn test_ed25519Sign_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ed25519Sign invoked (native may be unavailable)");
+        io::println("SKIP: ed25519Sign invoked (native may be unavailable)");
     } else if (sig == null) {
         io::println("FAIL: ed25519Sign returned null");
     } else {
@@ -71,7 +71,7 @@ public fn test_ed25519Verify_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ed25519Verify invoked (native may be unavailable)");
+        io::println("SKIP: ed25519Verify invoked (native may be unavailable)");
     } else {
         io::println("PASS: ed25519Verify returns " + Boolean.toString(result));
     }
@@ -86,7 +86,7 @@ public fn test_curve25519KeyExchange_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: curve25519KeyExchange invoked (native may be unavailable)");
+        io::println("SKIP: curve25519KeyExchange invoked (native may be unavailable)");
     } else if (secret == null) {
         io::println("FAIL: curve25519KeyExchange returned null");
     } else {
@@ -103,7 +103,7 @@ public fn test_chacha20Poly1305Encrypt_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: chacha20Poly1305Encrypt invoked (native may be unavailable)");
+        io::println("SKIP: chacha20Poly1305Encrypt invoked (native may be unavailable)");
     } else if (ct == null) {
         io::println("FAIL: chacha20Poly1305Encrypt returned null");
     } else {
@@ -120,7 +120,7 @@ public fn test_chacha20Poly1305Decrypt_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: chacha20Poly1305Decrypt invoked (native may be unavailable)");
+        io::println("SKIP: chacha20Poly1305Decrypt invoked (native may be unavailable)");
     } else if (pt == null) {
         io::println("FAIL: chacha20Poly1305Decrypt returned null");
     } else {
@@ -137,7 +137,7 @@ public fn test_hkdfExtract_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: hkdfExtract invoked (native may be unavailable)");
+        io::println("SKIP: hkdfExtract invoked (native may be unavailable)");
     } else if (prk == null) {
         io::println("FAIL: hkdfExtract returned null");
     } else {
@@ -154,7 +154,7 @@ public fn test_hkdfExpand_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: hkdfExpand invoked (native may be unavailable)");
+        io::println("SKIP: hkdfExpand invoked (native may be unavailable)");
     } else if (okm == null) {
         io::println("FAIL: hkdfExpand returned null");
     } else {

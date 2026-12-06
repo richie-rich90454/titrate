@@ -178,7 +178,7 @@ public fn test_norm2_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: norm2 invoked (native linalg may be unavailable)");
+        io::println("SKIP: norm2 invoked (native linalg may be unavailable)");
     } else if (absDiff(n, 1.0) > 1e-6) {
         io::println("FAIL: norm2 identity = " + Double.toString(n));
     } else {
@@ -196,7 +196,7 @@ public fn test_matrixRank_full(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: matrixRank invoked (native linalg may be unavailable)");
+        io::println("SKIP: matrixRank invoked (native linalg may be unavailable)");
     } else if (rank != 3) {
         io::println("FAIL: matrixRank identity = " + Integer.toString(rank));
     } else {
@@ -215,7 +215,7 @@ public fn test_matrixRank_deficient(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: matrixRank deficient invoked (native linalg may be unavailable)");
+        io::println("SKIP: matrixRank deficient invoked (native linalg may be unavailable)");
     } else if (rank != 1) {
         io::println("FAIL: matrixRank deficient = " + Integer.toString(rank));
     } else {
@@ -235,7 +235,7 @@ public fn test_nullSpace_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: nullSpace invoked (native linalg may be unavailable)");
+        io::println("SKIP: nullSpace invoked (native linalg may be unavailable)");
     } else if (size != 0) {
         io::println("FAIL: nullSpace identity size = " + Integer.toString(size));
     } else {
@@ -258,7 +258,7 @@ public fn test_rangeSpace_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: rangeSpace invoked (native linalg may be unavailable)");
+        io::println("SKIP: rangeSpace invoked (native linalg may be unavailable)");
     }
 }
 
@@ -273,7 +273,7 @@ public fn test_conditionNumber_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: conditionNumber invoked (native linalg may be unavailable)");
+        io::println("SKIP: conditionNumber invoked (native linalg may be unavailable)");
     } else if (absDiff(cn, 1.0) > 1e-6) {
         io::println("FAIL: conditionNumber identity = " + Double.toString(cn));
     } else {

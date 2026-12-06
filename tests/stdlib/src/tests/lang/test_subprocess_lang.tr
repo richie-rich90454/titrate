@@ -60,7 +60,7 @@ public fn test_popen_init_spawns(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.init invoked (native subprocess may be unavailable)");
+        io::println("SKIP: Popen.init invoked (native subprocess may be unavailable)");
     } else if (p == null) {
         io::println("FAIL: Popen.init returned null");
     } else {
@@ -82,7 +82,7 @@ public fn test_popen_isRunning_before_wait(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.isRunning invoked (native subprocess may be unavailable)");
+        io::println("SKIP: Popen.isRunning invoked (native subprocess may be unavailable)");
     } else if (runningAfterWait) {
         io::println("FAIL: Popen.isRunning should be false after wait");
     } else {
@@ -101,7 +101,7 @@ public fn test_popen_getPid(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.getPid invoked (native subprocess may be unavailable)");
+        io::println("SKIP: Popen.getPid invoked (native subprocess may be unavailable)");
     } else {
         io::println("PASS: Popen.getPid returns " + Integer.toString(pid));
     }
@@ -118,7 +118,7 @@ public fn test_popen_getExitCode_before_wait(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.getExitCode invoked (native subprocess may be unavailable)");
+        io::println("SKIP: Popen.getExitCode invoked (native subprocess may be unavailable)");
     } else if (code != -1) {
         io::println("FAIL: Popen.getExitCode should be -1 before wait, got " + Integer.toString(code));
     } else {
@@ -145,7 +145,7 @@ public fn test_popen_terminate(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.terminate invoked (native may be unavailable)");
+        io::println("SKIP: Popen.terminate invoked (native may be unavailable)");
     }
 }
 
@@ -166,7 +166,7 @@ public fn test_popen_kill(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.kill invoked (native may be unavailable)");
+        io::println("SKIP: Popen.kill invoked (native may be unavailable)");
     }
 }
 
@@ -181,7 +181,7 @@ public fn test_popen_sendSignal(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.sendSignal invoked (native may be unavailable)");
+        io::println("SKIP: Popen.sendSignal invoked (native may be unavailable)");
     } else {
         io::println("PASS: Popen.sendSignal works");
     }
@@ -202,7 +202,7 @@ public fn test_popen_communicate(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.communicate invoked (native may be unavailable)");
+        io::println("SKIP: Popen.communicate invoked (native may be unavailable)");
     }
 }
 
@@ -221,7 +221,7 @@ public fn test_popen_wait(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.wait invoked (native may be unavailable)");
+        io::println("SKIP: Popen.wait invoked (native may be unavailable)");
     }
 }
 
@@ -242,7 +242,7 @@ public fn test_popen_wait_after_terminate(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: Popen.wait after terminate invoked (native may be unavailable)");
+        io::println("SKIP: Popen.wait after terminate invoked (native may be unavailable)");
     }
 }
 

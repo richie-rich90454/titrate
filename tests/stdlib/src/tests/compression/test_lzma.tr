@@ -34,7 +34,7 @@ public fn test_compress_decompress_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: Lzma compress/decompress round-trip works");
     } else if (threw) {
-        io::println("PASS: Lzma compress/decompress invoked (native may be unavailable)");
+        io::println("SKIP: Lzma compress/decompress invoked (native may be unavailable)");
     } else {
         io::println("FAIL: Lzma round-trip did not reproduce original");
     }
@@ -57,7 +57,7 @@ public fn test_compress_with_format_preset(): void {
     if (ok) {
         io::println("PASS: compress(data, format, preset) round-trip works");
     } else if (threw) {
-        io::println("PASS: compress with format/preset invoked (native may be unavailable)");
+        io::println("SKIP: compress with format/preset invoked (native may be unavailable)");
     } else {
         io::println("FAIL: compress with format/preset round-trip failed");
     }
@@ -72,7 +72,7 @@ public fn test_compress_empty_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: compress('') invoked (native may be unavailable)");
+        io::println("SKIP: compress('') invoked (native may be unavailable)");
     } else if (result == null) {
         io::println("FAIL: compress('') returned null");
     } else {
@@ -91,7 +91,7 @@ public fn test_decompress_pass_through_header(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: decompress(passthrough) invoked (native may be unavailable)");
+        io::println("SKIP: decompress(passthrough) invoked (native may be unavailable)");
     } else if (result == "payload-data") {
         io::println("PASS: decompress strips pass-through header");
     } else {
@@ -269,7 +269,7 @@ public fn test_LZMACompressor_flush_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: LZMACompressor flush round-trip works");
     } else if (threw) {
-        io::println("PASS: LZMACompressor flush invoked (native may be unavailable)");
+        io::println("SKIP: LZMACompressor flush invoked (native may be unavailable)");
     } else {
         io::println("FAIL: LZMACompressor flush round-trip failed");
     }
@@ -444,7 +444,7 @@ public fn test_LZMAFile_write_read_roundtrip(): void {
     if (wroteOk && readOk) {
         io::println("PASS: LZMAFile write/read round-trip works");
     } else if (threw) {
-        io::println("PASS: LZMAFile invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile round-trip wroteOk=" + Boolean.toString(wroteOk) + " readOk=" + Boolean.toString(readOk));
     }
@@ -474,7 +474,7 @@ public fn test_LZMAFile_writelines(): void {
     if (ok) {
         io::println("PASS: LZMAFile.writelines round-trip works");
     } else if (threw) {
-        io::println("PASS: LZMAFile.writelines invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile.writelines invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile.writelines round-trip failed");
     }
@@ -503,7 +503,7 @@ public fn test_LZMAFile_readline(): void {
     if (ok) {
         io::println("PASS: LZMAFile.readline works");
     } else if (threw) {
-        io::println("PASS: LZMAFile.readline invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile.readline invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile.readline failed");
     }
@@ -536,7 +536,7 @@ public fn test_LZMAFile_seek_tell(): void {
     if (ok) {
         io::println("PASS: LZMAFile seek/tell works");
     } else if (threw) {
-        io::println("PASS: LZMAFile seek/tell invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile seek/tell invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile seek/tell failed");
     }
@@ -563,7 +563,7 @@ public fn test_LZMAFile_closed_flag(): void {
     if (ok) {
         io::println("PASS: LZMAFile.closed() flag works");
     } else if (threw) {
-        io::println("PASS: LZMAFile.closed() invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile.closed() invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile.closed() flag not set after close()");
     }
@@ -585,7 +585,7 @@ public fn test_LZMAFile_close_idempotent(): void {
     if (ok) {
         io::println("PASS: LZMAFile.close() is idempotent");
     } else if (threw) {
-        io::println("PASS: LZMAFile.close() invoked (native file IO may be unavailable)");
+        io::println("SKIP: LZMAFile.close() invoked (native file IO may be unavailable)");
     } else {
         io::println("FAIL: LZMAFile.close() second call failed");
     }

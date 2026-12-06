@@ -205,7 +205,7 @@ public fn test_toMat4_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: toMat4 invoked (native mat ops may be unavailable)");
+        io::println("SKIP: toMat4 invoked (native mat ops may be unavailable)");
     }
 }
 
@@ -227,7 +227,7 @@ public fn test_compose_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: compose invoked (native mat ops may be unavailable)");
+        io::println("SKIP: compose invoked (native mat ops may be unavailable)");
     }
 }
 
@@ -248,7 +248,7 @@ public fn test_inverse_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: inverse invoked (native mat ops may be unavailable)");
+        io::println("SKIP: inverse invoked (native mat ops may be unavailable)");
     }
 }
 
@@ -268,7 +268,7 @@ public fn test_lerp_endpoints(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: lerp invoked (native mat ops may be unavailable)");
+        io::println("SKIP: lerp invoked (native mat ops may be unavailable)");
     }
 }
 
@@ -288,7 +288,7 @@ public fn test_lerp_midpoint(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: lerp midpoint invoked (native mat ops may be unavailable)");
+        io::println("SKIP: lerp midpoint invoked (native mat ops may be unavailable)");
     }
 }
 
@@ -311,7 +311,7 @@ public fn test_transformFromMat4_identity(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: transformFromMat4 invoked (native mat ops may be unavailable)");
+        io::println("SKIP: transformFromMat4 invoked (native mat ops may be unavailable)");
     }
 }
 

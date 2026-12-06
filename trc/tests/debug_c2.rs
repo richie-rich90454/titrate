@@ -87,6 +87,19 @@ public fn main(): void {
     let ast = parser::parse(tokens).expect("parse");
     let mut compiler = bytecode::Compiler::new();
     let compiled = compiler.compile(&ast).expect("compile");
+    let main = compiled
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("a main function is compiled");
+    assert!(!main.chunk.code.is_empty(), "main must have bytecode");
+    // The comparison of totalEnergy against the bounds must emit a non-trivial
+    // body, so the program is not silently optimized away.
+    assert!(
+        main.chunk.code.len() > 10,
+        "expected a non-trivial main body, got {}",
+        main.chunk.code.len()
+    );
     for (idx, func) in compiled.functions.iter().enumerate() {
         println!("\n--- Function {} : {} (arity={}, locals={}) ---", idx, func.name, func.arity, func.local_count);
         dump_chunk(&func.chunk.code, &format!("fn[{}] {}", idx, func.name));
@@ -103,6 +116,16 @@ fn debug_dump_mega_test_03_main() {
     let ast = parser::parse(tokens).expect("parse");
     let mut compiler = bytecode::Compiler::new();
     let compiled = compiler.compile_with_modules(&ast, &base_dir).expect("compile");
+    let main = compiled
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .expect("mega_test_03 defines main");
+    assert!(!main.chunk.code.is_empty(), "main must have bytecode");
+    assert!(
+        compiled.functions.len() > 1,
+        "modules must contribute functions"
+    );
     for (idx, func) in compiled.functions.iter().enumerate() {
         if func.name == "main" {
             println!("\n--- Function {} : {} (arity={}, locals={}) ---", idx, func.name, func.arity, func.local_count);

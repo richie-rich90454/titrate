@@ -416,3 +416,40 @@ public fn getCloseMatches(word: string, possibilities: ArrayList<string>, n: int
     }
     return result;
 }
+
+// ==================== tests ====================
+
+public fn test_difflib(): void {
+    let emptyA: ArrayList<string> = new ArrayList<string>();
+    let emptyB: ArrayList<string> = new ArrayList<string>();
+    let ab: ArrayList<string> = new ArrayList<string>();
+    ab.add("a");
+    ab.add("b");
+    let ac: ArrayList<string> = new ArrayList<string>();
+    ac.add("a");
+    ac.add("c");
+    let abc: ArrayList<string> = new ArrayList<string>();
+    abc.add("a");
+    abc.add("b");
+    abc.add("c");
+    let ratioEmptyOk: bool = ratio(emptyA, emptyB) == 1.0;
+    let ratioOneOk: bool = ratio(emptyA, ab) == 0.0;
+    let ratioSameOk: bool = ratio(ab, ab) == 1.0;
+    let ratioMultiOk: bool = Math_abs(ratio(abc, ac) - 0.8) < 1e-12;
+    let unifiedEmptyOk: bool = unifiedDiff(emptyA, emptyB, "a", "b").size() == 2;
+    let unifiedMultiOk: bool = unifiedDiff(ab, ac, "a", "b").size() >= 4;
+    let contextOk: bool = contextDiff(ab, ac, "f", "g").size() >= 2;
+    let matcher: SequenceMatcher = new SequenceMatcher(ab, ab);
+    let matcherOk: bool = matcher.ratio() == 1.0 && matcher.getMatchingBlocks().size() >= 2;
+    let matcherEmptyOk: bool = new SequenceMatcher(emptyA, emptyB).ratio() == 1.0;
+    if (ratioEmptyOk && ratioOneOk && ratioSameOk && ratioMultiOk && unifiedEmptyOk && unifiedMultiOk && contextOk && matcherOk && matcherEmptyOk) {
+        io::println("PASS: difflib");
+    } else {
+        io::println("FAIL: difflib");
+    }
+}
+
+public fn run_all_difflib_tests(): void {
+    io::println("=== text/Difflib.tr Tests ===");
+    test_difflib();
+}

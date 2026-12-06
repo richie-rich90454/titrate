@@ -309,3 +309,24 @@ fn _fromBytes(bytes: ArrayList<int>): string {
     }
     return result;
 }
+
+// ==================== tests ====================
+
+public fn test_quopri(): void {
+    let emptyOk: bool = encodestring("", false, false) == "" && decodestring("", false) == "";
+    let plainOk: bool = encodestring("hello world", false, false) == "hello world";
+    let encodeOk: bool = encodestring("a=b", false, false) == "a=3Db";
+    let decodeOk: bool = decodestring("a=3Db", false) == "a=b";
+    let headerOk: bool = encodestring("a b", false, true) == "a_b" && decodestring("a_b", true) == "a b";
+    let roundOk: bool = decodestring(encodestring("é", false, false), false) == "é";
+    if (emptyOk && plainOk && encodeOk && decodeOk && headerOk && roundOk) {
+        io::println("PASS: quopri");
+    } else {
+        io::println("FAIL: quopri");
+    }
+}
+
+public fn run_all_quopri_tests(): void {
+    io::println("=== encoding/Quopri.tr Tests ===");
+    test_quopri();
+}

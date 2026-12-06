@@ -4,7 +4,7 @@ use super::types as llvm_types;
 use super::{CatchContext, LlvmBackend, LocalVar};
 use crate::ast::{Expr, Stmt, Type};
 use inkwell::module::Linkage;
-use inkwell::types::BasicType;
+use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::{BasicValueEnum, PointerValue};
 use inkwell::AddressSpace;
 
@@ -683,23 +683,28 @@ impl<'ctx> LlvmBackend<'ctx> {
                         // Copy the value into a heap cell so the closure can
                         // outlive the defining stack frame and mutations persist
                         // across calls.
-                        let cell_size = i64_ty.const_int(24, false);
+                        // The cell holds the variable's real type; a fixed
+                        // TitrateValue-sized cell would overflow for larger
+                        // aggregates (tuples, big structs).
+                        let cell_size = local
+                            .ty
+                            .size_of()
+                            .ok_or_else(|| format!("capture cell: no size for {:?}", local.ty))?;
                         // Allocate in the entry block: a later closure in a
                         // different branch reuses this cell and must be
                         // dominated by its allocation.
+                        // Allocate in the entry block so the cell dominates
+                        // every use, but seed it from the variable at the
+                        // closure site: the variable may be declared after
+                        // the entry block ends, so an entry-block load could
+                        // read an uninitialised slot.
                         let emit_at = self.builder.get_insert_block();
-                        // Initialize in the entry block, after the prologue
-                        // (parameter stores) and before any branch. Storing
-                        // the initial value here, not at the closure site,
-                        // keeps the cell valid on other branches too: the
-                        // enclosing variable is repointed at this cell for
-                        // the whole function.
                         if let Some(entry) = emit_at
                             .and_then(|b| b.get_parent())
                             .and_then(|f| f.get_first_basic_block())
                         {
-                            if let Some(terminator) = entry.get_terminator() {
-                                self.builder.position_before(&terminator);
+                            if let Some(first) = entry.get_first_instruction() {
+                                self.builder.position_before(&first);
                             } else {
                                 self.builder.position_at_end(entry);
                             }
@@ -716,6 +721,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                             inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
                             _ => return Err("capture cell malloc returned non-value".to_string()),
                         };
+                        if let Some(block) = emit_at {
+                            self.builder.position_at_end(block);
+                        }
                         let val = self
                             .builder
                             .build_load(
@@ -727,9 +735,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                         self.builder
                             .build_store(cell, val)
                             .map_err(|e| format!("capture cell store: {:?}", e))?;
-                        if let Some(block) = emit_at {
-                            self.builder.position_at_end(block);
-                        }
                         // Repoint the enclosing frame's variable at the same
                         // cell so writes through the closure are visible to
                         // code outside it (VM reference semantics).
@@ -897,6 +902,18 @@ impl<'ctx> LlvmBackend<'ctx> {
         let _i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
         let _result_ty = llvm_types::result_type(self.context).into_struct_type();
 
+        // The Result constructor heap-allocates the payload with the real T
+        // type, so `?` must load and phi it as T rather than always i32.
+        let payload_ty: BasicTypeEnum<'ctx> = {
+            let inner_ty = self.infer_expr_type(inner);
+            let params = inner_ty.params();
+            if inner_ty.name() == "Result" && !params.is_empty() {
+                self.user_param_llvm_type(&params[0])?
+            } else {
+                i32_ty.into()
+            }
+        };
+
         // Compile the expression to get the Result struct.
         let result_val = self.compile_expr(inner)?;
         let result_struct = match result_val {
@@ -939,7 +956,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let payload_ptr = payload_ptr.into_pointer_value();
         let ok_val = self
             .builder
-            .build_load(i32_ty, payload_ptr, "q.ok.val")
+            .build_load(payload_ty, payload_ptr, "q.ok.val")
             .map_err(|e| format!("build_load ok value failed: {:?}", e))?;
         let ok_block_end = self
             .builder
@@ -977,7 +994,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder.position_at_end(end_block);
         let phi = self
             .builder
-            .build_phi(i32_ty, "q.result")
+            .build_phi(payload_ty, "q.result")
             .map_err(|e| format!("build_phi ? failed: {:?}", e))?;
         phi.add_incoming(&[(&ok_val, ok_block_end)]);
 

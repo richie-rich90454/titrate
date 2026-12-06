@@ -37,7 +37,7 @@ public fn test_compress_decompress_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: Zstd compress/decompress round-trip works");
     } else if (threw) {
-        io::println("PASS: Zstd compress/decompress invoked (native may be unavailable)");
+        io::println("SKIP: Zstd compress/decompress invoked (native may be unavailable)");
     } else {
         io::println("FAIL: Zstd round-trip did not reproduce original");
     }
@@ -61,7 +61,7 @@ public fn test_compressDefault_decompress_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: Zstd compressDefault/decompress round-trip works");
     } else if (threw) {
-        io::println("PASS: Zstd compressDefault invoked (native may be unavailable)");
+        io::println("SKIP: Zstd compressDefault invoked (native may be unavailable)");
     } else {
         io::println("FAIL: Zstd compressDefault round-trip did not reproduce original");
     }
@@ -76,7 +76,7 @@ public fn test_compressBound_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: compressBound invoked (native may be unavailable)");
+        io::println("SKIP: compressBound invoked (native may be unavailable)");
     } else if (bound <= 0) {
         io::println("FAIL: compressBound(500) = " + Integer.toString(bound));
     } else {
@@ -93,7 +93,7 @@ public fn test_versionNumber_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: versionNumber invoked (native may be unavailable)");
+        io::println("SKIP: versionNumber invoked (native may be unavailable)");
     } else {
         io::println("PASS: versionNumber returns " + Integer.toString(ver));
     }
@@ -110,7 +110,7 @@ public fn test_minMaxCompressionLevel_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: min/maxCompressionLevel invoked (native may be unavailable)");
+        io::println("SKIP: min/maxCompressionLevel invoked (native may be unavailable)");
     } else {
         io::println("PASS: minCompressionLevel=" + Integer.toString(minL) + " maxCompressionLevel=" + Integer.toString(maxL));
     }
@@ -126,7 +126,7 @@ public fn test_streamingCompress_returns_chunks(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: streamingCompress invoked (native may be unavailable)");
+        io::println("SKIP: streamingCompress invoked (native may be unavailable)");
     } else if (chunks == null) {
         io::println("FAIL: streamingCompress returned null");
     } else {
@@ -149,7 +149,7 @@ public fn test_streamingDecompress_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: streamingDecompress invoked (native may be unavailable)");
+        io::println("SKIP: streamingDecompress invoked (native may be unavailable)");
     }
 }
 
@@ -191,7 +191,7 @@ public fn test_countFrames_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: countFrames invoked (native may be unavailable)");
+        io::println("SKIP: countFrames invoked (native may be unavailable)");
     } else {
         io::println("PASS: countFrames returns " + Integer.toString(count));
     }

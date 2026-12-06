@@ -71,9 +71,11 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
             Stmt::Block(block) => {
                 self.ownership.enter_scope();
+                let saved_block_locals = self.locals.clone();
                 for s in block {
                     self.compile_stmt(s)?;
                 }
+                self.locals = saved_block_locals;
                 self.emit_scope_cleanup()?;
                 Ok(())
             }
@@ -593,11 +595,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_cond_br if failed: {:?}", e))?;
         }
 
-        // Then block.
+        // Then block. Branch-local bindings must not leak into the else
+        // branch or past the statement (the VM treats block scopes as
+        // lexical), so the locals map is restored around each branch.
+        let saved_locals = self.locals.clone();
         self.builder.position_at_end(then_block);
         for s in &if_stmt.then_branch {
             self.compile_stmt(s)?;
         }
+        self.locals = saved_locals.clone();
         // Only add the branch to end if the current block doesn't already
         // have a terminator (e.g. from a return statement).
         if self
@@ -617,6 +623,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             for s in else_branch {
                 self.compile_stmt(s)?;
             }
+            self.locals = saved_locals.clone();
             if self
                 .builder
                 .get_insert_block()
@@ -629,6 +636,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        self.locals = saved_locals;
         self.builder.position_at_end(end_block);
         Ok(())
     }
@@ -710,9 +718,13 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: cond_block,
             break_block: end_block,
         });
+        // Loop-body bindings are re-created each iteration and must not leak
+        // past the loop.
+        let saved_body_locals = self.locals.clone();
         for s in &while_stmt.body {
             self.compile_stmt(s)?;
         }
+        self.locals = saved_body_locals;
         self.loop_stack.pop();
         if self
             .builder

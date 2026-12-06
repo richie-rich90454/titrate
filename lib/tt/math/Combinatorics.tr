@@ -295,3 +295,33 @@ public fn combinationsWithRepetition(n: int, k: int): long {
     if (k == 0) { return 1; }
     return binomial(n + k - 1, k);
 }
+
+// ==================== tests ====================
+
+public fn test_combinatorics_core(): void {
+    let emptyOk: bool = factorial(0) == 1 && binomial(0, 0) == 1 && stirling2(0, 0) == 1 && bellNumber(0) == 1 && catalanNumber(0) == 1 && partitionNumber(0) == 1 && derangement(0) == 1 && fibonacci(0) == 0 && lucasNumber(0) == 2 && combinationsWithRepetition(0, 0) == 1;
+    let factorialOk: bool = factorial(5) == 120;
+    let binomialOk: bool = binomial(5, 2) == 10;
+    let stirlingOk: bool = stirling2(4, 2) == 7 && stirling1(4, 2) == 11;
+    let bellOk: bool = bellNumber(5) == 52;
+    let catalanOk: bool = catalanNumber(5) == 42;
+    let partitionOk: bool = partitionNumber(5) == 7;
+    let derangementOk: bool = derangement(4) == 9;
+    let fibonacciOk: bool = fibonacci(10) == 55 && lucasNumber(10) == 123;
+    let groups: ArrayList<int> = new ArrayList<int>();
+    groups.add(2);
+    groups.add(3);
+    let multinomialOk: bool = multinomial(5, groups) == 10;
+    let permutationsOk: bool = permutations(5, 2) == 20;
+    let repetitionOk: bool = combinationsWithRepetition(3, 2) == 6;
+    if (emptyOk && factorialOk && binomialOk && stirlingOk && bellOk && catalanOk && partitionOk && derangementOk && fibonacciOk && multinomialOk && permutationsOk && repetitionOk) {
+        io::println("PASS: combinatorics core");
+    } else {
+        io::println("FAIL: combinatorics core");
+    }
+}
+
+public fn run_all_combinatorics_core_tests(): void {
+    io::println("=== math/Combinatorics.tr Tests ===");
+    test_combinatorics_core();
+}

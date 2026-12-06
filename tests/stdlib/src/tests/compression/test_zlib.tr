@@ -11,7 +11,8 @@ public fn test_compress_returns_result(): void {
     } else if (result.isOk()) {
         io::println("PASS: compress returns Ok result");
     } else if (result.isErr()) {
-        io::println("PASS: compress returns Err result (native may be unavailable)");
+        // Valid input must compress; an Err here is a real failure.
+        io::println("FAIL: compress returned Err for valid input");
     } else {
         io::println("FAIL: compress returned a non-Ok/Err result");
     }
@@ -76,7 +77,7 @@ public fn test_gzipCompress_gzipDecompress_roundtrip(): void {
             io::println("FAIL: Zlib gzip round-trip did not reproduce original");
         }
     } else {
-        io::println("PASS: Zlib gzipCompress invoked (native may be unavailable)");
+        io::println("SKIP: Zlib gzipCompress invoked (native may be unavailable)");
     }
 }
 

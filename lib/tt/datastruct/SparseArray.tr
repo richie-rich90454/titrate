@@ -37,8 +37,9 @@ public class SparseArray<E> {
         return this.values.size();
     }
 
+    // Returns a copy so callers cannot corrupt the internal key order.
     public fn indices(): ArrayList<int> {
-        return this.order;
+        return this.order.clone();
     }
 }
 

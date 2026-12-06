@@ -272,3 +272,31 @@ public fn eContinued(): ContinuedFraction {
     }
     return new ContinuedFraction(terms);
 }
+
+// ==================== tests ====================
+
+public fn test_continued_fraction(): void {
+    let emptyCf: ContinuedFraction = new ContinuedFraction(new ArrayList<long>());
+    let emptyOk: bool = emptyCf.toDouble() == 0.0 && emptyCf.toString() == "[]" && emptyCf.convergents().size() == 0;
+    let half: ContinuedFraction = fromRational(1, 2);
+    let halfOk: bool = Math.abs(half.toDouble() - 0.5) < 1e-12 && half.toString() == "[0; 2]" && half.terms.size() == 2;
+    let threeHalves: ContinuedFraction = fromRational(3, 2);
+    let multiOk: bool = Math.abs(threeHalves.toDouble() - 1.5) < 1e-12 && threeHalves.convergents().size() == 2;
+    let convergentOk: bool = threeHalves.convergents().get(1).first == 3 && threeHalves.convergents().get(1).second == 2;
+    let goldenOk: bool = Math.abs(goldenRatio().toDouble() - 1.618033988749895) < 1e-6;
+    let sqrtCf: ContinuedFraction = sqrtContinued(2, 10);
+    let sqrtOk: bool = sqrtCf.terms.size() == 2 && Math.abs(sqrtCf.toDouble() - 1.5) < 1e-12;
+    let piOk: bool = Math.abs(piContinued().toDouble() - 3.141592653589793) < 0.01;
+    let eOk: bool = Math.abs(eContinued().toDouble() - 2.718281828459045) < 0.01;
+    let approxOk: bool = bestRationalApproximationInt(0.5, 10).first == 1 && bestRationalApproximationInt(0.5, 10).second == 2;
+    if (emptyOk && halfOk && multiOk && convergentOk && goldenOk && sqrtOk && piOk && eOk && approxOk) {
+        io::println("PASS: continued fraction");
+    } else {
+        io::println("FAIL: continued fraction");
+    }
+}
+
+public fn run_all_continued_fraction_tests(): void {
+    io::println("=== math/ContinuedFraction.tr Tests ===");
+    test_continued_fraction();
+}
