@@ -87,12 +87,12 @@ public fn transposeResult(r: Result): Result {
     }
     let val: Variant = r.unwrap();
     if (val is Optional) {
-        let opt: Optional = val as Optional;
+        let opt: Optional<Variant> = val as Optional<Variant>;
         if (opt.isPresent()) {
-            return Optional.of(Result.ok(opt.get()));
+            return Optional.of<Variant>(Result.ok(opt.get()));
         }
-        return Optional.empty();
+        return Optional.empty<Variant>();
     }
     // Not an Optional, wrap as-is
-    return Optional.of(Result.ok(val));
+    return Optional.of<Variant>(Result.ok(val));
 }

@@ -1,6 +1,7 @@
 // HTTP response model: status line, headers and body parse/render.
 // Pure parsing and serialization only; no sockets and no native calls.
 import tt::util::ArrayList;
+import tt::lang::String;
 import tt::net::HttpHeaders;
 
 public class HttpResponse {

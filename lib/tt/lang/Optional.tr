@@ -135,3 +135,34 @@ public fn ofNullable<T>(value: T): Optional<T> {
     }
     return Optional<T>::of(value);
 }
+
+// ==================== tests ====================
+
+public fn test_optional_empty(): void {
+    let e: Optional<int> = Optional<int>::empty();
+    if (e.isEmpty() && !e.isPresent() && e.orElse(7) == 7
+            && e.toString() == "Optional.empty" && !e.equals(Optional<int>::of(7))) {
+        io::println("PASS: optional empty");
+    } else {
+        io::println("FAIL: optional empty");
+    }
+}
+
+public fn test_optional_present(): void {
+    let v: Optional<int> = Optional<int>::of(42);
+    let high: Optional<int> = v.filter(fn(x: int): bool => x > 40);
+    let low: Optional<int> = v.filter(fn(x: int): bool => x > 100);
+    if (v.isPresent() && !v.isEmpty() && v.get() == 42 && v.orElse(7) == 42
+            && v.toString() == "Optional(42)" && v.equals(Optional<int>::of(42))
+            && high.isPresent() && high.get() == 42 && low.isEmpty()) {
+        io::println("PASS: optional present");
+    } else {
+        io::println("FAIL: optional present");
+    }
+}
+
+public fn run_all_optional_tests(): void {
+    io::println("=== lang/Optional.tr Tests ===");
+    test_optional_empty();
+    test_optional_present();
+}

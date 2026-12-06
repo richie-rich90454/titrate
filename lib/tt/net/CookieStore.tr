@@ -1,6 +1,7 @@
 // Cookie parsing with attributes and an in-memory jar. Pure data handling;
 // no sockets and no native calls.
 import tt::util::ArrayList;
+import tt::lang::String;
 import tt::util::HashMap;
 
 public class Cookie {
@@ -95,7 +96,7 @@ public fn parseCookie(raw: string): Cookie {
     return cookie;
 }
 
-public class CookieJar {
+public class CookieStore {
     private HashMap<string, Cookie> cookies;
 
     public fn init() {
@@ -173,7 +174,7 @@ public fn test_cookie_render(): void {
 }
 
 public fn test_cookie_jar(): void {
-    let jar: CookieJar = new CookieJar();
+    let jar: CookieStore = new CookieStore();
     let first: Cookie = new Cookie("a", "1");
     jar.set(first);
     let second: Cookie = new Cookie("b", "2");
@@ -204,15 +205,15 @@ public fn test_cookie_empty_malformed(): void {
         && bare.secure && bare.httpOnly && String.length(bare.path) == 0;
     let negative: Cookie = parseCookie("x=y; Max-Age=-1");
     ok = ok && negative.maxAge == -1;
-    let emptyJar: CookieJar = new CookieJar();
+    let emptyJar: CookieStore = new CookieStore();
     emptyJar.set(null);
     emptyJar.expire(null);
     ok = ok && emptyJar.size() == 0 && emptyJar.get("missing") == null;
     _cookieReport("cookie empty/malformed", ok);
 }
 
-public fn run_all_cookie_jar_tests(): void {
-    io::println("=== CookieJar.tr Tests ===");
+public fn run_all_cookie_store_tests(): void {
+    io::println("=== CookieStore.tr Tests ===");
     test_cookie_parse();
     test_cookie_render();
     test_cookie_jar();

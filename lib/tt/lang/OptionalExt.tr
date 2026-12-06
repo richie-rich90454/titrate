@@ -2,44 +2,44 @@
 import tt::lang::Optional;
 
 // Map the value inside an Optional using a function.
-public fn mapOptional(opt: Optional, f: fn(Variant): Variant): Optional {
+public fn mapOptional(opt: Optional<Variant>, f: fn(Variant): Variant): Optional<Variant> {
     if (opt.isPresent()) {
         let val: Variant = opt.get();
-        return Optional.of(f(val));
+        return Optional.of<Variant>(f(val));
     }
-    return Optional.empty();
+    return Optional.empty<Variant>();
 }
 
 // FlatMap: apply a function that returns an Optional.
-public fn flatMap(opt: Optional, f: fn(Variant): Optional): Optional {
+public fn flatMap(opt: Optional<Variant>, f: fn(Variant): Optional<Variant>): Optional<Variant> {
     if (opt.isPresent()) {
         return f(opt.get());
     }
-    return Optional.empty();
+    return Optional.empty<Variant>();
 }
 
 // FlatMap: apply a function that returns an Optional (alias).
-public fn flatMapOptional(opt: Optional, f: fn(Variant): Optional): Optional {
+public fn flatMapOptional(opt: Optional<Variant>, f: fn(Variant): Optional<Variant>): Optional<Variant> {
     if (opt.isPresent()) {
         return f(opt.get());
     }
-    return Optional.empty();
+    return Optional.empty<Variant>();
 }
 
 // Filter: keep the value only if it matches the predicate.
-public fn filterOptional(opt: Optional, predicate: fn(Variant): bool): Optional {
+public fn filterOptional(opt: Optional<Variant>, predicate: fn(Variant): bool): Optional<Variant> {
     if (opt.isPresent()) {
         let val: Variant = opt.get();
         if (predicate(val)) {
             return opt;
         }
-        return Optional.empty();
+        return Optional.empty<Variant>();
     }
-    return Optional.empty();
+    return Optional.empty<Variant>();
 }
 
 // Return the value if present, otherwise invoke supplier and return its result.
-public fn orElseOptional(opt: Optional, supplier: fn(): Variant): Variant {
+public fn orElseOptional(opt: Optional<Variant>, supplier: fn(): Variant): Variant {
     if (opt.isPresent()) {
         return opt.get();
     }
@@ -47,7 +47,7 @@ public fn orElseOptional(opt: Optional, supplier: fn(): Variant): Variant {
 }
 
 // Return the value if present, otherwise invoke supplier and return its result.
-public fn orElseGet(opt: Optional, supplier: fn(): Variant): Variant {
+public fn orElseGet(opt: Optional<Variant>, supplier: fn(): Variant): Variant {
     if (opt.isPresent()) {
         return opt.get();
     }
@@ -55,14 +55,14 @@ public fn orElseGet(opt: Optional, supplier: fn(): Variant): Variant {
 }
 
 // If a value is present, invoke the consumer with the value.
-public fn ifPresent(opt: Optional, consumer: fn(Variant): void): void {
+public fn ifPresent(opt: Optional<Variant>, consumer: fn(Variant): void): void {
     if (opt.isPresent()) {
         consumer(opt.get());
     }
 }
 
 // If a value is present, invoke the consumer; otherwise invoke emptyAction.
-public fn ifPresentOrElse(opt: Optional, consumer: fn(Variant): void, emptyAction: fn(): void): void {
+public fn ifPresentOrElse(opt: Optional<Variant>, consumer: fn(Variant): void, emptyAction: fn(): void): void {
     if (opt.isPresent()) {
         consumer(opt.get());
     } else {
