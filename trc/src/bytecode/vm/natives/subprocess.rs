@@ -3,7 +3,153 @@
 
 use super::super::super::value::Value;
 use std::collections::HashMap;
+use std::process::Child;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{LazyLock, Mutex as StdMutex};
+
+// ---------------------------------------------------------------------------
+// Live process registry for Popen-style control (spawn without waiting)
+// ---------------------------------------------------------------------------
+
+static POPEN_REGISTRY: LazyLock<StdMutex<HashMap<i64, Child>>> =
+    LazyLock::new(|| StdMutex::new(HashMap::new()));
+static POPEN_NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+
+fn popen_handle(args: &[Value], name: &str) -> Result<i64, String> {
+    match args.first() {
+        Some(Value::Long(h)) => Ok(*h),
+        Some(Value::Int(h)) => Ok(*h as i64),
+        _ => Err(format!("{}: expected an Int/Long handle", name)),
+    }
+}
+
+/// Subprocess_popenSpawn(commandLine: String) -> Long handle
+///
+/// Starts the command through the platform shell and keeps the child alive in
+/// a registry so later natives can inspect, signal, or reap it.
+pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, String> {
+    let program = match args.first() {
+        Some(Value::String(s)) => s.as_str().to_string(),
+        _ => return Err("Subprocess_popenSpawn: expected a String command line".to_string()),
+    };
+    let mut cmd = shell_command(&program);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("Subprocess_popenSpawn: failed to spawn '{}': {}", program, e))?;
+    let handle = POPEN_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+    let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
+    registry.insert(handle, child);
+    Ok(Value::Long(handle))
+}
+
+/// Subprocess_popenPid(handle: Long) -> Int
+///
+/// Returns the OS process id for a live handle, or 0 when it is unknown.
+pub(crate) fn native_subprocess_popen_pid(args: &[Value]) -> Result<Value, String> {
+    let handle = popen_handle(args, "Subprocess_popenPid")?;
+    let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
+    if let Some(child) = registry.get_mut(&handle) {
+        return Ok(Value::Int(child.id() as i32));
+    }
+    Ok(Value::Int(0))
+}
+
+/// Subprocess_popenRunning(handle: Long) -> Bool
+///
+/// True while the child exists and has not exited.
+pub(crate) fn native_subprocess_popen_running(args: &[Value]) -> Result<Value, String> {
+    let handle = popen_handle(args, "Subprocess_popenRunning")?;
+    let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
+    if let Some(child) = registry.get_mut(&handle) {
+        let exited = matches!(child.try_wait(), Ok(Some(_)));
+        return Ok(Value::Bool(!exited));
+    }
+    Ok(Value::Bool(false))
+}
+
+/// Subprocess_popenSignal(handle: Long, signal: Int) -> Int
+///
+/// Sends a signal to the child. Only a live child in the registry is ever
+/// signaled, so pid 0 or a recycled pid can never reach kill(2). Returns 0 on
+/// success and -1 for an unknown handle or failed signal.
+pub(crate) fn native_subprocess_popen_signal(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Subprocess_popenSignal: expected (handle, signal)".to_string());
+    }
+    let handle = popen_handle(args, "Subprocess_popenSignal")?;
+    let sig = args[1].to_i64().unwrap_or(0) as i32;
+    let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
+    let child = match registry.get_mut(&handle) {
+        Some(child) => child,
+        None => return Ok(Value::Int(-1)),
+    };
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return Ok(Value::Int(-1));
+    }
+    #[cfg(unix)]
+    let ok = sig == 0 || unsafe { libc::kill(child.id() as libc::pid_t, sig) } == 0;
+    #[cfg(not(unix))]
+    let ok = sig == 0 || child.kill().is_ok();
+    Ok(Value::Int(if ok { 0 } else { -1 }))
+}
+
+/// Subprocess_popenWait(handle: Long, timeoutMs: Long) -> Int exit code
+///
+/// Reaps the child, killing it after the timeout (a timeout returns -1). An
+/// unknown handle also returns -1.
+pub(crate) fn native_subprocess_popen_wait(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Subprocess_popenWait: expected (handle, timeoutMs)".to_string());
+    }
+    let handle = popen_handle(args, "Subprocess_popenWait")?;
+    let timeout_ms = args[1].to_i64().unwrap_or(-1);
+    let mut child = {
+        let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
+        match registry.remove(&handle) {
+            Some(child) => child,
+            None => return Ok(Value::Int(-1)),
+        }
+    };
+    let pid = child.id() as i64;
+    let status = wait_child_with_timeout(&mut child, pid, timeout_ms, "Subprocess_popenWait")?;
+    Ok(Value::Int(status))
+}
+
+// ---------------------------------------------------------------------------
+// Popen wait helper
+// ---------------------------------------------------------------------------
+
+fn wait_child_with_timeout(
+    child: &mut Child,
+    pid: i64,
+    timeout_ms: i64,
+    what: &str,
+) -> Result<i32, String> {
+    let deadline = if timeout_ms < 0 {
+        None
+    } else {
+        Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status.code().unwrap_or(-1)),
+            Ok(None) => {
+                if let Some(deadline) = deadline {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Ok(-1);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => return Err(format!("{}: failed to wait for pid {}: {}", what, pid, e)),
+        }
+    }
+}
 
 pub(crate) fn native_subprocess_run(args: &[Value]) -> Result<Value, String> {
     if args.is_empty() {

@@ -267,6 +267,11 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Subprocess_runFull" => Some(subprocess::native_subprocess_run_full),
         "Subprocess_runWithInput" => Some(subprocess::native_subprocess_run_with_input),
         "Subprocess_runWithTimeout" => Some(subprocess::native_subprocess_run_with_timeout),
+        "Subprocess_popenSpawn" => Some(subprocess::native_subprocess_popen_spawn),
+        "Subprocess_popenPid" => Some(subprocess::native_subprocess_popen_pid),
+        "Subprocess_popenRunning" => Some(subprocess::native_subprocess_popen_running),
+        "Subprocess_popenSignal" => Some(subprocess::native_subprocess_popen_signal),
+        "Subprocess_popenWait" => Some(subprocess::native_subprocess_popen_wait),
         "Tempfile_create" => Some(tempfile::native_tempfile_create),
 
         // Thread natives
