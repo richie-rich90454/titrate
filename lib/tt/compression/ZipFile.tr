@@ -93,8 +93,10 @@ public class ZipWriter {
         ZipWriter_addEntry(this.handle, name, data);
     }
 
-    // Close the ZIP writer (writes the archive to disk)
+    // Finalize the archive on disk. Delegates to close(), which performs the
+    // actual write through the native writer.
     public fn write(): Result<string, string> {
+        this.close();
         return Ok("ok");
     }
 

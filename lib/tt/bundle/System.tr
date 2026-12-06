@@ -1,0 +1,23 @@
+// Facade: one import for the system and platform domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::os::EnvExt;
+import tt::file::PathList;
+import tt::compression::ChecksumExt;
+
+// The modules this bundle covers, by dotted path.
+public fn systemModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::os::EnvExt");
+    names.add("tt::file::PathList");
+    names.add("tt::compression::ChecksumExt");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_system_bundle_tests(): void {
+    io::println("=== bundle/System.tr Tests ===");
+    EnvExt.run_all_env_ext_tests();
+    PathList.run_all_path_list_tests();
+    ChecksumExt.run_all_checksum_ext_tests();
+}

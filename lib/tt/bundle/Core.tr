@@ -1,0 +1,26 @@
+// Facade: one import for the core language and utility domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::text::WordWrap;
+import tt::foundation::EitherExt;
+import tt::profile::TimerExt;
+
+// The modules this bundle covers, by dotted path.
+public fn coreModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::lang::String");
+    names.add("tt::text::WordWrap");
+    names.add("tt::foundation::EitherExt");
+    names.add("tt::profile::TimerExt");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_core_bundle_tests(): void {
+    io::println("=== bundle/Core.tr Tests ===");
+    String.run_all_string_tests();
+    WordWrap.run_all_wordwrap_tests();
+    EitherExt.run_all_eitherext_tests();
+    TimerExt.run_all_timer_ext_tests();
+}

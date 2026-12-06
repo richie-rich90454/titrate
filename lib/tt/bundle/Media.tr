@@ -1,0 +1,23 @@
+// Facade: one import for the graphics, audio and UI domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::graphics::SpriteBatch;
+import tt::graphics::Camera2D;
+import tt::audio::SynthWave;
+
+// The modules this bundle covers, by dotted path.
+public fn mediaModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::graphics::SpriteBatch");
+    names.add("tt::graphics::Camera2D");
+    names.add("tt::audio::SynthWave");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_media_bundle_tests(): void {
+    io::println("=== bundle/Media.tr Tests ===");
+    SpriteBatch.run_all_spritebatch_tests();
+    Camera2D.run_all_camera2d_tests();
+    SynthWave.run_all_synth_wave_tests();
+}

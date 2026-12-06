@@ -89,6 +89,11 @@ public class AsyncFileReader {
         this.eof = false;
     }
 
+    // Public advancing read: returns the next chunk and moves the position.
+    public fn readNext(): string {
+        return this._readChunkInternal();
+    }
+
     // --- Private helpers ---
 
     private fn _readChunkInternal(): string {
@@ -113,12 +118,13 @@ public class AsyncFileReader {
 public fn readWithProgress(path: string, bufferSize: int, onChunk: fn(string): void, onProgress: fn(double): void): void {
     let reader: AsyncFileReader = new AsyncFileReader(path, bufferSize);
     while (!reader.isEof()) {
-        let chunk: string = File_readChunk(path, reader.getPosition(), bufferSize);
-        if (chunk == null || String.length(chunk) == 0) {
+        // readNext advances the reader's position, so the loop terminates and
+        // the reported progress actually grows.
+        let chunk: string = reader.readNext();
+        if (String.length(chunk) == 0) {
             break;
         }
         onChunk(chunk);
-        reader.getPosition();
         onProgress(reader.getProgress());
     }
 }

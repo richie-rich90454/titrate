@@ -37,7 +37,7 @@ $domainConfig = [ordered]@{
         Reference  = "CPython stdlib modules + Java SE packages"
         Directories = @(
             "algo", "algorithms", "argparse", "assay", "assert", "binary",
-            "compiler", "config", "contextlib", "copy", "crypto", "crypto2",
+            "bundle", "compiler", "config", "contextlib", "copy", "crypto", "crypto2",
             "csv", "dataclass", "debug", "decimal", "docs", "encoding",
             "foundation", "fractions", "hft", "i18n", "json", "lang", "math",
             "packaging", "pprint", "profile", "random", "regex", "secrets",
