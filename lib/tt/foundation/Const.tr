@@ -1,0 +1,47 @@
+// Const<A, B> - keeps the first value and ignores the second during maps.
+
+public fn constant<A, B>(value: A, ignored: B): A {
+    return value;
+}
+
+public fn constMap<A, B, C>(value: A, f: fn(B): C): A {
+    return value;
+}
+
+public fn constCombine<A, B>(first: A, second: B): A {
+    return first;
+}
+
+// ==================== tests ====================
+
+fn test_const(): void {
+    if (constant<string, int>("keep", 99) == "keep") {
+        io::println("PASS: const");
+    } else {
+        io::println("FAIL: const");
+    }
+}
+
+fn test_const_map(): void {
+    let mapped: string = constMap<string, int, int>("keep", fn(x: int): int { return x + 1; });
+    if (mapped == "keep") {
+        io::println("PASS: const map");
+    } else {
+        io::println("FAIL: const map");
+    }
+}
+
+fn test_const_combine(): void {
+    if (constCombine<int, string>(1, "ignored") == 1) {
+        io::println("PASS: const combine");
+    } else {
+        io::println("FAIL: const combine");
+    }
+}
+
+public fn run_all_const_tests(): void {
+    io::println("=== foundation/Const.tr Tests ===");
+    test_const();
+    test_const_map();
+    test_const_combine();
+}

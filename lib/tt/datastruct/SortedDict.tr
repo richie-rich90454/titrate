@@ -1,0 +1,167 @@
+// Map whose keys stay sorted by a caller-supplied comparator; values live in a HashMap.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class SortedDict<K, V> {
+    private ArrayList<K> order;
+    private HashMap<K, V> values;
+    private fn(K, K): int compare;
+
+    public fn init(compare: fn(K, K): int) {
+        this.order = new ArrayList<K>();
+        this.values = new HashMap<K, V>();
+        this.compare = compare;
+    }
+
+    // Returns true when the key is new, false when an existing value was replaced.
+    public fn put(key: K, value: V): bool {
+        let idx: int = this.indexOf(key);
+        if (idx >= 0) {
+            this.values.put(key, value);
+            return false;
+        }
+        this.order.add(this.insertionPoint(key), key);
+        this.values.put(key, value);
+        return true;
+    }
+
+    public fn get(key: K): V {
+        if (this.values.containsKey(key)) {
+            return this.values.get(key);
+        }
+        return null;
+    }
+
+    public fn remove(key: K): V {
+        if (!this.values.containsKey(key)) {
+            return null;
+        }
+        let value: V = this.values.get(key);
+        this.values.remove(key);
+        let idx: int = this.indexOf(key);
+        if (idx >= 0) {
+            this.order.remove(idx);
+        }
+        return value;
+    }
+
+    public fn containsKey(key: K): bool {
+        return this.values.containsKey(key);
+    }
+
+    public fn size(): int {
+        return this.order.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.order.size() == 0;
+    }
+
+    public fn keys(): ArrayList<K> {
+        return this.order.clone();
+    }
+
+    public fn values(): ArrayList<V> {
+        let result: ArrayList<V> = new ArrayList<V>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            result.add(this.values.get(this.order.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn firstKey(): K {
+        if (this.order.size() == 0) {
+            return null;
+        }
+        return this.order.get(0);
+    }
+
+    public fn lastKey(): K {
+        if (this.order.size() == 0) {
+            return null;
+        }
+        return this.order.get(this.order.size() - 1);
+    }
+
+    public fn keyAt(index: int): K {
+        if (index < 0 || index >= this.order.size()) {
+            return null;
+        }
+        return this.order.get(index);
+    }
+
+    private fn insertionPoint(key: K): int {
+        var lo: int = 0;
+        var hi: int = this.order.size();
+        while (lo < hi) {
+            let mid: int = (lo + hi) / 2;
+            if (this.compare(this.order.get(mid), key) < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+    private fn indexOf(key: K): int {
+        var lo: int = 0;
+        var hi: int = this.order.size() - 1;
+        while (lo <= hi) {
+            let mid: int = (lo + hi) / 2;
+            let c: int = this.compare(this.order.get(mid), key);
+            if (c == 0) {
+                return mid;
+            }
+            if (c < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return -1;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_sorteddict(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int { return a - b; };
+    let d: SortedDict<int, string> = new SortedDict<int, string>(cmp);
+    let emptyOk: bool = d.size() == 0 && d.isEmpty() && d.firstKey() == null
+            && d.lastKey() == null && d.keyAt(0) == null && d.get(1) == null;
+
+    let firstPut: bool = d.put(2, "b");
+    let singletonOk: bool = firstPut && d.size() == 1 && d.containsKey(2)
+            && d.get(2) == "b" && d.firstKey() == 2 && d.lastKey() == 2;
+
+    let dupPut: bool = d.put(2, "bb");
+    let duplicateOk: bool = !dupPut && d.size() == 1 && d.get(2) == "bb";
+
+    d.put(1, "a");
+    d.put(3, "c");
+    let keys: ArrayList<int> = d.keys();
+    let orderOk: bool = d.size() == 3 && keys.get(0) == 1 && keys.get(1) == 2
+            && keys.get(2) == 3;
+
+    let boundsOk: bool = d.keyAt(0) == 1 && d.keyAt(2) == 3
+            && d.keyAt(-1) == null && d.keyAt(3) == null;
+
+    let removed: string = d.remove(2);
+    let removeMissing: string = d.remove(9);
+    let removeOk: bool = removed == "bb" && removeMissing == null
+            && d.size() == 2 && !d.containsKey(2) && d.keyAt(1) == 3;
+
+    if (emptyOk && singletonOk && duplicateOk && orderOk && boundsOk && removeOk) {
+        io::println("PASS: sorteddict");
+    } else {
+        io::println("FAIL: sorteddict");
+    }
+}
+
+public fn run_all_sorteddict_tests(): void {
+    io::println("=== datastruct/SortedDict.tr Tests ===");
+    test_sorteddict();
+}

@@ -1,0 +1,145 @@
+// Disjoint-set over arbitrary elements: hash lookup to dense ids, path compression, union by rank.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class UnionFindExt<E> {
+    private HashMap<E, int> index;
+    private ArrayList<E> items;
+    private ArrayList<int> parent;
+    private ArrayList<int> rank;
+    private ArrayList<int> sizes;
+    private int groupCount;
+
+    public fn init() {
+        this.index = new HashMap<E, int>();
+        this.items = new ArrayList<E>();
+        this.parent = new ArrayList<int>();
+        this.rank = new ArrayList<int>();
+        this.sizes = new ArrayList<int>();
+        this.groupCount = 0;
+    }
+
+    // Returns true when the element is new.
+    public fn add(value: E): bool {
+        if (this.index.containsKey(value)) {
+            return false;
+        }
+        let id: int = this.parent.size();
+        this.index.put(value, id);
+        this.items.add(value);
+        this.parent.add(id);
+        this.rank.add(0);
+        this.sizes.add(1);
+        this.groupCount = this.groupCount + 1;
+        return true;
+    }
+
+    private fn findRoot(id: int): int {
+        var root: int = id;
+        while (this.parent.get(root) != root) {
+            root = this.parent.get(root);
+        }
+        var current: int = id;
+        while (this.parent.get(current) != current) {
+            let next: int = this.parent.get(current);
+            this.parent.set(current, root);
+            current = next;
+        }
+        return root;
+    }
+
+    // Representative element of the group, or null when the value is absent.
+    public fn find(value: E): E {
+        if (!this.index.containsKey(value)) {
+            return null;
+        }
+        return this.items.get(this.findRoot(this.index.get(value)));
+    }
+
+    // Returns true when two different groups were merged.
+    public fn union(a: E, b: E): bool {
+        if (!this.index.containsKey(a) || !this.index.containsKey(b)) {
+            return false;
+        }
+        var ra: int = this.findRoot(this.index.get(a));
+        var rb: int = this.findRoot(this.index.get(b));
+        if (ra == rb) {
+            return false;
+        }
+        if (this.rank.get(ra) < this.rank.get(rb)) {
+            let temp: int = ra;
+            ra = rb;
+            rb = temp;
+        }
+        this.parent.set(rb, ra);
+        this.sizes.set(ra, this.sizes.get(ra) + this.sizes.get(rb));
+        if (this.rank.get(ra) == this.rank.get(rb)) {
+            this.rank.set(ra, this.rank.get(ra) + 1);
+        }
+        this.groupCount = this.groupCount - 1;
+        return true;
+    }
+
+    public fn connected(a: E, b: E): bool {
+        if (!this.index.containsKey(a) || !this.index.containsKey(b)) {
+            return false;
+        }
+        return this.findRoot(this.index.get(a)) == this.findRoot(this.index.get(b));
+    }
+
+    public fn componentSize(value: E): int {
+        if (!this.index.containsKey(value)) {
+            return 0;
+        }
+        return this.sizes.get(this.findRoot(this.index.get(value)));
+    }
+
+    public fn count(): int {
+        return this.items.size();
+    }
+
+    public fn groups(): int {
+        return this.groupCount;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_unionfindext(): void {
+    let uf: UnionFindExt<string> = new UnionFindExt<string>();
+    let emptyOk: bool = uf.count() == 0 && uf.groups() == 0
+            && uf.find("a") == null && uf.componentSize("a") == 0;
+
+    let firstAdd: bool = uf.add("a");
+    let dupAdd: bool = uf.add("a");
+    let singletonOk: bool = firstAdd && !dupAdd && uf.count() == 1
+            && uf.groups() == 1 && uf.find("a") == "a" && uf.componentSize("a") == 1;
+
+    uf.add("b");
+    uf.add("c");
+    uf.add("d");
+    let firstUnion: bool = uf.union("a", "b");
+    let repeatUnion: bool = uf.union("a", "b");
+    let mergeOk: bool = firstUnion && !repeatUnion && uf.connected("a", "b")
+            && !uf.connected("a", "c") && uf.groups() == 3
+            && uf.componentSize("a") == 2;
+
+    uf.union("c", "d");
+    uf.union("b", "c");
+    let allOk: bool = uf.groups() == 1 && uf.componentSize("a") == 4
+            && uf.componentSize("d") == 4;
+
+    let boundsOk: bool = uf.find("zzz") == null && !uf.union("a", "zzz")
+            && uf.componentSize("zzz") == 0;
+
+    if (emptyOk && singletonOk && mergeOk && allOk && boundsOk) {
+        io::println("PASS: unionfindext");
+    } else {
+        io::println("FAIL: unionfindext");
+    }
+}
+
+public fn run_all_unionfindext_tests(): void {
+    io::println("=== datastruct/UnionFindExt.tr Tests ===");
+    test_unionfindext();
+}

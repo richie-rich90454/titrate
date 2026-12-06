@@ -1,0 +1,175 @@
+// Optimizers.tr — SGD and Adam update rules over a flat ArrayList<double>.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+public class SGDUpdater {
+    public double learningRate;
+    public double momentum;
+    public ArrayList<double> velocity;
+
+    public fn init(lr: double, mom: double) {
+        this.learningRate = lr;
+        this.momentum = mom;
+        this.velocity = new ArrayList<double>();
+    }
+
+    // O(n) time, O(n) space: velocity buffer updated, then params scaled by it.
+    public fn step(params: ArrayList<double>, grads: ArrayList<double>): void {
+        var j: int = 0;
+        while (j < params.size() && j < grads.size()) {
+            if (j >= this.velocity.size()) { this.velocity.add(0.0); }
+            let g: double = grads.get(j);
+            this.velocity.set(j, this.momentum * this.velocity.get(j) + g);
+            params.set(j, params.get(j) - this.learningRate * this.velocity.get(j));
+            j = j + 1;
+        }
+    }
+}
+
+public class AdamUpdater {
+    public double learningRate;
+    public double beta1;
+    public double beta2;
+    public double epsilon;
+    public int t;
+    public ArrayList<double> m;
+    public ArrayList<double> v;
+
+    public fn init(lr: double) {
+        this.learningRate = lr;
+        this.beta1 = 0.9;
+        this.beta2 = 0.999;
+        this.epsilon = 1e-8;
+        this.t = 0;
+        this.m = new ArrayList<double>();
+        this.v = new ArrayList<double>();
+    }
+
+    // O(n) time, O(n) space: first/second moments plus bias-corrected update per param.
+    public fn step(params: ArrayList<double>, grads: ArrayList<double>): void {
+        this.t = this.t + 1;
+        let b1c: double = 1.0 - MathAdvanced.pow(this.beta1, this.t as double);
+        let b2c: double = 1.0 - MathAdvanced.pow(this.beta2, this.t as double);
+        var j: int = 0;
+        while (j < params.size() && j < grads.size()) {
+            if (j >= this.m.size()) {
+                this.m.add(0.0);
+                this.v.add(0.0);
+            }
+            let g: double = grads.get(j);
+            this.m.set(j, this.beta1 * this.m.get(j) + (1.0 - this.beta1) * g);
+            this.v.set(j, this.beta2 * this.v.get(j) + (1.0 - this.beta2) * g * g);
+            let mHat: double = this.m.get(j) / b1c;
+            let vHat: double = this.v.get(j) / b2c;
+            params.set(j, params.get(j) - this.learningRate * mHat / (MathAdvanced.sqrt(vHat) + this.epsilon));
+            j = j + 1;
+        }
+    }
+}
+
+fn _close(a: double, b: double): bool {
+    return Math.abs(a - b) < 1e-9;
+}
+
+fn test_sgd_empty(): void {
+    let opt: SGDUpdater = new SGDUpdater(0.1, 0.9);
+    let params: ArrayList<double> = new ArrayList<double>();
+    let grads: ArrayList<double> = new ArrayList<double>();
+    opt.step(params, grads);
+    if (params.size() == 0 && opt.velocity.size() == 0) {
+        io::println("PASS: SGD empty");
+    } else {
+        io::println("FAIL: SGD empty");
+    }
+}
+
+fn test_sgd_singleton(): void {
+    let opt: SGDUpdater = new SGDUpdater(0.1, 0.0);
+    let params: ArrayList<double> = new ArrayList<double>();
+    params.add(1.0);
+    let grads: ArrayList<double> = new ArrayList<double>();
+    grads.add(0.5);
+    opt.step(params, grads);
+    if (_close(params.get(0), 0.95) && _close(opt.velocity.get(0), 0.5)) {
+        io::println("PASS: SGD singleton");
+    } else {
+        io::println("FAIL: SGD singleton");
+    }
+}
+
+fn test_sgd_multi(): void {
+    let opt: SGDUpdater = new SGDUpdater(0.1, 0.9);
+    let params: ArrayList<double> = new ArrayList<double>();
+    params.add(1.0);
+    params.add(2.0);
+    let grads: ArrayList<double> = new ArrayList<double>();
+    grads.add(1.0);
+    grads.add(1.0);
+    opt.step(params, grads);
+    // velocity = g on step 1, so params drop by lr * g.
+    let firstOk: bool = _close(params.get(0), 0.9) && _close(params.get(1), 1.9);
+    opt.step(params, grads);
+    // velocity = 0.9 * 1 + 1 = 1.9, so params drop by lr * 1.9.
+    let secondOk: bool = _close(params.get(0), 0.9 - 0.19) && _close(params.get(1), 1.9 - 0.19);
+    if (firstOk && secondOk) {
+        io::println("PASS: SGD multi");
+    } else {
+        io::println("FAIL: SGD multi");
+    }
+}
+
+fn test_adam_empty(): void {
+    let opt: AdamUpdater = new AdamUpdater(0.1);
+    let params: ArrayList<double> = new ArrayList<double>();
+    let grads: ArrayList<double> = new ArrayList<double>();
+    opt.step(params, grads);
+    if (params.size() == 0 && opt.m.size() == 0 && opt.v.size() == 0 && opt.t == 1) {
+        io::println("PASS: Adam empty");
+    } else {
+        io::println("FAIL: Adam empty");
+    }
+}
+
+fn test_adam_singleton(): void {
+    let opt: AdamUpdater = new AdamUpdater(0.1);
+    let params: ArrayList<double> = new ArrayList<double>();
+    params.add(1.0);
+    let grads: ArrayList<double> = new ArrayList<double>();
+    grads.add(0.5);
+    opt.step(params, grads);
+    // First step: mHat = g, vHat = g^2, update = lr * g / (|g| + eps).
+    let expected: double = 1.0 - 0.1 * 0.5 / (0.5 + 1e-8);
+    if (_close(params.get(0), expected) && opt.m.size() == 1 && opt.v.size() == 1 && opt.t == 1) {
+        io::println("PASS: Adam singleton");
+    } else {
+        io::println("FAIL: Adam singleton");
+    }
+}
+
+fn test_adam_multi(): void {
+    let opt: AdamUpdater = new AdamUpdater(0.1);
+    let params: ArrayList<double> = new ArrayList<double>();
+    params.add(1.0);
+    params.add(2.0);
+    let grads: ArrayList<double> = new ArrayList<double>();
+    grads.add(0.1);
+    grads.add(0.2);
+    opt.step(params, grads);
+    let ok: bool = params.get(0) < 1.0 && params.get(1) < 2.0 && opt.t == 1 &&
+        opt.m.size() == 2 && opt.v.size() == 2;
+    if (ok) {
+        io::println("PASS: Adam multi");
+    } else {
+        io::println("FAIL: Adam multi");
+    }
+}
+
+public fn run_all_optimizers_tests(): void {
+    test_sgd_empty();
+    test_sgd_singleton();
+    test_sgd_multi();
+    test_adam_empty();
+    test_adam_singleton();
+    test_adam_multi();
+}

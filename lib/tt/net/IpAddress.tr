@@ -862,3 +862,101 @@ fn _ipv6PrefixToHostmask(prefixLen: int): string {
     }
     return result;
 }
+
+// ---- Pure IP parsing/formatting helpers ----
+
+// Parse an IPv4 address into four octets. Empty means invalid.
+public fn parseIpv4Octets(s: string): ArrayList<int> {
+    let octets: ArrayList<int> = new ArrayList<int>();
+    if (isV6(s) || !validate(s)) {
+        return octets;
+    }
+    let parts: ArrayList<string> = String.split(s, ".");
+    var i: int = 0;
+    while (i < 4) {
+        octets.add(Integer.parseInt(parts.get(i)));
+        i = i + 1;
+    }
+    return octets;
+}
+
+// Render four octets as dotted-quad, or "" when the list is not four octets.
+public fn formatIpv4Octets(octets: ArrayList<int>): string {
+    if (octets.size() != 4) {
+        return "";
+    }
+    var i: int = 0;
+    var result: string = "";
+    while (i < 4) {
+        if (i > 0) { result = result + "."; }
+        result = result + Integer.toString(octets.get(i));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Parse an IPv6 address into eight groups. Empty means invalid.
+public fn parseIpv6Groups(s: string): ArrayList<int> {
+    if (!_isValidIpv6(s)) {
+        return new ArrayList<int>();
+    }
+    return _ipv6Groups(s);
+}
+
+// Render eight groups in compressed IPv6 form, or "" when the size is not 8.
+public fn formatIpv6Groups(groups: ArrayList<int>): string {
+    if (groups.size() != 8) {
+        return "";
+    }
+    return _groupsToIpv6(groups);
+}
+
+// Canonical form of an IPv4/IPv6 address, or "" when invalid.
+public fn canonicalIp(s: string): string {
+    if (isV6(s)) {
+        if (!_isValidIpv6(s)) {
+            return "";
+        }
+        return _groupsToIpv6(_ipv6Groups(s));
+    }
+    if (!validate(s)) {
+        return "";
+    }
+    return formatIpv4Octets(parseIpv4Octets(s));
+}
+
+// ==================== Parsing Tests ====================
+
+public fn test_ipaddress_parse_format(): void {
+    let ok: bool = canonicalIp("192.168.0.1") == "192.168.0.1"
+        && canonicalIp("01.02.03.04") == "1.2.3.4"
+        && canonicalIp("2001:0db8:0000:0000:0000:0000:0000:0001") == "2001:db8::1"
+        && canonicalIp("::1") == "::1"
+        && canonicalIp("::") == "::"
+        && formatIpv4Octets(parseIpv4Octets("10.0.0.255")) == "10.0.0.255";
+    if (!ok) {
+        io::println("FAIL: ipaddress parse/format");
+    } else {
+        io::println("PASS: ipaddress parse/format");
+    }
+}
+
+public fn test_ipaddress_empty_malformed(): void {
+    let ok: bool = parseIpv4Octets("").size() == 0
+        && parseIpv4Octets("256.1.1.1").size() == 0
+        && parseIpv4Octets("1.2.3").size() == 0
+        && parseIpv6Groups("").size() == 0
+        && parseIpv6Groups("1::2::3").size() == 0
+        && parseIpv6Groups("gggg::1").size() == 0
+        && canonicalIp("not-an-ip") == "";
+    if (!ok) {
+        io::println("FAIL: ipaddress empty/malformed");
+    } else {
+        io::println("PASS: ipaddress empty/malformed");
+    }
+}
+
+public fn run_all_ipaddress_tests(): void {
+    test_ipaddress_parse_format();
+    test_ipaddress_empty_malformed();
+}

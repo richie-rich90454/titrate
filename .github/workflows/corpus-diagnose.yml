@@ -5,12 +5,9 @@ name: Corpus Diagnose
 # in the log. Manual dispatch only; remove after the culprit is fixed.
 
 on:
-  workflow_dispatch:
-    inputs:
-      shard:
-        description: "Shard to diagnose, e.g. 3/6"
-        required: true
-        default: "3/6"
+  push:
+    paths:
+      - .github/workflows/corpus-diagnose.yml
 
 permissions:
   contents: read
@@ -24,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CARGO_BUILD_JOBS: "4"
-      SHARD: ${{ inputs.shard }}
+      SHARD: "3/6"
     steps:
       - uses: actions/checkout@v4
 

@@ -1,0 +1,138 @@
+// AutogradValue.tr — scalar autograd node with value/grad and backward for add/mul.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+public class AutogradValue {
+    public double value;
+    public double grad;
+    public bool visited;
+    public ArrayList<AutogradValue> parents;
+    public ArrayList<double> localGrads;
+
+    public fn init(v: double) {
+        this.value = v;
+        this.grad = 0.0;
+        this.visited = false;
+        this.parents = new ArrayList<AutogradValue>();
+        this.localGrads = new ArrayList<double>();
+    }
+
+    // O(1) time and space: records d(out)/d(this) = 1 and d(out)/d(other) = 1.
+    public fn add(other: AutogradValue): AutogradValue {
+        let out: AutogradValue = new AutogradValue(this.value + other.value);
+        out.parents.add(this);
+        out.parents.add(other);
+        out.localGrads.add(1.0);
+        out.localGrads.add(1.0);
+        return out;
+    }
+
+    // O(1) time and space: records d(out)/d(a) = b and d(out)/d(b) = a.
+    public fn mul(other: AutogradValue): AutogradValue {
+        let out: AutogradValue = new AutogradValue(this.value * other.value);
+        out.parents.add(this);
+        out.parents.add(other);
+        out.localGrads.add(other.value);
+        out.localGrads.add(this.value);
+        return out;
+    }
+
+    // O(V+E) time, O(V) space: reverse-mode pass over this node's subgraph.
+    public fn backward(): void {
+        this.grad = 1.0;
+        let order: ArrayList<AutogradValue> = new ArrayList<AutogradValue>();
+        _collect(this, order);
+        var i: int = order.size() - 1;
+        while (i >= 0) {
+            let node: AutogradValue = order.get(i);
+            var p: int = 0;
+            while (p < node.parents.size()) {
+                let parent: AutogradValue = node.parents.get(p);
+                parent.grad = parent.grad + node.grad * node.localGrads.get(p);
+                p = p + 1;
+            }
+            node.visited = false;
+            i = i - 1;
+        }
+    }
+
+    // O(V+E) time, O(V) space: clears grad on this node and all ancestors.
+    public fn zeroGrad(): void {
+        let order: ArrayList<AutogradValue> = new ArrayList<AutogradValue>();
+        _collect(this, order);
+        var i: int = 0;
+        while (i < order.size()) {
+            order.get(i).grad = 0.0;
+            order.get(i).visited = false;
+            i = i + 1;
+        }
+    }
+}
+
+// Post-order DFS; visited flags are reset by backward/zeroGrad.
+fn _collect(node: AutogradValue, order: ArrayList<AutogradValue>): void {
+    if (node.visited) { return; }
+    node.visited = true;
+    var i: int = 0;
+    while (i < node.parents.size()) {
+        _collect(node.parents.get(i), order);
+        i = i + 1;
+    }
+    order.add(node);
+}
+
+fn _close(a: double, b: double): bool {
+    return Math.abs(a - b) < 1e-9;
+}
+
+fn test_autograd_value_empty(): void {
+    let leaf: AutogradValue = new AutogradValue(3.0);
+    leaf.backward();
+    if (leaf.parents.size() == 0 && _close(leaf.value, 3.0) && _close(leaf.grad, 1.0)) {
+        io::println("PASS: AutogradValue empty (leaf)");
+    } else {
+        io::println("FAIL: AutogradValue empty (leaf)");
+    }
+}
+
+fn test_autograd_value_singleton(): void {
+    let a: AutogradValue = new AutogradValue(2.0);
+    let b: AutogradValue = new AutogradValue(5.0);
+    let sum: AutogradValue = a.add(b);
+    sum.backward();
+    if (_close(sum.value, 7.0) && _close(a.grad, 1.0) && _close(b.grad, 1.0)) {
+        io::println("PASS: AutogradValue singleton (add)");
+    } else {
+        io::println("FAIL: AutogradValue singleton (add)");
+    }
+}
+
+fn test_autograd_value_multi(): void {
+    // z = (x * x) + x, so dz/dx = 2x + 1 = 5 at x = 2; shared x accumulates both paths.
+    let x: AutogradValue = new AutogradValue(2.0);
+    let sq: AutogradValue = x.mul(x);
+    let z: AutogradValue = sq.add(x);
+    z.backward();
+    let ok: bool = _close(z.value, 6.0) && _close(x.grad, 5.0) && _close(sq.value, 4.0);
+    if (ok) {
+        io::println("PASS: AutogradValue multi (shared node accumulation)");
+    } else {
+        io::println("FAIL: AutogradValue multi (shared node accumulation)");
+    }
+
+    let p: AutogradValue = new AutogradValue(3.0);
+    let q: AutogradValue = new AutogradValue(4.0);
+    let prod: AutogradValue = p.mul(q);
+    prod.backward();
+    if (_close(prod.value, 12.0) && _close(p.grad, 4.0) && _close(q.grad, 3.0)) {
+        io::println("PASS: AutogradValue multi (mul)");
+    } else {
+        io::println("FAIL: AutogradValue multi (mul)");
+    }
+}
+
+public fn run_all_autograd_value_tests(): void {
+    test_autograd_value_empty();
+    test_autograd_value_singleton();
+    test_autograd_value_multi();
+}

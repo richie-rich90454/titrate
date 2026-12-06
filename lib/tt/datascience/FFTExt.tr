@@ -1,0 +1,251 @@
+// FFTExt — discrete Fourier transform magnitudes for real-valued signals.
+// Uses iterative Cooley-Tukey for power-of-two lengths and a naive DFT otherwise.
+
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+import tt::math::MathTrig;
+
+public class FFTExt {
+    public fn isPowerOfTwo(n: int): bool {
+        if (n <= 0) { return false; }
+        return (n & (n - 1)) == 0;
+    }
+
+    private fn zeros(n: int): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < n) {
+            out.add(0.0);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    private fn copyOf(values: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < values.size()) {
+            out.add(values.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    private fn magnitudes(re: ArrayList<double>, im: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < re.size()) {
+            let r: double = re.get(i);
+            let m: double = im.get(i);
+            out.add(MathAdvanced.sqrt(r * r + m * m));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n^2) direct evaluation of the DFT for arbitrary lengths.
+    private fn dftInPlace(re: ArrayList<double>, im: ArrayList<double>): void {
+        let n: int = re.size();
+        if (n == 0) { return; }
+        let outRe: ArrayList<double> = new ArrayList<double>();
+        let outIm: ArrayList<double> = new ArrayList<double>();
+        var k: int = 0;
+        while (k < n) {
+            var sumRe: double = 0.0;
+            var sumIm: double = 0.0;
+            var t: int = 0;
+            while (t < n) {
+                let angle: double = -2.0 * Math.PI() * (k as double) * (t as double) / (n as double);
+                let c: double = MathTrig.cos(angle);
+                let s: double = MathTrig.sin(angle);
+                sumRe = sumRe + re.get(t) * c - im.get(t) * s;
+                sumIm = sumIm + re.get(t) * s + im.get(t) * c;
+                t = t + 1;
+            }
+            outRe.add(sumRe);
+            outIm.add(sumIm);
+            k = k + 1;
+        }
+        var q: int = 0;
+        while (q < n) {
+            re.set(q, outRe.get(q));
+            im.set(q, outIm.get(q));
+            q = q + 1;
+        }
+    }
+
+    // O(n log n) iterative radix-2 Cooley-Tukey; falls back to the DFT for non powers of two.
+    private fn fftInPlace(re: ArrayList<double>, im: ArrayList<double>): void {
+        let n: int = re.size();
+        if (n <= 1) { return; }
+        if (!this.isPowerOfTwo(n)) {
+            this.dftInPlace(re, im);
+            return;
+        }
+        var j: int = 0;
+        var i: int = 1;
+        while (i < n) {
+            var bit: int = n >> 1;
+            while ((j & bit) != 0) {
+                j = j ^ bit;
+                bit = bit >> 1;
+            }
+            j = j ^ bit;
+            if (i < j) {
+                let tr: double = re.get(i);
+                re.set(i, re.get(j));
+                re.set(j, tr);
+                let ti: double = im.get(i);
+                im.set(i, im.get(j));
+                im.set(j, ti);
+            }
+            i = i + 1;
+        }
+        var len: int = 2;
+        while (len <= n) {
+            let angle: double = -2.0 * Math.PI() / (len as double);
+            let wlenRe: double = MathTrig.cos(angle);
+            let wlenIm: double = MathTrig.sin(angle);
+            var start: int = 0;
+            while (start < n) {
+                var wRe: double = 1.0;
+                var wIm: double = 0.0;
+                let half: int = len >> 1;
+                var k: int = 0;
+                while (k < half) {
+                    let u: int = start + k;
+                    let v: int = start + k + half;
+                    let tRe: double = wRe * re.get(v) - wIm * im.get(v);
+                    let tIm: double = wRe * im.get(v) + wIm * re.get(v);
+                    re.set(v, re.get(u) - tRe);
+                    im.set(v, im.get(u) - tIm);
+                    re.set(u, re.get(u) + tRe);
+                    im.set(u, im.get(u) + tIm);
+                    let nextWRe: double = wRe * wlenRe - wIm * wlenIm;
+                    wIm = wRe * wlenIm + wIm * wlenRe;
+                    wRe = nextWRe;
+                    k = k + 1;
+                }
+                start = start + len;
+            }
+            len = len << 1;
+        }
+    }
+
+    public fn dft(values: ArrayList<double>): ArrayList<double> {
+        let re: ArrayList<double> = this.copyOf(values);
+        let im: ArrayList<double> = this.zeros(values.size());
+        this.dftInPlace(re, im);
+        return this.magnitudes(re, im);
+    }
+
+    public fn fft(values: ArrayList<double>): ArrayList<double> {
+        let re: ArrayList<double> = this.copyOf(values);
+        let im: ArrayList<double> = this.zeros(values.size());
+        this.fftInPlace(re, im);
+        return this.magnitudes(re, im);
+    }
+}
+
+fn fftApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn fftListsApprox(a: ArrayList<double>, b: ArrayList<double>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (!fftApprox(a.get(i), b.get(i))) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn testFFTEmpty(): void {
+    let f: FFTExt = new FFTExt();
+    let empty: ArrayList<double> = new ArrayList<double>();
+    if (f.fft(empty).size() == 0 && f.dft(empty).size() == 0) {
+        io::println("PASS: fftext empty");
+    } else {
+        io::println("FAIL: fftext empty");
+    }
+}
+
+fn testFFTSingleton(): void {
+    let f: FFTExt = new FFTExt();
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(5.0);
+    let out: ArrayList<double> = f.fft(values);
+    if (out.size() == 1 && fftApprox(out.get(0), 5.0) && fftApprox(f.dft(values).get(0), 5.0)) {
+        io::println("PASS: fftext singleton");
+    } else {
+        io::println("FAIL: fftext singleton");
+    }
+}
+
+fn testFFTImpulse(): void {
+    let f: FFTExt = new FFTExt();
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0); values.add(0.0); values.add(0.0); values.add(0.0);
+    let out: ArrayList<double> = f.fft(values);
+    var ok: bool = out.size() == 4;
+    var i: int = 0;
+    while (i < out.size()) {
+        if (!fftApprox(out.get(i), 1.0)) { ok = false; }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: fftext impulse");
+    } else {
+        io::println("FAIL: fftext impulse");
+    }
+}
+
+fn testFFTConstant(): void {
+    let f: FFTExt = new FFTExt();
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0); values.add(1.0); values.add(1.0); values.add(1.0);
+    let out: ArrayList<double> = f.fft(values);
+    if (fftApprox(out.get(0), 4.0) && fftApprox(out.get(1), 0.0)
+            && fftApprox(out.get(2), 0.0) && fftApprox(out.get(3), 0.0)) {
+        io::println("PASS: fftext constant");
+    } else {
+        io::println("FAIL: fftext constant");
+    }
+}
+
+fn testFFTMatchesDft(): void {
+    let f: FFTExt = new FFTExt();
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(0.0); values.add(1.0); values.add(0.5); values.add(-0.5);
+    values.add(2.0); values.add(-1.0); values.add(0.25); values.add(3.0);
+    if (fftListsApprox(f.fft(values), f.dft(values))) {
+        io::println("PASS: fftext matches dft");
+    } else {
+        io::println("FAIL: fftext matches dft");
+    }
+}
+
+fn testFFTNonPowerOfTwo(): void {
+    let f: FFTExt = new FFTExt();
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0); values.add(2.0); values.add(3.0); values.add(4.0); values.add(5.0); values.add(6.0);
+    if (!f.isPowerOfTwo(6) && f.isPowerOfTwo(8) && fftListsApprox(f.fft(values), f.dft(values))) {
+        io::println("PASS: fftext non power of two");
+    } else {
+        io::println("FAIL: fftext non power of two");
+    }
+}
+
+public fn run_all_fftext_tests(): void {
+    io::println("=== datascience/FFTExt.tr Tests ===");
+    testFFTEmpty();
+    testFFTSingleton();
+    testFFTImpulse();
+    testFFTConstant();
+    testFFTMatchesDft();
+    testFFTNonPowerOfTwo();
+}

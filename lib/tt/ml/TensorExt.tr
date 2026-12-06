@@ -1,0 +1,246 @@
+// TensorExt.tr — shape helpers and elementwise ops over a flat ArrayList<double>.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+public class TensorExt {
+    public ArrayList<double> data;
+    public ArrayList<int> shape;
+
+    public fn init(s: ArrayList<int>) {
+        this.shape = _copyInts(s);
+        this.data = new ArrayList<double>();
+        var i: int = 0;
+        let total: int = _numel(s);
+        while (i < total) {
+            this.data.add(0.0);
+            i = i + 1;
+        }
+    }
+
+    // O(r) time, O(1) space: product of the shape dimensions.
+    public fn numel(): int {
+        return _numel(this.shape);
+    }
+
+    // O(1) time and space: number of dimensions.
+    public fn rank(): int {
+        return this.shape.size();
+    }
+
+    // O(r) time, O(r) space: row-major strides of this shape.
+    public fn strides(): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < this.shape.size()) {
+            out.add(0);
+            i = i + 1;
+        }
+        var stride: int = 1;
+        i = this.shape.size() - 1;
+        while (i >= 0) {
+            out.set(i, stride);
+            stride = stride * this.shape.get(i);
+            i = i - 1;
+        }
+        return out;
+    }
+
+    // O(r) time, O(1) space: row-major flat offset, or -1 if out of bounds.
+    public fn flatIndex(indices: ArrayList<int>): int {
+        if (indices.size() != this.shape.size()) { return -1; }
+        var idx: int = 0;
+        var i: int = 0;
+        while (i < this.shape.size()) {
+            let dim: int = this.shape.get(i);
+            let pos: int = indices.get(i);
+            if (pos < 0 || pos >= dim) { return -1; }
+            idx = idx * dim + pos;
+            i = i + 1;
+        }
+        return idx;
+    }
+
+    // O(r) time, O(1) space: element at indices, or 0.0 if out of bounds.
+    public fn get(indices: ArrayList<int>): double {
+        let idx: int = this.flatIndex(indices);
+        if (idx >= 0 && idx < this.data.size()) { return this.data.get(idx); }
+        return 0.0;
+    }
+
+    // O(r) time, O(1) space: write at indices, ignored if out of bounds.
+    public fn set(indices: ArrayList<int>, val: double): void {
+        let idx: int = this.flatIndex(indices);
+        if (idx >= 0 && idx < this.data.size()) { this.data.set(idx, val); }
+    }
+
+    // O(n) time, O(n) space: reinterprets data under newShape when element counts match.
+    public fn reshape(newShape: ArrayList<int>): TensorExt {
+        let out: TensorExt = new TensorExt(newShape);
+        if (out.data.size() != this.data.size()) {
+            let copy: TensorExt = new TensorExt(this.shape);
+            var i: int = 0;
+            while (i < this.data.size()) {
+                copy.data.set(i, this.data.get(i));
+                i = i + 1;
+            }
+            return copy;
+        }
+        var i: int = 0;
+        while (i < this.data.size()) {
+            out.data.set(i, this.data.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n) time, O(n) space: elementwise sum, truncated to the shortest operand.
+    public fn add(other: TensorExt): TensorExt {
+        let out: TensorExt = new TensorExt(this.shape);
+        var i: int = 0;
+        while (i < out.data.size() && i < this.data.size() && i < other.data.size()) {
+            out.data.set(i, this.data.get(i) + other.data.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n) time, O(n) space: elementwise product, truncated to the shortest operand.
+    public fn mul(other: TensorExt): TensorExt {
+        let out: TensorExt = new TensorExt(this.shape);
+        var i: int = 0;
+        while (i < out.data.size() && i < this.data.size() && i < other.data.size()) {
+            out.data.set(i, this.data.get(i) * other.data.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n) time, O(n) space: every element multiplied by s.
+    public fn scale(s: double): TensorExt {
+        let out: TensorExt = new TensorExt(this.shape);
+        var i: int = 0;
+        while (i < this.data.size()) {
+            out.data.set(i, this.data.get(i) * s);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n) time, O(1) space: sum of all elements (0.0 when empty).
+    public fn sum(): double {
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < this.data.size()) {
+            total = total + this.data.get(i);
+            i = i + 1;
+        }
+        return total;
+    }
+
+    // O(n) time, O(1) space: arithmetic mean (0.0 when empty).
+    public fn mean(): double {
+        if (this.data.size() == 0) { return 0.0; }
+        return this.sum() / this.data.size() as double;
+    }
+}
+
+// O(n) time, O(n) space: builds a tensor from flat data, padding or truncating to shape.
+public fn tensorExtFromArray(values: ArrayList<double>, s: ArrayList<int>): TensorExt {
+    let t: TensorExt = new TensorExt(s);
+    var i: int = 0;
+    while (i < t.data.size() && i < values.size()) {
+        t.data.set(i, values.get(i));
+        i = i + 1;
+    }
+    return t;
+}
+
+fn _numel(s: ArrayList<int>): int {
+    var total: int = 1;
+    var i: int = 0;
+    while (i < s.size()) {
+        total = total * s.get(i);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn _copyInts(s: ArrayList<int>): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < s.size()) {
+        out.add(s.get(i));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _close(a: double, b: double): bool {
+    return Math.abs(a - b) < 1e-9;
+}
+
+fn _idx1(a: int): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(a);
+    return out;
+}
+
+fn _idx2(a: int, b: int): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(a);
+    out.add(b);
+    return out;
+}
+
+fn test_tensor_ext_empty(): void {
+    let shape: ArrayList<int> = _idx1(0);
+    let t: TensorExt = new TensorExt(shape);
+    if (t.numel() == 0 && t.data.size() == 0 && _close(t.sum(), 0.0) && _close(t.mean(), 0.0)) {
+        io::println("PASS: TensorExt empty");
+    } else {
+        io::println("FAIL: TensorExt empty");
+    }
+}
+
+fn test_tensor_ext_singleton(): void {
+    let shape: ArrayList<int> = _idx1(1);
+    let t: TensorExt = new TensorExt(shape);
+    t.set(_idx1(0), 5.0);
+    let doubled: TensorExt = t.scale(2.0);
+    if (_close(t.get(_idx1(0)), 5.0) && _close(t.sum(), 5.0) && _close(t.mean(), 5.0) && _close(doubled.data.get(0), 10.0)) {
+        io::println("PASS: TensorExt singleton");
+    } else {
+        io::println("FAIL: TensorExt singleton");
+    }
+}
+
+fn test_tensor_ext_multi(): void {
+    let shape: ArrayList<int> = _idx2(2, 3);
+    let t: TensorExt = new TensorExt(shape);
+    t.set(_idx2(0, 0), 1.0);
+    t.set(_idx2(1, 2), 6.0);
+    let st: ArrayList<int> = t.strides();
+    let other: TensorExt = t.scale(2.0);
+    let summed: TensorExt = t.add(other);
+    let prod: TensorExt = t.mul(other);
+    let ok: bool = t.rank() == 2 &&
+        st.get(0) == 3 && st.get(1) == 1 &&
+        t.flatIndex(_idx2(1, 2)) == 5 &&
+        t.flatIndex(_idx2(2, 0)) == -1 &&
+        _close(t.get(_idx2(1, 2)), 6.0) &&
+        _close(summed.get(_idx2(1, 2)), 18.0) &&
+        _close(prod.get(_idx2(0, 0)), 1.0) &&
+        _close(t.sum(), 7.0) &&
+        _close(t.mean(), 7.0 / 6.0);
+    if (ok) {
+        io::println("PASS: TensorExt multi");
+    } else {
+        io::println("FAIL: TensorExt multi");
+    }
+}
+
+public fn run_all_tensor_ext_tests(): void {
+    test_tensor_ext_empty();
+    test_tensor_ext_singleton();
+    test_tensor_ext_multi();
+}

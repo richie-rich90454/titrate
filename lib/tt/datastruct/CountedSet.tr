@@ -1,0 +1,143 @@
+// Set with per-value occurrence counts and first-seen ordering of distinct values.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class CountedSet<E> {
+    private HashMap<E, int> counts;
+    private ArrayList<E> order;
+    private int totalCount;
+
+    public fn init() {
+        this.counts = new HashMap<E, int>();
+        this.order = new ArrayList<E>();
+        this.totalCount = 0;
+    }
+
+    // Adds one occurrence and returns the new count for the value.
+    public fn add(value: E): int {
+        var next: int = 1;
+        if (this.counts.containsKey(value)) {
+            next = this.counts.get(value) + 1;
+        } else {
+            this.order.add(value);
+        }
+        this.counts.put(value, next);
+        this.totalCount = this.totalCount + 1;
+        return next;
+    }
+
+    // Removes one occurrence. Returns false when the value is absent.
+    public fn remove(value: E): bool {
+        if (!this.counts.containsKey(value)) {
+            return false;
+        }
+        let remaining: int = this.counts.get(value) - 1;
+        if (remaining <= 0) {
+            this.counts.remove(value);
+            this.order.remove(this.order.indexOf(value));
+        } else {
+            this.counts.put(value, remaining);
+        }
+        this.totalCount = this.totalCount - 1;
+        return true;
+    }
+
+    public fn count(value: E): int {
+        if (this.counts.containsKey(value)) {
+            return this.counts.get(value);
+        }
+        return 0;
+    }
+
+    public fn contains(value: E): bool {
+        return this.counts.containsKey(value);
+    }
+
+    // Number of distinct values.
+    public fn distinct(): int {
+        return this.order.size();
+    }
+
+    // Number of occurrences across all values.
+    public fn total(): int {
+        return this.totalCount;
+    }
+
+    public fn elements(): ArrayList<E> {
+        return this.order.clone();
+    }
+
+    public fn at(index: int): E {
+        if (index < 0 || index >= this.order.size()) {
+            return null;
+        }
+        return this.order.get(index);
+    }
+
+    // Value with the highest count; ties keep first-seen order. Null when empty.
+    public fn mostCommon(): E {
+        if (this.order.size() == 0) {
+            return null;
+        }
+        var best: E = this.order.get(0);
+        var bestCount: int = this.counts.get(best);
+        var i: int = 1;
+        while (i < this.order.size()) {
+            let candidate: E = this.order.get(i);
+            let c: int = this.counts.get(candidate);
+            if (c > bestCount) {
+                best = candidate;
+                bestCount = c;
+            }
+            i = i + 1;
+        }
+        return best;
+    }
+
+    public fn clear(): void {
+        this.counts = new HashMap<E, int>();
+        this.order = new ArrayList<E>();
+        this.totalCount = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_countedset(): void {
+    let s: CountedSet<string> = new CountedSet<string>();
+    let emptyOk: bool = s.distinct() == 0 && s.total() == 0
+            && s.mostCommon() == null && s.count("a") == 0 && s.at(0) == null;
+
+    let firstAdd: int = s.add("a");
+    let singletonOk: bool = firstAdd == 1 && s.distinct() == 1 && s.total() == 1
+            && s.count("a") == 1;
+
+    s.add("a");
+    s.add("b");
+    let thirdAdd: int = s.add("a");
+    let duplicateOk: bool = thirdAdd == 3 && s.distinct() == 2 && s.total() == 4
+            && s.count("a") == 3 && s.count("b") == 1 && s.mostCommon() == "a";
+
+    let boundsOk: bool = s.at(0) == "a" && s.at(1) == "b"
+            && s.at(-1) == null && s.at(2) == null;
+
+    let removed: bool = s.remove("a");
+    let removeMissing: bool = s.remove("zzz");
+    let removeOk: bool = removed && !removeMissing && s.count("a") == 2
+            && s.total() == 3;
+
+    s.remove("a");
+    s.remove("a");
+    let drainedOk: bool = !s.contains("a") && s.distinct() == 1 && s.total() == 1;
+
+    if (emptyOk && singletonOk && duplicateOk && boundsOk && removeOk && drainedOk) {
+        io::println("PASS: countedset");
+    } else {
+        io::println("FAIL: countedset");
+    }
+}
+
+public fn run_all_countedset_tests(): void {
+    io::println("=== datastruct/CountedSet.tr Tests ===");
+    test_countedset();
+}

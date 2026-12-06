@@ -1,0 +1,115 @@
+// SpriteAnimation — deterministic frame animation state for a sprite sheet.
+// All frame timing stays in pure Titrate; nothing is drawn here.
+
+public class SpriteAnimation {
+    public int frameWidth;
+    public int frameHeight;
+    public int columns;
+    public int frameCount;
+    public int frameDuration;
+    public bool loop;
+    public int currentFrame;
+    public int elapsed;
+
+    public fn init(frameWidth: int, frameHeight: int, columns: int,
+            frameCount: int, frameDuration: int, loop: bool) {
+        this.frameWidth = frameWidth;
+        this.frameHeight = frameHeight;
+        this.columns = columns > 0 ? columns : 1;
+        this.frameCount = frameCount > 0 ? frameCount : 0;
+        this.frameDuration = frameDuration > 0 ? frameDuration : 1;
+        this.loop = loop;
+        this.currentFrame = 0;
+        this.elapsed = 0;
+    }
+
+    public fn reset(): void {
+        this.currentFrame = 0;
+        this.elapsed = 0;
+    }
+
+    public fn isFinished(): bool {
+        if (this.loop || this.frameCount == 0) { return false; }
+        return this.currentFrame == this.frameCount - 1;
+    }
+
+    public fn advance(ticks: int): void {
+        if (this.frameCount <= 0 || ticks <= 0) { return; }
+        var t: int = ticks;
+        while (t > 0) {
+            this.elapsed = this.elapsed + 1;
+            if (this.elapsed >= this.frameDuration) {
+                this.elapsed = 0;
+                if (this.currentFrame + 1 < this.frameCount) {
+                    this.currentFrame = this.currentFrame + 1;
+                } else if (this.loop) {
+                    this.currentFrame = 0;
+                }
+            }
+            t = t - 1;
+        }
+    }
+
+    public fn frameX(): int {
+        return (this.currentFrame % this.columns) * this.frameWidth;
+    }
+
+    public fn frameY(): int {
+        return (this.currentFrame / this.columns) * this.frameHeight;
+    }
+
+    public fn progress(): double {
+        if (this.frameCount <= 0) { return 0.0; }
+        return (this.currentFrame as double) / (this.frameCount as double);
+    }
+}
+
+public fn test_sprite_animation_empty(): void {
+    let anim: SpriteAnimation = new SpriteAnimation(8, 8, 2, 0, 2, false);
+    anim.advance(5);
+    if (anim.currentFrame == 0 && anim.elapsed == 0 && !anim.isFinished()
+            && anim.progress() == 0.0 && anim.frameX() == 0) {
+        io::println("PASS: SpriteAnimation empty");
+    } else {
+        io::println("FAIL: SpriteAnimation empty");
+    }
+}
+
+public fn test_sprite_animation_singleton(): void {
+    let anim: SpriteAnimation = new SpriteAnimation(8, 8, 2, 1, 2, false);
+    anim.advance(10);
+    if (anim.currentFrame == 0 && anim.isFinished() && anim.progress() == 0.0) {
+        io::println("PASS: SpriteAnimation singleton");
+    } else {
+        io::println("FAIL: SpriteAnimation singleton");
+    }
+}
+
+public fn test_sprite_animation_multi(): void {
+    let anim: SpriteAnimation = new SpriteAnimation(8, 8, 2, 3, 2, true);
+    anim.advance(1);
+    let afterOne: int = anim.currentFrame;
+    anim.advance(1);
+    let afterTwo: int = anim.currentFrame;
+    anim.advance(4);
+    let afterSix: int = anim.currentFrame;
+    if (afterOne == 0 && afterTwo == 1 && afterSix == 0) {
+        io::println("PASS: SpriteAnimation frame advance and loop");
+    } else {
+        io::println("FAIL: SpriteAnimation frame advance and loop");
+    }
+    let grid: SpriteAnimation = new SpriteAnimation(8, 16, 2, 4, 1, false);
+    grid.advance(2);
+    if (grid.currentFrame == 2 && grid.frameX() == 0 && grid.frameY() == 16) {
+        io::println("PASS: SpriteAnimation grid coordinates");
+    } else {
+        io::println("FAIL: SpriteAnimation grid coordinates");
+    }
+}
+
+public fn run_all_sprite_animation_tests(): void {
+    io::println("=== SpriteAnimation.tr Tests ===");
+    test_sprite_animation_empty();
+    test_sprite_animation_singleton();
+    test_sprite_animation_multi();
+}

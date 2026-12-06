@@ -1,0 +1,117 @@
+// Fixed-capacity FIFO window: adding past capacity evicts and returns the oldest element.
+import tt::util::ArrayList;
+
+public class SlidingWindow<E> {
+    private ArrayList<E> buffer;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        this.buffer = new ArrayList<E>();
+        this.capacity = capacity;
+        if (this.capacity < 1) { this.capacity = 1; }
+    }
+
+    // Appends a value, returning the evicted oldest element or null when not yet full.
+    public fn add(value: E): E {
+        var evicted: E = null;
+        if (this.buffer.size() == this.capacity) {
+            evicted = this.buffer.remove(0);
+        }
+        this.buffer.add(value);
+        return evicted;
+    }
+
+    public fn capacity(): int {
+        return this.capacity;
+    }
+
+    public fn size(): int {
+        return this.buffer.size();
+    }
+
+    public fn isFull(): bool {
+        return this.buffer.size() == this.capacity;
+    }
+
+    public fn isEmpty(): bool {
+        return this.buffer.size() == 0;
+    }
+
+    public fn oldest(): E {
+        if (this.buffer.size() == 0) {
+            return null;
+        }
+        return this.buffer.get(0);
+    }
+
+    public fn newest(): E {
+        if (this.buffer.size() == 0) {
+            return null;
+        }
+        return this.buffer.get(this.buffer.size() - 1);
+    }
+
+    public fn at(index: int): E {
+        if (index < 0 || index >= this.buffer.size()) {
+            return null;
+        }
+        return this.buffer.get(index);
+    }
+
+    public fn elements(): ArrayList<E> {
+        return this.buffer.clone();
+    }
+
+    public fn clear(): void {
+        this.buffer = new ArrayList<E>();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_slidingwindow(): void {
+    let w: SlidingWindow<int> = new SlidingWindow<int>(3);
+    let emptyOk: bool = w.size() == 0 && w.isEmpty() && !w.isFull()
+            && w.oldest() == null && w.newest() == null && w.at(0) == null;
+
+    let firstEvict: int = w.add(1);
+    let singletonOk: bool = firstEvict == null && w.size() == 1
+            && w.oldest() == 1 && w.newest() == 1;
+
+    w.add(2);
+    w.add(3);
+    let fullOk: bool = w.isFull() && w.size() == 3 && w.newest() == 3;
+
+    let evicted: int = w.add(4);
+    let evictOk: bool = evicted == 1 && w.size() == 3 && w.oldest() == 2
+            && w.newest() == 4;
+
+    w.add(4);
+    let dup: ArrayList<int> = w.elements();
+    let duplicateOk: bool = dup.size() == 3 && dup.get(0) == 3
+            && dup.get(1) == 4 && dup.get(2) == 4;
+
+    let boundsOk: bool = w.at(0) == 3 && w.at(2) == 4
+            && w.at(-1) == null && w.at(3) == null;
+
+    let clamped: SlidingWindow<int> = new SlidingWindow<int>(0);
+    clamped.add(1);
+    let clampEvict: int = clamped.add(2);
+    let clampOk: bool = clamped.capacity() == 1 && clampEvict == 1
+            && clamped.size() == 1 && clamped.oldest() == 2;
+
+    w.clear();
+    let clearOk: bool = w.size() == 0 && w.isEmpty() && w.oldest() == null;
+
+    if (emptyOk && singletonOk && fullOk && evictOk && duplicateOk
+            && boundsOk && clampOk && clearOk) {
+        io::println("PASS: slidingwindow");
+    } else {
+        io::println("FAIL: slidingwindow");
+    }
+}
+
+public fn run_all_slidingwindow_tests(): void {
+    io::println("=== datastruct/SlidingWindow.tr Tests ===");
+    test_slidingwindow();
+}
