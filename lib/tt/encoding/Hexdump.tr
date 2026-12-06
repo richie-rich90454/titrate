@@ -1,0 +1,152 @@
+// Canonical hex dump formatting and parsing, written in pure Titrate -- no native calls.
+
+import tt::util::ArrayList;
+
+let HEX_CHARS: string = "0123456789abcdef";
+
+fn _hexDigit(v: int): string {
+    return String.charAt(HEX_CHARS, v & 15);
+}
+
+// Returns 0..15 for one hex character, or -1 for anything else.
+fn _hexVal(c: string): int {
+    return String.indexOf(HEX_CHARS, String.toLowerCase(c));
+}
+
+fn _same(a: ArrayList<int>, b: ArrayList<int>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public class Hexdump {
+    // Render bytes as offset/hex/ascii lines (16 bytes per line).
+    public fn format(bytes: ArrayList<int>): string {
+        var result: string = "";
+        var off: int = 0;
+        while (off < bytes.size()) {
+            if (String.length(result) > 0) { result = result + "\n"; }
+            result = result + Hexdump._line(bytes, off);
+            off = off + 16;
+        }
+        return result;
+    }
+
+    // Parse canonical hex dump lines back into bytes; the ascii column is ignored.
+    public fn parse(text: string): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        let lines: ArrayList<string> = String.split(text, "\n");
+        var li: int = 0;
+        while (li < lines.size()) {
+            var line: string = String.trim(lines.get(li));
+            let bar: int = String.indexOf(line, "|");
+            if (bar >= 0) { line = String.substring(line, 0, bar); }
+            let tokens: ArrayList<string> = String.split(line, " ");
+            var ti: int = 0;
+            while (ti < tokens.size()) {
+                let tok: string = tokens.get(ti);
+                if (String.length(tok) == 2) {
+                    let hi: int = _hexVal(String.charAt(tok, 0));
+                    let lo: int = _hexVal(String.charAt(tok, 1));
+                    if (hi >= 0 && lo >= 0) { out.add(hi * 16 + lo); }
+                }
+                ti = ti + 1;
+            }
+            li = li + 1;
+        }
+        return out;
+    }
+
+    private fn _line(bytes: ArrayList<int>, off: int): string {
+        let count: int = bytes.size() - off;
+        let n: int = count < 16 ? count : 16;
+        var line: string = Hexdump._hex8(off) + "  ";
+        var i: int = 0;
+        while (i < 16) {
+            if (i == 8) { line = line + " "; }
+            if (i < n) {
+                let b: int = bytes.get(off + i) & 255;
+                line = line + _hexDigit((b / 16) % 16) + _hexDigit(b % 16) + " ";
+            } else {
+                line = line + "   ";
+            }
+            i = i + 1;
+        }
+        line = line + " |";
+        i = 0;
+        while (i < n) {
+            line = line + Hexdump._ascii(bytes.get(off + i) & 255);
+            i = i + 1;
+        }
+        return line + "|";
+    }
+
+    private fn _hex8(n: int): string {
+        var s: string = "";
+        var v: int = n;
+        var i: int = 0;
+        while (i < 8) {
+            s = _hexDigit(v) + s;
+            v = v / 16;
+            i = i + 1;
+        }
+        return s;
+    }
+
+    private fn _ascii(b: int): string {
+        if (b >= 32 && b < 127) { return String.fromCharCode(b); }
+        return ".";
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_hexdump_roundtrip(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let single: ArrayList<int> = new ArrayList<int>();
+    single.add(65);
+    let multi: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 20) {
+        multi.add(i * 11);
+        i = i + 1;
+    }
+    let singleText: string = Hexdump.format(single);
+    let multiText: string = Hexdump.format(multi);
+    if (Hexdump.format(empty) == ""
+            && Hexdump.parse("").size() == 0
+            && String.indexOf(singleText, "00000000") == 0
+            && String.indexOf(singleText, "41") >= 0
+            && String.indexOf(singleText, "|A|") >= 0
+            && _same(Hexdump.parse(singleText), single)
+            && String.split(multiText, "\n").size() == 2
+            && _same(Hexdump.parse(multiText), multi)) {
+        io::println("PASS: hexdump roundtrip");
+    } else {
+        io::println("FAIL: hexdump roundtrip");
+    }
+}
+
+public fn test_hexdump_parse(): void {
+    let canonical: ArrayList<int> = Hexdump.parse("00000000  48 65 6c 6c 6f 20 57 6f  72 6c 64 21              |Hello World!|");
+    let noAscii: ArrayList<int> = Hexdump.parse("00000000  48 65");
+    let junk: ArrayList<int> = Hexdump.parse("not a dump\n00000010  zz 0a");
+    if (canonical.size() == 12
+            && canonical.get(0) == 72 && canonical.get(11) == 33
+            && noAscii.size() == 2 && noAscii.get(0) == 72 && noAscii.get(1) == 101
+            && junk.size() == 1 && junk.get(0) == 10) {
+        io::println("PASS: hexdump parse");
+    } else {
+        io::println("FAIL: hexdump parse");
+    }
+}
+
+public fn run_all_hexdump_tests(): void {
+    io::println("=== encoding/Hexdump.tr Tests ===");
+    test_hexdump_roundtrip();
+    test_hexdump_parse();
+}

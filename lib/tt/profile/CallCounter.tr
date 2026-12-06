@@ -1,0 +1,132 @@
+// CallCounter.tr — Per-name call counts with a sorted report.
+// Names are tracked in insertion order so the report is deterministic;
+// sorting is by descending count with name as the tie-breaker.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::lang::Integer;
+
+public class CallCounter {
+    public HashMap<string, int> counts;
+    public ArrayList<string> order;
+
+    public fn init() {
+        this.counts = new HashMap<string, int>();
+        this.order = new ArrayList<string>();
+    }
+
+    // O(1): record one call to name.
+    public fn increment(name: string): void {
+        this.add(name, 1);
+    }
+
+    // O(1): record n calls to name (n <= 0 is ignored).
+    public fn add(name: string, n: int): void {
+        if (n <= 0) { return; }
+        if (this.counts.containsKey(name)) {
+            this.counts.put(name, this.counts.get(name) + n);
+        } else {
+            this.counts.put(name, n);
+            this.order.add(name);
+        }
+    }
+
+    // O(1): count for name (0 when never seen).
+    public fn count(name: string): int {
+        return this.counts.getOrDefault(name, 0);
+    }
+
+    // O(1): number of distinct names seen.
+    public fn nameCount(): int {
+        return this.order.size();
+    }
+
+    // O(n): total calls across all names.
+    public fn totalCalls(): int {
+        var sum: int = 0;
+        var i: int = 0;
+        while (i < this.order.size()) {
+            sum = sum + this.counts.get(this.order.get(i));
+            i = i + 1;
+        }
+        return sum;
+    }
+
+    // O(n^2): names sorted by descending count, ties by name.
+    public fn sortedNames(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            let name: string = this.order.get(i);
+            var inserted: bool = false;
+            var j: int = 0;
+            while (j < result.size()) {
+                if (this._before(name, result.get(j))) {
+                    result.add(j, name);
+                    inserted = true;
+                    break;
+                }
+                j = j + 1;
+            }
+            if (!inserted) { result.add(name); }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // O(n^2): one line per name as "<name>: <count>", most-called first.
+    public fn report(): string {
+        let sorted: ArrayList<string> = this.sortedNames();
+        var out: string = "";
+        var i: int = 0;
+        while (i < sorted.size()) {
+            if (i > 0) { out = out + "\n"; }
+            let name: string = sorted.get(i);
+            out = out + name + ": " + Integer.toString(this.counts.get(name));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(1): true when a sorts before b (higher count, then lower name).
+    fn _before(a: string, b: string): bool {
+        let ca: int = this.counts.get(a);
+        let cb: int = this.counts.get(b);
+        if (ca != cb) { return ca > cb; }
+        return String.compareTo(a, b) < 0;
+    }
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_call_counter(): void {
+    let empty: CallCounter = new CallCounter();
+    _check("CallCounter empty", empty.nameCount() == 0 && empty.totalCalls() == 0);
+    _check("CallCounter empty report", empty.count("x") == 0 && empty.report() == "");
+
+    let one: CallCounter = new CallCounter();
+    one.increment("main");
+    _check("CallCounter singleton", one.nameCount() == 1 && one.count("main") == 1 && one.totalCalls() == 1);
+
+    let multi: CallCounter = new CallCounter();
+    multi.increment("parse");
+    multi.add("run", 3);
+    multi.add("run", 2);
+    multi.increment("main");
+    multi.add("ignored", 0);
+    _check("CallCounter multi names", multi.nameCount() == 3 && multi.totalCalls() == 7);
+    _check("CallCounter multi counts", multi.count("run") == 5 && multi.count("parse") == 1 && multi.count("ignored") == 0);
+    let sorted: ArrayList<string> = multi.sortedNames();
+    _check("CallCounter multi sorted", sorted.get(0) == "run" && sorted.get(1) == "main" && sorted.get(2) == "parse");
+}
+
+public fn run_all_call_counter_tests(): void {
+    io::println("=== CallCounter.tr Tests ===");
+    test_call_counter();
+}

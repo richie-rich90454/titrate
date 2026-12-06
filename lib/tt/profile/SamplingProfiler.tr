@@ -1,0 +1,145 @@
+// SamplingProfiler.tr — Tallies stack-frame samples from a list of strings.
+// Each sample is a frame name; identical frames accumulate a count. The
+// profiler keeps insertion order for a stable, deterministic report.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::lang::Integer;
+
+public class SamplingProfiler {
+    public HashMap<string, int> counts;
+    public ArrayList<string> order;
+
+    public fn init() {
+        this.counts = new HashMap<string, int>();
+        this.order = new ArrayList<string>();
+    }
+
+    // O(1): tally one frame sample.
+    public fn add(frame: string): void {
+        if (this.counts.containsKey(frame)) {
+            this.counts.put(frame, this.counts.get(frame) + 1);
+        } else {
+            this.counts.put(frame, 1);
+            this.order.add(frame);
+        }
+    }
+
+    // O(n): tally every frame in samples.
+    public fn addAll(samples: ArrayList<string>): void {
+        var i: int = 0;
+        while (i < samples.size()) {
+            this.add(samples.get(i));
+            i = i + 1;
+        }
+    }
+
+    // O(1): sample count for one frame (0 when never seen).
+    public fn count(frame: string): int {
+        return this.counts.getOrDefault(frame, 0);
+    }
+
+    // O(1): number of distinct frames.
+    public fn frameCount(): int {
+        return this.order.size();
+    }
+
+    // O(n): total samples tallied across all frames.
+    public fn totalSamples(): int {
+        var sum: int = 0;
+        var i: int = 0;
+        while (i < this.order.size()) {
+            sum = sum + this.counts.get(this.order.get(i));
+            i = i + 1;
+        }
+        return sum;
+    }
+
+    // O(n^2): frame names sorted by descending count, ties by name.
+    public fn sortedFrames(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            let name: string = this.order.get(i);
+            var inserted: bool = false;
+            var j: int = 0;
+            while (j < result.size()) {
+                if (this._before(name, result.get(j))) {
+                    result.add(j, name);
+                    inserted = true;
+                    break;
+                }
+                j = j + 1;
+            }
+            if (!inserted) { result.add(name); }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // O(n^2): hottest frame name, or "" when no samples.
+    public fn hottest(): string {
+        let sorted: ArrayList<string> = this.sortedFrames();
+        if (sorted.size() == 0) { return ""; }
+        return sorted.get(0);
+    }
+
+    // O(n^2): one line per frame as "<frame> <count>", hottest first.
+    public fn report(): string {
+        let sorted: ArrayList<string> = this.sortedFrames();
+        var out: string = "";
+        var i: int = 0;
+        while (i < sorted.size()) {
+            if (i > 0) { out = out + "\n"; }
+            let name: string = sorted.get(i);
+            out = out + name + " " + Integer.toString(this.counts.get(name));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(1): true when a sorts before b (higher count, then lower name).
+    fn _before(a: string, b: string): bool {
+        let ca: int = this.counts.get(a);
+        let cb: int = this.counts.get(b);
+        if (ca != cb) { return ca > cb; }
+        return String.compareTo(a, b) < 0;
+    }
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_sampling_profiler(): void {
+    let empty: SamplingProfiler = new SamplingProfiler();
+    _check("SamplingProfiler empty", empty.frameCount() == 0 && empty.totalSamples() == 0);
+    _check("SamplingProfiler empty hottest", empty.hottest() == "" && empty.report() == "");
+
+    let one: SamplingProfiler = new SamplingProfiler();
+    one.add("main");
+    _check("SamplingProfiler singleton", one.frameCount() == 1 && one.count("main") == 1 && one.hottest() == "main");
+
+    let multi: SamplingProfiler = new SamplingProfiler();
+    let samples: ArrayList<string> = new ArrayList<string>();
+    samples.add("main");
+    samples.add("run");
+    samples.add("run");
+    samples.add("parse");
+    samples.add("run");
+    multi.addAll(samples);
+    _check("SamplingProfiler multi total", multi.totalSamples() == 5 && multi.frameCount() == 3);
+    _check("SamplingProfiler multi count", multi.count("run") == 3 && multi.count("parse") == 1 && multi.count("missing") == 0);
+    _check("SamplingProfiler multi hottest", multi.hottest() == "run");
+    let sorted: ArrayList<string> = multi.sortedFrames();
+    _check("SamplingProfiler multi sorted", sorted.get(0) == "run" && sorted.get(1) == "main" && sorted.get(2) == "parse");
+}
+
+public fn run_all_sampling_profiler_tests(): void {
+    io::println("=== SamplingProfiler.tr Tests ===");
+    test_sampling_profiler();
+}

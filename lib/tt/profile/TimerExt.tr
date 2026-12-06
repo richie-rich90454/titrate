@@ -1,0 +1,108 @@
+// TimerExt.tr — Named lap timer driven by supplied monotonic timestamps.
+// The caller passes the clock values, so this file never touches a native
+// clock and stays deterministic in tests.
+import tt::util::ArrayList;
+
+public class TimerExt {
+    public long start;
+    public long last;
+    public ArrayList<string> names;
+    public ArrayList<long> laps;
+
+    public fn init(startTime: long) {
+        this.start = startTime;
+        this.last = startTime;
+        this.names = new ArrayList<string>();
+        this.laps = new ArrayList<long>();
+    }
+
+    // O(1): record a named lap at now and return the time since the previous lap.
+    public fn lap(name: string, now: long): long {
+        let delta: long = now - this.last;
+        this.names.add(name);
+        this.laps.add(delta);
+        this.last = now;
+        return delta;
+    }
+
+    // O(1): time since the timer was started.
+    public fn elapsed(now: long): long {
+        return now - this.start;
+    }
+
+    // O(1): number of recorded laps.
+    public fn lapCount(): int {
+        return this.laps.size();
+    }
+
+    // O(n): sum of all recorded lap durations.
+    public fn totalLaps(): long {
+        var sum: long = 0L;
+        var i: int = 0;
+        while (i < this.laps.size()) {
+            sum = sum + this.laps.get(i);
+            i = i + 1;
+        }
+        return sum;
+    }
+
+    // O(n): duration of the first lap with this name, or -1 when absent.
+    public fn lapTime(name: string): long {
+        var i: int = 0;
+        while (i < this.names.size()) {
+            if (this.names.get(i) == name) { return this.laps.get(i); }
+            i = i + 1;
+        }
+        return -1L;
+    }
+
+    // O(n): name of the longest lap, or "" when there are no laps.
+    public fn slowest(): string {
+        var best: string = "";
+        var bestTime: long = -1L;
+        var i: int = 0;
+        while (i < this.laps.size()) {
+            if (this.laps.get(i) > bestTime) {
+                bestTime = this.laps.get(i);
+                best = this.names.get(i);
+            }
+            i = i + 1;
+        }
+        return best;
+    }
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_timer_ext(): void {
+    let empty: TimerExt = new TimerExt(100L);
+    _check("TimerExt empty", empty.lapCount() == 0 && empty.totalLaps() == 0L && empty.slowest() == "");
+    _check("TimerExt empty elapsed", empty.elapsed(150L) == 50L);
+    _check("TimerExt empty missing lap", empty.lapTime("nope") == -1L);
+
+    let one: TimerExt = new TimerExt(0L);
+    let d1: long = one.lap("setup", 30L);
+    _check("TimerExt singleton lap", d1 == 30L && one.lapCount() == 1 && one.lapTime("setup") == 30L);
+    _check("TimerExt singleton slowest", one.slowest() == "setup" && one.totalLaps() == 30L);
+
+    let multi: TimerExt = new TimerExt(1000L);
+    multi.lap("parse", 1100L);
+    multi.lap("compile", 1400L);
+    multi.lap("run", 1450L);
+    _check("TimerExt multi count", multi.lapCount() == 3);
+    _check("TimerExt multi lap", multi.lapTime("compile") == 300L);
+    _check("TimerExt multi total", multi.totalLaps() == 450L);
+    _check("TimerExt multi slowest", multi.slowest() == "compile");
+    _check("TimerExt multi elapsed", multi.elapsed(2000L) == 1000L);
+}
+
+public fn run_all_timer_ext_tests(): void {
+    io::println("=== TimerExt.tr Tests ===");
+    test_timer_ext();
+}
