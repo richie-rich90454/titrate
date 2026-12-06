@@ -1,0 +1,134 @@
+// SynthWave — deterministic wavetable synthesis over a cached table.
+// All DSP stays in pure Titrate; samples are plain doubles.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+
+public class SynthWave {
+    public int sampleRate;
+    public ArrayList<double> wavetable;
+
+    public fn init(sampleRate: int) {
+        this.sampleRate = sampleRate > 0 ? sampleRate : 0;
+        this.wavetable = new ArrayList<double>();
+    }
+
+    public fn tableSize(): int {
+        return this.wavetable.size();
+    }
+
+    public fn buildSineTable(size: int): void {
+        this.wavetable = new ArrayList<double>();
+        var i: int = 0;
+        while (i < size) {
+            let phase: double = (i as double) / (size as double);
+            this.wavetable.add(MathTrig.sin(2.0 * Math.PI() * phase));
+            i = i + 1;
+        }
+    }
+
+    public fn buildSawTable(size: int): void {
+        this.wavetable = new ArrayList<double>();
+        var i: int = 0;
+        while (i < size) {
+            let phase: double = (i as double) / (size as double);
+            this.wavetable.add(2.0 * phase - 1.0);
+            i = i + 1;
+        }
+    }
+
+    public fn buildSquareTable(size: int, duty: double): void {
+        this.wavetable = new ArrayList<double>();
+        var i: int = 0;
+        while (i < size) {
+            let phase: double = (i as double) / (size as double);
+            this.wavetable.add(phase < duty ? 1.0 : -1.0);
+            i = i + 1;
+        }
+    }
+
+    public fn sampleAt(phase: double): double {
+        let n: int = this.wavetable.size();
+        if (n == 0) { return 0.0; }
+        if (n == 1) { return this.wavetable.get(0); }
+        var p: double = phase - Math.floor(phase);
+        if (p < 0.0) { p = p + 1.0; }
+        let pos: double = p * (n as double);
+        let i0: int = (Math.floor(pos)) as int;
+        let frac: double = pos - (i0 as double);
+        let i1: int = (i0 + 1) % n;
+        let a: double = this.wavetable.get(i0);
+        let b: double = this.wavetable.get(i1);
+        return a + (b - a) * frac;
+    }
+
+    public fn render(freq: double, frames: int): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < frames) {
+            if (this.sampleRate <= 0) {
+                result.add(0.0);
+            } else {
+                let phase: double = ((i as double) * freq) / (this.sampleRate as double);
+                result.add(this.sampleAt(phase));
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+public fn test_synth_wave_empty(): void {
+    let wave: SynthWave = new SynthWave(4);
+    let out: ArrayList<double> = wave.render(1.0, 3);
+    if (wave.tableSize() == 0 && wave.sampleAt(0.5) == 0.0
+            && out.size() == 3 && out.get(0) == 0.0 && out.get(2) == 0.0) {
+        io::println("PASS: SynthWave empty table");
+    } else {
+        io::println("FAIL: SynthWave empty table");
+    }
+}
+
+public fn test_synth_wave_singleton(): void {
+    let wave: SynthWave = new SynthWave(4);
+    wave.buildSineTable(1);
+    if (wave.tableSize() == 1 && wave.sampleAt(0.3) == 0.0) {
+        io::println("PASS: SynthWave singleton table");
+    } else {
+        io::println("FAIL: SynthWave singleton table");
+    }
+}
+
+public fn test_synth_wave_multi(): void {
+    let wave: SynthWave = new SynthWave(4);
+    wave.buildSineTable(4);
+    if (wave.tableSize() == 4 && Math.abs(wave.sampleAt(0.25) - 1.0) < 0.000001
+            && Math.abs(wave.sampleAt(0.5)) < 0.000001
+            && Math.abs(wave.sampleAt(0.75) + 1.0) < 0.000001) {
+        io::println("PASS: SynthWave sine table");
+    } else {
+        io::println("FAIL: SynthWave sine table");
+    }
+    let out: ArrayList<double> = wave.render(1.0, 4);
+    if (out.size() == 4 && Math.abs(out.get(0)) < 0.000001
+            && Math.abs(out.get(1) - 1.0) < 0.000001
+            && Math.abs(out.get(2)) < 0.000001
+            && Math.abs(out.get(3) + 1.0) < 0.000001) {
+        io::println("PASS: SynthWave render");
+    } else {
+        io::println("FAIL: SynthWave render");
+    }
+    wave.buildSquareTable(4, 0.5);
+    if (wave.sampleAt(0.1) == 1.0 && wave.sampleAt(0.6) == -1.0) {
+        io::println("PASS: SynthWave square table");
+    } else {
+        io::println("FAIL: SynthWave square table");
+    }
+}
+
+public fn run_all_synth_wave_tests(): void {
+    io::println("=== SynthWave.tr Tests ===");
+    test_synth_wave_empty();
+    test_synth_wave_singleton();
+    test_synth_wave_multi();
+}

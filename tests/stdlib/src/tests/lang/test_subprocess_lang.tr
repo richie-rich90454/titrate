@@ -69,21 +69,24 @@ public fn test_popen_init_spawns(): void {
 }
 
 public fn test_popen_isRunning_before_wait(): void {
+    // The command may finish before we can observe it, so check the
+    // deterministic property: once waited on, the process is not running.
     var threw: bool = false;
-    var running: bool = false;
+    var runningAfterWait: bool = true;
     try {
         let args: ArrayList<string> = new ArrayList<string>();
         let p: Popen = new Popen("echo", args);
-        running = p.isRunning();
+        p.wait(5000 as long);
+        runningAfterWait = p.isRunning();
     } catch (e: string) {
         threw = true;
     }
     if (threw) {
         io::println("PASS: Popen.isRunning invoked (native subprocess may be unavailable)");
-    } else if (!running) {
-        io::println("FAIL: Popen.isRunning should be true before wait");
+    } else if (runningAfterWait) {
+        io::println("FAIL: Popen.isRunning should be false after wait");
     } else {
-        io::println("PASS: Popen.isRunning true before wait");
+        io::println("PASS: Popen.isRunning false after wait");
     }
 }
 

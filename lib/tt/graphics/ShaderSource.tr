@@ -1,0 +1,117 @@
+// ShaderSource — builds and validates GLSL source strings.
+// All shader source assembly stays in pure Titrate; the host only compiles the text.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class ShaderSource {
+    public ArrayList<string> lines;
+
+    public fn init() {
+        this.lines = new ArrayList<string>();
+    }
+
+    public fn add(line: string): void {
+        this.lines.add(line);
+    }
+
+    public fn addDefine(name: string, value: string): void {
+        this.lines.add("#define " + name + " " + value);
+    }
+
+    public fn lineCount(): int {
+        return this.lines.size();
+    }
+
+    public fn reset(): void {
+        this.lines.clear();
+    }
+
+    public fn build(): string {
+        let result: string = "";
+        var i: int = 0;
+        while (i < this.lines.size()) {
+            if (i > 0) { result = result + "\n"; }
+            result = result + this.lines.get(i);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn countChar(source: string, target: string): int {
+        var count: int = 0;
+        var i: int = 0;
+        while (i < String.length(source)) {
+            if (String.charAt(source, i) == target) { count = count + 1; }
+            i = i + 1;
+        }
+        return count;
+    }
+
+    public fn bracesBalanced(source: string): bool {
+        return this.countChar(source, "{") == this.countChar(source, "}");
+    }
+
+    public fn hasMain(source: string): bool {
+        return String.contains(source, "void main");
+    }
+
+    public fn validate(source: string): bool {
+        if (String.length(source) == 0) { return false; }
+        return this.hasMain(source) && this.bracesBalanced(source);
+    }
+}
+
+public fn test_shader_source_empty(): void {
+    let shader: ShaderSource = new ShaderSource();
+    let built: string = shader.build();
+    if (shader.lineCount() == 0 && built == "" && !shader.validate(built)) {
+        io::println("PASS: ShaderSource empty source");
+    } else {
+        io::println("FAIL: ShaderSource empty source");
+    }
+}
+
+public fn test_shader_source_singleton(): void {
+    let shader: ShaderSource = new ShaderSource();
+    shader.add("void main() {}");
+    let built: string = shader.build();
+    if (shader.lineCount() == 1 && shader.hasMain(built)
+            && shader.bracesBalanced(built) && shader.validate(built)) {
+        io::println("PASS: ShaderSource single line");
+    } else {
+        io::println("FAIL: ShaderSource single line");
+    }
+}
+
+public fn test_shader_source_multi(): void {
+    let shader: ShaderSource = new ShaderSource();
+    shader.addDefine("MAX_LIGHTS", "8");
+    shader.add("void main() {");
+    shader.add("  gl_Position = vec4(0.0);");
+    shader.add("}");
+    let built: string = shader.build();
+    if (shader.lineCount() == 4 && shader.countChar(built, "\n") == 3
+            && shader.validate(built)) {
+        io::println("PASS: ShaderSource multi line");
+    } else {
+        io::println("FAIL: ShaderSource multi line");
+    }
+    let broken: string = "void main() {";
+    if (!shader.bracesBalanced(broken) && !shader.validate(broken)) {
+        io::println("PASS: ShaderSource rejects unbalanced braces");
+    } else {
+        io::println("FAIL: ShaderSource unbalanced braces");
+    }
+    if (!shader.validate("int x = 0;")) {
+        io::println("PASS: ShaderSource rejects missing main");
+    } else {
+        io::println("FAIL: ShaderSource missing main");
+    }
+}
+
+public fn run_all_shader_source_tests(): void {
+    io::println("=== ShaderSource.tr Tests ===");
+    test_shader_source_empty();
+    test_shader_source_singleton();
+    test_shader_source_multi();
+}

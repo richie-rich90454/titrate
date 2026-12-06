@@ -1,0 +1,136 @@
+// DspChain — a serial chain of gain and one-pole filter stages.
+// All DSP stays in pure Titrate over ArrayList<double>; no native calls.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+public class DspChain {
+    public ArrayList<double> gains;
+    public ArrayList<double> alphas;
+    public ArrayList<double> states;
+
+    public fn init() {
+        this.gains = new ArrayList<double>();
+        this.alphas = new ArrayList<double>();
+        this.states = new ArrayList<double>();
+    }
+
+    public fn size(): int {
+        return this.gains.size();
+    }
+
+    public fn addStage(gain: double, alpha: double): void {
+        this.gains.add(gain);
+        this.alphas.add(Math.clamp(alpha, 0.0, 1.0));
+        this.states.add(0.0);
+    }
+
+    public fn addGain(gain: double): void {
+        this.addStage(gain, 1.0);
+    }
+
+    public fn addLowPass(alpha: double): void {
+        this.addStage(1.0, alpha);
+    }
+
+    public fn reset(): void {
+        var i: int = 0;
+        while (i < this.states.size()) {
+            this.states.set(i, 0.0);
+            i = i + 1;
+        }
+    }
+
+    public fn processSample(sample: double): double {
+        var x: double = sample;
+        var i: int = 0;
+        while (i < this.gains.size()) {
+            let target: double = x * this.gains.get(i);
+            let state: double = this.states.get(i);
+            let y: double = state + this.alphas.get(i) * (target - state);
+            this.states.set(i, y);
+            x = y;
+            i = i + 1;
+        }
+        return x;
+    }
+
+    public fn process(buffer: ArrayList<double>): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < buffer.size()) {
+            result.add(this.processSample(buffer.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+public fn test_dsp_chain_empty(): void {
+    let chain: DspChain = new DspChain();
+    let input: ArrayList<double> = new ArrayList<double>();
+    input.add(1.0);
+    input.add(-2.0);
+    input.add(3.5);
+    let out: ArrayList<double> = chain.process(input);
+    if (chain.size() == 0 && chain.processSample(7.0) == 7.0
+            && out.size() == 3 && out.get(0) == 1.0
+            && out.get(1) == -2.0 && out.get(2) == 3.5) {
+        io::println("PASS: DspChain identity when empty");
+    } else {
+        io::println("FAIL: DspChain identity when empty");
+    }
+}
+
+public fn test_dsp_chain_singleton(): void {
+    let chain: DspChain = new DspChain();
+    chain.addGain(2.0);
+    let input: ArrayList<double> = new ArrayList<double>();
+    input.add(1.0);
+    input.add(3.0);
+    let out: ArrayList<double> = chain.process(input);
+    if (chain.size() == 1 && out.size() == 2 && out.get(0) == 2.0 && out.get(1) == 6.0) {
+        io::println("PASS: DspChain single gain stage");
+    } else {
+        io::println("FAIL: DspChain single gain stage");
+    }
+    let lp: DspChain = new DspChain();
+    lp.addLowPass(0.5);
+    let a: double = lp.processSample(1.0);
+    let b: double = lp.processSample(1.0);
+    lp.reset();
+    let c: double = lp.processSample(0.0);
+    if (a == 0.5 && b == 0.75 && c == 0.0) {
+        io::println("PASS: DspChain low-pass and reset");
+    } else {
+        io::println("FAIL: DspChain low-pass and reset");
+    }
+}
+
+public fn test_dsp_chain_multi(): void {
+    let chain: DspChain = new DspChain();
+    chain.addGain(2.0);
+    chain.addLowPass(0.5);
+    let input: ArrayList<double> = new ArrayList<double>();
+    input.add(1.0);
+    input.add(1.0);
+    let out: ArrayList<double> = chain.process(input);
+    if (chain.size() == 2 && out.size() == 2 && out.get(0) == 1.0 && out.get(1) == 1.5) {
+        io::println("PASS: DspChain gain then low-pass");
+    } else {
+        io::println("FAIL: DspChain gain then low-pass");
+    }
+    let clamped: DspChain = new DspChain();
+    clamped.addStage(1.0, 5.0);
+    if (clamped.alphas.get(0) == 1.0 && clamped.processSample(2.0) == 2.0) {
+        io::println("PASS: DspChain clamps alpha");
+    } else {
+        io::println("FAIL: DspChain clamps alpha");
+    }
+}
+
+public fn run_all_dsp_chain_tests(): void {
+    io::println("=== DspChain.tr Tests ===");
+    test_dsp_chain_empty();
+    test_dsp_chain_singleton();
+    test_dsp_chain_multi();
+}

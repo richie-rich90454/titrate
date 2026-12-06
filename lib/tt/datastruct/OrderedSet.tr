@@ -1,0 +1,145 @@
+// Set that keeps elements sorted by a caller-supplied comparator while membership stays hash-based.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class OrderedSet<E> {
+    private ArrayList<E> order;
+    private HashMap<E, bool> present;
+    private fn(E, E): int compare;
+
+    public fn init(compare: fn(E, E): int) {
+        this.order = new ArrayList<E>();
+        this.present = new HashMap<E, bool>();
+        this.compare = compare;
+    }
+
+    // Insert in sorted position. Returns false when the value is already present.
+    public fn add(value: E): bool {
+        if (this.present.containsKey(value)) {
+            return false;
+        }
+        this.present.put(value, true);
+        var lo: int = 0;
+        var hi: int = this.order.size();
+        while (lo < hi) {
+            let mid: int = (lo + hi) / 2;
+            if (this.compare(this.order.get(mid), value) < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        this.order.add(lo, value);
+        return true;
+    }
+
+    public fn remove(value: E): bool {
+        if (!this.present.containsKey(value)) {
+            return false;
+        }
+        this.present.remove(value);
+        let idx: int = this.indexOf(value);
+        if (idx >= 0) {
+            this.order.remove(idx);
+        }
+        return true;
+    }
+
+    private fn indexOf(value: E): int {
+        var lo: int = 0;
+        var hi: int = this.order.size() - 1;
+        while (lo <= hi) {
+            let mid: int = (lo + hi) / 2;
+            let c: int = this.compare(this.order.get(mid), value);
+            if (c == 0) {
+                return mid;
+            }
+            if (c < 0) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return -1;
+    }
+
+    public fn contains(value: E): bool {
+        return this.present.containsKey(value);
+    }
+
+    public fn size(): int {
+        return this.order.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.order.size() == 0;
+    }
+
+    public fn first(): E {
+        if (this.order.size() == 0) {
+            return null;
+        }
+        return this.order.get(0);
+    }
+
+    public fn last(): E {
+        if (this.order.size() == 0) {
+            return null;
+        }
+        return this.order.get(this.order.size() - 1);
+    }
+
+    public fn at(index: int): E {
+        if (index < 0 || index >= this.order.size()) {
+            return null;
+        }
+        return this.order.get(index);
+    }
+
+    public fn elements(): ArrayList<E> {
+        return this.order.clone();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_orderedset(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int { return a - b; };
+    let s: OrderedSet<int> = new OrderedSet<int>(cmp);
+    let emptyOk: bool = s.size() == 0 && s.isEmpty() && s.first() == null
+            && s.last() == null && s.at(0) == null;
+
+    let firstAdd: bool = s.add(5);
+    let singletonOk: bool = firstAdd && s.size() == 1 && s.contains(5)
+            && s.first() == 5 && s.last() == 5;
+
+    let dupAdd: bool = s.add(5);
+    let duplicateOk: bool = !dupAdd && s.size() == 1;
+
+    s.add(1);
+    s.add(9);
+    s.add(3);
+    s.add(7);
+    let order: ArrayList<int> = s.elements();
+    let orderOk: bool = s.size() == 5 && order.get(0) == 1 && order.get(1) == 3
+            && order.get(2) == 5 && order.get(3) == 7 && order.get(4) == 9;
+
+    let boundsOk: bool = s.at(0) == 1 && s.at(4) == 9
+            && s.at(-1) == null && s.at(5) == null;
+
+    let removed: bool = s.remove(5);
+    let removeMissing: bool = s.remove(42);
+    let removeOk: bool = removed && !removeMissing && s.size() == 4
+            && !s.contains(5) && s.at(1) == 3;
+
+    if (emptyOk && singletonOk && duplicateOk && orderOk && boundsOk && removeOk) {
+        io::println("PASS: orderedset");
+    } else {
+        io::println("FAIL: orderedset");
+    }
+}
+
+public fn run_all_orderedset_tests(): void {
+    io::println("=== datastruct/OrderedSet.tr Tests ===");
+    test_orderedset();
+}

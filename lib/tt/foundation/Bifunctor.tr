@@ -1,0 +1,69 @@
+// Bifunctor<A, B> - maps both sides of a pair-like value at once.
+
+import tt::util::Pair;
+
+public fn bimapPair<A, B, C, D>(pair: Pair<A, B>, f: fn(A): C, g: fn(B): D): Pair<C, D> {
+    return new Pair<C, D>(f(pair.first), g(pair.second));
+}
+
+public fn mapFirst<A, B, C>(pair: Pair<A, B>, f: fn(A): C): Pair<C, B> {
+    return new Pair<C, B>(f(pair.first), pair.second);
+}
+
+public fn mapSecond<A, B, C>(pair: Pair<A, B>, f: fn(B): C): Pair<A, C> {
+    return new Pair<A, C>(pair.first, f(pair.second));
+}
+
+public fn bimapTuple<A, B, C, D>(pair: (A, B), f: fn(A): C, g: fn(B): D): (C, D) {
+    let (a, b) = pair;
+    return (f(a), g(b));
+}
+
+// ==================== tests ====================
+
+fn test_bifunctor_pair(): void {
+    let pair: Pair<int, string> = new Pair<int, string>(2, "ab");
+    let mapped: Pair<string, int> = bimapPair<int, string, string, int>(
+        pair,
+        fn(a: int): string { return "n" + a; },
+        fn(b: string): int { return String.length(b); }
+    );
+    if (mapped.first == "n2" && mapped.second == 2 && pair.first == 2) {
+        io::println("PASS: bifunctor pair");
+    } else {
+        io::println("FAIL: bifunctor pair");
+    }
+}
+
+fn test_bifunctor_first_second(): void {
+    let pair: Pair<int, int> = new Pair<int, int>(1, 2);
+    let first: Pair<string, int> = mapFirst<int, int, string>(pair, fn(a: int): string { return "a" + a; });
+    let second: Pair<int, int> = mapSecond<int, int, int>(pair, fn(b: int): int { return b * 10; });
+    if (first.first == "a1" && first.second == 2 && second.first == 1 && second.second == 20) {
+        io::println("PASS: bifunctor first/second");
+    } else {
+        io::println("FAIL: bifunctor first/second");
+    }
+}
+
+fn test_bifunctor_tuple(): void {
+    let pair: (int, string) = (3, "xy");
+    let mapped: (string, int) = bimapTuple<int, string, string, int>(
+        pair,
+        fn(a: int): string { return "t" + a; },
+        fn(b: string): int { return String.length(b); }
+    );
+    let (s, n) = mapped;
+    if (s == "t3" && n == 2) {
+        io::println("PASS: bifunctor tuple");
+    } else {
+        io::println("FAIL: bifunctor tuple");
+    }
+}
+
+public fn run_all_bifunctor_tests(): void {
+    io::println("=== foundation/Bifunctor.tr Tests ===");
+    test_bifunctor_pair();
+    test_bifunctor_first_second();
+    test_bifunctor_tuple();
+}

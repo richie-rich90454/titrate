@@ -1,0 +1,316 @@
+// IPv4/IPv6 parsing, formatting, and socket address display.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+import tt::net::HostPort;
+
+// A host and port rendered as a socket address, bracketing IPv6 hosts.
+public class SocketAddress {
+    public string host;
+    public int port;
+
+    public fn init(host: string, port: int) {
+        this.host = host;
+        this.port = port;
+    }
+
+    public fn isIpv6(): bool {
+        return String.indexOf(this.host, ":") >= 0;
+    }
+
+    public fn toString(): string {
+        let h: string = this.host;
+        if (this.isIpv6()) {
+            h = "[" + h + "]";
+        }
+        if (this.port >= 0) {
+            return h + ":" + Integer.toString(this.port);
+        }
+        return h;
+    }
+}
+
+// Parse a dotted-quad IPv4 address into four octets. Empty means invalid.
+public fn parseIpv4(s: string): ArrayList<int> {
+    if (s == null || String.length(s) == 0) {
+        return new ArrayList<int>();
+    }
+    let parts: ArrayList<string> = String.split(s, ".");
+    if (parts.size() != 4) {
+        return new ArrayList<int>();
+    }
+    let octets: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 4) {
+        let octet: int = _parseOctet(parts.get(i));
+        if (octet < 0) {
+            return new ArrayList<int>();
+        }
+        octets.add(octet);
+        i = i + 1;
+    }
+    return octets;
+}
+
+// Render four octets as a dotted-quad, or "" when the list is not four octets.
+public fn formatIpv4(octets: ArrayList<int>): string {
+    if (octets.size() != 4) {
+        return "";
+    }
+    var i: int = 0;
+    var result: string = "";
+    while (i < 4) {
+        if (i > 0) {
+            result = result + ".";
+        }
+        result = result + Integer.toString(octets.get(i));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Parse an IPv6 address into eight 16-bit groups. Empty means invalid.
+// shortcut: embedded IPv4 (::ffff:1.2.3.4) is rejected, upgrade if needed.
+public fn parseIpv6(s: string): ArrayList<int> {
+    let groups: ArrayList<int> = new ArrayList<int>();
+    if (s == null || String.length(s) == 0) {
+        return groups;
+    }
+    let dc: int = String.indexOf(s, "::");
+    if (dc >= 0 && String.indexOf(s, "::", dc + 2) >= 0) {
+        return groups;
+    }
+    let head: string = s;
+    let tail: string = "";
+    if (dc >= 0) {
+        head = String.substring(s, 0, dc);
+        tail = String.substring(s, dc + 2, String.length(s));
+    }
+    let headParts: ArrayList<string> = new ArrayList<string>();
+    if (String.length(head) > 0) {
+        headParts = String.split(head, ":");
+    }
+    let tailParts: ArrayList<string> = new ArrayList<string>();
+    if (String.length(tail) > 0) {
+        tailParts = String.split(tail, ":");
+    }
+    var i: int = 0;
+    while (i < headParts.size()) {
+        let g: int = _parseHexGroup(headParts.get(i));
+        if (g < 0) {
+            return new ArrayList<int>();
+        }
+        groups.add(g);
+        i = i + 1;
+    }
+    if (dc >= 0) {
+        let missing: int = 8 - headParts.size() - tailParts.size();
+        if (missing < 1) {
+            return new ArrayList<int>();
+        }
+        i = 0;
+        while (i < missing) {
+            groups.add(0);
+            i = i + 1;
+        }
+    }
+    i = 0;
+    while (i < tailParts.size()) {
+        let g: int = _parseHexGroup(tailParts.get(i));
+        if (g < 0) {
+            return new ArrayList<int>();
+        }
+        groups.add(g);
+        i = i + 1;
+    }
+    if (groups.size() != 8) {
+        return new ArrayList<int>();
+    }
+    return groups;
+}
+
+// Render eight groups in compressed IPv6 form, or "" when the size is not 8.
+public fn formatIpv6(groups: ArrayList<int>): string {
+    if (groups.size() != 8) {
+        return "";
+    }
+    var bestStart: int = -1;
+    var bestLen: int = 0;
+    var curStart: int = -1;
+    var curLen: int = 0;
+    var i: int = 0;
+    while (i < 8) {
+        if (groups.get(i) == 0) {
+            if (curStart < 0) {
+                curStart = i;
+                curLen = 0;
+            }
+            curLen = curLen + 1;
+            if (curLen > bestLen) {
+                bestLen = curLen;
+                bestStart = curStart;
+            }
+        } else {
+            curStart = -1;
+            curLen = 0;
+        }
+        i = i + 1;
+    }
+    var result: string = "";
+    i = 0;
+    while (i < 8) {
+        if (bestLen >= 2 && i == bestStart) {
+            result = result + "::";
+            i = i + bestLen;
+        } else {
+            if (String.length(result) > 0 && !String.endsWith(result, ":")) {
+                result = result + ":";
+            }
+            result = result + Integer.toHexString(groups.get(i));
+            i = i + 1;
+        }
+    }
+    return result;
+}
+
+public fn isValidIp(s: string): bool {
+    if (parseIpv4(s).size() == 4) {
+        return true;
+    }
+    return parseIpv6(s).size() == 8;
+}
+
+// Render host and port as a display-ready socket address.
+public fn socketAddressDisplay(host: string, port: int): string {
+    let addr: SocketAddress = new SocketAddress(host, port);
+    return addr.toString();
+}
+
+// Parse "host:port" / "[ipv6]:port" into a SocketAddress; invalid yields empty host.
+public fn parseSocketAddress(input: string): SocketAddress {
+    let hp: HostPort = parseHostPort(input);
+    if (!hp.valid) {
+        return new SocketAddress("", -1);
+    }
+    return new SocketAddress(hp.host, hp.port);
+}
+
+fn _parseOctet(s: string): int {
+    let n: int = String.length(s);
+    if (n == 0 || n > 3) {
+        return -1;
+    }
+    if (n > 1 && String.charAt(s, 0) == "0") {
+        return -1;
+    }
+    var value: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") {
+            return -1;
+        }
+        value = value * 10 + ((c as int) - 48);
+        i = i + 1;
+    }
+    if (value > 255) {
+        return -1;
+    }
+    return value;
+}
+
+fn _parseHexGroup(s: string): int {
+    let n: int = String.length(s);
+    if (n == 0 || n > 4) {
+        return -1;
+    }
+    var value: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        let d: int = _hexDigit(String.charAt(s, i));
+        if (d < 0) {
+            return -1;
+        }
+        value = value * 16 + d;
+        i = i + 1;
+    }
+    return value;
+}
+
+fn _hexDigit(c: string): int {
+    let code: int = c as int;
+    if (code >= 48 && code <= 57) {
+        return code - 48;
+    }
+    if (code >= 65 && code <= 70) {
+        return code - 65 + 10;
+    }
+    if (code >= 97 && code <= 102) {
+        return code - 97 + 10;
+    }
+    return -1;
+}
+
+// ==================== Tests ====================
+
+public fn test_socketaddress_ipv4(): void {
+    let a: string = formatIpv4(parseIpv4("192.168.1.1"));
+    let zero: string = formatIpv4(parseIpv4("0.0.0.0"));
+    let max: string = formatIpv4(parseIpv4("255.255.255.255"));
+    let ok: bool = a == "192.168.1.1" && zero == "0.0.0.0" && max == "255.255.255.255"
+        && isValidIp("10.0.0.1");
+    if (!ok) {
+        io::println("FAIL: socket address ipv4");
+    } else {
+        io::println("PASS: socket address ipv4");
+    }
+}
+
+public fn test_socketaddress_ipv6(): void {
+    let a: string = formatIpv6(parseIpv6("2001:db8::1"));
+    let loop: string = formatIpv6(parseIpv6("::1"));
+    let any: string = formatIpv6(parseIpv6("::"));
+    let full: string = formatIpv6(parseIpv6("1:2:3:4:5:6:7:8"));
+    let ok: bool = a == "2001:db8::1" && loop == "::1" && any == "::"
+        && full == "1:2:3:4:5:6:7:8" && isValidIp("fe80::1");
+    if (!ok) {
+        io::println("FAIL: socket address ipv6");
+    } else {
+        io::println("PASS: socket address ipv6");
+    }
+}
+
+public fn test_socketaddress_display(): void {
+    let v4: string = socketAddressDisplay("127.0.0.1", 8080);
+    let v6: string = socketAddressDisplay("::1", 443);
+    let parsed: SocketAddress = parseSocketAddress("example.com:80");
+    let bad: SocketAddress = parseSocketAddress("nope:99999");
+    let ok: bool = v4 == "127.0.0.1:8080" && v6 == "[::1]:443"
+        && parsed.host == "example.com" && parsed.port == 80
+        && bad.port == -1 && bad.host == "";
+    if (!ok) {
+        io::println("FAIL: socket address display");
+    } else {
+        io::println("PASS: socket address display");
+    }
+}
+
+public fn test_socketaddress_empty_malformed(): void {
+    let ok: bool = parseIpv4("").size() == 0 && parseIpv4("256.1.1.1").size() == 0
+        && parseIpv4("1.2.3").size() == 0 && parseIpv4("1.2.3.4.5").size() == 0
+        && parseIpv4("01.2.3.4").size() == 0
+        && parseIpv6("").size() == 0 && parseIpv6("1::2::3").size() == 0
+        && parseIpv6("gggg::1").size() == 0 && parseIpv6("1:2:3").size() == 0
+        && !isValidIp("not-an-ip");
+    if (!ok) {
+        io::println("FAIL: socket address empty/malformed");
+    } else {
+        io::println("PASS: socket address empty/malformed");
+    }
+}
+
+public fn run_all_socketaddress_tests(): void {
+    test_socketaddress_ipv4();
+    test_socketaddress_ipv6();
+    test_socketaddress_display();
+    test_socketaddress_empty_malformed();
+}
