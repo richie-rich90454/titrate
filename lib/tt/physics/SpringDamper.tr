@@ -73,7 +73,7 @@ public fn test_spring_damper(): void {
     let multiOk: bool = multi.size() == steps
             && ef < e0
             && springApprox(last.t, steps * dt, 1e-9)
-            && springApprox(dampingRatio(1.0, 10.0, 1.0), 0.1 / MathAdvanced.sqrt(10.0), 1e-9);
+            && springApprox(dampingRatio(1.0, 10.0, 1.0), 1.0 / (2.0 * MathAdvanced.sqrt(10.0)), 1e-9);
     let undamped: ArrayList<SpringState> = simulate(1.0, 10.0, 0.0, 1.0, 0.0, dt, steps);
     let uLast: SpringState = undamped.get(undamped.size() - 1);
     let conserveOk: bool = springApprox(energy(uLast.x, uLast.v, 10.0, 1.0), e0, 0.05 * e0);
