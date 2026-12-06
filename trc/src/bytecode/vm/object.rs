@@ -433,10 +433,17 @@ pub(super) fn parse_struct_format(format: &str) -> (bool, Vec<(char, usize)>) {
     let mut fields: Vec<(char, usize)> = Vec::new();
     while let Some(c) = chars.next() {
         if c.is_ascii_digit() {
+            // Checked accumulation: a huge repeat count must not overflow
+            // usize (panic in debug) nor request gigabytes of allocation.
+            const MAX_REPEAT: usize = 1 << 20;
             let mut count: usize = c.to_digit(10).unwrap() as usize;
             while let Some(&next) = chars.peek() {
                 if next.is_ascii_digit() {
-                    count = count * 10 + next.to_digit(10).unwrap() as usize;
+                    count = count
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add(next.to_digit(10).unwrap() as usize))
+                        .filter(|v| *v <= MAX_REPEAT)
+                        .unwrap_or(MAX_REPEAT);
                     chars.next();
                 } else {
                     break;

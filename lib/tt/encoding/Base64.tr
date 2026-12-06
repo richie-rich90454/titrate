@@ -413,6 +413,48 @@ fn _hexVal(c: string): int {
     return 0;
 }
 
+// ==================== tests ====================
+
+public fn test_base64_empty(): void {
+    let codec: Base64 = new Base64();
+    let emptyBytes: ArrayList<int> = new ArrayList<int>();
+    if (codec.encode("") == "" && codec.decode("") == ""
+            && codec.encodeBytes(emptyBytes) == ""
+            && codec.decodeToBytes("").size() == 0
+            && encodeBase32("") == "" && decodeBase32("") == ""
+            && encodeBase16("") == "" && decodeBase16("") == ""
+            && encodeBase85("") == "" && decodeBase85("") == "") {
+        io::println("PASS: base64 empty");
+    } else {
+        io::println("FAIL: base64 empty");
+    }
+}
+
+public fn test_base64_roundtrip(): void {
+    let codec: Base64 = new Base64();
+    let hi: ArrayList<int> = new ArrayList<int>();
+    hi.add(72);
+    hi.add(105);
+    let bytesOut: ArrayList<int> = codec.decodeToBytes(codec.encodeBytes(hi));
+    let bytesOk: bool = bytesOut.size() == 2 && bytesOut.get(0) == 72 && bytesOut.get(1) == 105;
+    let textOk: bool = codec.decode(codec.encode("hello")) == "hello"
+        && codec.decode(codec.encode("Hello, World!")) == "Hello, World!";
+    let padOk: bool = codec.encodeWithoutPadding("hi") == "aGk";
+    let urlOk: bool = codec.decodeUrlSafe(codec.encodeUrlSafe("hello?/")) == "hello?/";
+    let b16Ok: bool = encodeBase16("AB") == "4142" && decodeBase16("4142") == "AB";
+    if (bytesOk && textOk && padOk && urlOk && b16Ok) {
+        io::println("PASS: base64 roundtrip");
+    } else {
+        io::println("FAIL: base64 roundtrip");
+    }
+}
+
+public fn run_all_base64_tests(): void {
+    io::println("=== encoding/Base64.tr Tests ===");
+    test_base64_empty();
+    test_base64_roundtrip();
+}
+
 // Encode a string to Base85 (Ascii85).
 // Ascii85 encodes 4 bytes into 5 characters using characters 33-117 (! through u).
 // Zero-length groups are encoded as 'z'.

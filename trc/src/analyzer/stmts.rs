@@ -453,7 +453,7 @@ impl Analyzer {
                         // Verify that the constructor name is a variant of the enum.
                         let variant_sym = scope.borrow().lookup(name);
                         match variant_sym {
-                            Some(Symbol::Variant { enum_name: en, .. }) => {
+                            Some(Symbol::Variant { enum_name: en, ref fields, .. }) => {
                                 if en != enum_name {
                                     self.error(CompileError::new(format!(
                                         "variant '{}' does not belong to enum '{}'",
@@ -462,6 +462,15 @@ impl Analyzer {
                                         message: format!("this variant belongs to enum '{}'", en),
                                         replacement: None,
                                     }));
+                                }
+                                // The binding count must match the variant's
+                                // field count: extra bindings would consume
+                                // unrelated stack slots at runtime.
+                                if bindings.len() != fields.len() {
+                                    self.error(CompileError::new(format!(
+                                        "pattern for variant '{}' binds {} name(s) but the variant has {} field(s)",
+                                        name, bindings.len(), fields.len()
+                                    )));
                                 }
                             }
                             Some(_) => {
@@ -509,8 +518,13 @@ impl Analyzer {
         }
 
         // Exhaustiveness check: if switching on an enum with no default,
-        // verify that all variants are covered.
-        if is_enum && sw.default.is_none() {
+        // verify that all variants are covered. A wildcard case covers the
+        // rest, so it counts as exhaustive.
+        let has_wildcard: bool = sw
+            .cases
+            .iter()
+            .any(|case| matches!(case.pattern, ast::Pattern::Wildcard));
+        if is_enum && sw.default.is_none() && !has_wildcard {
             // Collect the names of all variants covered by Constructor patterns.
             let covered: Vec<&str> = sw.cases.iter().filter_map(|case| {
                 if let ast::Pattern::Constructor { name, .. } = &case.pattern {

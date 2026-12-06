@@ -1004,7 +1004,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder.build_return(Some(&i32.const_zero()))
             .map_err(|e| format!("sort cmp ret failed: {:?}", e))?;
 
-        // Non-string tags: compare the numeric payload as i64.
+        // Non-string tags: doubles compare numerically (their IEEE bit
+        // pattern is not monotonic as i64, e.g. negatives), everything else
+        // compares as i64.
         self.builder.position_at_end(numbers);
         let ia = self.builder.build_bit_cast(pa, ptr, "cmp.ia")
             .map_err(|e| format!("sort cmp bitcast failed: {:?}", e))?.into_pointer_value();
@@ -1014,6 +1016,40 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("sort cmp load failed: {:?}", e))?.into_int_value();
         let vb = self.builder.build_load(i64, ib, "cmp.vb")
             .map_err(|e| format!("sort cmp load failed: {:?}", e))?.into_int_value();
+
+        let doubles = self.context.append_basic_block(cmp_fn, "cmp.doubles");
+        let nums64 = self.context.append_basic_block(cmp_fn, "cmp.nums64");
+        let dbl_a = self.builder.build_int_compare(
+            inkwell::IntPredicate::EQ, tag_a,
+            i32.const_int(native_bridge::TV_DOUBLE as u64, false), "cmp.dbla")
+            .map_err(|e| format!("sort cmp icmp failed: {:?}", e))?;
+        let dbl_b = self.builder.build_int_compare(
+            inkwell::IntPredicate::EQ, tag_b,
+            i32.const_int(native_bridge::TV_DOUBLE as u64, false), "cmp.dblb")
+            .map_err(|e| format!("sort cmp icmp failed: {:?}", e))?;
+        let both_dbl = self.builder.build_and(dbl_a, dbl_b, "cmp.bothdbl")
+            .map_err(|e| format!("sort cmp and failed: {:?}", e))?;
+        self.builder.build_conditional_branch(both_dbl, doubles, nums64)
+            .map_err(|e| format!("sort cmp br failed: {:?}", e))?;
+
+        let f64_ty = self.context.f64_type();
+        self.builder.position_at_end(doubles);
+        let da = self.builder.build_bit_cast(va, f64_ty, "cmp.da")
+            .map_err(|e| format!("sort cmp bitcast failed: {:?}", e))?.into_float_value();
+        let db = self.builder.build_bit_cast(vb, f64_ty, "cmp.db")
+            .map_err(|e| format!("sort cmp bitcast failed: {:?}", e))?.into_float_value();
+        let olt = self.builder.build_float_compare(inkwell::FloatPredicate::OLT, da, db, "cmp.olt")
+            .map_err(|e| format!("sort cmp fcmp failed: {:?}", e))?;
+        let ogt = self.builder.build_float_compare(inkwell::FloatPredicate::OGT, da, db, "cmp.ogt")
+            .map_err(|e| format!("sort cmp fcmp failed: {:?}", e))?;
+        let gt_or_eq = self.builder.build_select(ogt, i32.const_int(1, false), i32.const_zero(), "cmp.gtoreq")
+            .map_err(|e| format!("sort cmp select failed: {:?}", e))?.into_int_value();
+        let f_res = self.builder.build_select(olt, i32.const_int(-1i64 as u64, true), gt_or_eq, "cmp.fres")
+            .map_err(|e| format!("sort cmp select failed: {:?}", e))?;
+        self.builder.build_return(Some(&f_res))
+            .map_err(|e| format!("sort cmp ret failed: {:?}", e))?;
+
+        self.builder.position_at_end(nums64);
         let nlt = self.builder.build_int_compare(inkwell::IntPredicate::SLT, va, vb, "cmp.nlt")
             .map_err(|e| format!("sort cmp icmp failed: {:?}", e))?;
         let neq = self.builder.build_int_compare(inkwell::IntPredicate::EQ, va, vb, "cmp.neq")

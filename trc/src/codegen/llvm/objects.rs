@@ -245,25 +245,39 @@ impl<'ctx> LlvmBackend<'ctx> {
                     obj
                 ));
             }
-            // For interface `is` check, we need an interface vtable. Look up
-            // the first available class vtable for this interface.
+            // An interface value is `is Iface` when its vtable matches ANY
+            // implementer's vtable for that interface (not just the first
+            // one found in the map, which made the check nondeterministic).
             let fat_ptr_type = iface_info.fat_ptr_type;
             let i1_ty = self.context.bool_type();
-            // Find any implementing class vtable for this interface.
-            for ((iface_name, _class_name), vt_global) in &self.interface_vtables {
-                if iface_name == type_name {
-                    let expected_vt = vt_global.as_pointer_value();
-                    let result = emit_interface_is_check(
-                        self.context,
-                        &self.builder,
-                        fat_ptr_type,
-                        obj_val,
-                        expected_vt,
-                    )?;
-                    return Ok(result);
-                }
+            let mut combined: Option<inkwell::values::IntValue<'ctx>> = None;
+            let vtables: Vec<inkwell::values::PointerValue<'ctx>> = self
+                .interface_vtables
+                .iter()
+                .filter(|((iface_name, _), _)| iface_name == type_name)
+                .map(|(_, vt)| vt.as_pointer_value())
+                .collect();
+            for expected_vt in vtables {
+                let check = emit_interface_is_check(
+                    self.context,
+                    &self.builder,
+                    fat_ptr_type,
+                    obj_val,
+                    expected_vt,
+                )?;
+                let check = check.into_int_value();
+                combined = Some(match combined {
+                    Some(prev) => self
+                        .builder
+                        .build_or(prev, check, "is.iface.any")
+                        .map_err(|e| format!("build_or is.iface failed: {:?}", e))?,
+                    None => check,
+                });
             }
-            return Ok(i1_ty.const_int(0, false).into());
+            return Ok(match combined {
+                Some(value) => value.into(),
+                None => i1_ty.const_int(0, false).into(),
+            });
         }
         // Primitive type checks (e.g. `value is bool` on a Variant): the
         // runtime tag is not available for opaque Variant values, so use the

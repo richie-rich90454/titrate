@@ -291,3 +291,82 @@ public fn solveInterval(f: fn(double): double, lo: double, hi: double, tol: doub
 
     return new Interval(a, b);
 }
+
+// ==================== tests ====================
+
+public fn test_interval_arithmetic_empty(): void {
+    let empty: Interval = interval(2.0, 1.0);
+    let point: Interval = pointInterval(3.0);
+    if (empty.isEmpty() && empty.width() == -1.0
+            && !point.isEmpty() && point.width() == 0.0
+            && point.midpoint() == 3.0 && point.contains(3.0)
+            && !point.contains(4.0)) {
+        io::println("PASS: interval empty");
+    } else {
+        io::println("FAIL: interval empty");
+    }
+}
+
+public fn test_interval_arithmetic_ops(): void {
+    let a: Interval = interval(1.0, 2.0);
+    let b: Interval = interval(3.0, 4.0);
+    let add: Interval = a.add(b);
+    let sub: Interval = a.sub(b);
+    let mul: Interval = a.mul(b);
+    let div: Interval = interval(8.0, 8.0).div(interval(2.0, 4.0));
+    let neg: Interval = a.neg();
+    let absNeg: Interval = interval(-3.0, -1.0).abs();
+    let absSpan: Interval = interval(-1.0, 2.0).abs();
+    let inter: Interval = a.intersect(b);
+    let hull: Interval = a.hull(interval(5.0, 6.0));
+    let overlap: bool = a.overlaps(b) && interval(1.0, 5.0).overlaps(b)
+        && !a.overlaps(interval(5.0, 6.0));
+    let powEven: Interval = interval(-1.0, 2.0).pow(2);
+    let powZero: Interval = a.pow(0);
+    let sqrtOk: Interval = interval(4.0, 9.0).sqrt();
+    let expOk: Interval = interval(0.0, 0.0).exp();
+    let lnOk: Interval = interval(1.0, 1.0).ln();
+    let whole: Interval = interval(1.0, 1.0).div(interval(-1.0, 1.0));
+    let wholeOk: bool = whole.contains(0.0) && whole.width() > 1000000.0;
+    if (add.lo == 4.0 && add.hi == 6.0
+            && sub.lo == -3.0 && sub.hi == -1.0
+            && mul.lo == 3.0 && mul.hi == 8.0
+            && div.lo == 2.0 && div.hi == 4.0
+            && neg.lo == -2.0 && neg.hi == -1.0
+            && absNeg.lo == 1.0 && absNeg.hi == 3.0
+            && absSpan.lo == 0.0 && absSpan.hi == 2.0
+            && inter.isEmpty() && hull.lo == 1.0 && hull.hi == 6.0
+            && overlap && wholeOk
+            && powEven.lo == 0.0 && powEven.hi == 4.0
+            && powZero.lo == 1.0 && powZero.hi == 1.0
+            && sqrtOk.lo == 2.0 && sqrtOk.hi == 3.0
+            && expOk.lo == 1.0 && expOk.hi == 1.0
+            && lnOk.lo == 0.0 && lnOk.hi == 0.0) {
+        io::println("PASS: interval ops");
+    } else {
+        io::println("FAIL: interval ops");
+    }
+}
+
+public fn test_interval_arithmetic_solve(): void {
+    let rootFn: fn(double): double = fn(x: double): double => x * x - 4.0;
+    let noneFn: fn(double): double = fn(x: double): double => x * x + 1.0;
+    let addOne: fn(Interval): Interval = fn(i: Interval): Interval => i.add(interval(1.0, 1.0));
+    let root: Interval = solveInterval(rootFn, 0.0, 10.0, 0.001);
+    let none: Interval = solveInterval(noneFn, -5.0, 5.0, 0.001);
+    let mapped: Interval = evalInterval(addOne, interval(1.0, 2.0));
+    if (root.contains(2.0) && root.width() <= 0.01
+            && none.lo == -5.0 && none.hi == 5.0
+            && mapped.lo == 2.0 && mapped.hi == 3.0) {
+        io::println("PASS: interval solve");
+    } else {
+        io::println("FAIL: interval solve");
+    }
+}
+
+public fn run_all_interval_arithmetic_tests(): void {
+    io::println("=== math/IntervalArithmetic.tr Tests ===");
+    test_interval_arithmetic_empty();
+    test_interval_arithmetic_ops();
+    test_interval_arithmetic_solve();
+}
