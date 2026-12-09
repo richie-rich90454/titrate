@@ -74,6 +74,13 @@ impl Chunk {
         if let Some(idx) = self.strings.iter().position(|existing| existing == s) {
             return idx as u16;
         }
+        // String operands are u16 indices. Exceeding the limit used to wrap
+        // silently and resolve to the wrong literal; fail loudly instead.
+        assert!(
+            self.strings.len() < u16::MAX as usize,
+            "too many string literals in one function (limit {}); split the function",
+            u16::MAX
+        );
         let idx = self.strings.len() as u16;
         self.strings.push(s.to_owned());
         idx
