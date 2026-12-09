@@ -1,0 +1,152 @@
+// ML benchmark demo: trains and predicts with pure-.tr estimators on small,
+// deterministic datasets and prints PASS/FAIL per step plus a summary.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+import tt::lang::Double;
+import tt::math::Math;
+import tt::ml::LinearRegression;
+import tt::ml::KMeans;
+import tt::ml::LogisticRegression;
+import tt::ml::NaiveBayes;
+import tt::ml::MetricsExt;
+
+public class Tally {
+    public int passed;
+    public int total;
+
+    public fn init() {
+        this.passed = 0;
+        this.total = 0;
+    }
+
+    public fn check(name: string, ok: bool): void {
+        this.total = this.total + 1;
+        if (ok) {
+            this.passed = this.passed + 1;
+            io::println("PASS: " + name);
+        } else {
+            io::println("FAIL: " + name);
+        }
+    }
+}
+
+fn _point(v: double): ArrayList<double> {
+    let p: ArrayList<double> = new ArrayList<double>();
+    p.add(v);
+    return p;
+}
+
+public fn main(): void {
+    let tally: Tally = new Tally();
+    io::println("ML Benchmark (pure Titrate estimators)");
+
+    // 1. Linear regression on the exact line y = 2x + 3.
+    let xReg: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let yReg: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < 5) {
+        let xi: double = i as double;
+        xReg.add(_point(xi));
+        yReg.add(2.0 * xi + 3.0);
+        i = i + 1;
+    }
+    let reg: LinearRegression = new LinearRegression(1);
+    reg.fit(xReg, yReg);
+    let regOk: bool = reg.fitted
+        && Math.abs(reg.weights.get(0) - 2.0) < 1.0e-7
+        && Math.abs(reg.intercept - 3.0) < 1.0e-7
+        && Math.abs(reg.predict(_point(10.0)) - 23.0) < 1.0e-6;
+    tally.check("LinearRegression fit/predict y=2x+3", regOk);
+
+    // 2. K-means on two well-separated 1-D clusters.
+    let xClu: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    xClu.add(_point(0.0)); xClu.add(_point(1.0));
+    xClu.add(_point(2.0)); xClu.add(_point(3.0));
+    xClu.add(_point(10.0)); xClu.add(_point(11.0));
+    xClu.add(_point(12.0)); xClu.add(_point(13.0));
+    let km: KMeans = new KMeans(2, 20);
+    km.fit(xClu);
+    let c0: double = km.centroids.get(0).get(0);
+    let c1: double = km.centroids.get(1).get(0);
+    let lo: double = c0 < c1 ? c0 : c1;
+    let hi: double = c0 < c1 ? c1 : c0;
+    let kmOk: bool = km.converged && km.centroids.size() == 2
+        && Math.abs(lo - 1.5) < 1.0e-6
+        && Math.abs(hi - 11.5) < 1.0e-6
+        && km.labels.get(0) == km.labels.get(3)
+        && km.labels.get(0) != km.labels.get(7);
+    tally.check("KMeans fit converges to 1.5 and 11.5", kmOk);
+    tally.check("KMeans inertia", Math.abs(km.inertia(xClu) - 10.0) < 1.0e-6);
+
+    // 3. Logistic regression on a separable 1-D dataset.
+    let xLog: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let yLog: ArrayList<int> = new ArrayList<int>();
+    i = 0;
+    while (i < 4) {
+        xLog.add(_point(i as double));
+        yLog.add(i < 2 ? 0 : 1);
+        i = i + 1;
+    }
+    let logreg: LogisticRegression = new LogisticRegression(1, 0.5, 200);
+    logreg.fit(xLog, yLog);
+    var correct: int = 0;
+    i = 0;
+    while (i < xLog.size()) {
+        if (logreg.predict(xLog.get(i)) == yLog.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    let logOk: bool = logreg.fitted && correct == 4
+        && logreg.weights.get(0) > 0.0
+        && logreg.predict(_point(3.0)) == 1;
+    tally.check("LogisticRegression fit/predict separable", logOk);
+
+    // 4. Gaussian naive Bayes on two separated classes.
+    let xNb: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let yNb: ArrayList<int> = new ArrayList<int>();
+    xNb.add(_point(0.0)); yNb.add(0);
+    xNb.add(_point(1.0)); yNb.add(0);
+    xNb.add(_point(10.0)); yNb.add(1);
+    xNb.add(_point(11.0)); yNb.add(1);
+    let nb: NaiveBayes = new NaiveBayes(2, 1);
+    nb.fit(xNb, yNb);
+    let nbOk: bool = nb.total == 4
+        && nb.predict(_point(0.5)) == 0
+        && nb.predict(_point(10.5)) == 1
+        && nb.score(xNb, yNb) == 1.0;
+    tally.check("NaiveBayes fit/predict/score", nbOk);
+
+    // 5. Metrics over fixed prediction/actual vectors.
+    let predInt: ArrayList<int> = new ArrayList<int>();
+    predInt.add(0); predInt.add(1); predInt.add(1); predInt.add(0);
+    let actualInt: ArrayList<int> = new ArrayList<int>();
+    actualInt.add(0); actualInt.add(1); actualInt.add(0); actualInt.add(0);
+    let acc: double = MetricsExt.accuracy(predInt, actualInt);
+    let prec: double = MetricsExt.precision(predInt, actualInt, 1);
+    let rec: double = MetricsExt.recall(predInt, actualInt, 1);
+    let f: double = MetricsExt.f1(predInt, actualInt, 1);
+    io::println("  classification: accuracy=" + Double.toString(acc)
+        + " precision=" + Double.toString(prec)
+        + " recall=" + Double.toString(rec)
+        + " f1=" + Double.toString(f));
+    let metOk: bool = Math.abs(acc - 0.75) < 1.0e-9
+        && Math.abs(prec - 0.5) < 1.0e-9
+        && Math.abs(rec - 1.0) < 1.0e-9
+        && Math.abs(f - 2.0 / 3.0) < 1.0e-9;
+    tally.check("MetricsExt classification metrics", metOk);
+
+    let predDbl: ArrayList<double> = new ArrayList<double>();
+    predDbl.add(1.0); predDbl.add(2.0); predDbl.add(3.0);
+    let actualDbl: ArrayList<double> = new ArrayList<double>();
+    actualDbl.add(1.5); actualDbl.add(2.5); actualDbl.add(2.5);
+    let mae: double = MetricsExt.mae(predDbl, actualDbl);
+    let rmse: double = MetricsExt.rmse(predDbl, actualDbl);
+    io::println("  regression: mae=" + Double.toString(mae)
+        + " rmse=" + Double.toString(rmse));
+    tally.check("MetricsExt regression metrics",
+        Math.abs(mae - 0.5) < 1.0e-9 && Math.abs(rmse - 0.5) < 1.0e-9);
+
+    let failed: int = tally.total - tally.passed;
+    io::println("SUMMARY: models=4 checks=" + Integer.toString(tally.total)
+        + " passed=" + Integer.toString(tally.passed)
+        + " failed=" + Integer.toString(failed));
+}

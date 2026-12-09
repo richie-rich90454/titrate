@@ -236,6 +236,21 @@ impl Compiler {
     /// `root_dir/lib/` get the same module name as if they were under
     /// `root_dir/` directly (e.g. `lib.tt.algo.Graph` → `tt.algo.Graph`).
     pub(super) fn path_to_dotted_name(file_path: &Path, root_dir: &Path) -> String {
+        // Anchor on the `lib` component of the real path when possible. A
+        // path reached through `..` (e.g. ../lib/tt/...) cannot be made
+        // relative to root_dir and used to yield a garbage name like
+        // "C:.Users...lib.tt.foundation.Either".
+        let absolute_path =
+            std::fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+        let absolute_no_ext = absolute_path.with_extension("");
+        let absolute: Vec<&str> = absolute_no_ext
+            .iter()
+            .filter_map(|c| c.to_str())
+            .collect();
+        if let Some(lib) = absolute.iter().rposition(|c| *c == "lib") {
+            return absolute[lib + 1..].join(".");
+        }
+
         let relative = file_path
             .strip_prefix(root_dir)
             .unwrap_or(file_path)
@@ -243,6 +258,7 @@ impl Compiler {
         let components: Vec<&str> = relative
             .iter()
             .filter_map(|c| c.to_str())
+            .filter(|c| *c != ".." && !c.ends_with(':'))
             .collect();
 
         let start = if components.first() == Some(&"lib") { 1 } else { 0 };
@@ -285,17 +301,17 @@ impl Compiler {
                     let module_path = &path[..path.len() - 1];
                     let dotted_module = module_path.join(".");
 
-                    // Try to find the module. The file itself may be the module
-                    // (e.g. "tt.regex.Regex" for import tt::regex::Regex).
+                    // Try to find the module. Prefer the file module named by
+                    // the full path (e.g. "tt.foundation.Either" for
+                    // import tt::foundation::Either) over the parent directory
+                    // module ("tt.foundation"), which usually has no program
+                    // and would silently export nothing.
                     let module_idx_opt = self
                         .module_map
-                        .get(&dotted_module)
+                        .get(&format!("{}.{}", dotted_module, symbol_name))
                         .copied()
-                        .or_else(|| {
-                            self.module_map
-                                .get(&format!("{}.{}", dotted_module, symbol_name))
-                                .copied()
-                        });
+                        .or_else(|| self.module_map.get(&dotted_module).copied());
+
                     if let Some(idx) = module_idx_opt {
                         // Register ALL public declarations of the resolved module
                         // so that bare references to its constants, functions,

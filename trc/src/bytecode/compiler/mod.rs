@@ -484,7 +484,9 @@ impl Compiler {
                 // Rebuild the import symbol table from this module's own
                 // imports only; otherwise imports registered for earlier
                 // modules leak in and a same-named symbol from another module
-                // can win.
+                // can win. Set the module first so registrations that consult
+                // it see this module, not a stale one.
+                self.current_module = module_name.clone();
                 self.symbol_table.clear();
                 self.register_imported_symbols(prog)?;
                 // Compile the module's declarations.

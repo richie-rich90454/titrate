@@ -1,0 +1,274 @@
+// Graphics + Audio Demo (ROADMAP Phase 12 / G8)
+//
+// Exercises the pure-.tr graphics and audio modules that need no window,
+// GPU or audio device. Canvas uses the always-registered host pixel-buffer
+// primitives; everything else is plain Titrate math. Deterministic: fixed
+// dimensions, fixed phases and fixed sample counts.
+import tt::util::ArrayList;
+import tt::graphics::Canvas;
+import tt::graphics::Color;
+import tt::graphics::Renderer2D;
+import tt::graphics::Sprite;
+import tt::graphics::SpriteBatch;
+import tt::graphics::Camera2D;
+import tt::graphics::ColorGradient;
+import tt::graphics::Polygon2D;
+import tt::graphics::FontMetrics;
+import tt::audio::SynthWave;
+import tt::audio::EnvelopeAdsr;
+import tt::audio::BiquadFilter;
+import tt::audio::Mixer;
+
+public fn main(): void {
+    io::println("Graphics + Audio Demo");
+    demoCanvas();
+    demoRenderer2D();
+    demoSpriteBatch();
+    demoCamera2D();
+    demoColorGradient();
+    demoPolygon2D();
+    demoFontMetrics();
+    demoSynthWave();
+    demoEnvelopeAdsr();
+    demoBiquadFilter();
+    demoMixer();
+    io::println("Graphics + Audio Demo complete");
+}
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn near(a: double, b: double): bool {
+    let d: double = a - b;
+    return d < 0.000001 && d > -0.000001;
+}
+
+fn nearTol(a: double, b: double, tol: double): bool {
+    let d: double = a - b;
+    return d < tol && d > -tol;
+}
+
+fn demoCanvas(): void {
+    let c: Canvas = new Canvas(8, 8);
+    if (!c.isValid()) {
+        io::println("FAIL: Canvas allocation");
+        return;
+    }
+    check("Canvas dimensions", c.getWidth() == 8 && c.getHeight() == 8);
+    let ink: int = Color.rgba(10, 20, 30, 64);
+    check("Canvas set/get pixel", c.setPixel(2, 3, ink) && c.getPixel(2, 3) == ink);
+    check("Canvas rejects out-of-bounds write", !c.setPixel(8, 3, ink));
+    let bg: int = Color.rgba(5, 6, 7, 8);
+    check("Canvas clear", c.clear(bg) && c.getPixel(2, 3) == bg);
+    check("Canvas destroy", c.destroy() && !c.isValid());
+}
+
+fn demoRenderer2D(): void {
+    let c: Canvas = new Canvas(16, 16);
+    if (!c.isValid()) {
+        io::println("FAIL: Renderer2D allocation");
+        return;
+    }
+    let r: Renderer2D = new Renderer2D(c);
+    let ink: int = Color.rgba(200, 100, 50, 1);
+    r.clear(0);
+    r.drawLine(2, 3, 6, 3, ink);
+    check("Renderer2D horizontal line", r.getPixel(2, 3) == ink
+        && r.getPixel(4, 3) == ink && r.getPixel(6, 3) == ink && r.getPixel(2, 4) == 0);
+    r.fillRect(1, 8, 3, 2, ink);
+    check("Renderer2D fillRect", r.getPixel(1, 8) == ink
+        && r.getPixel(3, 9) == ink && r.getPixel(4, 9) == 0);
+    r.drawRect(7, 8, 4, 3, ink);
+    check("Renderer2D drawRect outline", r.getPixel(7, 8) == ink
+        && r.getPixel(10, 10) == ink && r.getPixel(8, 9) == 0);
+    check("Renderer2D drawPoint", r.drawPoint(0, 0, ink) && r.getPixel(0, 0) == ink);
+    c.destroy();
+}
+
+fn demoSpriteBatch(): void {
+    let c: Canvas = new Canvas(16, 16);
+    if (!c.isValid()) {
+        io::println("FAIL: SpriteBatch allocation");
+        return;
+    }
+    let ink: int = Color.rgba(9, 8, 7, 6);
+    c.clear(0);
+
+    let sprite: Sprite = new Sprite(2, 2);
+    sprite.clear(sprite.transparent);
+    sprite.setPixel(0, 0, ink);
+
+    let batch: SpriteBatch = new SpriteBatch();
+    check("SpriteBatch starts empty", batch.size() == 0);
+    batch.add(sprite, 3, 4);
+    batch.add(sprite, 8, 9);
+    check("SpriteBatch add/accessors", batch.size() == 2
+        && batch.getX(0) == 3 && batch.getY(1) == 9);
+    check("SpriteBatch draw", batch.draw(c) == 2
+        && c.getPixel(3, 4) == ink && c.getPixel(8, 9) == ink && c.getPixel(4, 4) == 0);
+    batch.clear();
+    check("SpriteBatch clear", batch.size() == 0 && batch.getX(0) == 0);
+    c.destroy();
+}
+
+fn demoCamera2D(): void {
+    let cam: Camera2D = new Camera2D(100, 80);
+    check("Camera2D origin centered", near(cam.worldToScreenX(0.0), 50.0)
+        && near(cam.worldToScreenY(0.0), 40.0));
+    cam.setPosition(10.0, -5.0);
+    cam.setZoom(2.0);
+    check("Camera2D world to screen", near(cam.worldToScreenX(12.0), 54.0)
+        && near(cam.worldToScreenY(-6.0), 38.0));
+    check("Camera2D round trip", near(cam.screenToWorldX(54.0), 12.0)
+        && near(cam.screenToWorldY(38.0), -6.0));
+    cam.setZoom(-1.0);
+    check("Camera2D rejects non-positive zoom", near(cam.zoom, 2.0));
+    cam.setPosition(-100.0, 100.0);
+    cam.clamp(0.0, 0.0, 20.0, 20.0);
+    check("Camera2D clamp", near(cam.x, 0.0) && near(cam.y, 20.0));
+    check("Camera2D culling", cam.isVisible(0.0, 0.0, 1.0, 1.0)
+        && !cam.isVisible(200.0, 0.0, 1.0, 1.0));
+}
+
+fn demoColorGradient(): void {
+    let g: ColorGradient = new ColorGradient();
+    check("ColorGradient empty ramp", g.size() == 0 && g.sample(0.5) == 0);
+    g.addStop(0.0, Color.rgba(0, 0, 0, 255));
+    g.addStop(1.0, Color.rgba(200, 200, 200, 255));
+    let mid: int = g.sample(0.5);
+    check("ColorGradient midpoint", Color.red(mid) == 100
+        && Color.green(mid) == 100 && Color.alpha(mid) == 255);
+    g.addStop(0.5, Color.rgba(100, 0, 0, 255));
+    check("ColorGradient sorted stops", g.size() == 3
+        && Color.red(g.sample(0.25)) == 50 && Color.red(g.sample(0.75)) == 150);
+}
+
+fn demoPolygon2D(): void {
+    let square: Polygon2D = new Polygon2D();
+    square.addVertex(0.0, 0.0);
+    square.addVertex(4.0, 0.0);
+    square.addVertex(4.0, 4.0);
+    square.addVertex(0.0, 4.0);
+    check("Polygon2D square area", square.count() == 4 && near(square.area(), 16.0));
+    check("Polygon2D square centroid", near(square.centroidX(), 2.0)
+        && near(square.centroidY(), 2.0));
+    check("Polygon2D containment", square.contains(2.0, 2.0)
+        && !square.contains(5.0, 5.0));
+
+    let triangle: Polygon2D = new Polygon2D();
+    triangle.addVertex(0.0, 0.0);
+    triangle.addVertex(4.0, 0.0);
+    triangle.addVertex(0.0, 3.0);
+    check("Polygon2D triangle", near(triangle.area(), 6.0)
+        && near(triangle.centroidY(), 1.0) && triangle.contains(1.0, 1.0));
+}
+
+fn demoFontMetrics(): void {
+    let m: FontMetrics = new FontMetrics(5, 7, 1);
+    check("FontMetrics base", near(m.advance(), 6.0)
+        && near(m.textHeight(), 7.0) && near(m.lineHeight(), 8.0));
+    check("FontMetrics empty text", near(m.textWidth(""), 0.0));
+    check("FontMetrics text width", near(m.textWidth("A"), 5.0)
+        && near(m.textWidth("AB"), 11.0));
+    check("FontMetrics max line width", near(m.maxLineWidth("AB\nA"), 11.0));
+    m.setTracking(1);
+    m.setScale(2.0);
+    check("FontMetrics tracking and scale", near(m.advance(), 14.0)
+        && near(m.textWidth("AB"), 26.0));
+    m.setScale(-1.0);
+    m.setTracking(-2);
+    check("FontMetrics rejects invalid settings", near(m.scale, 2.0) && m.tracking == 0);
+}
+
+fn demoSynthWave(): void {
+    let wave: SynthWave = new SynthWave(8);
+    check("SynthWave empty table", wave.tableSize() == 0 && wave.sampleAt(0.5) == 0.0);
+    wave.buildSineTable(8);
+    check("SynthWave sine table", wave.tableSize() == 8
+        && near(wave.sampleAt(0.25), 1.0) && near(wave.sampleAt(0.5), 0.0)
+        && near(wave.sampleAt(0.75), -1.0));
+    let out: ArrayList<double> = wave.render(1.0, 8);
+    check("SynthWave render", out.size() == 8 && near(out.get(2), 1.0)
+        && near(out.get(4), 0.0) && near(out.get(6), -1.0));
+    wave.buildSquareTable(8, 0.5);
+    check("SynthWave square table", wave.sampleAt(0.1) == 1.0 && wave.sampleAt(0.6) == -1.0);
+}
+
+fn demoEnvelopeAdsr(): void {
+    let env: EnvelopeAdsr = new EnvelopeAdsr(1.0, 1.0, 0.5, 1.0);
+    check("EnvelopeAdsr attack", near(env.amplitude(0.5, 4.0), 0.5));
+    check("EnvelopeAdsr peak", near(env.amplitude(1.0, 4.0), 1.0));
+    check("EnvelopeAdsr decay", near(env.amplitude(1.5, 4.0), 0.75)
+        && near(env.amplitude(2.0, 4.0), 0.5));
+    check("EnvelopeAdsr sustain", near(env.amplitude(4.0, 4.0), 0.5));
+    check("EnvelopeAdsr release", near(env.amplitude(4.5, 4.0), 0.25)
+        && near(env.amplitude(5.0, 4.0), 0.0));
+    check("EnvelopeAdsr rejects negative time", near(env.amplitude(-1.0, 4.0), 0.0)
+        && near(env.amplitude(1.0, -1.0), 0.0));
+    let times: ArrayList<double> = new ArrayList<double>();
+    times.add(0.5);
+    times.add(1.5);
+    times.add(4.5);
+    let shaped: ArrayList<double> = env.apply(times, 4.0);
+    check("EnvelopeAdsr apply", shaped.size() == 3
+        && near(shaped.get(0), 0.5) && near(shaped.get(1), 0.75)
+        && near(shaped.get(2), 0.25));
+}
+
+fn demoBiquadFilter(): void {
+    let identity: BiquadFilter = new BiquadFilter();
+    check("BiquadFilter identity", identity.process(0.5) == 0.5
+        && identity.process(0.25) == 0.25);
+
+    let lp: BiquadFilter = new BiquadFilter();
+    lp.setLowPass(48000.0, 1000.0, 0.7071067811865476);
+    var y: double = 0.0;
+    var i: int = 0;
+    while (i < 200) {
+        y = lp.process(1.0);
+        i = i + 1;
+    }
+    check("BiquadFilter low-pass DC gain", nearTol(y, 1.0, 0.01));
+    lp.reset();
+    let first: double = lp.process(1.0);
+    check("BiquadFilter impulse starts bounded", first > 0.0 && first < 1.0);
+
+    let multi: ArrayList<double> = new ArrayList<double>();
+    multi.add(1.0);
+    multi.add(1.0);
+    multi.add(1.0);
+    let lp2: BiquadFilter = new BiquadFilter();
+    lp2.setLowPass(48000.0, 1000.0, 0.7071067811865476);
+    let out: ArrayList<double> = lp2.processAll(multi);
+    check("BiquadFilter processAll rises", out.size() == 3
+        && out.get(0) > 0.0 && out.get(1) > out.get(0) && out.get(2) > out.get(1));
+
+    let rejected: BiquadFilter = new BiquadFilter();
+    rejected.setLowPass(0.0, 1000.0, 0.7);
+    check("BiquadFilter rejects invalid sample rate", rejected.b0 == 1.0
+        && rejected.a1 == 0.0);
+}
+
+fn demoMixer(): void {
+    let mixer: Mixer = new Mixer();
+    let left: int = mixer.addTrack(50);
+    let right: int = mixer.addTrack(25);
+    check("Mixer tracks", left == 0 && right == 1 && near(mixer.gains.get(0), 0.5));
+    mixer.addSample(left, 1.0);
+    mixer.addSample(right, 1.0);
+    mixer.addSample(right, 0.5);
+    let out: ArrayList<double> = mixer.render();
+    check("Mixer gain-staged sum", out.size() == 2
+        && near(out.get(0), 0.75) && near(out.get(1), 0.125));
+    mixer.setGain(0, 400);
+    let clipped: ArrayList<double> = mixer.render();
+    check("Mixer clamps output", near(clipped.get(0), 1.0));
+    check("Mixer bounds checks", !mixer.addSample(9, 1.0) && !mixer.setGain(-1, 50));
+    mixer.clear();
+    check("Mixer clear", mixer.render().size() == 0);
+}
