@@ -19,6 +19,24 @@
 > second a 10s harness timeout on a 13s program (now 30s). Every remaining
 > bucket needs a regression test before it can be marked fixed.
 
+> **Open investigation (2026-12-09):** `random/test_continuousdist.tr` hard-
+> crashes natively. Minimal reproduction:
+>
+> ```
+> import tt::random::Random;
+> import tt::math::linalg::Matrix;
+> public fn main(): void {
+>     let r: Random = new Random();
+>     io::println(Double.toString(r.nextDouble()));
+> }
+> ```
+>
+> exits with an access violation (0xC0000005) when `Matrix` is imported, while
+> the same program without the `Matrix` import prints a value. `Matrix` does not
+> declare the methods involved, so this points at vtable/dispatch corruption for
+> an unrelated class in a larger program, not at `ContinuousDist` itself. The
+> `Matrix`/`MatrixDecomp` imports of `ContinuousDist.tr` are only the trigger.
+
 This is the machine-readable tracker for the remaining native stdlib parity
 gaps. `scripts/classify-native-failures.ps1` counts failures in a
 `.local/*.log` harness log and emits a Markdown table with counts and
