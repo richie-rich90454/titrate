@@ -92,3 +92,50 @@ public class Particle {
         return MathAdvanced.sqrt(this.vx * this.vx + this.vy * this.vy + this.vz * this.vz);
     }
 }
+
+// ==================== tests ====================
+
+public fn test_particle(): void {
+    let p: Particle = new Particle(2.0, 1.0);
+    let origin: Particle = new Particle(0.0, 0.0);
+    let emptyOk: bool = p.speed() == 0.0
+            && p.kineticEnergy() == 0.0
+            && p.momentum() == 0.0
+            && p.distanceTo(origin) == 0.0;
+
+    p.setVelocity(3.0, 4.0, 0.0);
+    let speed: double = p.speed();
+    let multiOk: bool = speed > 4.9999
+            && speed < 5.0001
+            && p.kineticEnergy() == 25.0
+            && p.momentum() == 10.0;
+
+    let other: Particle = new Particle(1.0, -1.0);
+    other.setPosition(3.0, 4.0, 0.0);
+    let dist: double = p.distanceTo(other);
+    let distanceOk: bool = dist > 4.9999 && dist < 5.0001;
+
+    p.setPosition(0.0, 0.0, 2.0);
+    let potentialOk: bool = p.potentialEnergy(10.0) == 40.0;
+
+    let forced: Particle = new Particle(2.0, 0.0);
+    forced.applyForce(10.0, 0.0, 0.0);
+    forced.update(1.0);
+    let massless: Particle = new Particle(0.0, 0.0);
+    massless.applyForce(10.0, 0.0, 0.0);
+    let updateOk: bool = forced.ax == 0.0
+            && forced.vx == 5.0
+            && forced.x == 5.0
+            && massless.ax == 0.0;
+
+    if (emptyOk && multiOk && distanceOk && potentialOk && updateOk) {
+        io::println("PASS: particle");
+    } else {
+        io::println("FAIL: particle");
+    }
+}
+
+public fn run_all_particle_tests(): void {
+    io::println("=== physics/Particle.tr Tests ===");
+    test_particle();
+}

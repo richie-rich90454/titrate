@@ -183,7 +183,7 @@ public fn test_path_utils_absolute(): void {
     }
 }
 
-public fn run_all_path_utils_tests(): void {
+public fn run_all_sys_path_utils_tests(): void {
     io::println("=== sys/PathUtils.tr Tests ===");
     test_path_utils_normalize();
     test_path_utils_join();

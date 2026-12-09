@@ -313,3 +313,76 @@ fn _getDerivedSymbol(quantity: string): string {
     }
     return quantity;
 }
+
+// ==================== tests ====================
+
+public fn test_derived_units(): void {
+    let zeroJoule: Joule = new Joule(0.0);
+    let zeroHertz: Hertz = new Hertz(0.0);
+    let emptyOk: bool = zeroJoule.getValue() == 0.0 && zeroHertz.getValue() == 0.0;
+
+    let energy: double = jouleFromBase(new Meter(2.0), new Kilogram(3.0), new Second(1.0)).getValue();
+    let force: double = newtonFromBase(new Meter(2.0), new Kilogram(3.0), new Second(1.0)).getValue();
+    let pressure: double = pascalFromBase(new Newton(10.0), new Meter(2.0)).getValue();
+    let power: double = wattFromBase(new Joule(10.0), new Second(2.0)).getValue();
+    let charge: double = coulombFromBase(new Ampere(2.0), new Second(3.0)).getValue();
+    let voltage: double = voltFromBase(new Joule(10.0), new Coulomb(2.0)).getValue();
+    let resistance: double = ohmFromBase(new Volt(10.0), new Ampere(2.0)).getValue();
+    let capacitance: double = faradFromBase(new Coulomb(6.0), new Volt(2.0)).getValue();
+    let inductance: double = henryFromBase(new Volt(6.0), new Second(2.0), new Ampere(3.0)).getValue();
+    let fluxDensity: double = teslaFromBase(new Volt(6.0), new Second(2.0), new MeterSquared(3.0)).getValue();
+    let flux: double = weberFromBase(new Volt(3.0), new Second(2.0)).getValue();
+    let frequency: double = hertzFromBase(new Second(4.0)).getValue();
+    let activity: double = becquerelFromBase(new Second(4.0)).getValue();
+    let dose: double = grayFromBase(new Joule(8.0), new Kilogram(2.0)).getValue();
+    let equivalent: double = sievertFromBase(new Joule(8.0), new Kilogram(2.0)).getValue();
+    let illuminance: double = luxFromBase(new Candela(8.0), new MeterSquared(2.0)).getValue();
+    let luminousFlux: double = lumenFromBase(new Candela(8.0)).getValue();
+    let catalytic: double = katalFromBase(new Mole(8.0), new Second(2.0)).getValue();
+    let fromBaseOk: bool = energy == 12.0
+            && force == 6.0
+            && pressure == 2.5
+            && power == 5.0
+            && charge == 6.0
+            && voltage == 5.0
+            && resistance == 5.0
+            && capacitance == 3.0
+            && inductance == 4.0
+            && fluxDensity == 4.0
+            && flux == 6.0
+            && frequency == 0.25
+            && activity == 0.25
+            && dose == 4.0
+            && equivalent == 4.0
+            && illuminance == 4.0
+            && luminousFlux == 8.0
+            && catalytic == 4.0;
+
+    let newton: Newton = new Newton(2.0);
+    let meter: Meter = new Meter(3.0);
+    let work: Joule = newton.times(meter);
+    let watt: Watt = new Watt(2.0);
+    let sec: Second = new Second(3.0);
+    let wattEnergy: Joule = watt.times(sec);
+    let volt: Volt = new Volt(10.0);
+    let amp: Ampere = new Ampere(2.0);
+    let ohm: Ohm = volt.div(amp);
+    let tenJ: Joule = new Joule(10.0);
+    let twoS: Second = new Second(2.0);
+    let wattFromDiv: Watt = tenJ.div(twoS);
+    let opsOk: bool = work.getValue() == 6.0
+            && wattEnergy.getValue() == 6.0
+            && ohm.getValue() == 5.0
+            && wattFromDiv.getValue() == 5.0;
+
+    if (emptyOk && fromBaseOk && opsOk) {
+        io::println("PASS: derived_units");
+    } else {
+        io::println("FAIL: derived_units");
+    }
+}
+
+public fn run_all_derived_tests(): void {
+    io::println("=== units/Derived.tr Tests ===");
+    test_derived_units();
+}

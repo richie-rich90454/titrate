@@ -142,3 +142,50 @@ public fn rho(s: double, k: double, t: double, r: double, sigma: double, isCall:
         return -k * t * MathAdvanced.exp(-r * t) * normalCDF(-d2Val) / 100.0;
     }
 }
+
+// ==================== tests ====================
+
+fn bsApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_black_scholes(): void {
+    let edgeOk: bool = callPrice(100.0, 100.0, 0.0, 0.05, 0.2) == 0.0
+            && putPrice(100.0, 100.0, 0.0, 0.05, 0.2) == 0.0
+            && delta(110.0, 100.0, 0.0, 0.05, 0.2, true) == 1.0
+            && delta(90.0, 100.0, 0.0, 0.05, 0.2, true) == 0.0
+            && gamma(100.0, 100.0, 0.0, 0.05, 0.2) == 0.0
+            && theta(100.0, 100.0, 0.0, 0.05, 0.2, true) == 0.0
+            && vega(100.0, 100.0, 0.0, 0.05, 0.2) == 0.0
+            && rho(100.0, 100.0, 0.0, 0.05, 0.2, true) == 0.0;
+
+    let call: double = callPrice(100.0, 100.0, 1.0, 0.05, 0.2);
+    let put: double = putPrice(100.0, 100.0, 1.0, 0.05, 0.2);
+    let parity: double = call - put;
+    let expectedParity: double = 100.0 - 100.0 * MathAdvanced.exp(-0.05);
+    let priceOk: bool = bsApprox(call, 10.4506, 1e-3)
+            && bsApprox(put, 5.5735, 1e-3)
+            && bsApprox(parity, expectedParity, 1e-9);
+
+    let callDelta: double = delta(100.0, 100.0, 1.0, 0.05, 0.2, true);
+    let putDelta: double = delta(100.0, 100.0, 1.0, 0.05, 0.2, false);
+    let greeksOk: bool = bsApprox(callDelta, 0.6368, 1e-3)
+            && putDelta < 0.0
+            && gamma(100.0, 100.0, 1.0, 0.05, 0.2) > 0.0
+            && vega(100.0, 100.0, 1.0, 0.05, 0.2) > 0.0
+            && theta(100.0, 100.0, 1.0, 0.05, 0.2, true) < 0.0;
+
+    let iv: double = impliedVolatility(call, 100.0, 100.0, 1.0, 0.05, true);
+    let ivOk: bool = bsApprox(iv, 0.2, 1e-4);
+
+    if (edgeOk && priceOk && greeksOk && ivOk) {
+        io::println("PASS: black_scholes");
+    } else {
+        io::println("FAIL: black_scholes");
+    }
+}
+
+public fn run_all_black_scholes_tests(): void {
+    io::println("=== finance/BlackScholes.tr Tests ===");
+    test_black_scholes();
+}

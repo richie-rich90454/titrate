@@ -1,0 +1,71 @@
+// Base32 and Hex round-trip demo.
+//
+// Verified APIs:
+//   Base32 (module-level functions, lib/tt/encoding/Base32.tr):
+//     .encode(s) .decode(s) .encodeBytes(list) .decodeToBytes(s) .isValid(s)
+//   Hex (instance methods, lib/tt/encoding/Hex.tr):
+//     .encode(s) .decode(s) .encodeBytes(list) .decodeToBytes(s)
+//     .encodeUpperCase(s) .encodeLowerCase(s)
+
+import tt::encoding::Base32;
+import tt::encoding::Hex;
+import tt::util::ArrayList;
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn demoBase32(): void {
+    let text: string = "Hello, Titrate!";
+    let encoded: string = Base32.encode(text);
+    let decoded: string = Base32.decode(encoded);
+
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(1);
+    bytes.add(255);
+    bytes.add(128);
+    let back: ArrayList<int> = Base32.decodeToBytes(Base32.encodeBytes(bytes));
+
+    report("Base32 text round trip", decoded == text);
+    report("Base32 bytes round trip",
+        back.size() == 4
+            && back.get(0) == 0 && back.get(1) == 1
+            && back.get(2) == 255 && back.get(3) == 128);
+    report("Base32 encoded form is valid", Base32.isValid(encoded));
+    report("Base32 rejects bad padding", !Base32.isValid("MZXW6=="));
+}
+
+fn demoHex(): void {
+    let hex: Hex = new Hex();
+
+    let text: string = "AB";
+    let encoded: string = hex.encode(text);
+    let decoded: string = hex.decode(encoded);
+
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(15);
+    bytes.add(16);
+    bytes.add(255);
+    let back: ArrayList<int> = hex.decodeToBytes(hex.encodeBytes(bytes));
+
+    report("Hex text round trip", encoded == "4142" && decoded == text);
+    report("Hex bytes round trip",
+        hex.encodeBytes(bytes) == "000f10ff"
+            && back.size() == 4
+            && back.get(0) == 0 && back.get(1) == 15
+            && back.get(2) == 16 && back.get(3) == 255);
+    report("Hex case variants", hex.encodeUpperCase(text) == "4142"
+        && hex.encodeLowerCase(text) == "4142");
+}
+
+public fn main(): void {
+    io::println("=== Encoding Base32/Hex Demo ===");
+    demoBase32();
+    demoHex();
+}

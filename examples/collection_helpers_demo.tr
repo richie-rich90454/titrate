@@ -1,0 +1,64 @@
+// CollectionHelpers demo: the common one-expression collection tasks.
+//
+// Verified APIs (lib/tt/datastruct/CollectionHelpers.tr, module-level functions):
+//   countFrequencies(items: ArrayList<string>) -> HashMap<string, int>
+//   topK(values: ArrayList<int>, k: int) -> ArrayList<int>   (largest first)
+//   dedupe(items: ArrayList<string>) -> ArrayList<string>   (first occurrence)
+//   mergeMaps<K, V>(left, right) -> HashMap<K, V>            (right overrides)
+//   window<T>(items: ArrayList<T>, width: int) -> ArrayList<ArrayList<T>>
+
+import tt::datastruct::CollectionHelpers;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn main(): void {
+    io::println("=== Collection Helpers Demo ===");
+
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("apple");
+    words.add("pear");
+    words.add("apple");
+
+    let counts: HashMap<string, int> = CollectionHelpers.countFrequencies(words);
+    report("countFrequencies", counts.get("apple") == 2 && counts.get("pear") == 1);
+
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(4);
+    values.add(9);
+    values.add(1);
+    values.add(7);
+    let top: ArrayList<int> = CollectionHelpers.topK(values, 3);
+    report("topK", top.size() == 3
+        && top.get(0) == 9 && top.get(1) == 7 && top.get(2) == 4);
+
+    let dupes: ArrayList<string> = new ArrayList<string>();
+    dupes.add("a");
+    dupes.add("b");
+    dupes.add("a");
+    let unique: ArrayList<string> = CollectionHelpers.dedupe(dupes);
+    report("dedupe", unique.size() == 2
+        && unique.get(0) == "a" && unique.get(1) == "b");
+
+    let left: HashMap<string, int> = new HashMap<string, int>();
+    left.put("a", 1);
+    let right: HashMap<string, int> = new HashMap<string, int>();
+    right.put("a", 9);
+    right.put("b", 2);
+    let merged: HashMap<string, int> = CollectionHelpers.mergeMaps(left, right);
+    report("mergeMaps", merged.size() == 2
+        && merged.get("a") == 9 && merged.get("b") == 2
+        && left.get("a") == 1);
+
+    let windows: ArrayList<ArrayList<int>> = CollectionHelpers.window(values, 3);
+    report("window", windows.size() == 2
+        && windows.get(0).get(0) == 4 && windows.get(0).get(2) == 1
+        && windows.get(1).get(0) == 9);
+}

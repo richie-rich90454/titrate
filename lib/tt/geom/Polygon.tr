@@ -110,3 +110,60 @@ public fn polygonPerimeter(vertices: ArrayList<Point2D>): double {
     }
     return perimeter;
 }
+
+// ==================== tests ====================
+
+public fn test_polygon(): void {
+    let empty: ArrayList<Point2D> = new ArrayList<Point2D>();
+    let emptyCentroid: Point2D = polygonCentroid(empty);
+    let emptyOk: bool = polygonArea(empty) == 0.0
+            && polygonPerimeter(empty) == 0.0
+            && !isConvex(empty)
+            && !pointInPolygon(new Point2D(0.0, 0.0), empty)
+            && emptyCentroid.x == 0.0
+            && emptyCentroid.y == 0.0;
+
+    let square: ArrayList<Point2D> = new ArrayList<Point2D>();
+    square.add(new Point2D(0.0, 0.0));
+    square.add(new Point2D(1.0, 0.0));
+    square.add(new Point2D(1.0, 1.0));
+    square.add(new Point2D(0.0, 1.0));
+    let squareCentroid: Point2D = polygonCentroid(square);
+    let squarePerimeter: double = polygonPerimeter(square);
+    let squareOk: bool = polygonArea(square) == 1.0
+            && isConvex(square)
+            && pointInPolygon(new Point2D(0.5, 0.5), square)
+            && !pointInPolygon(new Point2D(2.0, 2.0), square)
+            && squareCentroid.x == 0.5
+            && squareCentroid.y == 0.5
+            && squarePerimeter > 3.99
+            && squarePerimeter < 4.01;
+
+    let triangle: ArrayList<Point2D> = new ArrayList<Point2D>();
+    triangle.add(new Point2D(0.0, 0.0));
+    triangle.add(new Point2D(1.0, 0.0));
+    triangle.add(new Point2D(0.0, 1.0));
+    let triangleOk: bool = polygonArea(triangle) == 0.5
+            && isConvex(triangle)
+            && containsPoint(triangle, 0.25, 0.25)
+            && !containsPoint(triangle, 0.75, 0.75);
+
+    let concave: ArrayList<Point2D> = new ArrayList<Point2D>();
+    concave.add(new Point2D(0.0, 0.0));
+    concave.add(new Point2D(2.0, 0.0));
+    concave.add(new Point2D(2.0, 2.0));
+    concave.add(new Point2D(1.0, 1.0));
+    concave.add(new Point2D(0.0, 2.0));
+    let concaveOk: bool = !isConvex(concave) && polygonArea(concave) > 0.0;
+
+    if (emptyOk && squareOk && triangleOk && concaveOk) {
+        io::println("PASS: polygon");
+    } else {
+        io::println("FAIL: polygon");
+    }
+}
+
+public fn run_all_polygon_tests(): void {
+    io::println("=== geom/Polygon.tr Tests ===");
+    test_polygon();
+}

@@ -1,0 +1,69 @@
+// JSON Schema build + validate demo with one valid and one invalid document.
+//
+// Verified APIs (lib/tt/json):
+//   JsonSchemaBuilder .withType .withDescription .requireKey .property
+//                     .withMinimum .withMaximum .withEnum .build
+//   JsonSchemaValidator.validate(schema, document) -> ArrayList<string>
+//     (empty list means the document is valid)
+
+import tt::json::JsonSchemaBuilder;
+import tt::json::JsonSchemaValidator;
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn person(name: string, age: double): JsonValue {
+    let fields: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    fields.put("name", JsonValue.ofStr(name));
+    fields.put("age", JsonValue.ofNum(age));
+    return JsonValue.ofObject(fields);
+}
+
+public fn main(): void {
+    io::println("=== JSON Schema Demo 2 ===");
+
+    let nameSchema: JsonValue = new JsonSchemaBuilder()
+        .withType("string")
+        .withEnum(JsonValue.ofStr("alice"))
+        .withEnum(JsonValue.ofStr("bob"))
+        .build();
+
+    let ageSchema: JsonValue = new JsonSchemaBuilder()
+        .withType("number")
+        .withMinimum(0.0)
+        .withMaximum(120.0)
+        .build();
+
+    let schema: JsonValue = new JsonSchemaBuilder()
+        .withType("object")
+        .withDescription("person")
+        .requireKey("name")
+        .requireKey("age")
+        .property("name", nameSchema)
+        .property("age", ageSchema)
+        .build();
+
+    let validator: JsonSchemaValidator = new JsonSchemaValidator();
+
+    let validErrors: ArrayList<string> = validator.validate(schema, person("alice", 30.0));
+    report("valid document accepted", validErrors.size() == 0);
+
+    let badErrors: ArrayList<string> = validator.validate(schema, person("carol", 200.0));
+    report("invalid document rejected (enum + maximum)", badErrors.size() == 2);
+
+    let emptyDoc: JsonValue = JsonValue.ofObject(new HashMap<string, JsonValue>());
+    let missingErrors: ArrayList<string> = validator.validate(schema, emptyDoc);
+    report("missing required keys reported", missingErrors.size() == 2);
+
+    let wrongType: JsonValue = JsonValue.ofStr("not an object");
+    let typeErrors: ArrayList<string> = validator.validate(schema, wrongType);
+    report("wrong document type rejected", typeErrors.size() > 0);
+}

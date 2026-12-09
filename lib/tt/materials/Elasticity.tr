@@ -124,3 +124,65 @@ public fn youngsModulus(stress: StressTensor, strain: StrainTensor): double {
     if (Math.abs(strain.xx) < 1e-15) { return 0.0; }
     return stress.xx / strain.xx;
 }
+
+// ==================== tests ====================
+
+fn elasticityApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_elasticity(): void {
+    let emptyStress: StressTensor = new StressTensor();
+    let emptyStrain: StrainTensor = new StrainTensor();
+    let emptyOk: bool = emptyStress.hydrostaticStress() == 0.0
+            && emptyStress.vonMisesStress() == 0.0
+            && emptyStrain.volumetricStrain() == 0.0;
+
+    let stress: StressTensor = new StressTensor();
+    stress.xx = 10.0;
+    stress.yy = 20.0;
+    stress.zz = 30.0;
+    let vonMises: double = stress.vonMisesStress();
+    let tensorOk: bool = stress.hydrostaticStress() == 20.0
+            && vonMises > 17.32
+            && vonMises < 17.33;
+
+    let constants: ElasticConstants = new ElasticConstants(200.0, 0.3);
+    let moduliOk: bool = elasticityApprox(constants.shearModulus, 76.9230769, 1e-6)
+            && elasticityApprox(constants.bulkModulus, 166.6666667, 1e-6)
+            && elasticityApprox(constants.lameLambda(), 57.6923077, 1e-6)
+            && elasticityApprox(constants.pWaveModulus(), 269.2307692, 1e-6);
+
+    let strain: StrainTensor = new StrainTensor();
+    strain.xx = 0.001;
+    let hooked: StressTensor = hookeStress(strain, constants);
+    let hookeOk: bool = elasticityApprox(hooked.xx, 0.21153846, 1e-6)
+            && elasticityApprox(hooked.yy, 0.05769231, 1e-6)
+            && strainEnergyDensity(hooked, strain) > 0.0;
+
+    let uniaxialStress: StressTensor = new StressTensor();
+    uniaxialStress.xx = 100.0;
+    let uniaxialStrain: StrainTensor = new StrainTensor();
+    uniaxialStrain.xx = 0.5;
+    let youngOk: bool = youngsModulus(uniaxialStress, uniaxialStrain) == 200.0
+            && youngsModulus(new StressTensor(), uniaxialStrain) == 0.0
+            && youngsModulus(uniaxialStress, new StrainTensor()) == 0.0;
+
+    let recomputed: ElasticConstants = new ElasticConstants(1.0, 0.0);
+    recomputed.fromShearBulk(80.0, 200.0);
+    let recomputeOk: bool = elasticityApprox(recomputed.youngsModulus, 211.7647059, 1e-6)
+            && elasticityApprox(recomputed.poissonRatio, 0.32352941, 1e-6)
+            && recomputed.shearModulus == 80.0
+            && recomputed.bulkModulus == 200.0;
+
+    if (emptyOk && tensorOk && moduliOk && hookeOk && youngOk && recomputeOk) {
+        io::println("PASS: elasticity");
+    } else {
+        io::println("FAIL: elasticity");
+    }
+}
+
+public fn run_all_elasticity_tests(): void {
+    io::println("=== materials/Elasticity.tr Tests ===");
+    test_elasticity();
+}
