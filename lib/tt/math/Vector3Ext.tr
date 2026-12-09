@@ -1,0 +1,99 @@
+// Vector3Ext: 3D vector helpers built on MathAdvanced.sqrt.
+import tt::math::MathAdvanced;
+
+public class Vec3 {
+    public double x;
+    public double y;
+    public double z;
+
+    public fn init(x: double, y: double, z: double) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+}
+
+// Dot product of two vectors. O(1)
+public fn vec3Dot(a: Vec3, b: Vec3): double {
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// Cross product a x b. O(1)
+public fn vec3Cross(a: Vec3, b: Vec3): Vec3 {
+    return new Vec3(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    );
+}
+
+// Squared Euclidean length. O(1)
+public fn vec3LengthSquared(v: Vec3): double {
+    return vec3Dot(v, v);
+}
+
+// Euclidean length. O(1)
+public fn vec3Length(v: Vec3): double {
+    return MathAdvanced.sqrt(vec3LengthSquared(v));
+}
+
+// Unit vector; the zero vector maps to the zero vector. O(1)
+public fn vec3Normalize(v: Vec3): Vec3 {
+    let len: double = vec3Length(v);
+    if (len <= 1e-12) {
+        return new Vec3(0.0, 0.0, 0.0);
+    }
+    return new Vec3(v.x / len, v.y / len, v.z / len);
+}
+
+// ==================== tests ====================
+
+fn _vec3Approx(a: double, b: double, tol: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) <= tol;
+}
+
+public fn test_vector3ext_empty(): void {
+    let zero: Vec3 = new Vec3(0.0, 0.0, 0.0);
+    let n: Vec3 = vec3Normalize(zero);
+    if (vec3Length(zero) == 0.0 && vec3Dot(zero, new Vec3(1.0, 2.0, 3.0)) == 0.0
+            && n.x == 0.0 && n.y == 0.0 && n.z == 0.0) {
+        io::println("PASS: vector3ext empty");
+    } else {
+        io::println("FAIL: vector3ext empty");
+    }
+}
+
+public fn test_vector3ext_singleton(): void {
+    let v: Vec3 = new Vec3(3.0, 4.0, 0.0);
+    let u: Vec3 = vec3Normalize(v);
+    if (_vec3Approx(vec3Length(v), 5.0, 1e-9)
+            && _vec3Approx(vec3Length(u), 1.0, 1e-9)
+            && _vec3Approx(u.x, 0.6, 1e-9) && _vec3Approx(u.y, 0.8, 1e-9)) {
+        io::println("PASS: vector3ext singleton");
+    } else {
+        io::println("FAIL: vector3ext singleton");
+    }
+}
+
+public fn test_vector3ext_multi(): void {
+    let a: Vec3 = new Vec3(1.0, 0.0, 0.0);
+    let b: Vec3 = new Vec3(0.0, 1.0, 0.0);
+    let c: Vec3 = vec3Cross(a, b);
+    let d: Vec3 = new Vec3(1.0, 2.0, 3.0);
+    let e: Vec3 = new Vec3(4.0, -5.0, 6.0);
+    if (vec3Dot(d, e) == 12.0
+            && c.x == 0.0 && c.y == 0.0 && c.z == 1.0
+            && _vec3Approx(vec3Length(d), MathAdvanced.sqrt(14.0), 1e-9)) {
+        io::println("PASS: vector3ext multi");
+    } else {
+        io::println("FAIL: vector3ext multi");
+    }
+}
+
+public fn run_all_vector3ext_tests(): void {
+    io::println("=== math/Vector3Ext.tr Tests ===");
+    test_vector3ext_empty();
+    test_vector3ext_singleton();
+    test_vector3ext_multi();
+}

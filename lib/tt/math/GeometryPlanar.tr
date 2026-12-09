@@ -1,0 +1,149 @@
+// GeometryPlanar: 2D points, point-segment distance, segment intersection,
+// and polygon area.
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+public class Point2 {
+    public double x;
+    public double y;
+
+    public fn init(x: double, y: double) {
+        this.x = x;
+        this.y = y;
+    }
+}
+
+fn _abs(x: double): double {
+    return x < 0.0 ? -x : x;
+}
+
+// Distance from p to segment [a, b]; a == b collapses to point distance. O(1)
+public fn pointSegmentDistance(p: Point2, a: Point2, b: Point2): double {
+    let dx: double = b.x - a.x;
+    let dy: double = b.y - a.y;
+    let lenSq: double = dx * dx + dy * dy;
+    if (lenSq <= 1e-24) {
+        let ex: double = p.x - a.x;
+        let ey: double = p.y - a.y;
+        return MathAdvanced.sqrt(ex * ex + ey * ey);
+    }
+    var t: double = ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq;
+    if (t < 0.0) { t = 0.0; }
+    if (t > 1.0) { t = 1.0; }
+    let cx: double = a.x + t * dx;
+    let cy: double = a.y + t * dy;
+    let rx: double = p.x - cx;
+    let ry: double = p.y - cy;
+    return MathAdvanced.sqrt(rx * rx + ry * ry);
+}
+
+// Signed area of triangle (a, b, c) times two. O(1)
+fn _orient(a: Point2, b: Point2, c: Point2): double {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+// Whether p lies in the bounding box of [a, b] (assumes collinearity). O(1)
+fn _onSegment(a: Point2, b: Point2, p: Point2): bool {
+    let eps: double = 1e-9;
+    return p.x >= (a.x < b.x ? a.x : b.x) - eps
+        && p.x <= (a.x > b.x ? a.x : b.x) + eps
+        && p.y >= (a.y < b.y ? a.y : b.y) - eps
+        && p.y <= (a.y > b.y ? a.y : b.y) + eps;
+}
+
+// Whether segments [a, b] and [c, d] intersect (including touching). O(1)
+public fn segmentsIntersect(a: Point2, b: Point2, c: Point2, d: Point2): bool {
+    let eps: double = 1e-9;
+    let o1: double = _orient(a, b, c);
+    let o2: double = _orient(a, b, d);
+    let o3: double = _orient(c, d, a);
+    let o4: double = _orient(c, d, b);
+    if (((o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps))
+            && ((o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps))) {
+        return true;
+    }
+    if (_abs(o1) <= eps && _onSegment(a, b, c)) { return true; }
+    if (_abs(o2) <= eps && _onSegment(a, b, d)) { return true; }
+    if (_abs(o3) <= eps && _onSegment(c, d, a)) { return true; }
+    if (_abs(o4) <= eps && _onSegment(c, d, b)) { return true; }
+    return false;
+}
+
+// Shoelace area of a polygon; fewer than 3 points give 0. O(n)
+public fn polygonArea(points: ArrayList<Point2>): double {
+    let n: int = points.size();
+    if (n < 3) {
+        return 0.0;
+    }
+    var sum: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let j: int = (i + 1) % n;
+        sum = sum + points.get(i).x * points.get(j).y - points.get(j).x * points.get(i).y;
+        i = i + 1;
+    }
+    return _abs(sum) * 0.5;
+}
+
+// ==================== tests ====================
+
+fn _geoApprox(a: double, b: double, tol: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) <= tol;
+}
+
+public fn test_geometryplanar_empty(): void {
+    let empty: ArrayList<Point2> = new ArrayList<Point2>();
+    if (polygonArea(empty) == 0.0) {
+        io::println("PASS: geometryplanar empty");
+    } else {
+        io::println("FAIL: geometryplanar empty");
+    }
+}
+
+public fn test_geometryplanar_singleton(): void {
+    let one: ArrayList<Point2> = new ArrayList<Point2>();
+    one.add(new Point2(5.0, 7.0));
+    let p: Point2 = new Point2(1.0, 1.0);
+    let a: Point2 = new Point2(0.0, 0.0);
+    if (polygonArea(one) == 0.0
+            && _geoApprox(pointSegmentDistance(p, a, a), MathAdvanced.sqrt(2.0), 1e-9)) {
+        io::println("PASS: geometryplanar singleton");
+    } else {
+        io::println("FAIL: geometryplanar singleton");
+    }
+}
+
+public fn test_geometryplanar_multi(): void {
+    let tri: ArrayList<Point2> = new ArrayList<Point2>();
+    tri.add(new Point2(0.0, 0.0));
+    tri.add(new Point2(4.0, 0.0));
+    tri.add(new Point2(0.0, 3.0));
+    let sq: ArrayList<Point2> = new ArrayList<Point2>();
+    sq.add(new Point2(0.0, 0.0));
+    sq.add(new Point2(2.0, 0.0));
+    sq.add(new Point2(2.0, 2.0));
+    sq.add(new Point2(0.0, 2.0));
+    let a: Point2 = new Point2(0.0, 0.0);
+    let b: Point2 = new Point2(4.0, 0.0);
+    let c: Point2 = new Point2(2.0, -2.0);
+    let d: Point2 = new Point2(2.0, 2.0);
+    let e: Point2 = new Point2(0.0, 5.0);
+    let f: Point2 = new Point2(1.0, 5.0);
+    if (_geoApprox(polygonArea(tri), 6.0, 1e-9)
+            && _geoApprox(polygonArea(sq), 4.0, 1e-9)
+            && _geoApprox(pointSegmentDistance(new Point2(2.0, 3.0), a, b), 3.0, 1e-9)
+            && segmentsIntersect(a, b, c, d)
+            && !segmentsIntersect(a, b, e, f)) {
+        io::println("PASS: geometryplanar multi");
+    } else {
+        io::println("FAIL: geometryplanar multi");
+    }
+}
+
+public fn run_all_geometryplanar_tests(): void {
+    io::println("=== math/GeometryPlanar.tr Tests ===");
+    test_geometryplanar_empty();
+    test_geometryplanar_singleton();
+    test_geometryplanar_multi();
+}
