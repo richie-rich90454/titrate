@@ -553,8 +553,10 @@ fn specialize(
         .cloned()
         .zip(targs.iter().cloned())
         .collect();
+    // Join with "__" so foo<(int,string)> and foo<(int),string> cannot collide:
+    // mangle_type already uses "_" inside a single argument.
     let suffix: Vec<String> = targs.iter().map(mangle_type).collect();
-    let new_name = format!("{}__{}", name, suffix.join("_"));
+    let new_name = format!("{}__{}", name, suffix.join("__"));
     if !ctx.specs.contains_key(&new_name) {
         let mut f = base;
         f.name = new_name.clone();

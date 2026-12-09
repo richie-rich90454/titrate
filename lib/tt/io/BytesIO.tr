@@ -114,3 +114,34 @@ public class BytesIO {
     // Flush is a no-op for in-memory streams.
     public fn flush(): void { }
 }
+
+// ==================== tests ====================
+
+public fn test_bytes_io(): void {
+    let b: BytesIO = new BytesIO();
+    let emptyOk: bool = b.size() == 0 && b.tell() == 0
+            && b.read(4) == "" && b.readAll() == "";
+    b.write("abc");
+    let writeOk: bool = b.size() == 3 && b.tell() == 3 && b.toString() == "abc";
+    b.reset();
+    let head: string = b.read(2);
+    let tail: string = b.readAll();
+    let readOk: bool = head == "ab" && tail == "c" && b.tell() == 3;
+    b.seek(1);
+    let fromOne: string = b.readAll();
+    let seekOk: bool = fromOne == "bc";
+    b.truncate(1);
+    let truncOk: bool = b.size() == 1 && b.toString() == "a" && b.tell() == 1;
+    b.clear();
+    let clearOk: bool = b.size() == 0 && b.tell() == 0;
+    if (emptyOk && writeOk && readOk && seekOk && truncOk && clearOk) {
+        io::println("PASS: bytes io");
+    } else {
+        io::println("FAIL: bytes io");
+    }
+}
+
+public fn run_all_bytes_io_tests(): void {
+    io::println("=== io/BytesIO.tr Tests ===");
+    test_bytes_io();
+}

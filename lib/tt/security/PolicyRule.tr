@@ -1,0 +1,80 @@
+// PolicyRule.tr — one subject/action/resource rule with matches() and evaluate().
+// Matching is exact unless a field is "*". evaluate() is default-deny.
+
+public class PolicyRule {
+    private string subject;
+    private string action;
+    private string resource;
+    private string effect;
+
+    public fn init(subject: string, action: string, resource: string, effect: string) {
+        this.subject = subject;
+        this.action = action;
+        this.resource = resource;
+        this.effect = effect;
+    }
+
+    public fn getEffect(): string {
+        return this.effect;
+    }
+
+    private fn fieldMatches(pattern: string, value: string): bool {
+        return pattern == "*" || pattern == value;
+    }
+
+    public fn matches(subject: string, action: string, resource: string): bool {
+        return this.fieldMatches(this.subject, subject)
+            && this.fieldMatches(this.action, action)
+            && this.fieldMatches(this.resource, resource);
+    }
+
+    // Only a matching rule whose effect is "allow" yields "allow".
+    public fn evaluate(subject: string, action: string, resource: string): string {
+        if (!this.matches(subject, action, resource)) {
+            return "deny";
+        }
+        if (this.effect == "allow") {
+            return "allow";
+        }
+        return "deny";
+    }
+}
+
+// ==================== tests ====================
+
+fn test_policy_rule(): void {
+    let exact: PolicyRule = new PolicyRule("alice", "read", "doc:1", "allow");
+    let exactOk: bool = exact.matches("alice", "read", "doc:1")
+        && !exact.matches("bob", "read", "doc:1")
+        && !exact.matches("alice", "write", "doc:1")
+        && exact.evaluate("alice", "read", "doc:1") == "allow"
+        && exact.evaluate("bob", "read", "doc:1") == "deny";
+
+    let wildcard: PolicyRule = new PolicyRule("*", "read", "*", "allow");
+    let wildOk: bool = wildcard.matches("bob", "read", "anything")
+        && !wildcard.matches("bob", "write", "anything")
+        && wildcard.evaluate("bob", "read", "x") == "allow";
+
+    let deny: PolicyRule = new PolicyRule("alice", "*", "secret", "deny");
+    let denyOk: bool = deny.matches("alice", "write", "secret")
+        && deny.evaluate("alice", "read", "secret") == "deny"
+        && deny.evaluate("bob", "read", "secret") == "deny";
+
+    let emptyish: PolicyRule = new PolicyRule("", "", "", "allow");
+    let emptyOk: bool = !emptyish.matches("alice", "read", "doc")
+        && emptyish.evaluate("alice", "read", "doc") == "deny";
+
+    let odd: PolicyRule = new PolicyRule("*", "*", "*", "maybe");
+    let oddOk: bool = odd.evaluate("alice", "read", "doc") == "deny";
+
+    if (exactOk && wildOk && denyOk && emptyOk && oddOk) {
+        io::println("PASS: policy rule");
+    } else {
+        io::println("FAIL: policy rule");
+    }
+}
+
+public fn run_all_policy_rule_tests(): void {
+    io::println("=== security/PolicyRule.tr Tests ===");
+    test_policy_rule();
+}

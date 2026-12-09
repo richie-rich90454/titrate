@@ -1,0 +1,127 @@
+// Deterministic single-threaded actor. Messages are queued from a supplied
+// list and processed in FIFO order by a handler function.
+import tt::util::ArrayList;
+
+public class ActorExt {
+    private ArrayList<string> mailbox;
+    private ArrayList<string> outputs;
+    private fn(string): string handler;
+
+    public fn init(handler: fn(string): string) {
+        this.mailbox = new ArrayList<string>();
+        this.outputs = new ArrayList<string>();
+        this.handler = handler;
+    }
+
+    // Queue every message from the supplied list, preserving its order.
+    public fn enqueueAll(messages: ArrayList<string>): void {
+        var i: int = 0;
+        while (i < messages.size()) {
+            this.mailbox.add(messages.get(i));
+            i = i + 1;
+        }
+    }
+
+    // Process and remove the oldest message; false when the mailbox is empty.
+    public fn processNext(): bool {
+        if (this.mailbox.size() == 0) {
+            return false;
+        }
+        let message: string = this.mailbox.get(0);
+        this.mailbox.remove(0);
+        this.outputs.add(this.handler(message));
+        return true;
+    }
+
+    // Process every queued message in FIFO order; return the count processed.
+    public fn processAll(): int {
+        var count: int = 0;
+        while (this.processNext()) {
+            count = count + 1;
+        }
+        return count;
+    }
+
+    public fn pendingCount(): int {
+        return this.mailbox.size();
+    }
+
+    public fn processedCount(): int {
+        return this.outputs.size();
+    }
+
+    // Handler results in processing order.
+    public fn outputs(): ArrayList<string> {
+        return this.outputs.clone();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_actor_ext_empty(): void {
+    let handler: fn(string): string = fn(m: string): string {
+        return "handled:" + m;
+    };
+    let actor: ActorExt = new ActorExt(handler);
+    let messages: ArrayList<string> = new ArrayList<string>();
+    actor.enqueueAll(messages);
+    let processed: int = actor.processAll();
+    let ok: bool = processed == 0 && actor.pendingCount() == 0 && actor.processedCount() == 0;
+    ok = ok && actor.outputs().size() == 0 && !actor.processNext();
+    if (ok) {
+        io::println("PASS: actor ext empty");
+    } else {
+        io::println("FAIL: actor ext empty");
+    }
+}
+
+public fn test_actor_ext_singleton(): void {
+    let handler: fn(string): string = fn(m: string): string {
+        return "handled:" + m;
+    };
+    let actor: ActorExt = new ActorExt(handler);
+    let messages: ArrayList<string> = new ArrayList<string>();
+    messages.add("a");
+    actor.enqueueAll(messages);
+    let processed: int = actor.processAll();
+    let outputs: ArrayList<string> = actor.outputs();
+    let ok: bool = processed == 1 && actor.pendingCount() == 0 && actor.processedCount() == 1;
+    ok = ok && outputs.size() == 1 && outputs.get(0) == "handled:a";
+    if (ok) {
+        io::println("PASS: actor ext singleton");
+    } else {
+        io::println("FAIL: actor ext singleton");
+    }
+}
+
+public fn test_actor_ext_multi(): void {
+    let handler: fn(string): string = fn(m: string): string {
+        return "handled:" + m;
+    };
+    let actor: ActorExt = new ActorExt(handler);
+    let messages: ArrayList<string> = new ArrayList<string>();
+    messages.add("a");
+    messages.add("b");
+    messages.add("c");
+    actor.enqueueAll(messages);
+    let first: bool = actor.processNext();
+    let remaining: int = actor.processAll();
+    let outputs: ArrayList<string> = actor.outputs();
+    let ok: bool = first && remaining == 2 && actor.pendingCount() == 0;
+    ok = ok && actor.processedCount() == 3 && outputs.size() == 3;
+    ok = ok && outputs.get(0) == "handled:a";
+    ok = ok && outputs.get(1) == "handled:b";
+    ok = ok && outputs.get(2) == "handled:c";
+    if (ok) {
+        io::println("PASS: actor ext multi");
+    } else {
+        io::println("FAIL: actor ext multi");
+    }
+}
+
+public fn run_all_actor_ext_tests(): void {
+    io::println("=== concurrent/ActorExt.tr Tests ===");
+    test_actor_ext_empty();
+    test_actor_ext_singleton();
+    test_actor_ext_multi();
+}

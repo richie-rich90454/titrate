@@ -1,0 +1,167 @@
+// PopSession.tr -- a POP3 client session state machine driven by supplied
+// server response lines. No sockets: callers feed lines to consume().
+import tt::lang::Integer;
+
+public class PopSession {
+    private string _state;
+    private string _pending;
+    private string _last;
+    private bool _userAccepted;
+
+    public fn init() {
+        this._state = "AUTHORIZATION";
+        this._pending = "";
+        this._last = "";
+        this._userAccepted = false;
+    }
+
+    public fn getState(): string { return this._state; }
+    public fn getPending(): string { return this._pending; }
+    public fn getLastResponse(): string { return this._last; }
+    public fn isClosed(): bool { return this._state == "CLOSED"; }
+
+    // USER is only valid in AUTHORIZATION with no command awaiting a reply.
+    public fn user(name: string): string {
+        if (this._state != "AUTHORIZATION" || String.length(this._pending) > 0) {
+            return "";
+        }
+        this._pending = "USER";
+        return "USER " + name;
+    }
+
+    // PASS is only valid in AUTHORIZATION after the server accepted USER.
+    public fn pass(password: string): string {
+        if (this._state != "AUTHORIZATION" || !this._userAccepted
+                || String.length(this._pending) > 0) {
+            return "";
+        }
+        this._pending = "PASS";
+        return "PASS " + password;
+    }
+
+    // RETR is only valid in TRANSACTION with a positive message number.
+    public fn retr(index: int): string {
+        if (this._state != "TRANSACTION" || index < 1
+                || String.length(this._pending) > 0) {
+            return "";
+        }
+        this._pending = "RETR";
+        return "RETR " + Integer.toString(index);
+    }
+
+    // QUIT is valid in any non-closed state.
+    public fn quit(): string {
+        if (this._state == "CLOSED" || String.length(this._pending) > 0) {
+            return "";
+        }
+        this._pending = "QUIT";
+        return "QUIT";
+    }
+
+    // Apply one server response line. "+OK" completes the pending command,
+    // "-ERR" rejects it. Other lines (multi-line message bodies) are ignored.
+    public fn consume(line: string): void {
+        this._last = line;
+        if (String.startsWith(line, "+OK")) {
+            if (this._pending == "USER") {
+                this._userAccepted = true;
+            } else if (this._pending == "PASS") {
+                this._state = "TRANSACTION";
+            } else if (this._pending == "QUIT") {
+                this._state = "CLOSED";
+            }
+            this._pending = "";
+        } else if (String.startsWith(line, "-ERR")) {
+            if (this._pending == "USER") {
+                this._userAccepted = false;
+            }
+            this._pending = "";
+        }
+    }
+}
+
+// ---- Self tests ----
+
+public fn test_pop_transaction_flow(): void {
+    let s: PopSession = new PopSession();
+    let start: bool = s.getState() == "AUTHORIZATION"
+        && s.user("alice") == "USER alice"
+        && s.pass("secret") == "";
+    s.consume("+OK user accepted");
+    let afterUser: bool = s.pass("secret") == "PASS secret";
+    s.consume("+OK mailbox locked, 2 messages");
+    let inTransaction: bool = s.getState() == "TRANSACTION"
+        && s.retr(1) == "RETR 1";
+    s.consume("+OK 120 octets");
+    let quit: bool = s.quit() == "QUIT";
+    s.consume("+OK bye");
+    let ok: bool = start && afterUser && inTransaction && quit && s.isClosed();
+    if (ok) {
+        io::println("PASS: pop transaction flow");
+    } else {
+        io::println("FAIL: pop transaction flow");
+    }
+}
+
+public fn test_pop_empty(): void {
+    let s: PopSession = new PopSession();
+    let ok: bool = s.getState() == "AUTHORIZATION"
+        && s.getLastResponse() == ""
+        && s.retr(1) == ""
+        && s.pass("x") == ""
+        && s.quit() == "QUIT"
+        && !s.isClosed();
+    s.consume("");
+    let ok2: bool = s.getLastResponse() == "" && s.getState() == "AUTHORIZATION";
+    if (ok && ok2) {
+        io::println("PASS: pop empty");
+    } else {
+        io::println("FAIL: pop empty");
+    }
+}
+
+public fn test_pop_malformed(): void {
+    let s: PopSession = new PopSession();
+    s.consume("garbage line");
+    s.consume("-ERR invalid command");
+    let ok: bool = s.getState() == "AUTHORIZATION"
+        && s.getLastResponse() == "-ERR invalid command";
+    s.user("bob");
+    s.consume("-ERR no such user");
+    let ok2: bool = s.pass("pw") == "";
+    if (ok && ok2) {
+        io::println("PASS: pop malformed");
+    } else {
+        io::println("FAIL: pop malformed");
+    }
+}
+
+public fn test_pop_multi(): void {
+    let s: PopSession = new PopSession();
+    s.consume("+OK POP3 ready");
+    s.user("u");
+    s.consume("+OK");
+    s.pass("p");
+    s.consume("+OK");
+    let first: bool = s.retr(1) == "RETR 1" && s.retr(2) == "";
+    s.consume("+OK message follows");
+    let second: bool = s.retr(2) == "RETR 2" && s.retr(0) == "";
+    s.consume("-ERR no such message");
+    let third: bool = s.getState() == "TRANSACTION" && s.retr(1) == "RETR 1";
+    s.consume("+OK");
+    let ok: bool = first && second && third && s.quit() == "QUIT";
+    s.consume("+OK");
+    if (ok && s.isClosed()) {
+        io::println("PASS: pop multi");
+    } else {
+        io::println("FAIL: pop multi");
+    }
+}
+
+public fn run_all_pop_session_tests(): void {
+    io::println("=== mail/PopSession.tr Tests ===");
+    test_pop_transaction_flow();
+    test_pop_empty();
+    test_pop_malformed();
+    test_pop_multi();
+}

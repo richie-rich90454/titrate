@@ -1,0 +1,247 @@
+// RandomDist: a small seeded LCG plus inverse-transform sampling helpers.
+import tt::util::ArrayList;
+import tt::math::Math;
+
+// Linear congruential generator (Numerical Recipes constants).
+// state is kept in 32 bits so the sequence is platform independent.
+public class Lcg {
+    public long state;
+
+    public fn init(seed: long) {
+        this.state = seed & 0xFFFFFFFFL;
+    }
+
+    // One LCG step; O(1).
+    public fn nextUInt(): long {
+        this.state = (1664525L * this.state + 1013904223L) & 0xFFFFFFFFL;
+        return this.state;
+    }
+
+    // Uniform double in [0,1); O(1).
+    public fn nextDouble(): double {
+        return (this.nextUInt() as double) / 4294967296.0;
+    }
+
+    // Uniform integer in [0,bound); O(1).
+    public fn nextInt(bound: int): int {
+        if (bound <= 0) { return 0; }
+        return ((this.nextUInt() & 0x7FFFFFFFL) as int) % bound;
+    }
+
+    // Uniform sample in [min,max); O(1).
+    public fn uniform(min: double, max: double): double {
+        return uniformQuantile(this.nextDouble(), min, max);
+    }
+
+    // Normal sample via inverse CDF; O(1).
+    public fn normal(mu: double, sigma: double): double {
+        return mu + sigma * normalQuantile(this.nextDouble());
+    }
+
+    // Poisson sample via inverse CDF; O(lambda) expected.
+    public fn poisson(lambda: double): int {
+        return poissonQuantile(this.nextDouble(), lambda);
+    }
+}
+
+// Inverse-transform uniform quantile; O(1).
+public fn uniformQuantile(u: double, min: double, max: double): double {
+    return min + u * (max - min);
+}
+
+// Inverse normal CDF (Acklam's rational approximation); O(1).
+// Input is clamped to (0,1) so the tails stay finite.
+public fn normalQuantile(p: double): double {
+    var pp: double = p;
+    if (pp < 1e-15) { pp = 1e-15; }
+    if (pp > 1.0 - 1e-15) { pp = 1.0 - 1e-15; }
+
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(-3.969683028665376e+01);
+    a.add(2.209460984245205e+02);
+    a.add(-2.759285104469687e+02);
+    a.add(1.383577518672690e+02);
+    a.add(-3.066479806614716e+01);
+    a.add(2.506628277459239e+00);
+
+    let b: ArrayList<double> = new ArrayList<double>();
+    b.add(-5.447609879822406e+01);
+    b.add(1.615858368580409e+02);
+    b.add(-1.556989798598866e+02);
+    b.add(6.680131188771972e+01);
+    b.add(-1.328068155288572e+01);
+
+    let c: ArrayList<double> = new ArrayList<double>();
+    c.add(-7.784894002430293e-03);
+    c.add(-3.223964580411365e-01);
+    c.add(-2.400758277161838e+00);
+    c.add(-2.549732539343734e+00);
+    c.add(4.374664141464968e+00);
+    c.add(2.938163982698783e+00);
+
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(7.784695709041462e-03);
+    d.add(3.224671290700398e-01);
+    d.add(2.445134137142996e+00);
+    d.add(3.754408661907416e+00);
+
+    let plow: double = 0.02425;
+    let phigh: double = 1.0 - plow;
+
+    if (pp < plow) {
+        let qLo: double = Math.sqrt(-2.0 * Math.ln(pp));
+        let numLo: double = ((((c.get(0) * qLo + c.get(1)) * qLo + c.get(2)) * qLo + c.get(3)) * qLo + c.get(4)) * qLo + c.get(5);
+        let denLo: double = (((d.get(0) * qLo + d.get(1)) * qLo + d.get(2)) * qLo + d.get(3)) * qLo + 1.0;
+        return numLo / denLo;
+    }
+    if (pp <= phigh) {
+        let qMid: double = pp - 0.5;
+        let rMid: double = qMid * qMid;
+        let numMid: double = (((((a.get(0) * rMid + a.get(1)) * rMid + a.get(2)) * rMid + a.get(3)) * rMid + a.get(4)) * rMid + a.get(5)) * qMid;
+        let denMid: double = ((((b.get(0) * rMid + b.get(1)) * rMid + b.get(2)) * rMid + b.get(3)) * rMid + b.get(4)) * rMid + 1.0;
+        return numMid / denMid;
+    }
+    let qTail: double = Math.sqrt(-2.0 * Math.ln(1.0 - pp));
+    let numTail: double = ((((c.get(0) * qTail + c.get(1)) * qTail + c.get(2)) * qTail + c.get(3)) * qTail + c.get(4)) * qTail + c.get(5);
+    let denTail: double = (((d.get(0) * qTail + d.get(1)) * qTail + d.get(2)) * qTail + d.get(3)) * qTail + 1.0;
+    return -numTail / denTail;
+}
+
+// Inverse-transform Poisson quantile; O(lambda) expected.
+// shortcut: the CDF walk is capped at 1000, upgrade for lambda far above that.
+public fn poissonQuantile(u: double, lambda: double): int {
+    if (lambda <= 0.0) { return 0; }
+    var pmf: double = Math.exp(-lambda);
+    var cdf: double = pmf;
+    var k: int = 0;
+    while (u > cdf && k < 1000) {
+        k = k + 1;
+        pmf = pmf * lambda / (k as double);
+        cdf = cdf + pmf;
+    }
+    return k;
+}
+
+// ---- Tests ----
+
+fn _approx(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+fn test_lcg_deterministic(): void {
+    let r1: Lcg = new Lcg(12345L);
+    let r2: Lcg = new Lcg(12345L);
+    let r3: Lcg = new Lcg(54321L);
+    var same: bool = true;
+    var differs: bool = false;
+    var inRange: bool = true;
+    var i: int = 0;
+    while (i < 100) {
+        let v1: double = r1.nextDouble();
+        let v2: double = r2.nextDouble();
+        let v3: double = r3.nextDouble();
+        if (v1 != v2) { same = false; }
+        if (v1 != v3) { differs = true; }
+        if (v1 < 0.0 || v1 >= 1.0) { inRange = false; }
+        i = i + 1;
+    }
+    if (same && differs && inRange) {
+        io::println("PASS test_lcg_deterministic: same seed repeats, different seed diverges, values in [0,1)");
+    } else {
+        io::println("FAIL test_lcg_deterministic");
+    }
+}
+
+fn test_uniform(): void {
+    let r: Lcg = new Lcg(7L);
+    let singleton: bool = _approx(r.uniform(3.0, 3.0), 3.0, 1e-12);
+    var inRange: bool = true;
+    var total: double = 0.0;
+    var n: int = 2000;
+    var i: int = 0;
+    while (i < n) {
+        let v: double = r.uniform(-2.0, 4.0);
+        if (v < -2.0 || v >= 4.0) { inRange = false; }
+        total = total + v;
+        i = i + 1;
+    }
+    let sampleMean: double = total / (n as double);
+    if (singleton && inRange && _approx(sampleMean, 1.0, 0.2)) {
+        io::println("PASS test_uniform: degenerate range is exact, samples in range, mean near midpoint");
+    } else {
+        io::println("FAIL test_uniform: mean " + Double.toString(sampleMean));
+    }
+}
+
+fn test_normal_quantile(): void {
+    let center: bool = _approx(normalQuantile(0.5), 0.0, 1e-9);
+    let symmetric: bool = _approx(normalQuantile(0.975), -normalQuantile(0.025), 1e-6);
+    let known: bool = _approx(normalQuantile(0.975), 1.959963984540054, 1e-4);
+    var monotonic: bool = true;
+    var prev: double = normalQuantile(0.01);
+    var i: int = 2;
+    while (i < 100) {
+        let cur: double = normalQuantile(i as double / 100.0);
+        if (cur <= prev) { monotonic = false; }
+        prev = cur;
+        i = i + 1;
+    }
+    if (center && symmetric && known && monotonic) {
+        io::println("PASS test_normal_quantile: median 0, symmetric tails, known 97.5% point, monotonic");
+    } else {
+        io::println("FAIL test_normal_quantile");
+    }
+}
+
+fn test_normal_sampling(): void {
+    let r: Lcg = new Lcg(99L);
+    let degenerate: bool = _approx(r.normal(5.0, 0.0), 5.0, 1e-12);
+    var total: double = 0.0;
+    var totalSq: double = 0.0;
+    var n: int = 5000;
+    var i: int = 0;
+    while (i < n) {
+        let v: double = r.normal(2.0, 3.0);
+        let centered: double = v - 2.0;
+        total = total + v;
+        totalSq = totalSq + centered * centered;
+        i = i + 1;
+    }
+    let sampleMean: double = total / (n as double);
+    let sampleVar: double = totalSq / (n as double);
+    if (degenerate && _approx(sampleMean, 2.0, 0.3) && _approx(sampleVar, 9.0, 1.5)) {
+        io::println("PASS test_normal_sampling: zero sigma is exact, mean and variance near target");
+    } else {
+        io::println("FAIL test_normal_sampling: mean " + Double.toString(sampleMean) + " var " + Double.toString(sampleVar));
+    }
+}
+
+fn test_poisson(): void {
+    let r: Lcg = new Lcg(2024L);
+    let empty: bool = r.poisson(0.0) == 0;
+    var nonNegative: bool = true;
+    var total: double = 0.0;
+    var n: int = 3000;
+    var i: int = 0;
+    while (i < n) {
+        let k: int = r.poisson(4.0);
+        if (k < 0) { nonNegative = false; }
+        total = total + (k as double);
+        i = i + 1;
+    }
+    let sampleMean: double = total / (n as double);
+    if (empty && nonNegative && _approx(sampleMean, 4.0, 0.3)) {
+        io::println("PASS test_poisson: lambda 0 gives 0, counts non-negative, mean near lambda");
+    } else {
+        io::println("FAIL test_poisson: mean " + Double.toString(sampleMean));
+    }
+}
+
+public fn run_all_random_dist_tests(): void {
+    io::println("=== RandomDist tests ===");
+    test_lcg_deterministic();
+    test_uniform();
+    test_normal_quantile();
+    test_normal_sampling();
+    test_poisson();
+}

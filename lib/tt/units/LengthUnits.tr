@@ -1,0 +1,62 @@
+// LengthUnits.tr - pure length conversions (base unit: meter).
+import tt::math::Math;
+
+public const METERS_PER_KILOMETER: double = 1000.0;
+public const METERS_PER_CENTIMETER: double = 0.01;
+public const METERS_PER_FOOT: double = 0.3048;
+public const METERS_PER_INCH: double = 0.0254;
+public const METERS_PER_MILE: double = 1609.344;
+
+public fn metersToKilometers(m: double): double { return m / METERS_PER_KILOMETER; }
+public fn kilometersToMeters(km: double): double { return km * METERS_PER_KILOMETER; }
+
+public fn metersToCentimeters(m: double): double { return m / METERS_PER_CENTIMETER; }
+public fn centimetersToMeters(cm: double): double { return cm * METERS_PER_CENTIMETER; }
+
+public fn metersToFeet(m: double): double { return m / METERS_PER_FOOT; }
+public fn feetToMeters(ft: double): double { return ft * METERS_PER_FOOT; }
+
+public fn metersToInches(m: double): double { return m / METERS_PER_INCH; }
+public fn inchesToMeters(inches: double): double { return inches * METERS_PER_INCH; }
+
+public fn metersToMiles(m: double): double { return m / METERS_PER_MILE; }
+public fn milesToMeters(mi: double): double { return mi * METERS_PER_MILE; }
+
+public fn kilometersToMiles(km: double): double { return metersToMiles(kilometersToMeters(km)); }
+public fn milesToKilometers(mi: double): double { return metersToKilometers(milesToMeters(mi)); }
+
+// ==================== tests ====================
+
+fn _lengthApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_length_units(): void {
+    let zeroOk: bool = _lengthApprox(metersToKilometers(0.0), 0.0, 1e-12)
+            && _lengthApprox(milesToMeters(0.0), 0.0, 1e-12);
+
+    let singleOk: bool = _lengthApprox(metersToFeet(1.0), 3.280839895013123, 1e-9)
+            && _lengthApprox(feetToMeters(1.0), 0.3048, 1e-12)
+            && _lengthApprox(metersToInches(1.0), 39.37007874015748, 1e-9);
+
+    let multiOk: bool = _lengthApprox(kilometersToMeters(2.5), 2500.0, 1e-9)
+            && _lengthApprox(centimetersToMeters(250.0), 2.5, 1e-12)
+            && _lengthApprox(metersToMiles(8046.72), 5.0, 1e-9)
+            && _lengthApprox(milesToKilometers(1.0), 1.609344, 1e-12);
+
+    let roundTripOk: bool = _lengthApprox(inchesToMeters(metersToInches(7.3)), 7.3, 1e-9)
+            && _lengthApprox(feetToMeters(metersToFeet(12.5)), 12.5, 1e-9)
+            && _lengthApprox(milesToMeters(metersToMiles(3.2)), 3.2, 1e-9)
+            && _lengthApprox(kilometersToMeters(metersToKilometers(42.0)), 42.0, 1e-9);
+
+    if (zeroOk && singleOk && multiOk && roundTripOk) {
+        io::println("PASS: length_units");
+    } else {
+        io::println("FAIL: length_units");
+    }
+}
+
+public fn run_all_length_tests(): void {
+    io::println("=== units/LengthUnits.tr Tests ===");
+    test_length_units();
+}

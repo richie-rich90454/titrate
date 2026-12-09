@@ -1,0 +1,95 @@
+// CombinatoricsExt: nCr, nPr, Catalan and Bell numbers.
+// Every result is a signed 64-bit long (max 9223372036854775807); values above
+// that overflow silently, so callers must bound n.
+import tt::util::ArrayList;
+
+// Binomial coefficient C(n, k) = n! / (k! (n-k)!). O(k)
+// Overflow: exact only while every partial product fits a signed 64-bit long
+// (C(67, 33) already exceeds it).
+public fn nCr(n: int, k: int): long {
+    if (n < 0 || k < 0 || k > n) { return 0L; }
+    var kk: int = k;
+    if (kk > n - kk) { kk = n - kk; }
+    var result: long = 1L;
+    var i: int = 0;
+    while (i < kk) {
+        result = result * ((n - i) as long);
+        result = result / ((i + 1) as long);
+        i = i + 1;
+    }
+    return result;
+}
+
+// Falling factorial P(n, k) = n * (n-1) * ... * (n-k+1). O(k)
+// Overflow: grows fastest; P(21, 21) already exceeds a signed 64-bit long.
+public fn nPr(n: int, k: int): long {
+    if (n < 0 || k < 0 || k > n) { return 0L; }
+    var result: long = 1L;
+    var i: int = 0;
+    while (i < k) {
+        result = result * ((n - i) as long);
+        i = i + 1;
+    }
+    return result;
+}
+
+// Catalan number C_n = C(2n, n) / (n + 1). O(n)
+// Overflow: 2n is computed as int (overflows near n = 2^30) and the result
+// exceeds a signed 64-bit long from n = 36.
+public fn catalan(n: int): long {
+    if (n < 0) { return 0L; }
+    return nCr(2 * n, n) / ((n + 1) as long);
+}
+
+// Bell number B_n (number of set partitions) via the Bell triangle. O(n^2)
+// Overflow: exceeds a signed 64-bit long from n = 26.
+public fn bell(n: int): long {
+    if (n < 0) { return 0L; }
+    var prev: ArrayList<long> = new ArrayList<long>();
+    prev.add(1L);
+    var i: int = 1;
+    while (i <= n) {
+        let curr: ArrayList<long> = new ArrayList<long>();
+        curr.add(prev.get(prev.size() - 1));
+        var j: int = 1;
+        while (j <= i) {
+            curr.add(curr.get(j - 1) + prev.get(j - 1));
+            j = j + 1;
+        }
+        prev = curr;
+        i = i + 1;
+    }
+    return prev.get(0);
+}
+
+// ==================== Tests ====================
+
+fn _checkComb(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_combinatorics_basic(): void {
+    _checkComb("nCr empty", nCr(0, 0) == 1L && nCr(0, 1) == 0L);
+    _checkComb("nCr singleton", nCr(5, 0) == 1L && nCr(5, 1) == 5L && nCr(5, 5) == 1L);
+    _checkComb("nCr multi", nCr(10, 3) == 120L && nCr(52, 5) == 2598960L && nCr(10, 7) == 120L);
+    _checkComb("nCr invalid", nCr(-1, 0) == 0L && nCr(5, -1) == 0L && nCr(5, 6) == 0L);
+}
+
+public fn test_combinatorics_sequences(): void {
+    _checkComb("nPr empty", nPr(0, 0) == 1L);
+    _checkComb("nPr singleton", nPr(5, 1) == 5L);
+    _checkComb("nPr multi", nPr(10, 3) == 720L && nPr(5, 5) == 120L);
+    _checkComb("nPr invalid", nPr(5, 6) == 0L && nPr(-2, 1) == 0L);
+    _checkComb("catalan", catalan(0) == 1L && catalan(1) == 1L && catalan(5) == 42L && catalan(10) == 16796L);
+    _checkComb("bell", bell(0) == 1L && bell(1) == 1L && bell(5) == 52L && bell(10) == 115975L);
+}
+
+public fn run_all_combinatorics_tests(): void {
+    io::println("=== math/CombinatoricsExt.tr Tests ===");
+    test_combinatorics_basic();
+    test_combinatorics_sequences();
+}

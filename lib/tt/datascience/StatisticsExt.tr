@@ -1,0 +1,184 @@
+// StatisticsExt — descriptive statistics and correlation over double samples.
+// Percentiles use linear interpolation between sorted order statistics.
+
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+public class StatisticsExt {
+    public fn mean(values: ArrayList<double>): double {
+        if (values.size() == 0) { return 0.0; }
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < values.size()) {
+            total = total + values.get(i);
+            i = i + 1;
+        }
+        return total / (values.size() as double);
+    }
+
+    // O(n) population variance (divide by n).
+    public fn populationVariance(values: ArrayList<double>): double {
+        let n: int = values.size();
+        if (n == 0) { return 0.0; }
+        let m: double = this.mean(values);
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            let d: double = values.get(i) - m;
+            total = total + d * d;
+            i = i + 1;
+        }
+        return total / (n as double);
+    }
+
+    // O(n) unbiased sample variance (divide by n-1).
+    public fn sampleVariance(values: ArrayList<double>): double {
+        let n: int = values.size();
+        if (n < 2) { return 0.0; }
+        return this.populationVariance(values) * (n as double) / ((n - 1) as double);
+    }
+
+    // O(n log n) percentile with 0 <= p <= 100, clamped to the data range.
+    public fn percentile(values: ArrayList<double>, p: double): double {
+        if (values.size() == 0) { return 0.0; }
+        var clamped: double = p;
+        if (clamped < 0.0) { clamped = 0.0; }
+        if (clamped > 100.0) { clamped = 100.0; }
+        let sorted: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < values.size()) {
+            sorted.add(values.get(i));
+            i = i + 1;
+        }
+        sorted.sort();
+        if (sorted.size() == 1) { return sorted.get(0); }
+        let rank: double = clamped / 100.0 * ((sorted.size() - 1) as double);
+        let lo: int = Math.floor(rank) as int;
+        let hi: int = lo + 1;
+        if (hi >= sorted.size()) { return sorted.get(sorted.size() - 1); }
+        let frac: double = rank - (lo as double);
+        return sorted.get(lo) * (1.0 - frac) + sorted.get(hi) * frac;
+    }
+
+    public fn median(values: ArrayList<double>): double {
+        return this.percentile(values, 50.0);
+    }
+
+    // O(n) Pearson correlation over the overlapping prefix; 0 when a side is flat.
+    public fn correlation(xs: ArrayList<double>, ys: ArrayList<double>): double {
+        var n: int = xs.size();
+        if (ys.size() < n) { n = ys.size(); }
+        if (n == 0) { return 0.0; }
+        var sx: double = 0.0;
+        var sy: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            sx = sx + xs.get(i);
+            sy = sy + ys.get(i);
+            i = i + 1;
+        }
+        let mx: double = sx / (n as double);
+        let my: double = sy / (n as double);
+        var sxy: double = 0.0;
+        var sxx: double = 0.0;
+        var syy: double = 0.0;
+        i = 0;
+        while (i < n) {
+            let dx: double = xs.get(i) - mx;
+            let dy: double = ys.get(i) - my;
+            sxy = sxy + dx * dy;
+            sxx = sxx + dx * dx;
+            syy = syy + dy * dy;
+            i = i + 1;
+        }
+        if (sxx <= 0.0 || syy <= 0.0) { return 0.0; }
+        return sxy / MathAdvanced.sqrt(sxx * syy);
+    }
+}
+
+fn statApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn statSample(): ArrayList<double> {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0); values.add(2.0); values.add(3.0); values.add(4.0);
+    return values;
+}
+
+fn testStatisticsEmpty(): void {
+    let s: StatisticsExt = new StatisticsExt();
+    let empty: ArrayList<double> = new ArrayList<double>();
+    if (statApprox(s.mean(empty), 0.0) && statApprox(s.populationVariance(empty), 0.0)
+            && statApprox(s.percentile(empty, 50.0), 0.0)
+            && statApprox(s.correlation(empty, empty), 0.0)) {
+        io::println("PASS: statisticsext empty");
+    } else {
+        io::println("FAIL: statisticsext empty");
+    }
+}
+
+fn testStatisticsSingleton(): void {
+    let s: StatisticsExt = new StatisticsExt();
+    let one: ArrayList<double> = new ArrayList<double>();
+    one.add(5.0);
+    if (statApprox(s.mean(one), 5.0) && statApprox(s.populationVariance(one), 0.0)
+            && statApprox(s.median(one), 5.0)) {
+        io::println("PASS: statisticsext singleton");
+    } else {
+        io::println("FAIL: statisticsext singleton");
+    }
+}
+
+fn testStatisticsMoments(): void {
+    let s: StatisticsExt = new StatisticsExt();
+    let values: ArrayList<double> = statSample();
+    if (statApprox(s.mean(values), 2.5) && statApprox(s.populationVariance(values), 1.25)
+            && statApprox(s.sampleVariance(values), 5.0 / 3.0)) {
+        io::println("PASS: statisticsext moments");
+    } else {
+        io::println("FAIL: statisticsext moments");
+    }
+}
+
+fn testStatisticsPercentile(): void {
+    let s: StatisticsExt = new StatisticsExt();
+    let values: ArrayList<double> = statSample();
+    if (statApprox(s.percentile(values, 0.0), 1.0) && statApprox(s.percentile(values, 100.0), 4.0)
+            && statApprox(s.percentile(values, 25.0), 1.75)
+            && statApprox(s.percentile(values, 50.0), 2.5)
+            && statApprox(s.percentile(values, -10.0), 1.0)) {
+        io::println("PASS: statisticsext percentile");
+    } else {
+        io::println("FAIL: statisticsext percentile");
+    }
+}
+
+fn testStatisticsCorrelation(): void {
+    let s: StatisticsExt = new StatisticsExt();
+    let xs: ArrayList<double> = statSample();
+    let ys: ArrayList<double> = new ArrayList<double>();
+    ys.add(2.0); ys.add(4.0); ys.add(6.0); ys.add(8.0);
+    let neg: ArrayList<double> = new ArrayList<double>();
+    neg.add(4.0); neg.add(3.0); neg.add(2.0); neg.add(1.0);
+    let flat: ArrayList<double> = new ArrayList<double>();
+    flat.add(2.0); flat.add(2.0); flat.add(2.0); flat.add(2.0);
+    if (statApprox(s.correlation(xs, ys), 1.0) && statApprox(s.correlation(xs, neg), -1.0)
+            && statApprox(s.correlation(xs, flat), 0.0)) {
+        io::println("PASS: statisticsext correlation");
+    } else {
+        io::println("FAIL: statisticsext correlation");
+    }
+}
+
+public fn run_all_statisticsext_tests(): void {
+    io::println("=== datascience/StatisticsExt.tr Tests ===");
+    testStatisticsEmpty();
+    testStatisticsSingleton();
+    testStatisticsMoments();
+    testStatisticsPercentile();
+    testStatisticsCorrelation();
+}

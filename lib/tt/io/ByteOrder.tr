@@ -1,0 +1,71 @@
+// Big- and little-endian integer encoding over byte lists (each element 0-255).
+import tt::util::ArrayList;
+
+// O(n) encode value into byteCount bytes, most-significant byte first.
+public fn encodeBigEndian(value: long, byteCount: int): ArrayList<int> {
+    let result: ArrayList<int> = new ArrayList<int>();
+    var i: int = byteCount - 1;
+    while (i >= 0) {
+        result.add(((value >> (i * 8)) & 0xFF) as int);
+        i = i - 1;
+    }
+    return result;
+}
+
+// O(n) decode bytes as a big-endian integer.
+public fn decodeBigEndian(bytes: ArrayList<int>): long {
+    var value: long = 0;
+    var i: int = 0;
+    while (i < bytes.size()) {
+        value = (value << 8) | ((bytes.get(i) & 0xFF) as long);
+        i = i + 1;
+    }
+    return value;
+}
+
+// O(n) encode value into byteCount bytes, least-significant byte first.
+public fn encodeLittleEndian(value: long, byteCount: int): ArrayList<int> {
+    let result: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < byteCount) {
+        result.add(((value >> (i * 8)) & 0xFF) as int);
+        i = i + 1;
+    }
+    return result;
+}
+
+// O(n) decode bytes as a little-endian integer.
+public fn decodeLittleEndian(bytes: ArrayList<int>): long {
+    var value: long = 0;
+    var i: int = bytes.size() - 1;
+    while (i >= 0) {
+        value = (value << 8) | ((bytes.get(i) & 0xFF) as long);
+        i = i - 1;
+    }
+    return value;
+}
+
+public fn test_byte_order(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let emptyOk: bool = decodeBigEndian(empty) == 0 && decodeLittleEndian(empty) == 0 && encodeBigEndian(0, 0).size() == 0 && encodeLittleEndian(0, 0).size() == 0;
+
+    let bigOne: ArrayList<int> = encodeBigEndian(0xAB, 1);
+    let littleOne: ArrayList<int> = encodeLittleEndian(0xAB, 1);
+    let singletonOk: bool = bigOne.size() == 1 && bigOne.get(0) == 0xAB && littleOne.size() == 1 && littleOne.get(0) == 0xAB && decodeBigEndian(bigOne) == 0xAB && decodeLittleEndian(littleOne) == 0xAB;
+
+    let value: long = 0x01020304;
+    let big: ArrayList<int> = encodeBigEndian(value, 4);
+    let little: ArrayList<int> = encodeLittleEndian(value, 4);
+    let multiOk: bool = big.get(0) == 1 && big.get(1) == 2 && big.get(2) == 3 && big.get(3) == 4 && little.get(0) == 4 && little.get(1) == 3 && little.get(2) == 2 && little.get(3) == 1 && decodeBigEndian(big) == value && decodeLittleEndian(little) == value;
+
+    if (emptyOk && singletonOk && multiOk) {
+        io::println("PASS: byte_order");
+    } else {
+        io::println("FAIL: byte_order");
+    }
+}
+
+public fn run_all_byte_order_tests(): void {
+    io::println("=== io/ByteOrder.tr Tests ===");
+    test_byte_order();
+}

@@ -1,0 +1,152 @@
+// Path router with :param patterns. Pure matching; no sockets and no native
+// calls.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class UrlRouter {
+    private ArrayList<string> patterns;
+
+    public fn init() {
+        this.patterns = new ArrayList<string>();
+    }
+
+    // Register a path pattern. Segments like ":id" capture a value.
+    public fn add(pattern: string): void {
+        if (pattern == null) {
+            return;
+        }
+        this.patterns.add(pattern);
+    }
+
+    // First matching pattern wins. Returns captured params, or null when no
+    // pattern matches. Query strings and fragments are ignored.
+    public fn match(path: string): HashMap<string, string> {
+        if (path == null) {
+            return null;
+        }
+        let parts: ArrayList<string> = _routerSegments(path);
+        var i: int = 0;
+        while (i < this.patterns.size()) {
+            let patternParts: ArrayList<string> = _routerSegments(this.patterns.get(i));
+            if (patternParts.size() == parts.size()) {
+                let params: HashMap<string, string> = new HashMap<string, string>();
+                var matched: bool = true;
+                var j: int = 0;
+                while (j < parts.size()) {
+                    let segment: string = patternParts.get(j);
+                    if (String.startsWith(segment, ":") && String.length(segment) > 1) {
+                        params.put(String.substring(segment, 1), parts.get(j));
+                    } else if (segment != parts.get(j)) {
+                        matched = false;
+                        break;
+                    }
+                    j = j + 1;
+                }
+                if (matched) {
+                    return params;
+                }
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
+    public fn size(): int {
+        return this.patterns.size();
+    }
+}
+
+// Split a path or pattern into non-empty segments, dropping query/fragment.
+fn _routerSegments(path: string): ArrayList<string> {
+    var value: string = path;
+    if (value == null) {
+        value = "";
+    }
+    let query: int = String.indexOf(value, "?");
+    if (query >= 0) {
+        value = String.substring(value, 0, query);
+    }
+    let fragment: int = String.indexOf(value, "#");
+    if (fragment >= 0) {
+        value = String.substring(value, 0, fragment);
+    }
+    value = String.trim(value);
+    if (String.length(value) == 0) {
+        value = "/";
+    }
+    if (!String.startsWith(value, "/")) {
+        value = "/" + value;
+    }
+    while (String.length(value) > 1 && String.endsWith(value, "/")) {
+        value = String.substring(value, 0, String.length(value) - 1);
+    }
+    let raw: ArrayList<string> = String.split(value, "/");
+    let segments: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < raw.size()) {
+        if (String.length(raw.get(i)) > 0) {
+            segments.add(raw.get(i));
+        }
+        i = i + 1;
+    }
+    return segments;
+}
+
+// ==================== Tests ====================
+
+fn _routerReport(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_router_exact(): void {
+    let router: UrlRouter = new UrlRouter();
+    router.add("/");
+    router.add("/about");
+    let root: HashMap<string, string> = router.match("/");
+    let about: HashMap<string, string> = router.match("/about/");
+    let miss: HashMap<string, string> = router.match("/nope");
+    let ok: bool = root != null && root.size() == 0
+        && about != null && about.size() == 0
+        && miss == null && router.size() == 2;
+    _routerReport("router exact match", ok);
+}
+
+public fn test_router_params(): void {
+    let router: UrlRouter = new UrlRouter();
+    router.add("/users/:id");
+    router.add("/users/:id/posts/:postId");
+    let short: HashMap<string, string> = router.match("/users/42");
+    let long: HashMap<string, string> = router.match("/users/42/posts/7?tab=x");
+    let ok: bool = short != null && short.get("id") == "42"
+        && long != null && long.get("id") == "42" && long.get("postId") == "7";
+    _routerReport("router params", ok);
+}
+
+public fn test_router_empty_malformed(): void {
+    let router: UrlRouter = new UrlRouter();
+    let none: HashMap<string, string> = router.match("/x");
+    router.add("");
+    router.add(null);
+    let root: HashMap<string, string> = router.match("");
+    router.add("/a/:id");
+    let missing: HashMap<string, string> = router.match("/a");
+    let messy: HashMap<string, string> = router.match("a//b/");
+    let nul: HashMap<string, string> = router.match(null);
+    let ok: bool = none == null
+        && root != null && root.size() == 0
+        && missing == null
+        && messy != null && messy.get("id") == "b"
+        && nul == null && router.size() == 2;
+    _routerReport("router empty/malformed", ok);
+}
+
+public fn run_all_url_router_tests(): void {
+    io::println("=== UrlRouter.tr Tests ===");
+    test_router_exact();
+    test_router_params();
+    test_router_empty_malformed();
+}

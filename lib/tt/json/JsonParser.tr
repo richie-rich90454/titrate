@@ -171,14 +171,25 @@ public class JsonParser {
                 } else if (escaped == "/") {
                     result = result + "/";
                 } else if (escaped == "u") {
-                    // Parse 4 hex digits
-                    let hex: string = "";
-                    let h: int = 0;
-                    while (h < 4) {
-                        hex = hex + this.advance();
-                        h = h + 1;
+                    // Parse 4 hex digits, then recombine a UTF-16 surrogate
+                    // pair when the next escape is a low surrogate.
+                    let hi: int = this.readHex4();
+                    let hasNext: bool = this.pos + 1 < String.length(this.input)
+                        && String.charAt(this.input, this.pos) == "\\"
+                        && String.charAt(this.input, this.pos + 1) == "u";
+                    if (hi >= 55296 && hi <= 56319 && hasNext) {
+                        this.advance();
+                        this.advance();
+                        let lo: int = this.readHex4();
+                        if (lo >= 56320 && lo <= 57343) {
+                            let code: int = 65536 + (hi - 55296) * 1024 + (lo - 56320);
+                            result = result + String.fromCharCode(code);
+                        } else {
+                            result = result + String.fromCharCode(hi) + String.fromCharCode(lo);
+                        }
+                    } else {
+                        result = result + String.fromCharCode(hi);
                     }
-                    result = result + decodeHex(hex);
                 } else {
                     result = result + escaped;
                 }
@@ -187,6 +198,17 @@ public class JsonParser {
             }
         }
         return JsonValue.ofStr(result);
+    }
+
+    // Read exactly four hex digits and return their numeric value.
+    private fn readHex4(): int {
+        let hex: string = "";
+        let h: int = 0;
+        while (h < 4) {
+            hex = hex + this.advance();
+            h = h + 1;
+        }
+        return decodeHexCode(hex);
     }
 
     public fn parseArray(): JsonValue {
@@ -256,6 +278,10 @@ public class JsonParser {
 }
 
 fn decodeHex(hex: string): string {
+    return String.fromCharCode(decodeHexCode(hex));
+}
+
+fn decodeHexCode(hex: string): int {
     let code: int = 0;
     let i: int = 0;
     while (i < String.length(hex)) {
@@ -270,5 +296,5 @@ fn decodeHex(hex: string): string {
         }
         i = i + 1;
     }
-    return String.fromCharCode(code);
+    return code;
 }

@@ -1,0 +1,116 @@
+// ResourceScope — tracks the names of opened resources and closes them all in
+// reverse order, producing a summary.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+
+public class ResourceScope {
+    private ArrayList<string> _opened;
+    private ArrayList<string> _closed;
+    private bool _closedAll;
+
+    public fn init() {
+        this._opened = new ArrayList<string>();
+        this._closed = new ArrayList<string>();
+        this._closedAll = false;
+    }
+
+    public fn open(name: string): void {
+        if (this._closedAll) {
+            throw "ResourceScope: cannot open after closeAll";
+        }
+        this._opened.add(name);
+    }
+
+    public fn openedCount(): int {
+        return this._opened.size();
+    }
+
+    public fn isOpen(name: string): bool {
+        return this._opened.contains(name);
+    }
+
+    public fn isClosed(): bool {
+        return this._closedAll;
+    }
+
+    // Names closed so far, in closing order.
+    public fn closedNames(): ArrayList<string> {
+        return this._closed.clone();
+    }
+
+    // Close every opened resource in reverse order and return a summary.
+    public fn closeAll(): string {
+        this._closedAll = true;
+        var i: int = this._opened.size() - 1;
+        while (i >= 0) {
+            this._closed.add(this._opened.get(i));
+            i = i - 1;
+        }
+        let count: int = this._closed.size();
+        this._opened.clear();
+        return "closed " + Integer.toString(count) + " resource(s): " + this.joinClosed();
+    }
+
+    private fn joinClosed(): string {
+        var s: string = "";
+        var i: int = 0;
+        while (i < this._closed.size()) {
+            if (i > 0) { s = s + ", "; }
+            s = s + this._closed.get(i);
+            i = i + 1;
+        }
+        return s;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_resource_scope_empty(): void {
+    let scope: ResourceScope = new ResourceScope();
+    let summary: string = scope.closeAll();
+    let ok: bool = scope.openedCount() == 0 && scope.isClosed();
+    ok = ok && summary == "closed 0 resource(s): ";
+    if (ok) {
+        io::println("PASS: resource scope empty");
+    } else {
+        io::println("FAIL: resource scope empty");
+    }
+}
+
+public fn test_resource_scope_singleton(): void {
+    let scope: ResourceScope = new ResourceScope();
+    scope.open("db");
+    let ok: bool = scope.openedCount() == 1 && scope.isOpen("db") && !scope.isClosed();
+    let summary: string = scope.closeAll();
+    ok = ok && summary == "closed 1 resource(s): db";
+    ok = ok && scope.closedNames().size() == 1 && scope.closedNames().get(0) == "db";
+    if (ok) {
+        io::println("PASS: resource scope singleton");
+    } else {
+        io::println("FAIL: resource scope singleton");
+    }
+}
+
+public fn test_resource_scope_multi(): void {
+    let scope: ResourceScope = new ResourceScope();
+    scope.open("a");
+    scope.open("b");
+    scope.open("c");
+    let summary: string = scope.closeAll();
+    let closed: ArrayList<string> = scope.closedNames();
+    let ok: bool = summary == "closed 3 resource(s): c, b, a";
+    ok = ok && closed.size() == 3;
+    ok = ok && closed.get(0) == "c" && closed.get(1) == "b" && closed.get(2) == "a";
+    if (ok) {
+        io::println("PASS: resource scope multi");
+    } else {
+        io::println("FAIL: resource scope multi");
+    }
+}
+
+public fn run_all_resource_scope_tests(): void {
+    io::println("=== contextlib/ResourceScope.tr Tests ===");
+    test_resource_scope_empty();
+    test_resource_scope_singleton();
+    test_resource_scope_multi();
+}

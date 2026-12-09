@@ -165,7 +165,7 @@ public fn test_walMode_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: walMode invoked (native may have thrown, acceptable)");
+        io::println("SKIP: walMode invoked (native may have thrown, acceptable)");
     } else {
         io::println("PASS: walMode executes without throwing");
     }
@@ -179,7 +179,7 @@ public fn test_backup_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: backup invoked (native may have thrown, acceptable)");
+        io::println("SKIP: backup invoked (native may have thrown, acceptable)");
     } else {
         io::println("PASS: backup executes without throwing");
     }

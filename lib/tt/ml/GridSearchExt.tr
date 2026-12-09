@@ -1,0 +1,106 @@
+// GridSearchExt.tr — exhaustive search over candidate parameter strings.
+import tt::util::ArrayList;
+
+public class GridSearchExt {
+    public string bestParam;
+    public double bestScore;
+    public int evaluated;
+
+    public fn init() {
+        this.bestParam = "";
+        this.bestScore = 0.0;
+        this.evaluated = 0;
+    }
+
+    // Scores every candidate; keeps the first one on ties.
+    public fn fit(candidates: ArrayList<string>, scoreFn: fn(string): double): void {
+        this.bestParam = "";
+        this.bestScore = 0.0;
+        this.evaluated = 0;
+        if (candidates.size() == 0) { return; }
+        this.bestParam = candidates.get(0);
+        this.bestScore = scoreFn(candidates.get(0));
+        this.evaluated = 1;
+        var i: int = 1;
+        while (i < candidates.size()) {
+            let s: double = scoreFn(candidates.get(i));
+            this.evaluated = this.evaluated + 1;
+            if (s > this.bestScore) {
+                this.bestScore = s;
+                this.bestParam = candidates.get(i);
+            }
+            i = i + 1;
+        }
+    }
+
+    public fn best(): string {
+        return this.bestParam;
+    }
+}
+
+fn _gseApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn _gseScore(p: string): double {
+    if (p == "low") { return 0.1; }
+    if (p == "mid") { return 0.5; }
+    if (p == "high") { return 0.9; }
+    return 0.0;
+}
+
+fn _gseFlat(p: string): double {
+    return 0.5;
+}
+
+fn _gseCandidates(): ArrayList<string> {
+    let out: ArrayList<string> = new ArrayList<string>();
+    out.add("low");
+    out.add("high");
+    out.add("mid");
+    return out;
+}
+
+fn test_gridsearchext_empty(): void {
+    let gs: GridSearchExt = new GridSearchExt();
+    gs.fit(new ArrayList<string>(), fn(p: string): double { return _gseScore(p); });
+    if (gs.best() == "" && gs.evaluated == 0) {
+        io::println("PASS: gridsearchext empty");
+    } else {
+        io::println("FAIL: gridsearchext empty");
+    }
+}
+
+fn test_gridsearchext_singleton(): void {
+    let gs: GridSearchExt = new GridSearchExt();
+    let one: ArrayList<string> = new ArrayList<string>();
+    one.add("mid");
+    gs.fit(one, fn(p: string): double { return _gseScore(p); });
+    if (gs.best() == "mid" && _gseApprox(gs.bestScore, 0.5) && gs.evaluated == 1) {
+        io::println("PASS: gridsearchext singleton");
+    } else {
+        io::println("FAIL: gridsearchext singleton");
+    }
+}
+
+fn test_gridsearchext_multi(): void {
+    let gs: GridSearchExt = new GridSearchExt();
+    gs.fit(_gseCandidates(), fn(p: string): double { return _gseScore(p); });
+    let tie: GridSearchExt = new GridSearchExt();
+    tie.fit(_gseCandidates(), fn(p: string): double { return _gseFlat(p); });
+    if (gs.best() == "high" && _gseApprox(gs.bestScore, 0.9) && gs.evaluated == 3
+            && tie.best() == "low" && tie.evaluated == 3) {
+        io::println("PASS: gridsearchext multi");
+    } else {
+        io::println("FAIL: gridsearchext multi");
+    }
+}
+
+public fn run_all_gridsearchext_tests(): void {
+    io::println("=== ml/GridSearchExt.tr Tests ===");
+    test_gridsearchext_empty();
+    test_gridsearchext_singleton();
+    test_gridsearchext_multi();
+}

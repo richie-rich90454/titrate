@@ -1,0 +1,104 @@
+// Deterministic temporary-name generation from a seed. Pure arithmetic: no filesystem access.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+// One step of a linear congruential generator.
+fn _next(state: long): long {
+    let s: long = (state * 1103515245 + 12345) % 2147483647;
+    if (s < 0) { s = s + 2147483647; }
+    return s;
+}
+
+fn _hex8(value: long): string {
+    let digits: string = "0123456789abcdef";
+    var v: long = value;
+    var out: string = "";
+    var i: int = 0;
+    while (i < 8) {
+        let d: int = (v % 16) as int;
+        out = String.charAt(digits, d) + out;
+        v = v / 16;
+        i = i + 1;
+    }
+    return out;
+}
+
+public fn tempName(seed: int): string {
+    return tempNameWithPrefix(seed, "tmp-");
+}
+
+public fn tempNameWithPrefix(seed: int, prefix: string): string {
+    let state: long = _next(seed as long);
+    return prefix + _hex8(state) + ".tmp";
+}
+
+// A deterministic sequence: same seed and count give the same names.
+public fn tempNames(seed: int, count: int): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    var state: long = seed as long;
+    var i: int = 0;
+    while (i < count) {
+        state = _next(state);
+        result.add("tmp-" + _hex8(state) + ".tmp");
+        i = i + 1;
+    }
+    return result;
+}
+
+// --- Self tests ---
+
+public fn test_temp_name_single(): void {
+    let a: string = tempName(42);
+    let b: string = tempName(42);
+    let c: string = tempName(43);
+    let prefixed: string = tempNameWithPrefix(7, "run-");
+    let ok: bool = a == b && a != c && String.startsWith(prefixed, "run-") && String.endsWith(a, ".tmp") && String.length(a) == 16;
+    if (ok) {
+        io::println("PASS: temp name single");
+    } else {
+        io::println("FAIL: temp name single");
+    }
+}
+
+public fn test_temp_names_empty_and_single(): void {
+    let empty: ArrayList<string> = tempNames(1, 0);
+    let single: ArrayList<string> = tempNames(1, 1);
+    let ok: bool = empty.size() == 0 && single.size() == 1 && single.get(0) == tempName(1);
+    if (ok) {
+        io::println("PASS: temp names empty and single");
+    } else {
+        io::println("FAIL: temp names empty and single");
+    }
+}
+
+public fn test_temp_names_multi(): void {
+    let a: ArrayList<string> = tempNames(99, 5);
+    let b: ArrayList<string> = tempNames(99, 5);
+    let c: ArrayList<string> = tempNames(100, 5);
+    var unique: bool = true;
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.indexOf(a.get(i)) != i) { unique = false; }
+        i = i + 1;
+    }
+    var same: bool = a.size() == b.size();
+    i = 0;
+    while (i < a.size() && same) {
+        if (a.get(i) != b.get(i)) { same = false; }
+        i = i + 1;
+    }
+    let differs: bool = a.get(0) != c.get(0);
+    let ok: bool = a.size() == 5 && unique && same && differs;
+    if (ok) {
+        io::println("PASS: temp names multi");
+    } else {
+        io::println("FAIL: temp names multi");
+    }
+}
+
+public fn run_all_temp_names_tests(): void {
+    io::println("=== file/TempNames.tr Tests ===");
+    test_temp_name_single();
+    test_temp_names_empty_and_single();
+    test_temp_names_multi();
+}

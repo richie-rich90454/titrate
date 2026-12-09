@@ -74,3 +74,23 @@ public fn atanh(x: double): double {
     if (x <= -1.0 || x >= 1.0) { return Math_nan(); }
     return 0.5 * Math_ln((1.0 + x) / (1.0 - x));
 }
+
+// ==================== tests ====================
+
+public fn test_math_trig(): void {
+    let zeroOk: bool = sin(0.0) == 0.0 && tan(0.0) == 0.0 && sinh(0.0) == 0.0 && tanh(0.0) == 0.0;
+    let identityOk: bool = cos(0.0) == 1.0 && cosh(0.0) == 1.0 && acosh(1.0) == 0.0;
+    let inverseOk: bool = asinh(0.0) == 0.0 && atanh(0.0) == 0.0 && atan2(0.0, 1.0) == 0.0;
+    let multiOk: bool = Math_abs(sin(3.141592653589793)) < 1e-9 && Math_abs(cos(3.141592653589793) + 1.0) < 1e-9;
+    let nanOk: bool = atanh(1.0) != atanh(1.0) && acosh(0.0) != acosh(0.0);
+    if (zeroOk && identityOk && inverseOk && multiOk && nanOk) {
+        io::println("PASS: math trig");
+    } else {
+        io::println("FAIL: math trig");
+    }
+}
+
+public fn run_all_math_trig_tests(): void {
+    io::println("=== math/MathTrig.tr Tests ===");
+    test_math_trig();
+}

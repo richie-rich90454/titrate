@@ -11,6 +11,7 @@ pub mod codegen;
 pub mod runtime_policy;
 pub mod tir;
 pub mod diagnostics;
+pub mod dx;
 pub mod jit;
 pub mod os_kernel;
 pub mod freestanding;

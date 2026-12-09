@@ -1,0 +1,192 @@
+// DataFrameExt.tr — column projection and grouping over ragged double rows.
+// Rows may be short; projections skip fields the row does not have.
+
+import tt::util::ArrayList;
+
+public class DataGroup {
+    public double key;
+    public ArrayList<int> rows;
+
+    public fn init(key: double) {
+        this.key = key;
+        this.rows = new ArrayList<int>();
+    }
+}
+
+public class DataFrameExt {
+    public ArrayList<string> columnNames;
+    public ArrayList<ArrayList<double>> rows;
+
+    public fn init(columnNames: ArrayList<string>) {
+        this.columnNames = columnNames;
+        this.rows = new ArrayList<ArrayList<double>>();
+    }
+
+    public fn addRow(row: ArrayList<double>): void {
+        this.rows.add(row);
+    }
+
+    public fn rowCount(): int {
+        return this.rows.size();
+    }
+
+    public fn columnCount(): int {
+        return this.columnNames.size();
+    }
+
+    // O(c) linear scan of column names; -1 when absent.
+    public fn columnIndex(name: string): int {
+        var i: int = 0;
+        while (i < this.columnNames.size()) {
+            if (this.columnNames.get(i) == name) { return i; }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    // O(r * c) projection keeping only names that exist, in requested order.
+    public fn selectColumns(names: ArrayList<string>): DataFrameExt {
+        let valid: ArrayList<string> = new ArrayList<string>();
+        var i: int = 0;
+        while (i < names.size()) {
+            if (this.columnIndex(names.get(i)) >= 0) { valid.add(names.get(i)); }
+            i = i + 1;
+        }
+
+        let out: DataFrameExt = new DataFrameExt(valid);
+        var r: int = 0;
+        while (r < this.rows.size()) {
+            let src: ArrayList<double> = this.rows.get(r);
+            let projected: ArrayList<double> = new ArrayList<double>();
+            var c: int = 0;
+            while (c < valid.size()) {
+                let idx: int = this.columnIndex(valid.get(c));
+                if (idx < src.size()) { projected.add(src.get(idx)); }
+                c = c + 1;
+            }
+            out.addRow(projected);
+            r = r + 1;
+        }
+        return out;
+    }
+
+    // O(r * g + g^2) grouping by exact key, returned sorted by key.
+    public fn groupBy(column: int): ArrayList<DataGroup> {
+        let groups: ArrayList<DataGroup> = new ArrayList<DataGroup>();
+        var r: int = 0;
+        while (r < this.rows.size()) {
+            let row: ArrayList<double> = this.rows.get(r);
+            if (column >= 0 && column < row.size()) {
+                let key: double = row.get(column);
+                let g: int = _dfGroupIndex(groups, key);
+                if (g < 0) {
+                    let group: DataGroup = new DataGroup(key);
+                    group.rows.add(r);
+                    groups.add(group);
+                } else {
+                    groups.get(g).rows.add(r);
+                }
+            }
+            r = r + 1;
+        }
+        _dfSortGroups(groups);
+        return groups;
+    }
+}
+
+fn _dfGroupIndex(groups: ArrayList<DataGroup>, key: double): int {
+    var i: int = 0;
+    while (i < groups.size()) {
+        if (groups.get(i).key == key) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn _dfSortGroups(groups: ArrayList<DataGroup>): void {
+    var i: int = 1;
+    while (i < groups.size()) {
+        let current: DataGroup = groups.get(i);
+        var j: int = i - 1;
+        while (j >= 0 && groups.get(j).key > current.key) {
+            groups.set(j + 1, groups.get(j));
+            j = j - 1;
+        }
+        groups.set(j + 1, current);
+        i = i + 1;
+    }
+}
+
+fn _dfApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn _dfRow(a: double, b: double): ArrayList<double> {
+    let row: ArrayList<double> = new ArrayList<double>();
+    row.add(a);
+    row.add(b);
+    return row;
+}
+
+fn _dfNames(a: string, b: string): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add(a);
+    names.add(b);
+    return names;
+}
+
+fn test_dataframeext_empty(): void {
+    let df: DataFrameExt = new DataFrameExt(new ArrayList<string>());
+    let selected: DataFrameExt = df.selectColumns(new ArrayList<string>());
+    let groups: ArrayList<DataGroup> = df.groupBy(0);
+    if (df.rowCount() == 0 && df.columnCount() == 0 && selected.rowCount() == 0
+            && groups.size() == 0) {
+        io::println("PASS: dataframeext empty");
+    } else {
+        io::println("FAIL: dataframeext empty");
+    }
+}
+
+fn test_dataframeext_singleton(): void {
+    let df: DataFrameExt = new DataFrameExt(_dfNames("a", "b"));
+    df.addRow(_dfRow(1.0, 2.0));
+    let onlyB: ArrayList<string> = new ArrayList<string>();
+    onlyB.add("b");
+    let selected: DataFrameExt = df.selectColumns(onlyB);
+    let groups: ArrayList<DataGroup> = df.groupBy(0);
+    if (selected.columnCount() == 1 && selected.rowCount() == 1
+            && _dfApprox(selected.rows.get(0).get(0), 2.0)
+            && groups.size() == 1 && _dfApprox(groups.get(0).key, 1.0)
+            && groups.get(0).rows.size() == 1) {
+        io::println("PASS: dataframeext singleton");
+    } else {
+        io::println("FAIL: dataframeext singleton");
+    }
+}
+
+fn test_dataframeext_multi(): void {
+    let df: DataFrameExt = new DataFrameExt(_dfNames("a", "b"));
+    df.addRow(_dfRow(0.0, 1.0));
+    df.addRow(_dfRow(1.0, 2.0));
+    df.addRow(_dfRow(0.0, 3.0));
+    let groups: ArrayList<DataGroup> = df.groupBy(0);
+    let both: ArrayList<string> = _dfNames("a", "b");
+    let selected: DataFrameExt = df.selectColumns(both);
+    if (groups.size() == 2 && _dfApprox(groups.get(0).key, 0.0)
+            && groups.get(0).rows.size() == 2 && _dfApprox(groups.get(1).key, 1.0)
+            && groups.get(1).rows.size() == 1 && selected.rowCount() == 3
+            && selected.columnCount() == 2 && _dfApprox(selected.rows.get(1).get(1), 2.0)) {
+        io::println("PASS: dataframeext multi");
+    } else {
+        io::println("FAIL: dataframeext multi");
+    }
+}
+
+public fn run_all_dataframeext_tests(): void {
+    io::println("=== datascience/DataFrameExt.tr Tests ===");
+    test_dataframeext_empty();
+    test_dataframeext_singleton();
+    test_dataframeext_multi();
+}

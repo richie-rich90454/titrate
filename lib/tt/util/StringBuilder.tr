@@ -91,3 +91,38 @@ public class StringBuilder {
         return current.substring(index, index + 1);
     }
 }
+
+// ==================== tests ====================
+
+public fn test_stringbuilder_empty(): void {
+    let sb: StringBuilder = new StringBuilder();
+    if (sb.length() == 0 && sb.build() == "" && sb.toString() == "") {
+        io::println("PASS: stringbuilder empty");
+    } else {
+        io::println("FAIL: stringbuilder empty");
+    }
+}
+
+public fn test_stringbuilder_multi(): void {
+    let sb: StringBuilder = new StringBuilder();
+    sb.append("ab");
+    sb.append("cd");
+    let ok: bool = sb.build() == "abcd" && sb.length() == 4 && sb.substring(1, 3) == "bc";
+    sb.insert(2, "X");
+    sb.deleteCharAt(0);
+    sb.appendInt(7);
+    sb.reverse();
+    ok = ok && sb.build() == "7dcXb";
+    sb.clear();
+    if (ok && sb.length() == 0) {
+        io::println("PASS: stringbuilder multi");
+    } else {
+        io::println("FAIL: stringbuilder multi");
+    }
+}
+
+public fn run_all_stringbuilder_tests(): void {
+    io::println("=== util/StringBuilder.tr Tests ===");
+    test_stringbuilder_empty();
+    test_stringbuilder_multi();
+}

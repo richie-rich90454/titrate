@@ -1060,7 +1060,7 @@ Multi-file projects use a `Titrate.toml` manifest file for configuration.
 
 | Section | Files | Content |
 |---------|-------|---------|
-| `docs/guide/` | 37 | Getting started, variables, functions, control-flow, classes, interfaces, enums, tuples, generics, pattern-matching, error-handling, closures, operator-overloading, iterators, ranges, ownership, modules, file-io, scientific-computing, bio/physics/ml/3d-graphics/hft/simulation guides, optimizations, syntax-sugar, stdlib, build-tool, pipette, cookbook, architecture, contributing, migration-from-c, migration-from-ecmascript |
+| `docs/guide/` | 37 | Getting started, variables, functions, control-flow, classes, interfaces, enums, tuples, generics, pattern-matching, error-handling, closures, operator-overloading, iterators, ranges, ownership, modules, file-io, scientific-computing, bio/physics/ml/3d-graphics/hft/simulation guides, optimizations, syntax-sugar, stdlib, build-tool, pipette, cookbook, architecture, contributing, migration-from-c, migration-from-ecmascript, collections-guide, testing-guide, subprocess-guide |
 | `docs/reference/` | 4 | Lexer tokens, grammar, types, memory model |
 | `docs/stdlib/` | 109 | One doc per stdlib module |
 | `docs/index.md` | 1 | Landing page |

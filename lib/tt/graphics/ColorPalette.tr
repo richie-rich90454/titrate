@@ -1,0 +1,141 @@
+// ColorPalette — named RGBA palettes with index lookup and linear interpolation.
+import tt::util::ArrayList;
+import tt::graphics::Color;
+import tt::math::Math;
+
+public class ColorPalette {
+    public string name;
+    public ArrayList<int> colors;
+
+    public fn init(name: string, colors: ArrayList<int>) {
+        this.name = name;
+        this.colors = colors;
+    }
+
+    public fn size(): int {
+        return this.colors.size();
+    }
+
+    // O(1): clamped index lookup; an empty palette returns transparent black.
+    public fn colorAt(index: int): int {
+        let n: int = this.colors.size();
+        if (n == 0) { return 0; }
+        var i: int = index;
+        if (i < 0) { i = 0; }
+        if (i >= n) { i = n - 1; }
+        return this.colors.get(i);
+    }
+
+    // O(1): interpolate the evenly spaced ramp at t in [0, 1].
+    public fn sample(t: double): int {
+        let n: int = this.colors.size();
+        if (n == 0) { return 0; }
+        if (n == 1) { return this.colors.get(0); }
+        let p: double = Math.clamp(t, 0.0, 1.0);
+        let seg: double = p * ((n - 1) as double);
+        var i: int = Math.floor(seg) as int;
+        if (i >= n - 1) { i = n - 2; }
+        let frac: double = seg - (i as double);
+        return this.mix(this.colors.get(i), this.colors.get(i + 1), frac);
+    }
+
+    // O(k): build a named preset; unknown names fall back to grayscale.
+    public fn named(name: string): ColorPalette {
+        let colors: ArrayList<int> = new ArrayList<int>();
+        if (name == "fire") {
+            colors.add(Color.rgb(0, 0, 0));
+            colors.add(Color.rgb(120, 0, 0));
+            colors.add(Color.rgb(255, 80, 0));
+            colors.add(Color.rgb(255, 220, 0));
+            colors.add(Color.rgb(255, 255, 255));
+            return new ColorPalette(name, colors);
+        }
+        if (name == "ocean") {
+            colors.add(Color.rgb(0, 10, 60));
+            colors.add(Color.rgb(0, 80, 160));
+            colors.add(Color.rgb(0, 180, 220));
+            colors.add(Color.rgb(220, 245, 255));
+            return new ColorPalette(name, colors);
+        }
+        if (name == "viridis") {
+            colors.add(Color.rgb(68, 1, 84));
+            colors.add(Color.rgb(59, 82, 139));
+            colors.add(Color.rgb(33, 145, 140));
+            colors.add(Color.rgb(94, 201, 98));
+            colors.add(Color.rgb(253, 231, 37));
+            return new ColorPalette(name, colors);
+        }
+        colors.add(Color.rgb(0, 0, 0));
+        colors.add(Color.rgb(128, 128, 128));
+        colors.add(Color.rgb(255, 255, 255));
+        return new ColorPalette("grayscale", colors);
+    }
+
+    // O(1): mix each 8-bit channel independently.
+    private fn mix(a: int, b: int, t: double): int {
+        return Color.rgba(
+            lerpChannel(Color.red(a), Color.red(b), t),
+            lerpChannel(Color.green(a), Color.green(b), t),
+            lerpChannel(Color.blue(a), Color.blue(b), t),
+            lerpChannel(Color.alpha(a), Color.alpha(b), t));
+    }
+}
+
+fn lerpChannel(a: int, b: int, t: double): int {
+    return Math.round(a as double + (b - a) as double * t) as int;
+}
+
+public fn test_color_palette(): void {
+    let colors: ArrayList<int> = new ArrayList<int>();
+    colors.add(Color.rgb(0, 0, 0));
+    colors.add(Color.rgb(200, 100, 50));
+    let palette: ColorPalette = new ColorPalette("test", colors);
+    let mid: int = palette.sample(0.5);
+    if (Color.red(mid) == 100 && Color.green(mid) == 50 && Color.blue(mid) == 25) {
+        io::println("PASS: ColorPalette midpoint interpolation");
+    } else {
+        io::println("FAIL: ColorPalette midpoint interpolation");
+    }
+}
+
+public fn run_all_color_palette_tests(): void {
+    io::println("=== ColorPalette.tr Tests ===");
+    test_color_palette();
+
+    let empty: ColorPalette = new ColorPalette("empty", new ArrayList<int>());
+    if (empty.size() == 0 && empty.sample(0.5) == 0 && empty.colorAt(0) == 0) {
+        io::println("PASS: ColorPalette empty");
+    } else {
+        io::println("FAIL: ColorPalette empty");
+    }
+
+    let singleColors: ArrayList<int> = new ArrayList<int>();
+    let only: int = Color.rgba(10, 20, 30, 40);
+    singleColors.add(only);
+    let single: ColorPalette = new ColorPalette("single", singleColors);
+    if (single.size() == 1 && single.sample(0.0) == only && single.sample(1.0) == only
+            && single.colorAt(99) == only) {
+        io::println("PASS: ColorPalette singleton");
+    } else {
+        io::println("FAIL: ColorPalette singleton");
+    }
+
+    let multiColors: ArrayList<int> = new ArrayList<int>();
+    multiColors.add(Color.rgb(0, 0, 0));
+    multiColors.add(Color.rgb(100, 0, 0));
+    multiColors.add(Color.rgb(200, 0, 0));
+    let multi: ColorPalette = new ColorPalette("multi", multiColors);
+    if (multi.size() == 3 && Color.red(multi.sample(0.25)) == 50
+            && Color.red(multi.sample(0.75)) == 150 && multi.colorAt(-5) == Color.rgb(0, 0, 0)) {
+        io::println("PASS: ColorPalette multi-segment ramp");
+    } else {
+        io::println("FAIL: ColorPalette multi-segment ramp");
+    }
+
+    let base: ColorPalette = new ColorPalette("base", new ArrayList<int>());
+    if (base.named("fire").size() == 5 && base.named("nope").name == "grayscale") {
+        io::println("PASS: ColorPalette named lookup");
+    } else {
+        io::println("FAIL: ColorPalette named lookup");
+    }
+}

@@ -1,0 +1,106 @@
+// RandomChoice provides seeded, deterministic weighted selection.
+// A small LCG keeps results reproducible in tests without native calls.
+import tt::util::ArrayList;
+
+// Advance the 31-bit LCG state. The glibc constants are applied in `long`
+// arithmetic so the step is deterministic and free of overflow surprises.
+public fn lcgNext(seed: int): int {
+    let s: long = (seed as long) & 0x7FFFFFFFL;
+    let n: long = (s * 1103515245L + 12345L) & 0x7FFFFFFFL;
+    return n as int;
+}
+
+// LCG output mapped to [0, 1).
+public fn lcgUnit(seed: int): double {
+    return (lcgNext(seed) as double) / 2147483648.0;
+}
+
+// Pick the index of a weight, or -1 when weights is empty.
+// Non-positive weights are ignored; when no positive weight exists, 0 is returned.
+public fn weightedChoiceIndex(weights: ArrayList<double>, seed: int): int {
+    let n: int = weights.size();
+    if (n == 0) { return -1; }
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let w: double = weights.get(i);
+        if (w > 0.0) { total = total + w; }
+        i = i + 1;
+    }
+    if (total <= 0.0) { return 0; }
+    let r: double = lcgUnit(seed) * total;
+    var cumulative: double = 0.0;
+    var lastPositive: int = 0;
+    i = 0;
+    while (i < n) {
+        let w: double = weights.get(i);
+        if (w > 0.0) {
+            cumulative = cumulative + w;
+            lastPositive = i;
+            if (r < cumulative) { return i; }
+        }
+        i = i + 1;
+    }
+    return lastPositive;
+}
+
+// Weighted choice over parallel value/weight lists.
+// Caller must pass a non-empty values list; the chosen index is clamped to it.
+public fn weightedChoice<T>(values: ArrayList<T>, weights: ArrayList<double>, seed: int): T {
+    var idx: int = weightedChoiceIndex(weights, seed);
+    if (idx < 0) { idx = 0; }
+    if (idx >= values.size()) { idx = values.size() - 1; }
+    return values.get(idx);
+}
+
+fn _check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_random_choice(): void {
+    let empty: ArrayList<double> = new ArrayList<double>();
+    _check("RandomChoice empty weights", weightedChoiceIndex(empty, 7) == -1);
+
+    let single: ArrayList<double> = new ArrayList<double>();
+    single.add(5.0);
+    _check("RandomChoice singleton weight", weightedChoiceIndex(single, 7) == 0);
+
+    let equal: ArrayList<double> = new ArrayList<double>();
+    equal.add(1.0);
+    equal.add(1.0);
+    equal.add(1.0);
+    let first: int = weightedChoiceIndex(equal, 123);
+    let again: int = weightedChoiceIndex(equal, 123);
+    _check("RandomChoice deterministic", first == again);
+    _check("RandomChoice in range", first >= 0 && first < 3);
+
+    let values: ArrayList<string> = new ArrayList<string>();
+    values.add("a");
+    values.add("b");
+    values.add("c");
+    _check("RandomChoice value matches index", weightedChoice(values, equal, 123) == values.get(first));
+
+    let negative: ArrayList<double> = new ArrayList<double>();
+    negative.add(-1.0);
+    negative.add(2.0);
+    negative.add(-3.0);
+    _check("RandomChoice ignores negative weights", weightedChoiceIndex(negative, 5) == 1 && weightedChoiceIndex(negative, 999) == 1);
+
+    let zero: ArrayList<double> = new ArrayList<double>();
+    zero.add(0.0);
+    zero.add(0.0);
+    _check("RandomChoice zero total falls back to 0", weightedChoiceIndex(zero, 5) == 0);
+
+    let shortWeights: ArrayList<double> = new ArrayList<double>();
+    shortWeights.add(1.0);
+    _check("RandomChoice clamps short weights", weightedChoice(values, shortWeights, 3) == "a");
+}
+
+public fn run_all_random_choice_tests(): void {
+    io::println("=== RandomChoice.tr Tests ===");
+    test_random_choice();
+}

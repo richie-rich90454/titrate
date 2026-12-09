@@ -1,0 +1,139 @@
+// Map with a hard size limit. New keys evict the oldest inserted key (FIFO)
+// once the limit is reached; updating an existing key keeps its position.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class BoundedMap<K, V> {
+    private HashMap<K, V> data;
+    private ArrayList<K> order;
+    private int limit;
+
+    public fn init(limit: int) {
+        var l: int = limit;
+        if (l < 0) { l = 0; }
+        this.limit = l;
+        this.data = new HashMap<K, V>();
+        this.order = new ArrayList<K>();
+    }
+
+    public fn put(key: K, value: V): void {
+        if (this.data.containsKey(key)) {
+            this.data.put(key, value);
+            return;
+        }
+        if (this.limit == 0) { return; }
+        while (this.data.size() >= this.limit) {
+            let victim: K = this.order.get(0);
+            this.order.remove(0);
+            this.data.remove(victim);
+        }
+        this.data.put(key, value);
+        this.order.add(key);
+    }
+
+    public fn get(key: K): V {
+        if (!this.data.containsKey(key)) { return null; }
+        return this.data.get(key);
+    }
+
+    public fn containsKey(key: K): bool {
+        return this.data.containsKey(key);
+    }
+
+    public fn remove(key: K): V {
+        if (!this.data.containsKey(key)) { return null; }
+        let old: V = this.data.get(key);
+        this.data.remove(key);
+        let idx: int = this.order.indexOf(key);
+        if (idx >= 0) { this.order.remove(idx); }
+        return old;
+    }
+
+    public fn keys(): ArrayList<K> {
+        let copy: ArrayList<K> = new ArrayList<K>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            copy.add(this.order.get(i));
+            i = i + 1;
+        }
+        return copy;
+    }
+
+    public fn size(): int { return this.data.size(); }
+    public fn capacity(): int { return this.limit; }
+    public fn isEmpty(): bool { return this.data.size() == 0; }
+
+    public fn clear(): void {
+        this.data.clear();
+        this.order.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_bmap_empty(): void {
+    let m: BoundedMap<string, int> = new BoundedMap<string, int>(2);
+    if (m.size() == 0 && m.isEmpty() && m.capacity() == 2
+            && m.get("none") == null && m.remove("none") == null
+            && m.keys().size() == 0 && !m.containsKey("none")) {
+        io::println("PASS: boundedmap empty");
+    } else {
+        io::println("FAIL: boundedmap empty");
+    }
+}
+
+public fn test_bmap_singleton(): void {
+    let m: BoundedMap<string, int> = new BoundedMap<string, int>(2);
+    m.put("a", 1);
+    if (m.size() == 1 && m.get("a") == 1 && m.containsKey("a")
+            && m.keys().size() == 1 && m.keys().get(0) == "a"
+            && m.remove("a") == 1 && m.isEmpty()) {
+        io::println("PASS: boundedmap singleton");
+    } else {
+        io::println("FAIL: boundedmap singleton");
+    }
+}
+
+public fn test_bmap_eviction(): void {
+    let m: BoundedMap<string, int> = new BoundedMap<string, int>(2);
+    m.put("a", 1);
+    m.put("b", 2);
+    m.put("c", 3);
+    // "a" was the oldest and is evicted; "b" and "c" remain in order.
+    if (m.size() == 2 && m.get("a") == null && m.get("b") == 2
+            && m.get("c") == 3 && m.keys().get(0) == "b"
+            && m.keys().get(1) == "c") {
+        io::println("PASS: boundedmap eviction");
+    } else {
+        io::println("FAIL: boundedmap eviction");
+    }
+    // Updating an existing key must not evict or reorder.
+    m.put("b", 20);
+    if (m.size() == 2 && m.get("b") == 20 && m.keys().get(0) == "b") {
+        io::println("PASS: boundedmap update keeps order");
+    } else {
+        io::println("FAIL: boundedmap update keeps order");
+    }
+}
+
+public fn test_bmap_bounds(): void {
+    let zero: BoundedMap<string, int> = new BoundedMap<string, int>(0);
+    zero.put("x", 1);
+    let one: BoundedMap<string, int> = new BoundedMap<string, int>(1);
+    one.put("a", 1);
+    one.put("b", 2);
+    if (zero.size() == 0 && zero.get("x") == null
+            && one.size() == 1 && one.get("b") == 2 && one.get("a") == null) {
+        io::println("PASS: boundedmap bounds");
+    } else {
+        io::println("FAIL: boundedmap bounds");
+    }
+}
+
+public fn run_all_bounded_map_tests(): void {
+    io::println("=== datastruct/BoundedMap.tr Tests ===");
+    test_bmap_empty();
+    test_bmap_singleton();
+    test_bmap_eviction();
+    test_bmap_bounds();
+}

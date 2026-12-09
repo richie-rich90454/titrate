@@ -1,0 +1,163 @@
+// Bootstraps a zero-coupon curve from deposit and par-rate instruments.
+import tt::util::ArrayList;
+import tt::util::Pair;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+
+// Bootstrap zero rates: O(n^2) time for n instruments with interpolated coupon dates.
+public fn bootstrapZeroRates(instruments: ArrayList<Pair<double, double>>): ArrayList<Pair<double, double>> {
+    let result: ArrayList<Pair<double, double>> = new ArrayList<Pair<double, double>>();
+    let n: int = instruments.size();
+    if (n == 0) {
+        return result;
+    }
+    // Sort by maturity ascending (selection sort keeps it dependency-free).
+    let sorted: ArrayList<Pair<double, double>> = new ArrayList<Pair<double, double>>();
+    var i: int = 0;
+    while (i < n) {
+        sorted.add(instruments.get(i));
+        i = i + 1;
+    }
+    var a: int = 0;
+    while (a < n - 1) {
+        var minIdx: int = a;
+        var b: int = a + 1;
+        while (b < n) {
+            if (sorted.get(b).first < sorted.get(minIdx).first) {
+                minIdx = b;
+            }
+            b = b + 1;
+        }
+        if (minIdx != a) {
+            let tmp: Pair<double, double> = sorted.get(a);
+            sorted.set(a, sorted.get(minIdx));
+            sorted.set(minIdx, tmp);
+        }
+        a = a + 1;
+    }
+
+    let maturities: ArrayList<double> = new ArrayList<double>();
+    let discountFactors: ArrayList<double> = new ArrayList<double>();
+    var j: int = 0;
+    while (j < n) {
+        let maturity: double = sorted.get(j).first;
+        let parRate: double = sorted.get(j).second;
+        var df: double = 0.0;
+        if (maturity <= 1.0) {
+            // Deposit: simple interest over the maturity.
+            df = 1.0 / (1.0 + parRate * maturity);
+        } else {
+            // Par bond with annual coupon: 1 = c * sum(df_k) + df_T.
+            var sumDF: double = 0.0;
+            var k: int = 1;
+            while ((k as double) < maturity) {
+                sumDF = sumDF + interpolatedDF(maturities, discountFactors, k as double);
+                k = k + 1;
+            }
+            df = (1.0 - parRate * sumDF) / (1.0 + parRate);
+        }
+        maturities.add(maturity);
+        discountFactors.add(df);
+        var zeroRate: double = parRate;
+        if (maturity > 0.0 && df > 0.0) {
+            zeroRate = -MathAdvanced.ln(df) / maturity;
+        }
+        result.add(new Pair<double, double>(maturity, zeroRate));
+        j = j + 1;
+    }
+    return result;
+}
+
+// Linear zero-rate interpolation on known pillars, then discount: O(n) time.
+fn interpolatedDF(maturities: ArrayList<double>, discountFactors: ArrayList<double>, t: double): double {
+    let n: int = maturities.size();
+    if (n == 0) {
+        return 1.0;
+    }
+    if (t <= maturities.get(0)) {
+        return MathAdvanced.exp(-zeroAt(maturities, discountFactors, 0) * t);
+    }
+    if (t >= maturities.get(n - 1)) {
+        return MathAdvanced.exp(-zeroAt(maturities, discountFactors, n - 1) * t);
+    }
+    var idx: int = 0;
+    while (idx < n - 1) {
+        if (t >= maturities.get(idx) && t <= maturities.get(idx + 1)) {
+            break;
+        }
+        idx = idx + 1;
+    }
+    let t0: double = maturities.get(idx);
+    let t1: double = maturities.get(idx + 1);
+    let z0: double = zeroAt(maturities, discountFactors, idx);
+    let z1: double = zeroAt(maturities, discountFactors, idx + 1);
+    let z: double = z0 + (z1 - z0) * (t - t0) / (t1 - t0);
+    return MathAdvanced.exp(-z * t);
+}
+
+fn zeroAt(maturities: ArrayList<double>, discountFactors: ArrayList<double>, idx: int): double {
+    let t: double = maturities.get(idx);
+    if (t <= 0.0) {
+        return 0.0;
+    }
+    return -MathAdvanced.ln(discountFactors.get(idx)) / t;
+}
+
+// ==================== tests ====================
+
+fn curveApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_rate_curve_empty(): void {
+    let empty: ArrayList<Pair<double, double>> = new ArrayList<Pair<double, double>>();
+    let curve: ArrayList<Pair<double, double>> = bootstrapZeroRates(empty);
+    if (curve.size() == 0) {
+        io::println("PASS: rate curve empty");
+    } else {
+        io::println("FAIL: rate curve empty");
+    }
+}
+
+public fn test_rate_curve_singleton(): void {
+    let one: ArrayList<Pair<double, double>> = new ArrayList<Pair<double, double>>();
+    one.add(new Pair<double, double>(1.0, 0.05));
+    let curve: ArrayList<Pair<double, double>> = bootstrapZeroRates(one);
+    // Deposit at 5%: df = 1/1.05, so the continuous zero rate is -ln(df) ≈ 0.048790.
+    if (curve.size() == 1
+            && curveApprox(curve.get(0).first, 1.0, 1e-9)
+            && curveApprox(curve.get(0).second, 0.048790, 1e-6)) {
+        io::println("PASS: rate curve singleton");
+    } else {
+        io::println("FAIL: rate curve singleton");
+    }
+}
+
+public fn test_rate_curve_multi(): void {
+    let instruments: ArrayList<Pair<double, double>> = new ArrayList<Pair<double, double>>();
+    instruments.add(new Pair<double, double>(1.0, 0.05));
+    instruments.add(new Pair<double, double>(2.0, 0.05));
+    instruments.add(new Pair<double, double>(3.0, 0.05));
+    let curve: ArrayList<Pair<double, double>> = bootstrapZeroRates(instruments);
+    var ok: bool = curve.size() == 3;
+    var i: int = 0;
+    while (i < curve.size()) {
+        // A flat 5% par curve implies zero rates near 4.879%.
+        if (!curveApprox(curve.get(i).second, 0.048790, 1e-3)) {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: rate curve multi");
+    } else {
+        io::println("FAIL: rate curve multi");
+    }
+}
+
+public fn run_all_rate_curve_tests(): void {
+    io::println("=== finance/RateCurveBootstrapping.tr Tests ===");
+    test_rate_curve_empty();
+    test_rate_curve_singleton();
+    test_rate_curve_multi();
+}

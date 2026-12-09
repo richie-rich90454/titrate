@@ -10,14 +10,29 @@ public fn register(handler: fn(): void): void {
     _handlers.add(handler);
 }
 
-// Unregister a previously registered exit handler.
+// Unregister a previously registered exit handler. Removes the most recently
+// registered match (LIFO). Function equality compares the underlying function,
+// so the first match from the end is the closest available identity.
 public fn unregister(handler: fn(): void): void {
+    var removeAt: int = -1;
+    var i: int = _handlers.size() - 1;
+    while (i >= 0) {
+        if (_handlers.get(i) == handler) {
+            removeAt = i;
+            break;
+        }
+        i = i - 1;
+    }
+    if (removeAt < 0) {
+        return;
+    }
     let newHandlers: ArrayList<fn(): void> = new ArrayList<fn(): void>();
-    var i: int = 0;
-    while (i < _handlers.size()) {
-        // Keep all handlers that are not the one being removed
-        newHandlers.add(_handlers.get(i));
-        i = i + 1;
+    var j: int = 0;
+    while (j < _handlers.size()) {
+        if (j != removeAt) {
+            newHandlers.add(_handlers.get(j));
+        }
+        j = j + 1;
     }
     _handlers = newHandlers;
 }
@@ -41,4 +56,37 @@ public fn handlerCount(): int {
 // Clear all registered handlers without running them.
 public fn clear(): void {
     _handlers.clear();
+}
+
+// ==================== tests ====================
+
+var _atexitTestCalls: int = 0;
+
+public fn test_atexit_register_unregister(): void {
+    clear();
+    _atexitTestCalls = 0;
+    let first: fn(): void = fn(): void { _atexitTestCalls = _atexitTestCalls + 1; };
+    let second: fn(): void = fn(): void { _atexitTestCalls = _atexitTestCalls + 10; };
+    register(first);
+    register(second);
+    let twoOk: bool = handlerCount() == 2;
+    unregister(second);
+    let oneOk: bool = handlerCount() == 1;
+    unregister(first);
+    let zeroOk: bool = handlerCount() == 0;
+    unregister(first);
+    let absentOk: bool = handlerCount() == 0;
+    register(first);
+    runExitHooks();
+    let runOk: bool = _atexitTestCalls == 1 && handlerCount() == 0;
+    if (twoOk && oneOk && zeroOk && absentOk && runOk) {
+        io::println("PASS: atexit register/unregister");
+    } else {
+        io::println("FAIL: atexit register/unregister");
+    }
+}
+
+public fn run_all_atexit_tests(): void {
+    io::println("=== sys/Atexit.tr Tests ===");
+    test_atexit_register_unregister();
 }

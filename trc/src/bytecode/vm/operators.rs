@@ -59,19 +59,19 @@ impl Vm {
         match (left, right) {
             (Value::Byte(a), Value::Byte(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Byte(a / b))
+                Ok(Value::Byte(a.wrapping_div(*b)))
             }
             (Value::Short(a), Value::Short(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Short(a / b))
+                Ok(Value::Short(a.wrapping_div(*b)))
             }
             (Value::Int(a), Value::Int(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Int(a / b))
+                Ok(Value::Int(a.wrapping_div(*b)))
             }
             (Value::Long(a), Value::Long(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(a / b))
+                Ok(Value::Long(a.wrapping_div(*b)))
             }
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a / b)),
             (Value::Double(a), Value::Double(b)) => Ok(Value::Double(a / b)),
@@ -85,19 +85,19 @@ impl Vm {
         match (left, right) {
             (Value::Byte(a), Value::Byte(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Byte(a % b))
+                Ok(Value::Byte(a.wrapping_rem(*b)))
             }
             (Value::Short(a), Value::Short(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Short(a % b))
+                Ok(Value::Short(a.wrapping_rem(*b)))
             }
             (Value::Int(a), Value::Int(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Int(a % b))
+                Ok(Value::Int(a.wrapping_rem(*b)))
             }
             (Value::Long(a), Value::Long(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(a % b))
+                Ok(Value::Long(a.wrapping_rem(*b)))
             }
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(a % b)),
             (Value::Double(a), Value::Double(b)) => Ok(Value::Double(a % b)),

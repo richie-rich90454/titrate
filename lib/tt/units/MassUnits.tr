@@ -1,0 +1,54 @@
+// MassUnits.tr - pure mass conversions (base unit: kilogram).
+import tt::math::Math;
+
+public const GRAMS_PER_KILOGRAM: double = 1000.0;
+public const GRAMS_PER_POUND: double = 453.59237;
+public const GRAMS_PER_OUNCE: double = 28.349523125;
+
+public fn kilogramsToGrams(kg: double): double { return kg * GRAMS_PER_KILOGRAM; }
+public fn gramsToKilograms(g: double): double { return g / GRAMS_PER_KILOGRAM; }
+
+public fn kilogramsToPounds(kg: double): double { return kilogramsToGrams(kg) / GRAMS_PER_POUND; }
+public fn poundsToKilograms(lb: double): double { return gramsToKilograms(lb * GRAMS_PER_POUND); }
+
+public fn kilogramsToOunces(kg: double): double { return kilogramsToGrams(kg) / GRAMS_PER_OUNCE; }
+public fn ouncesToKilograms(oz: double): double { return gramsToKilograms(oz * GRAMS_PER_OUNCE); }
+
+public fn poundsToOunces(lb: double): double { return lb * GRAMS_PER_POUND / GRAMS_PER_OUNCE; }
+public fn ouncesToPounds(oz: double): double { return oz * GRAMS_PER_OUNCE / GRAMS_PER_POUND; }
+
+// ==================== tests ====================
+
+fn _massApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_mass_units(): void {
+    let zeroOk: bool = _massApprox(kilogramsToGrams(0.0), 0.0, 1e-12)
+            && _massApprox(poundsToKilograms(0.0), 0.0, 1e-12);
+
+    let singleOk: bool = _massApprox(kilogramsToGrams(1.0), 1000.0, 1e-12)
+            && _massApprox(poundsToKilograms(1.0), 0.45359237, 1e-12)
+            && _massApprox(ouncesToKilograms(1.0), 0.028349523125, 1e-12);
+
+    let multiOk: bool = _massApprox(gramsToKilograms(2500.0), 2.5, 1e-12)
+            && _massApprox(kilogramsToPounds(5.0), 11.023113109243879, 1e-9)
+            && _massApprox(kilogramsToOunces(2.0), 70.54792389916083, 1e-9)
+            && _massApprox(poundsToOunces(3.0), 48.0, 1e-9);
+
+    let roundTripOk: bool = _massApprox(poundsToKilograms(kilogramsToPounds(7.3)), 7.3, 1e-9)
+            && _massApprox(ouncesToKilograms(kilogramsToOunces(2.5)), 2.5, 1e-9)
+            && _massApprox(gramsToKilograms(kilogramsToGrams(4.2)), 4.2, 1e-9)
+            && _massApprox(ouncesToPounds(poundsToOunces(1.5)), 1.5, 1e-9);
+
+    if (zeroOk && singleOk && multiOk && roundTripOk) {
+        io::println("PASS: mass_units");
+    } else {
+        io::println("FAIL: mass_units");
+    }
+}
+
+public fn run_all_mass_tests(): void {
+    io::println("=== units/MassUnits.tr Tests ===");
+    test_mass_units();
+}

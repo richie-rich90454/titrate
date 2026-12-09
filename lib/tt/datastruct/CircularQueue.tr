@@ -1,0 +1,115 @@
+// Fixed-capacity FIFO ring queue. Enqueue fails when full.
+import tt::util::ArrayList;
+
+public class CircularQueue<E> {
+    private ArrayList<E> buf;
+    private int head;
+    private int count;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        if (capacity < 0) { capacity = 0; }
+        this.capacity = capacity;
+        this.buf = new ArrayList<E>();
+        var i: int = 0;
+        while (i < capacity) {
+            this.buf.add(null);
+            i = i + 1;
+        }
+        this.head = 0;
+        this.count = 0;
+    }
+
+    public fn enqueue(value: E): bool {
+        if (this.capacity == 0 || this.count == this.capacity) { return false; }
+        this.buf.set((this.head + this.count) % this.capacity, value);
+        this.count = this.count + 1;
+        return true;
+    }
+
+    public fn dequeue(): E {
+        if (this.count == 0) { return null; }
+        let value: E = this.buf.get(this.head);
+        this.buf.set(this.head, null);
+        this.head = (this.head + 1) % this.capacity;
+        this.count = this.count - 1;
+        return value;
+    }
+
+    public fn peek(): E {
+        if (this.count == 0) { return null; }
+        return this.buf.get(this.head);
+    }
+
+    public fn toArray(): ArrayList<E> {
+        let result: ArrayList<E> = new ArrayList<E>();
+        var i: int = 0;
+        while (i < this.count) {
+            result.add(this.buf.get((this.head + i) % this.capacity));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn size(): int { return this.count; }
+    public fn capacity(): int { return this.capacity; }
+    public fn isEmpty(): bool { return this.count == 0; }
+    public fn isFull(): bool { return this.capacity > 0 && this.count == this.capacity; }
+
+    public fn clear(): void {
+        var i: int = 0;
+        while (i < this.capacity) {
+            this.buf.set(i, null);
+            i = i + 1;
+        }
+        this.head = 0;
+        this.count = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_circular_queue(): void {
+    let empty: CircularQueue<int> = new CircularQueue<int>(3);
+    let emptyOk: bool = empty.capacity() == 3 && empty.size() == 0 && empty.isEmpty()
+            && !empty.isFull() && empty.peek() == null && empty.dequeue() == null;
+
+    let one: CircularQueue<int> = new CircularQueue<int>(2);
+    let onePush: bool = one.enqueue(7);
+    let singleOk: bool = onePush && one.size() == 1 && one.peek() == 7
+            && one.dequeue() == 7 && one.dequeue() == null && one.isEmpty();
+
+    let dup: CircularQueue<int> = new CircularQueue<int>(3);
+    dup.enqueue(2);
+    dup.enqueue(2);
+    dup.enqueue(2);
+    let dupOk: bool = dup.isFull() && !dup.enqueue(9)
+            && dup.dequeue() == 2 && dup.dequeue() == 2 && dup.dequeue() == 2
+            && dup.isEmpty();
+
+    let q: CircularQueue<int> = new CircularQueue<int>(2);
+    q.enqueue(1);
+    q.enqueue(2);
+    let fullRejected: bool = !q.enqueue(3);
+    q.dequeue();
+    q.enqueue(3);
+    let items: ArrayList<int> = q.toArray();
+    let boundsOk: bool = fullRejected && items.size() == 2 && items.get(0) == 2
+            && items.get(1) == 3 && q.dequeue() == 2 && q.dequeue() == 3
+            && q.dequeue() == null;
+
+    let zero: CircularQueue<int> = new CircularQueue<int>(0);
+    let zeroOk: bool = zero.capacity() == 0 && zero.isEmpty() && !zero.isFull()
+            && !zero.enqueue(1) && zero.dequeue() == null;
+
+    if (emptyOk && singleOk && dupOk && boundsOk && zeroOk) {
+        io::println("PASS: circular queue");
+    } else {
+        io::println("FAIL: circular queue");
+    }
+}
+
+public fn run_all_circular_queue_tests(): void {
+    io::println("=== datastruct/CircularQueue.tr Tests ===");
+    test_circular_queue();
+}

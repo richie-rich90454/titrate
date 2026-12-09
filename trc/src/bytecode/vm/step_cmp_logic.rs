@@ -67,6 +67,14 @@ impl Vm {
                         self.push(Value::Bool(x.starts_with(*y)))
                     }
                     (Value::Char(_), _) | (_, Value::Char(_)) => self.push(Value::Bool(false)),
+                    // Functions and closures compare by their underlying
+                    // function index, matching Value's own equality.
+                    (Value::Function(x), Value::Function(y)) => self.push(Value::Bool(x == y)),
+                    (Value::Closure { func_idx: x, .. }, Value::Closure { func_idx: y, .. }) => {
+                        self.push(Value::Bool(x == y))
+                    }
+                    (Value::Function(_), _) | (_, Value::Function(_)) => self.push(Value::Bool(false)),
+                    (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => self.push(Value::Bool(false)),
                     _ => {
                         match (a.to_i64(), b.to_i64()) {
                             (Some(x), Some(y)) => self.push(Value::Bool(x == y)),
@@ -189,6 +197,12 @@ impl Vm {
                     (Value::ClassInstance { .. }, _) | (_, Value::ClassInstance { .. }) => self.push(Value::Bool(true)),
                     (Value::Array { .. }, _) | (_, Value::Array { .. }) => self.push(Value::Bool(true)),
                     (Value::Tuple { .. }, _) | (_, Value::Tuple { .. }) => self.push(Value::Bool(true)),
+                    (Value::Function(x), Value::Function(y)) => self.push(Value::Bool(x != y)),
+                    (Value::Closure { func_idx: x, .. }, Value::Closure { func_idx: y, .. }) => {
+                        self.push(Value::Bool(x != y))
+                    }
+                    (Value::Function(_), _) | (_, Value::Function(_)) => self.push(Value::Bool(true)),
+                    (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => self.push(Value::Bool(true)),
                     (Value::Char(x), Value::String(y)) => {
                         self.push(Value::Bool(!y.starts_with(*x)))
                     }

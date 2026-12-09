@@ -138,21 +138,78 @@ public class Structure {
         return this._size;
     }
 
-    // Serialize the structure to a byte string (little-endian).
+    // Serialize the structure to a byte string (little-endian), honouring the
+    // same alignment and padding as _setFields. Integer fields are supported;
+    // any other field kind throws instead of emitting wrong bytes.
     public fn toBytes(): string {
         let sb: StringBuilder = new StringBuilder();
+        var written: int = 0;
+        var offset: int = 0;
         var i: int = 0;
         while (i < this._fields.size()) {
             let f: Field = this._fields.get(i);
-            let v: Variant = this.getField(f.name);
-            if (v != null) {
-                sb.append(Integer.toString(v as int));
+            offset = _align(offset, f._type.size);
+            while (written < offset) {
+                sb.append("\0");
+                written = written + 1;
             }
-            sb.append(";");
+            let v: Variant = this.getField(f.name);
+            if (v == null) {
+                var z: int = 0;
+                while (z < f._type.size) {
+                    sb.append("\0");
+                    z = z + 1;
+                }
+            } else if (f._type.kind == "int" || f._type.kind == "uint") {
+                let value: long = ((v as int) as long);
+                var b: int = 0;
+                while (b < f._type.size) {
+                    sb.append(String.fromCharCode(((value >> (b * 8)) & 255) as int));
+                    b = b + 1;
+                }
+            } else {
+                throw "Structure.toBytes: unsupported field kind '" + f._type.kind + "' for field '" + f.name + "'";
+            }
+            written = written + f._type.size;
+            offset = offset + f._type.size;
             i = i + 1;
+        }
+        while (written < this._size) {
+            sb.append("\0");
+            written = written + 1;
         }
         return sb.toString();
     }
+}
+
+// ==================== Tests ====================
+
+public fn test_structure_to_bytes(): void {
+    let s: Structure = new Structure();
+    let fields: ArrayList<Field> = new ArrayList<Field>();
+    fields.add(new Field("a", c_byte));
+    fields.add(new Field("b", c_int));
+    s._setFields(fields);
+    s.setField("a", 1);
+    s.setField("b", 258);
+    let bytes: string = s.toBytes();
+    // a at offset 0, 3 bytes of padding, b at offset 4 (2, 1, 0, 0).
+    let ok: bool = s.sizeOf() == 8
+        && String.length(bytes) == 8
+        && (String.charAt(bytes, 0) as int) == 1
+        && (String.charAt(bytes, 4) as int) == 2
+        && (String.charAt(bytes, 5) as int) == 1
+        && (String.charAt(bytes, 6) as int) == 0;
+    if (ok) {
+        io::println("PASS: structure to bytes");
+    } else {
+        io::println("FAIL: structure to bytes");
+    }
+}
+
+public fn run_all_ctypes_tests(): void {
+    io::println("=== ffi/Ctypes.tr Tests ===");
+    test_structure_to_bytes();
 }
 
 // ==================== Union ====================

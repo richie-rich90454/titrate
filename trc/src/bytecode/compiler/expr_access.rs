@@ -111,18 +111,35 @@ impl Compiler {
             _ => {}
         }
 
+        // A module's own class must shadow same-named classes from imports,
+        // exactly as its own functions do (see expr_call.rs). Without this,
+        // `new Url(...)` inside tt::net::Url resolves to UrlBuilder's Url.
+        let local_class_key = if self.current_module.is_empty()
+            || self.current_module == "<main>"
+        {
+            None
+        } else {
+            Some(format!("{}.{}", self.current_module, class_name))
+        };
+
         // Check if it's a generic class instantiation.
         if !type_params.is_empty() {
-            // Resolve the generic class name: try direct lookup first, then
-            // mangled name lookup for imported generic classes (e.g. "Pair"
-            // → "tt.util.Pair.Pair").
-            let resolved_name = if self.generic_class_map.contains_key(class_name) {
-                Some(class_name.to_string())
-            } else {
-                self.generic_class_map.keys()
-                    .find(|k| k.ends_with(&format!(".{}", class_name)))
-                    .cloned()
-            };
+            // Resolve the generic class name: prefer the current module, then
+            // direct lookup, then mangled lookup for imported generic classes
+            // (e.g. "Pair" → "tt.util.Pair.Pair").
+            let resolved_name = local_class_key
+                .as_ref()
+                .filter(|k| self.generic_class_map.contains_key(*k))
+                .cloned()
+                .or_else(|| {
+                    if self.generic_class_map.contains_key(class_name) {
+                        Some(class_name.to_string())
+                    } else {
+                        self.generic_class_map.keys()
+                            .find(|k| k.ends_with(&format!(".{}", class_name)))
+                            .cloned()
+                    }
+                });
             if let Some(name) = resolved_name {
                 let class_idx = self.instantiate_generic_class(&name, type_params)?;
                 for arg in args {
@@ -135,7 +152,12 @@ impl Compiler {
             }
         }
 
-        let class_idx = if let Some(&idx) = self.class_map.get(class_name) {
+        let class_idx = if let Some(idx) = local_class_key
+            .as_ref()
+            .and_then(|k| self.class_map.get(k))
+        {
+            *idx
+        } else if let Some(&idx) = self.class_map.get(class_name) {
             idx
         } else if let Some(Symbol::Class(idx)) = self.symbol_table.get(class_name) {
             *idx
@@ -215,8 +237,14 @@ impl Compiler {
         // is found at compile time only when the arity matches this call).
         let target_arity = args.len();
         let suffix = format!(".{}.{}", class_name, method);
+        // Prefer the current module's own function when several modules export
+        // the same Class.method (e.g. Optional.of in tt::lang::Optional and
+        // tt::lang::Typing); otherwise the first match in load order wins.
+        let local_prefix = format!("{}.", self.current_module);
+        let prefer_local = !self.current_module.is_empty() && self.current_module != "<main>";
         let module_fn = self.functions.iter().enumerate()
-            .find(|(_, f)| f.name.ends_with(&suffix) && !f.is_method && f.arity == target_arity)
+            .filter(|(_, f)| f.name.ends_with(&suffix) && !f.is_method && f.arity == target_arity)
+            .min_by_key(|(_, f)| if prefer_local && f.name.starts_with(&local_prefix) { 0 } else { 1 })
             .map(|(i, _)| i as u16);
         if let Some(fn_idx) = module_fn {
             for arg in args {

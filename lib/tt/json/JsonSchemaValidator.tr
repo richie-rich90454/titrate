@@ -1,0 +1,302 @@
+// JsonSchemaValidator validates a JSON document against a JSON Schema subset:
+// type, enum, required, numeric bounds, string length and array/object counts.
+// Returns a flat list of human-readable error strings (empty means valid).
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::math::Math;
+
+public class JsonSchemaValidator {
+    // Validate `document` against `schema` (a JSON Schema object).
+    // An empty schema accepts everything; a non-object schema is ignored.
+    public fn validate(schema: JsonValue, document: JsonValue): ArrayList<string> {
+        let errors: ArrayList<string> = new ArrayList<string>();
+        this._validateNode(schema, document, "", errors);
+        return errors;
+    }
+
+    private fn _validateNode(schema: JsonValue, document: JsonValue, path: string, errors: ArrayList<string>): void {
+        if (!schema.isObject()) {
+            return;
+        }
+
+        // type
+        if (schema.hasKey("type")) {
+            let typeVal: JsonValue = schema.get("type");
+            if (typeVal.isString()) {
+                if (!_jsvMatchesType(document, typeVal.asString())) {
+                    errors.add(_jsvAt(path) + "expected type " + typeVal.asString() + " but got " + _jsvTypeName(document));
+                }
+            } else if (typeVal.isArray()) {
+                let matched: bool = false;
+                let i: int = 0;
+                while (i < typeVal.size()) {
+                    let t: JsonValue = typeVal.getAt(i);
+                    if (t.isString() && _jsvMatchesType(document, t.asString())) {
+                        matched = true;
+                    }
+                    i = i + 1;
+                }
+                if (!matched) {
+                    errors.add(_jsvAt(path) + "value does not match any allowed type");
+                }
+            }
+        }
+
+        // enum
+        if (schema.hasKey("enum")) {
+            let enumVal: JsonValue = schema.get("enum");
+            if (enumVal.isArray()) {
+                let matched: bool = false;
+                let i: int = 0;
+                while (i < enumVal.size()) {
+                    if (document.equals(enumVal.getAt(i))) {
+                        matched = true;
+                    }
+                    i = i + 1;
+                }
+                if (!matched) {
+                    errors.add(_jsvAt(path) + "value is not one of the enum values");
+                }
+            }
+        }
+
+        // numeric bounds
+        if (document.isNumber()) {
+            let n: double = document.asNumber();
+            if (schema.hasKey("minimum") && schema.get("minimum").isNumber()) {
+                let min: double = schema.get("minimum").asNumber();
+                if (n < min) {
+                    errors.add(_jsvAt(path) + document.toString() + " is less than minimum " + schema.get("minimum").toString());
+                }
+            }
+            if (schema.hasKey("maximum") && schema.get("maximum").isNumber()) {
+                let max: double = schema.get("maximum").asNumber();
+                if (n > max) {
+                    errors.add(_jsvAt(path) + document.toString() + " is greater than maximum " + schema.get("maximum").toString());
+                }
+            }
+        }
+
+        // string length
+        if (document.isString()) {
+            let len: int = String.length(document.asString());
+            if (schema.hasKey("minLength") && schema.get("minLength").isNumber()) {
+                let minLen: int = schema.get("minLength").asNumber() as int;
+                if (len < minLen) {
+                    errors.add(_jsvAt(path) + "string length " + Integer.toString(len) + " is less than minLength " + Integer.toString(minLen));
+                }
+            }
+            if (schema.hasKey("maxLength") && schema.get("maxLength").isNumber()) {
+                let maxLen: int = schema.get("maxLength").asNumber() as int;
+                if (len > maxLen) {
+                    errors.add(_jsvAt(path) + "string length " + Integer.toString(len) + " is greater than maxLength " + Integer.toString(maxLen));
+                }
+            }
+        }
+
+        // array: item count + recurse into items
+        if (document.isArray()) {
+            let count: int = document.size();
+            if (schema.hasKey("minItems") && schema.get("minItems").isNumber()) {
+                let minItems: int = schema.get("minItems").asNumber() as int;
+                if (count < minItems) {
+                    errors.add(_jsvAt(path) + "array has " + Integer.toString(count) + " items, less than minItems " + Integer.toString(minItems));
+                }
+            }
+            if (schema.hasKey("maxItems") && schema.get("maxItems").isNumber()) {
+                let maxItems: int = schema.get("maxItems").asNumber() as int;
+                if (count > maxItems) {
+                    errors.add(_jsvAt(path) + "array has " + Integer.toString(count) + " items, greater than maxItems " + Integer.toString(maxItems));
+                }
+            }
+            if (schema.hasKey("items") && schema.get("items").isObject()) {
+                let itemsSchema: JsonValue = schema.get("items");
+                let i: int = 0;
+                while (i < count) {
+                    this._validateNode(itemsSchema, document.getAt(i), path + "/" + Integer.toString(i), errors);
+                    i = i + 1;
+                }
+            }
+        }
+
+        // object: property count, required, recurse into properties
+        if (document.isObject()) {
+            let keyCount: int = document.keys().size();
+            if (schema.hasKey("minProperties") && schema.get("minProperties").isNumber()) {
+                let minProps: int = schema.get("minProperties").asNumber() as int;
+                if (keyCount < minProps) {
+                    errors.add(_jsvAt(path) + "object has " + Integer.toString(keyCount) + " properties, less than minProperties " + Integer.toString(minProps));
+                }
+            }
+            if (schema.hasKey("maxProperties") && schema.get("maxProperties").isNumber()) {
+                let maxProps: int = schema.get("maxProperties").asNumber() as int;
+                if (keyCount > maxProps) {
+                    errors.add(_jsvAt(path) + "object has " + Integer.toString(keyCount) + " properties, greater than maxProperties " + Integer.toString(maxProps));
+                }
+            }
+            if (schema.hasKey("required") && schema.get("required").isArray()) {
+                let req: JsonValue = schema.get("required");
+                let i: int = 0;
+                while (i < req.size()) {
+                    let key: JsonValue = req.getAt(i);
+                    if (key.isString() && !document.hasKey(key.asString())) {
+                        errors.add(_jsvAt(path) + "missing required property " + key.asString());
+                    }
+                    i = i + 1;
+                }
+            }
+            if (schema.hasKey("properties") && schema.get("properties").isObject()) {
+                let props: JsonValue = schema.get("properties");
+                let ks: ArrayList<string> = props.keys();
+                let i: int = 0;
+                while (i < ks.size()) {
+                    let name: string = ks.get(i);
+                    if (document.hasKey(name)) {
+                        this._validateNode(props.get(name), document.get(name), path + "/" + name, errors);
+                    }
+                    i = i + 1;
+                }
+            }
+        }
+    }
+}
+
+fn _jsvAt(path: string): string {
+    if (String.length(path) == 0) {
+        return "";
+    }
+    return path + ": ";
+}
+
+fn _jsvMatchesType(data: JsonValue, typeName: string): bool {
+    if (typeName == "null") { return data.isNull(); }
+    if (typeName == "boolean") { return data.isBool(); }
+    if (typeName == "number") { return data.isNumber(); }
+    if (typeName == "integer") { return data.isNumber() && data.asNumber() == Math.floor(data.asNumber()); }
+    if (typeName == "string") { return data.isString(); }
+    if (typeName == "array") { return data.isArray(); }
+    if (typeName == "object") { return data.isObject(); }
+    return false;
+}
+
+fn _jsvTypeName(data: JsonValue): string {
+    if (data.isNull()) { return "null"; }
+    if (data.isBool()) { return "boolean"; }
+    if (data.isNumber()) { return "number"; }
+    if (data.isString()) { return "string"; }
+    if (data.isArray()) { return "array"; }
+    if (data.isObject()) { return "object"; }
+    return "unknown";
+}
+
+fn _reportJsonSchemaValidator(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_json_schema_validator_empty(): void {
+    let v: JsonSchemaValidator = new JsonSchemaValidator();
+    let emptySchema: JsonValue = JsonValue.ofObject(new HashMap<string, JsonValue>());
+    let ok: bool = v.validate(emptySchema, JsonValue.ofStr("anything")).size() == 0
+        && v.validate(emptySchema, JsonValue.ofNull()).size() == 0
+        && v.validate(emptySchema, JsonValue.ofNum(42.0)).size() == 0;
+    _reportJsonSchemaValidator("json schema validator empty", ok);
+}
+
+public fn test_json_schema_validator_malformed(): void {
+    let v: JsonSchemaValidator = new JsonSchemaValidator();
+
+    // A non-object schema is ignored rather than crashing.
+    let nonObjectSchema: JsonValue = JsonValue.ofStr("not a schema");
+    let okNonObject: bool = v.validate(nonObjectSchema, JsonValue.ofNum(1.0)).size() == 0;
+
+    // A "type" keyword with a bogus (non-string, non-array) value is ignored.
+    let badTypeMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    badTypeMap.put("type", JsonValue.ofNum(5.0));
+    let badTypeSchema: JsonValue = JsonValue.ofObject(badTypeMap);
+    let okBadType: bool = v.validate(badTypeSchema, JsonValue.ofBool(true)).size() == 0;
+
+    // A missing required key produces exactly one error.
+    let reqArr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    reqArr.add(JsonValue.ofStr("id"));
+    let reqMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    reqMap.put("required", JsonValue.ofArray(reqArr));
+    let reqSchema: JsonValue = JsonValue.ofObject(reqMap);
+    let okRequired: bool = v.validate(reqSchema, JsonValue.ofObject(new HashMap<string, JsonValue>())).size() == 1;
+
+    _reportJsonSchemaValidator("json schema validator malformed", okNonObject && okBadType && okRequired);
+}
+
+public fn test_json_schema_validator_multi(): void {
+    let v: JsonSchemaValidator = new JsonSchemaValidator();
+
+    let nameMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    nameMap.put("type", JsonValue.ofStr("string"));
+    nameMap.put("minLength", JsonValue.ofNum(2.0));
+    nameMap.put("maxLength", JsonValue.ofNum(5.0));
+    let nameEnum: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    nameEnum.add(JsonValue.ofStr("alice"));
+    nameEnum.add(JsonValue.ofStr("bob"));
+    nameMap.put("enum", JsonValue.ofArray(nameEnum));
+
+    let ageMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    ageMap.put("type", JsonValue.ofStr("number"));
+    ageMap.put("minimum", JsonValue.ofNum(0.0));
+    ageMap.put("maximum", JsonValue.ofNum(120.0));
+
+    let tagMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    tagMap.put("type", JsonValue.ofStr("string"));
+    let tagsMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    tagsMap.put("type", JsonValue.ofStr("array"));
+    tagsMap.put("items", JsonValue.ofObject(tagMap));
+    tagsMap.put("minItems", JsonValue.ofNum(1.0));
+    tagsMap.put("maxItems", JsonValue.ofNum(2.0));
+
+    let propsMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    propsMap.put("name", JsonValue.ofObject(nameMap));
+    propsMap.put("age", JsonValue.ofObject(ageMap));
+    propsMap.put("tags", JsonValue.ofObject(tagsMap));
+
+    let reqArr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    reqArr.add(JsonValue.ofStr("name"));
+    reqArr.add(JsonValue.ofStr("age"));
+
+    let schemaMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    schemaMap.put("type", JsonValue.ofStr("object"));
+    schemaMap.put("required", JsonValue.ofArray(reqArr));
+    schemaMap.put("properties", JsonValue.ofObject(propsMap));
+    let schema: JsonValue = JsonValue.ofObject(schemaMap);
+
+    // Valid document: no errors.
+    let okTags: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    okTags.add(JsonValue.ofStr("tag1"));
+    let okDocMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    okDocMap.put("name", JsonValue.ofStr("alice"));
+    okDocMap.put("age", JsonValue.ofNum(30.0));
+    okDocMap.put("tags", JsonValue.ofArray(okTags));
+    let okValid: bool = v.validate(schema, JsonValue.ofObject(okDocMap)).size() == 0;
+
+    // Invalid document: name (minLength + enum), age (maximum), tags (minItems) = 4 errors.
+    let badDocMap: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    badDocMap.put("name", JsonValue.ofStr("x"));
+    badDocMap.put("age", JsonValue.ofNum(200.0));
+    badDocMap.put("tags", JsonValue.ofArray(new ArrayList<JsonValue>()));
+    let okInvalid: bool = v.validate(schema, JsonValue.ofObject(badDocMap)).size() == 4;
+
+    // Missing required name and age = 2 errors.
+    let okRequired: bool = v.validate(schema, JsonValue.ofObject(new HashMap<string, JsonValue>())).size() == 2;
+
+    _reportJsonSchemaValidator("json schema validator multi", okValid && okInvalid && okRequired);
+}
+
+public fn run_all_json_schema_validator_tests(): void {
+    io::println("=== json/JsonSchemaValidator.tr Tests ===");
+    test_json_schema_validator_empty();
+    test_json_schema_validator_malformed();
+    test_json_schema_validator_multi();
+}

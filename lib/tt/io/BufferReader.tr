@@ -1,0 +1,110 @@
+// Buffered reader over an in-memory string: lines, blocks, peek and eof.
+import tt::lang::String;
+
+public class BufferReader {
+    private string _source;
+    private int _pos;
+
+    public fn init(source: string) {
+        this._source = source;
+        this._pos = 0;
+    }
+
+    // O(1) single-character read; returns "" at end of input.
+    public fn readChar(): string {
+        if (this._pos >= String.length(this._source)) {
+            return "";
+        }
+        let ch: string = String.charAt(this._source, this._pos);
+        this._pos = this._pos + 1;
+        return ch;
+    }
+
+    // O(n) block read; consumes up to count chars, fewer at end of input.
+    public fn read(count: int): string {
+        if (count <= 0) {
+            return "";
+        }
+        let start: int = this._pos;
+        var end: int = start + count;
+        if (end > String.length(this._source)) {
+            end = String.length(this._source);
+        }
+        this._pos = end;
+        return String.substring(this._source, start, end);
+    }
+
+    // O(n) line read; consumes through the newline and strips \r\n, \r or \n.
+    public fn readLine(): string {
+        if (this._pos >= String.length(this._source)) {
+            return "";
+        }
+        let result: string = "";
+        while (this._pos < String.length(this._source)) {
+            let ch: string = String.charAt(this._source, this._pos);
+            this._pos = this._pos + 1;
+            if (ch == "\n") {
+                return result;
+            }
+            if (ch == "\r") {
+                if (this._pos < String.length(this._source) && String.charAt(this._source, this._pos) == "\n") {
+                    this._pos = this._pos + 1;
+                }
+                return result;
+            }
+            result = result + ch;
+        }
+        return result;
+    }
+
+    // O(1) lookahead; returns the next char without consuming it, "" at end.
+    public fn peek(): string {
+        if (this._pos >= String.length(this._source)) {
+            return "";
+        }
+        return String.charAt(this._source, this._pos);
+    }
+
+    // O(1) end-of-input check.
+    public fn eof(): bool {
+        return this._pos >= String.length(this._source);
+    }
+
+    // O(1) current offset.
+    public fn pos(): int {
+        return this._pos;
+    }
+}
+
+public fn test_buffer_reader(): void {
+    let empty: BufferReader = new BufferReader("");
+    let emptyOk: bool = empty.eof() && empty.peek() == "" && empty.readLine() == "" && empty.read(3) == "";
+
+    let one: BufferReader = new BufferReader("x");
+    let onePeek: string = one.peek();
+    let oneRead: string = one.read(1);
+    let singletonOk: bool = onePeek == "x" && oneRead == "x" && one.eof() && one.read(1) == "";
+
+    let multi: BufferReader = new BufferReader("ab\r\ncd\nef");
+    let a: string = multi.readLine();
+    let b: string = multi.readLine();
+    let c: string = multi.readLine();
+    let multiOk: bool = a == "ab" && b == "cd" && c == "ef" && multi.eof();
+
+    let block: BufferReader = new BufferReader("hello");
+    let firstTwo: string = block.read(2);
+    let nextOne: string = block.peek();
+    let rest: string = block.read(10);
+    let blockOk: bool = firstTwo == "he" && nextOne == "l" && rest == "llo" && block.eof();
+
+    if (emptyOk && singletonOk && multiOk && blockOk) {
+        io::println("PASS: buffer_reader");
+    } else {
+        io::println("FAIL: buffer_reader");
+    }
+}
+
+public fn run_all_buffer_reader_tests(): void {
+    io::println("=== io/BufferReader.tr Tests ===");
+    test_buffer_reader();
+}

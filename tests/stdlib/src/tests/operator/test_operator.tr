@@ -182,11 +182,20 @@ public fn test_operator_itemGetter(): void {
 }
 
 public fn test_operator_attrGetter(): void {
-    let v: Variant = Operator.attrGetter<int>(5, "x");
-    if (v != null) {
-        io::println("FAIL: Operator.attrGetter should return null");
+    // Dynamic attribute access is unsupported: a non-null object must raise
+    // an explicit error instead of silently returning null.
+    var threw: bool = false;
+    try {
+        let v: Variant = Operator.attrGetter<int>(5, "x");
+        io::println("FAIL: attrGetter returned " + v.toString());
+    } catch (e: string) {
+        threw = true;
+    }
+    let nullOk: bool = Operator.attrGetter<int>(null, "x") == null;
+    if (threw && nullOk) {
+        io::println("PASS: Operator.attrGetter rejects dynamic access");
     } else {
-        io::println("PASS: Operator.attrGetter works");
+        io::println("FAIL: Operator.attrGetter should throw for non-null objects");
     }
 }
 

@@ -243,3 +243,41 @@ public class BitSet {
         return false;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_bitset_empty(): void {
+    let b: BitSet = new BitSet(8);
+    if (b.isEmpty() && b.cardinality() == 0 && b.length() == 0 && b.nextSetBit(0) == -1 && b.size() == 8) {
+        io::println("PASS: bitset empty");
+    } else {
+        io::println("FAIL: bitset empty");
+    }
+}
+
+public fn test_bitset_multi(): void {
+    let b: BitSet = new BitSet(8);
+    b.set(1);
+    b.set(3);
+    b.set(5);
+    let ok: bool = b.cardinality() == 3 && b.get(3) && !b.get(2) && b.length() == 6;
+    ok = ok && b.nextSetBit(0) == 1 && b.nextClearBit(1) == 2;
+    b.clear(3);
+    ok = ok && !b.get(3) && b.cardinality() == 2;
+    b.flip(1);
+    ok = ok && !b.get(1);
+    let c: BitSet = b.clone();
+    ok = ok && c.cardinality() == b.cardinality();
+    b.clearAll();
+    if (ok && b.isEmpty()) {
+        io::println("PASS: bitset multi");
+    } else {
+        io::println("FAIL: bitset multi");
+    }
+}
+
+public fn run_all_bitset_tests(): void {
+    io::println("=== util/BitSet.tr Tests ===");
+    test_bitset_empty();
+    test_bitset_multi();
+}

@@ -1,0 +1,125 @@
+// Deep-merge helpers for configuration maps.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Merge two string maps. Keys from override win; base keys are preserved otherwise.
+public fn mergeStringMaps(base: HashMap<string, string>, override: HashMap<string, string>): HashMap<string, string> {
+    let result: HashMap<string, string> = new HashMap<string, string>();
+    let baseKeys: ArrayList<string> = base.keys();
+    var i: int = 0;
+    while (i < baseKeys.size()) {
+        let key: string = baseKeys.get(i);
+        result.put(key, base.get(key));
+        i = i + 1;
+    }
+    let overrideKeys: ArrayList<string> = override.keys();
+    i = 0;
+    while (i < overrideKeys.size()) {
+        let key: string = overrideKeys.get(i);
+        result.put(key, override.get(key));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Deep-merge two section maps. Sections present in both have their inner maps merged.
+public fn mergeSectionMaps(base: HashMap<string, HashMap<string, string>>, override: HashMap<string, HashMap<string, string>>): HashMap<string, HashMap<string, string>> {
+    let result: HashMap<string, HashMap<string, string>> = new HashMap<string, HashMap<string, string>>();
+    let baseKeys: ArrayList<string> = base.keys();
+    var i: int = 0;
+    while (i < baseKeys.size()) {
+        let key: string = baseKeys.get(i);
+        result.put(key, base.get(key));
+        i = i + 1;
+    }
+    let overrideKeys: ArrayList<string> = override.keys();
+    i = 0;
+    while (i < overrideKeys.size()) {
+        let key: string = overrideKeys.get(i);
+        let overrideSection: HashMap<string, string> = override.get(key);
+        if (result.containsKey(key)) {
+            result.put(key, mergeStringMaps(result.get(key), overrideSection));
+        } else {
+            result.put(key, overrideSection);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _sameStringMap(a: HashMap<string, string>, b: HashMap<string, string>): bool {
+    if (a.size() != b.size()) { return false; }
+    let keys: ArrayList<string> = a.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        if (!b.containsKey(key) || a.get(key) != b.get(key)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_mergeStringMaps(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "1");
+    let overrideSingle: HashMap<string, string> = new HashMap<string, string>();
+    overrideSingle.put("a", "2");
+    let base: HashMap<string, string> = new HashMap<string, string>();
+    base.put("a", "1");
+    base.put("b", "1");
+    base.put("c", "1");
+    let over: HashMap<string, string> = new HashMap<string, string>();
+    over.put("b", "2");
+    over.put("c", "2");
+    over.put("d", "2");
+    let merged: HashMap<string, string> = mergeStringMaps(base, over);
+    if (mergeStringMaps(empty, empty).size() == 0
+            && _sameStringMap(mergeStringMaps(single, empty), single)
+            && _sameStringMap(mergeStringMaps(empty, single), single)
+            && mergeStringMaps(single, overrideSingle).get("a") == "2"
+            && merged.size() == 4
+            && merged.get("a") == "1"
+            && merged.get("b") == "2"
+            && merged.get("c") == "2"
+            && merged.get("d") == "2") {
+        io::println("PASS: mergeStringMaps");
+    } else {
+        io::println("FAIL: mergeStringMaps");
+    }
+}
+
+public fn test_mergeSectionMaps(): void {
+    let empty: HashMap<string, HashMap<string, string>> = new HashMap<string, HashMap<string, string>>();
+    let baseSection: HashMap<string, string> = new HashMap<string, string>();
+    baseSection.put("host", "localhost");
+    baseSection.put("port", "80");
+    let overSection: HashMap<string, string> = new HashMap<string, string>();
+    overSection.put("port", "8080");
+    overSection.put("tls", "true");
+    let base: HashMap<string, HashMap<string, string>> = new HashMap<string, HashMap<string, string>>();
+    base.put("server", baseSection);
+    let over: HashMap<string, HashMap<string, string>> = new HashMap<string, HashMap<string, string>>();
+    over.put("server", overSection);
+    let merged: HashMap<string, HashMap<string, string>> = mergeSectionMaps(base, over);
+    let server: HashMap<string, string> = merged.get("server");
+    if (mergeSectionMaps(empty, empty).size() == 0
+            && _sameStringMap(mergeSectionMaps(base, empty).get("server"), baseSection)
+            && _sameStringMap(mergeSectionMaps(empty, over).get("server"), overSection)
+            && server.size() == 3
+            && server.get("host") == "localhost"
+            && server.get("port") == "8080"
+            && server.get("tls") == "true") {
+        io::println("PASS: mergeSectionMaps");
+    } else {
+        io::println("FAIL: mergeSectionMaps");
+    }
+}
+
+public fn run_all_configmerger_tests(): void {
+    io::println("=== config/ConfigMerger.tr Tests ===");
+    test_mergeStringMaps();
+    test_mergeSectionMaps();
+}

@@ -1,0 +1,234 @@
+// CsvWriterExt -- CSV writing with selectable per-field quoting rules.
+import tt::util::ArrayList;
+
+// Quoting modes. Names are prefixed to avoid colliding with the constants
+// already exported by CsvReader.tr.
+public fn quoteModeMinimal(): int { return 0; }
+public fn quoteModeAll(): int { return 1; }
+public fn quoteModeNonNumeric(): int { return 2; }
+public fn quoteModeNone(): int { return 3; }
+
+public class CsvWriterExt {
+    public string delimiter;
+    public string quote;
+    public string newline;
+    public int quoteMode;
+
+    public fn init() {
+        this.delimiter = ",";
+        this.quote = "\"";
+        this.newline = "\n";
+        this.quoteMode = 0;
+    }
+
+    public fn setDelimiter(d: string): void {
+        this.delimiter = d;
+    }
+
+    public fn setQuote(q: string): void {
+        this.quote = q;
+    }
+
+    public fn setNewline(n: string): void {
+        this.newline = n;
+    }
+
+    public fn setQuoteMode(mode: int): void {
+        this.quoteMode = mode;
+    }
+
+    // Write rows using this writer's current quoting mode.
+    public fn write(rows: ArrayList<ArrayList<string>>): string {
+        return this.writeWithMode(rows, this.quoteMode);
+    }
+
+    // Write rows using an explicit quoting mode.
+    public fn writeWithMode(rows: ArrayList<ArrayList<string>>, mode: int): string {
+        let result: string = "";
+        let r: int = 0;
+        while (r < rows.size()) {
+            if (r > 0) {
+                result = result + this.newline;
+            }
+            result = result + this.formatRow(rows.get(r), mode);
+            r = r + 1;
+        }
+        return result;
+    }
+
+    public fn formatRow(row: ArrayList<string>, mode: int): string {
+        let result: string = "";
+        let c: int = 0;
+        while (c < row.size()) {
+            if (c > 0) {
+                result = result + this.delimiter;
+            }
+            result = result + this.formatField(row.get(c), mode);
+            c = c + 1;
+        }
+        return result;
+    }
+
+    // Quote a single field according to the mode:
+    //   MINIMAL     quote only when the field holds delimiter, quote or newline
+    //   ALL         always quote
+    //   NONNUMERIC  quote every field that is not numeric
+    //   NONE        never quote (embedded quotes are left untouched)
+    public fn formatField(field: string, mode: int): string {
+        if (mode == 3) {
+            return field;
+        }
+        let mustQuote: bool = false;
+        if (mode == 1) {
+            mustQuote = true;
+        } else if (mode == 2) {
+            mustQuote = !this._isNumeric(field);
+        } else {
+            mustQuote = this._needsQuote(field);
+        }
+        if (!mustQuote) {
+            return field;
+        }
+        return this.quote + this._escape(field) + this.quote;
+    }
+
+    private fn _needsQuote(field: string): bool {
+        if (String.contains(field, this.delimiter)) {
+            return true;
+        }
+        if (String.contains(field, this.quote)) {
+            return true;
+        }
+        if (String.contains(field, "\n") || String.contains(field, "\r")) {
+            return true;
+        }
+        return false;
+    }
+
+    private fn _escape(field: string): string {
+        let out: string = "";
+        let i: int = 0;
+        while (i < String.length(field)) {
+            let c: string = String.charAt(field, i);
+            if (c == this.quote) {
+                out = out + this.quote + this.quote;
+            } else {
+                out = out + c;
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    private fn _isNumeric(field: string): bool {
+        let len: int = String.length(field);
+        if (len == 0) {
+            return false;
+        }
+        let i: int = 0;
+        let hasDigit: bool = false;
+        let hasDot: bool = false;
+        let first: string = String.charAt(field, 0);
+        if (first == "-" || first == "+") {
+            i = 1;
+        }
+        while (i < len) {
+            let c: string = String.charAt(field, i);
+            if (c >= "0" && c <= "9") {
+                hasDigit = true;
+            } else if (c == "." && !hasDot) {
+                hasDot = true;
+            } else {
+                return false;
+            }
+            i = i + 1;
+        }
+        return hasDigit;
+    }
+}
+
+// ---- Self tests ----
+
+fn _row(a: string, b: string): ArrayList<string> {
+    let row: ArrayList<string> = new ArrayList<string>();
+    row.add(a);
+    row.add(b);
+    return row;
+}
+
+public fn test_format_minimal(): void {
+    let writer: CsvWriterExt = new CsvWriterExt();
+    let ok: bool = writer.formatField("abc", 0) == "abc"
+        && writer.formatField("a,b", 0) == "\"a,b\""
+        && writer.formatField("a\"b", 0) == "\"a\"\"b\""
+        && writer.formatField("a\nb", 0) == "\"a\nb\""
+        && writer.formatField("", 0) == "";
+    if (ok) {
+        io::println("PASS: csv writer minimal");
+    } else {
+        io::println("FAIL: csv writer minimal");
+    }
+}
+
+public fn test_format_all(): void {
+    let writer: CsvWriterExt = new CsvWriterExt();
+    let ok: bool = writer.formatField("abc", 1) == "\"abc\""
+        && writer.formatField("", 1) == "\"\""
+        && writer.formatField("a\"b", 1) == "\"a\"\"b\"";
+    if (ok) {
+        io::println("PASS: csv writer all");
+    } else {
+        io::println("FAIL: csv writer all");
+    }
+}
+
+public fn test_format_nonnumeric(): void {
+    let writer: CsvWriterExt = new CsvWriterExt();
+    let ok: bool = writer.formatField("42", 2) == "42"
+        && writer.formatField("3.14", 2) == "3.14"
+        && writer.formatField("-5", 2) == "-5"
+        && writer.formatField("abc", 2) == "\"abc\""
+        && writer.formatField("", 2) == "\"\"";
+    if (ok) {
+        io::println("PASS: csv writer nonnumeric");
+    } else {
+        io::println("FAIL: csv writer nonnumeric");
+    }
+}
+
+public fn test_format_none(): void {
+    let writer: CsvWriterExt = new CsvWriterExt();
+    let ok: bool = writer.formatField("a,b", 3) == "a,b"
+        && writer.formatField("a\"b", 3) == "a\"b";
+    if (ok) {
+        io::println("PASS: csv writer none");
+    } else {
+        io::println("FAIL: csv writer none");
+    }
+}
+
+public fn test_write_multi(): void {
+    let writer: CsvWriterExt = new CsvWriterExt();
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    rows.add(_row("a", "b"));
+    rows.add(_row("c,d", "e"));
+    let expected: string = "a,b\n\"c,d\",e";
+    let empty: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let ok: bool = writer.write(rows) == expected
+        && writer.write(empty) == ""
+        && writer.formatRow(new ArrayList<string>(), 0) == "";
+    if (ok) {
+        io::println("PASS: csv writer multi");
+    } else {
+        io::println("FAIL: csv writer multi");
+    }
+}
+
+public fn run_all_csv_writer_ext_tests(): void {
+    io::println("=== csv/CsvWriterExt.tr Tests ===");
+    test_format_minimal();
+    test_format_all();
+    test_format_nonnumeric();
+    test_format_none();
+    test_write_multi();
+}

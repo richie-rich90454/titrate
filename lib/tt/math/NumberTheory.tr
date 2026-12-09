@@ -353,3 +353,62 @@ public fn isCarmichael(n: int): bool {
     }
     return true;
 }
+
+// ==================== tests ====================
+
+public fn test_number_theory_core_empty(): void {
+    let sieve: ArrayList<int> = primeSieve(1);
+    let factors: ArrayList<int> = factorize(1);
+    let pf: HashMap<string, int> = primeFactorization(1);
+    if (sieve.size() == 0 && factors.size() == 0 && pf.size() == 0
+            && eulerTotient(1) == 1 && mobius(1) == 1) {
+        io::println("PASS: number theory empty");
+    } else {
+        io::println("FAIL: number theory empty");
+    }
+}
+
+public fn test_number_theory_core_multi(): void {
+    let sieve: ArrayList<int> = primeSieve(20);
+    let sieveOk: bool = sieve.size() == 8 && sieve.get(0) == 2 && sieve.get(7) == 19;
+
+    let gxy: ArrayList<int> = extendedGcd(30, 18);
+    let gcdOk: bool = gxy.get(0) == 6 && gxy.get(1) * 30 + gxy.get(2) * 18 == 6;
+
+    let remainders: ArrayList<int> = new ArrayList<int>();
+    remainders.add(2);
+    remainders.add(3);
+    let moduli: ArrayList<int> = new ArrayList<int>();
+    moduli.add(3);
+    moduli.add(5);
+    let crOk: bool = chineseRemainder(remainders, moduli) == 8;
+
+    let factors: ArrayList<int> = factorize(360);
+    let factorOk: bool = factors.size() == 6 && factors.get(0) == 2 && factors.get(5) == 5;
+
+    let pf: HashMap<string, int> = primeFactorization(360);
+    let pfOk: bool = pf.size() == 3 && pf.get("2") == 3 && pf.get("3") == 2 && pf.get("5") == 1;
+
+    let primeOk: bool = isPrime(2) && isPrime(97) && !isPrime(0) && !isPrime(1) && !isPrime(91);
+    let modOk: bool = modPow(2, 10, 1000) == 24
+        && modularInverse(3, 11) == 4
+        && modularInverse(2, 4) == -1;
+    let arithOk: bool = eulerTotient(9) == 6 && mobius(30) == -1 && mobius(4) == 0;
+    let symbolOk: bool = legendreSymbol(2, 7) == 1
+        && legendreSymbol(3, 7) == -1
+        && jacobiSymbol(1, 3) == 1;
+    let carmichaelOk: bool = isCarmichael(561) && !isCarmichael(4) && !isCarmichael(7);
+
+    if (sieveOk && gcdOk && crOk && factorOk && pfOk && primeOk && modOk
+            && arithOk && symbolOk && carmichaelOk) {
+        io::println("PASS: number theory multi");
+    } else {
+        io::println("FAIL: number theory multi");
+    }
+}
+
+public fn run_all_number_theory_core_tests(): void {
+    io::println("=== math/NumberTheory.tr Tests ===");
+    test_number_theory_core_empty();
+    test_number_theory_core_multi();
+}

@@ -1,0 +1,269 @@
+// TarHeader parses and formats the 512-byte POSIX tar header block.
+// Pure Titrate: no VM native calls, only String operations.
+
+// TarHeader is one decoded header block.
+public class TarHeader {
+    public string name;
+    public int mode;
+    public int uid;
+    public int gid;
+    public long size;
+    public long modifiedTime;
+    public int checksum;
+    public string typeflag;
+    public string linkName;
+    public string magic;
+    public string version;
+    public string userName;
+    public string groupName;
+    public long deviceMajor;
+    public long deviceMinor;
+    public string prefix;
+    public bool valid;
+
+    public fn init(block: string) {
+        this.name = "";
+        this.mode = 0;
+        this.uid = 0;
+        this.gid = 0;
+        this.size = 0;
+        this.modifiedTime = 0;
+        this.checksum = 0;
+        this.typeflag = "";
+        this.linkName = "";
+        this.magic = "";
+        this.version = "";
+        this.userName = "";
+        this.groupName = "";
+        this.deviceMajor = 0;
+        this.deviceMinor = 0;
+        this.prefix = "";
+        this.valid = false;
+
+        if (String.length(block) < 512) {
+            return;
+        }
+
+        this.name = cStringAt(block, 0, 100);
+        this.mode = parseOctal(String.substring(block, 100, 108)) as int;
+        this.uid = parseOctal(String.substring(block, 108, 116)) as int;
+        this.gid = parseOctal(String.substring(block, 116, 124)) as int;
+        this.size = parseOctal(String.substring(block, 124, 136));
+        this.modifiedTime = parseOctal(String.substring(block, 136, 148));
+        this.checksum = parseOctal(String.substring(block, 148, 156)) as int;
+        this.typeflag = cStringAt(block, 156, 1);
+        this.linkName = cStringAt(block, 157, 100);
+        this.magic = cStringAt(block, 257, 6);
+        this.version = cStringAt(block, 263, 2);
+        this.userName = cStringAt(block, 265, 32);
+        this.groupName = cStringAt(block, 297, 32);
+        this.deviceMajor = parseOctal(String.substring(block, 329, 337));
+        this.deviceMinor = parseOctal(String.substring(block, 337, 345));
+        this.prefix = cStringAt(block, 345, 155);
+
+        this.valid = !isZeroBlock(block) && this.mode >= 0 && this.size >= 0 && this.modifiedTime >= 0;
+    }
+
+    public fn isDirectory(): bool {
+        return this.typeflag == "5" || String.endsWith(this.name, "/");
+    }
+
+    public fn isRegularFile(): bool {
+        return this.typeflag == "0" || this.typeflag == "" || this.typeflag == "\0";
+    }
+
+    public fn fullName(): string {
+        if (String.length(this.prefix) == 0) {
+            return this.name;
+        }
+        return this.prefix + "/" + this.name;
+    }
+}
+
+// Read a NUL-terminated field of at most maxLen characters.
+// shortcut: offsets count characters, not bytes; correct for ASCII tar blocks.
+public fn cStringAt(block: string, offset: int, maxLen: int): string {
+    var result: string = "";
+    var i: int = 0;
+    while (i < maxLen && offset + i < String.length(block)) {
+        let c: string = String.charAt(block, offset + i);
+        if (c == "\0") {
+            break;
+        }
+        result = result + c;
+        i = i + 1;
+    }
+    return result;
+}
+
+// Parse a tar octal field. Returns -1 when the field holds a non-octal digit.
+public fn parseOctal(field: string): long {
+    var value: long = 0;
+    var seen: bool = false;
+    var i: int = 0;
+    while (i < String.length(field)) {
+        let c: string = String.charAt(field, i);
+        if (c == "\0" || c == " ") {
+            if (seen) {
+                break;
+            }
+            i = i + 1;
+            continue;
+        }
+        if (c < "0" || c > "7") {
+            return -1 as long;
+        }
+        seen = true;
+        value = value * (8 as long) + (((c as int) - 48) as long);
+        i = i + 1;
+    }
+    return value;
+}
+
+// Format value as an octal field of the given width, NUL terminated.
+public fn formatOctal(value: long, width: int): string {
+    if (width <= 0) {
+        return "";
+    }
+    var v: long = value;
+    if (v < 0) {
+        v = 0;
+    }
+    var digits: string = "";
+    if (v == 0) {
+        digits = "0";
+    }
+    while (v > 0) {
+        let d: int = (v % (8 as long)) as int;
+        digits = String.charAt("01234567", d) + digits;
+        v = v / (8 as long);
+    }
+    while (String.length(digits) < width - 1) {
+        digits = "0" + digits;
+    }
+    if (String.length(digits) > width - 1) {
+        digits = String.substring(digits, String.length(digits) - (width - 1), String.length(digits));
+    }
+    return digits + "\0";
+}
+
+// Pad or truncate s to exactly width characters.
+public fn fixedString(s: string, width: int): string {
+    if (String.length(s) >= width) {
+        return String.substring(s, 0, width);
+    }
+    return String.padRight(s, width, "\0");
+}
+
+// True when the block is the all-zero end-of-archive marker (or empty).
+public fn isZeroBlock(block: string): bool {
+    var i: int = 0;
+    while (i < String.length(block) && i < 512) {
+        if (String.charAt(block, i) != "\0") {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Unsigned sum of the 512 header bytes, with the checksum field counted as spaces.
+public fn computeChecksum(block: string): int {
+    var sum: int = 0;
+    var i: int = 0;
+    while (i < String.length(block) && i < 512) {
+        if (i >= 148 && i < 156) {
+            sum = sum + 32;
+        } else {
+            sum = sum + (String.charAt(block, i) as int);
+        }
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Serialize a header into a 512-byte block with a valid checksum.
+public fn formatHeader(header: TarHeader): string {
+    var block: string = "";
+    block = block + fixedString(header.name, 100);
+    block = block + formatOctal(header.mode as long, 8);
+    block = block + formatOctal(header.uid as long, 8);
+    block = block + formatOctal(header.gid as long, 8);
+    block = block + formatOctal(header.size, 12);
+    block = block + formatOctal(header.modifiedTime, 12);
+    block = block + "        ";
+    var tf: string = header.typeflag;
+    if (String.length(tf) == 0) {
+        tf = "0";
+    }
+    block = block + fixedString(tf, 1);
+    block = block + fixedString(header.linkName, 100);
+    block = block + "ustar\0";
+    block = block + "00";
+    block = block + fixedString(header.userName, 32);
+    block = block + fixedString(header.groupName, 32);
+    block = block + formatOctal(header.deviceMajor, 8);
+    block = block + formatOctal(header.deviceMinor, 8);
+    block = block + fixedString(header.prefix, 155);
+    block = String.padRight(block, 512, "\0");
+
+    let checksum: int = computeChecksum(block);
+    block = String.substring(block, 0, 148) + formatOctal(checksum as long, 7) + " " + String.substring(block, 156, 512);
+    return block;
+}
+
+// --- Self tests ---
+
+public fn test_tar_header(): void {
+    var ok: bool = true;
+
+    // empty
+    let empty: TarHeader = new TarHeader("");
+    ok = ok && !empty.valid && empty.name == "" && empty.size == 0 as long;
+
+    // malformed: short block and non-octal field
+    let short: TarHeader = new TarHeader("abc");
+    ok = ok && !short.valid;
+    ok = ok && parseOctal("9x") == -1 as long;
+    ok = ok && parseOctal("0000644\0") == 420 as long;
+
+    // zero block is the end marker, not a valid entry
+    let zero: string = String.padRight("", 512, "\0");
+    ok = ok && isZeroBlock(zero);
+
+    // multi: format/parse round-trip for a file and a directory
+    let file: TarHeader = new TarHeader("");
+    file.name = "dir/hello.txt";
+    file.mode = 0o644;
+    file.size = 1234 as long;
+    file.modifiedTime = 1700000000 as long;
+    file.typeflag = "0";
+    let fileBlock: string = formatHeader(file);
+    ok = ok && String.length(fileBlock) == 512;
+    let parsedFile: TarHeader = new TarHeader(fileBlock);
+    ok = ok && parsedFile.valid;
+    ok = ok && parsedFile.name == "dir/hello.txt";
+    ok = ok && parsedFile.size == 1234 as long;
+    ok = ok && parsedFile.mode == 0o644;
+    ok = ok && parsedFile.checksum == computeChecksum(fileBlock);
+    ok = ok && parsedFile.isRegularFile();
+
+    let dir: TarHeader = new TarHeader("");
+    dir.name = "dir/";
+    dir.mode = 0o755;
+    dir.typeflag = "5";
+    let dirParsed: TarHeader = new TarHeader(formatHeader(dir));
+    ok = ok && dirParsed.valid && dirParsed.isDirectory();
+    ok = ok && dirParsed.mode == 0o755;
+
+    if (ok) {
+        io::println("PASS: tar header");
+    } else {
+        io::println("FAIL: tar header");
+    }
+}
+
+public fn run_all_tar_header_tests(): void {
+    io::println("=== compression/TarHeader.tr Tests ===");
+    test_tar_header();
+}

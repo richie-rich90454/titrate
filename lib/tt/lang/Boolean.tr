@@ -20,3 +20,24 @@ public fn logicalOr(a: bool, b: bool): bool {
 public fn logicalNot(a: bool): bool {
     return !a;
 }
+
+// ==================== tests ====================
+
+public fn test_boolean_logic(): void {
+    if (toString(true) == "true" && toString(false) == "false"
+            && parseBoolean("true") && !parseBoolean("false") && !parseBoolean("")
+            && logicalAnd(true, true) && !logicalAnd(true, false)
+            && !logicalAnd(false, true) && !logicalAnd(false, false)
+            && logicalOr(true, false) && logicalOr(false, true)
+            && logicalOr(true, true) && !logicalOr(false, false)
+            && !logicalNot(true) && logicalNot(false)) {
+        io::println("PASS: boolean logic");
+    } else {
+        io::println("FAIL: boolean logic");
+    }
+}
+
+public fn run_all_boolean_tests(): void {
+    io::println("=== lang/Boolean.tr Tests ===");
+    test_boolean_logic();
+}

@@ -851,10 +851,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         ty: BasicTypeEnum<'ctx>,
         value: BasicValueEnum<'ctx>,
     ) -> Result<(), String> {
-        let alloca = self
-            .builder
-            .build_alloca(ty, name)
-            .map_err(|e| format!("build_alloca switch binding failed: {:?}", e))?;
+        // Entry-block alloca: switch bodies can sit inside loops, where a
+        // per-iteration alloca would grow the stack without bound.
+        let alloca = self.build_entry_alloca(ty, name)?;
         self.builder
             .build_store(alloca, value)
             .map_err(|e| format!("store switch binding failed: {:?}", e))?;

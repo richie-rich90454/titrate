@@ -1,0 +1,233 @@
+// GzipHeader parses the RFC 1952 gzip member header.
+// Pure Titrate: no VM native calls, only String operations.
+
+public const GZIP_MAGIC_1: int = 0x1f;
+public const GZIP_MAGIC_2: int = 0x8b;
+public const GZIP_DEFLATE: int = 8;
+public const GZIP_FTEXT: int = 1;
+public const GZIP_FHCRC: int = 2;
+public const GZIP_FEXTRA: int = 4;
+public const GZIP_FNAME: int = 8;
+public const GZIP_FCOMMENT: int = 16;
+
+// GzipHeader is one decoded gzip header.
+public class GzipHeader {
+    public bool valid;
+    public int magic1;
+    public int magic2;
+    public int compressionMethod;
+    public int flags;
+    public long modifiedTime;
+    public int extraFlags;
+    public int operatingSystem;
+    public int headerCRC16;
+    public string extraField;
+    public string fileName;
+    public string comment;
+    public int dataOffset;
+
+    public fn init(data: string) {
+        this.valid = false;
+        this.magic1 = 0;
+        this.magic2 = 0;
+        this.compressionMethod = 0;
+        this.flags = 0;
+        this.modifiedTime = 0;
+        this.extraFlags = 0;
+        this.operatingSystem = 0;
+        this.headerCRC16 = 0;
+        this.extraField = "";
+        this.fileName = "";
+        this.comment = "";
+        this.dataOffset = 0;
+
+        let len: int = String.length(data);
+        if (len < 10) {
+            return;
+        }
+
+        this.magic1 = byteAt(data, 0);
+        this.magic2 = byteAt(data, 1);
+        this.compressionMethod = byteAt(data, 2);
+        this.flags = byteAt(data, 3);
+        this.modifiedTime = (byteAt(data, 4) as long) +
+            (byteAt(data, 5) as long) * 256 +
+            (byteAt(data, 6) as long) * 65536 +
+            (byteAt(data, 7) as long) * 16777216;
+        this.extraFlags = byteAt(data, 8);
+        this.operatingSystem = byteAt(data, 9);
+
+        if (this.magic1 != GZIP_MAGIC_1 || this.magic2 != GZIP_MAGIC_2 || this.compressionMethod != GZIP_DEFLATE) {
+            return;
+        }
+        if ((this.flags & 0xE0) != 0) {
+            return;
+        }
+
+        var offset: int = 10;
+
+        if ((this.flags & GZIP_FEXTRA) != 0) {
+            if (offset + 2 > len) {
+                return;
+            }
+            let xlen: int = byteAt(data, offset) + byteAt(data, offset + 1) * 256;
+            offset = offset + 2;
+            if (offset + xlen > len) {
+                return;
+            }
+            this.extraField = String.substring(data, offset, offset + xlen);
+            offset = offset + xlen;
+        }
+
+        if ((this.flags & GZIP_FNAME) != 0) {
+            var name: string = "";
+            var found: bool = false;
+            while (offset < len) {
+                let c: int = byteAt(data, offset);
+                offset = offset + 1;
+                if (c == 0) {
+                    found = true;
+                    break;
+                }
+                name = name + String.fromCharCode(c);
+            }
+            if (!found) {
+                return;
+            }
+            this.fileName = name;
+        }
+
+        if ((this.flags & GZIP_FCOMMENT) != 0) {
+            var text: string = "";
+            var found: bool = false;
+            while (offset < len) {
+                let c: int = byteAt(data, offset);
+                offset = offset + 1;
+                if (c == 0) {
+                    found = true;
+                    break;
+                }
+                text = text + String.fromCharCode(c);
+            }
+            if (!found) {
+                return;
+            }
+            this.comment = text;
+        }
+
+        if ((this.flags & GZIP_FHCRC) != 0) {
+            if (offset + 2 > len) {
+                return;
+            }
+            this.headerCRC16 = byteAt(data, offset) + byteAt(data, offset + 1) * 256;
+            offset = offset + 2;
+        }
+
+        this.dataOffset = offset;
+        this.valid = true;
+    }
+
+    public fn isGzip(): bool {
+        return this.magic1 == GZIP_MAGIC_1 && this.magic2 == GZIP_MAGIC_2;
+    }
+
+    public fn isText(): bool {
+        return (this.flags & GZIP_FTEXT) != 0;
+    }
+
+    public fn hasExtra(): bool {
+        return (this.flags & GZIP_FEXTRA) != 0;
+    }
+
+    public fn hasName(): bool {
+        return (this.flags & GZIP_FNAME) != 0;
+    }
+
+    public fn hasComment(): bool {
+        return (this.flags & GZIP_FCOMMENT) != 0;
+    }
+
+    public fn hasHeaderCRC(): bool {
+        return (this.flags & GZIP_FHCRC) != 0;
+    }
+}
+
+// Read one byte (character code point) at index, or 0 when out of range.
+fn byteAt(data: string, index: int): int {
+    if (index < 0 || index >= String.length(data)) {
+        return 0;
+    }
+    return String.charAt(data, index) as int;
+}
+
+// Little-endian 16-bit field.
+fn le16(value: int): string {
+    return String.fromCharCode(value % 256) + String.fromCharCode((value / 256) % 256);
+}
+
+// Minimal 10-byte gzip header with the given flag byte.
+fn basicGzipHeader(flags: int): string {
+    var s: string = String.fromCharCode(GZIP_MAGIC_1) + String.fromCharCode(GZIP_MAGIC_2);
+    s = s + String.fromCharCode(GZIP_DEFLATE) + String.fromCharCode(flags);
+    s = s + String.fromCharCode(0) + String.fromCharCode(0);
+    s = s + String.fromCharCode(0) + String.fromCharCode(0);
+    s = s + String.fromCharCode(0) + String.fromCharCode(3);
+    return s;
+}
+
+// --- Self tests ---
+
+public fn test_gzip_header(): void {
+    var ok: bool = true;
+
+    // empty
+    let empty: GzipHeader = new GzipHeader("");
+    ok = ok && !empty.valid && empty.dataOffset == 0 && !empty.isGzip();
+
+    // malformed: truncated magic, wrong magic, wrong method, reserved flags, truncated extra
+    let base: string = basicGzipHeader(0);
+    let short: GzipHeader = new GzipHeader(String.fromCharCode(GZIP_MAGIC_1) + String.fromCharCode(GZIP_MAGIC_2));
+    ok = ok && !short.valid && !short.isGzip();
+
+    let badMagic: GzipHeader = new GzipHeader(String.fromCharCode(GZIP_MAGIC_1) + String.fromCharCode(0) + String.substring(base, 2, String.length(base)));
+    ok = ok && !badMagic.valid && !badMagic.isGzip();
+
+    let badMethodStr: string = String.substring(base, 0, 2) + String.fromCharCode(7) + String.substring(base, 3, String.length(base));
+    let badMethod: GzipHeader = new GzipHeader(badMethodStr);
+    ok = ok && !badMethod.valid;
+
+    let reserved: GzipHeader = new GzipHeader(basicGzipHeader(0x80));
+    ok = ok && !reserved.valid;
+
+    let badExtra: GzipHeader = new GzipHeader(basicGzipHeader(GZIP_FEXTRA) + le16(100) + "AB");
+    ok = ok && !badExtra.valid;
+
+    // basic header
+    let basic: GzipHeader = new GzipHeader(base);
+    ok = ok && basic.valid && basic.isGzip() && basic.dataOffset == 10;
+    ok = ok && !basic.isText() && !basic.hasExtra() && !basic.hasName() && !basic.hasComment() && !basic.hasHeaderCRC();
+
+    // multi: every optional field present
+    let flags: int = GZIP_FTEXT + GZIP_FHCRC + GZIP_FEXTRA + GZIP_FNAME + GZIP_FCOMMENT;
+    var full: string = basicGzipHeader(flags);
+    full = full + le16(3) + "ABC";
+    full = full + "file.txt" + String.fromCharCode(0);
+    full = full + "hi" + String.fromCharCode(0);
+    full = full + le16(0x1234);
+    let parsed: GzipHeader = new GzipHeader(full);
+    ok = ok && parsed.valid && parsed.isText();
+    ok = ok && parsed.hasExtra() && parsed.hasName() && parsed.hasComment() && parsed.hasHeaderCRC();
+    ok = ok && parsed.extraField == "ABC" && parsed.fileName == "file.txt" && parsed.comment == "hi";
+    ok = ok && parsed.headerCRC16 == 0x1234 && parsed.dataOffset == 29;
+
+    if (ok) {
+        io::println("PASS: gzip header");
+    } else {
+        io::println("FAIL: gzip header");
+    }
+}
+
+public fn run_all_gzip_header_tests(): void {
+    io::println("=== compression/GzipHeader.tr Tests ===");
+    test_gzip_header();
+}

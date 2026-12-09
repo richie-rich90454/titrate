@@ -1,0 +1,59 @@
+// RegexEscape turns literal text into regex-safe text by escaping metacharacters.
+import tt::util::ArrayList;
+
+// Report whether a single character must be escaped to match literally in a regex.
+public fn isRegexMeta(c: string): bool {
+    if (c == "\\" || c == "." || c == "^" || c == "$" || c == "*" ||
+        c == "+" || c == "?" || c == "{" || c == "}" || c == "[" ||
+        c == "]" || c == "|" || c == "(" || c == ")") {
+        return true;
+    }
+    return false;
+}
+
+// Escape every regex metacharacter in s. O(n) single pass over the input.
+public fn escapeRegex(s: string): string {
+    let result: string = "";
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (isRegexMeta(c)) {
+            result = result + "\\";
+        }
+        result = result + c;
+        i = i + 1;
+    }
+    return result;
+}
+
+// Escape each literal in a list. O(n) over the list elements.
+public fn escapeRegexAll(parts: ArrayList<string>): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < parts.size()) {
+        result.add(escapeRegex(parts.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// --- Self tests ---
+
+public fn test_regex_escape(): void {
+    let emptyOk: bool = escapeRegex("") == "";
+    let singleOk: bool = escapeRegex(".") == "\\.";
+    let plainOk: bool = escapeRegex("abc") == "abc";
+    let multiOk: bool = escapeRegex("a.b*c") == "a\\.b\\*c";
+    let bracketsOk: bool = escapeRegex("[x](y)|z") == "\\[x\\]\\(y\\)\\|z";
+    let slashOk: bool = escapeRegex("\\d") == "\\\\d";
+    if (emptyOk && singleOk && plainOk && multiOk && bracketsOk && slashOk) {
+        io::println("PASS: regex escape");
+    } else {
+        io::println("FAIL: regex escape");
+    }
+}
+
+public fn run_all_regex_escape_tests(): void {
+    io::println("=== regex/RegexEscape.tr Tests ===");
+    test_regex_escape();
+}

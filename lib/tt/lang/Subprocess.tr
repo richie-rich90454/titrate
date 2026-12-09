@@ -12,6 +12,7 @@ public class Popen {
     public string stderr;
     public int exitCode;
     public bool running;
+    private long handle;
 
     public fn init(command: string, args: ArrayList<string>) {
         this.command = command;
@@ -20,41 +21,36 @@ public class Popen {
         this.stdout = "";
         this.stderr = "";
         this.exitCode = -1;
-        this.running = true;
-        // Start the process
+        this.running = false;
+        // Start the process and keep it alive for later control. The handle is
+        // the authority: pid is only a reportable id, never a signal target.
         let fullCmd: string = command;
         var i: int = 0;
         while (i < args.size()) {
             fullCmd = fullCmd + " " + args.get(i);
             i = i + 1;
         }
-        let result: SubprocessResult = Subprocess.runFull(fullCmd);
-        this.pid = result.pid;
+        this.handle = Subprocess_popenSpawn(fullCmd);
+        this.pid = Subprocess_popenPid(this.handle);
+        this.running = this.handle > 0;
     }
 
     // Communicate with the process, optionally sending input and waiting with a timeout.
     // Returns a Pair of (stdout, stderr).
+    // shortcut: input cannot be delivered to an already-spawned child because
+    // the spawn native pipes stdout/stderr only; upgrade if stdin is exposed.
     public fn communicate(input: string, timeoutMs: long): Pair<string, string> {
         if (this.running) {
-            let fullCmd: string = this.command;
-            var i: int = 0;
-            while (i < this.args.size()) {
-                fullCmd = fullCmd + " " + this.args.get(i);
-                i = i + 1;
-            }
-            let result: SubprocessResult = Subprocess.runWithInput(fullCmd, input, timeoutMs);
-            this.stdout = result.stdout;
-            this.stderr = result.stderr;
-            this.exitCode = result.returnCode;
-            this.running = false;
+            this.exitCode = this.wait(timeoutMs);
         }
         return new Pair<string, string>(this.stdout, this.stderr);
     }
 
-    // Send a signal to the process.
+    // Send a signal to the process. Signalling goes through the live handle, so
+    // a recycled pid or pid 0 can never be targeted.
     public fn sendSignal(signal: int): void {
         if (this.running) {
-            Os_killSignal(this.pid, signal);
+            Subprocess_popenSignal(this.handle, signal);
         }
     }
 
@@ -77,27 +73,22 @@ public class Popen {
     }
 
     // Wait for the process to finish with an optional timeout.
-    // Returns the exit code.
+    // Returns the exit code (-1 on timeout, which kills the child).
     public fn wait(timeoutMs: long): int {
         if (!this.running) {
             return this.exitCode;
         }
-        let fullCmd: string = this.command;
-        var i: int = 0;
-        while (i < this.args.size()) {
-            fullCmd = fullCmd + " " + this.args.get(i);
-            i = i + 1;
-        }
-        let result: SubprocessResult = Subprocess.runWithTimeout(fullCmd, timeoutMs);
-        this.stdout = result.stdout;
-        this.stderr = result.stderr;
-        this.exitCode = result.returnCode;
+        this.exitCode = Subprocess_popenWait(this.handle, timeoutMs);
         this.running = false;
         return this.exitCode;
     }
 
     // Check whether the process is still running.
     public fn isRunning(): bool {
+        if (!this.running) {
+            return false;
+        }
+        this.running = Subprocess_popenRunning(this.handle);
         return this.running;
     }
 

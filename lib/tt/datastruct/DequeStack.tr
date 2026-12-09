@@ -1,0 +1,93 @@
+// Double-ended stack backed by a dynamic array.
+import tt::util::ArrayList;
+
+public class DequeStack<E> {
+    private ArrayList<E> items;
+
+    public fn init() {
+        this.items = new ArrayList<E>();
+    }
+
+    public fn pushBack(value: E): void {
+        this.items.add(value);
+    }
+
+    public fn pushFront(value: E): void {
+        this.items.add(0, value);
+    }
+
+    public fn popBack(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.remove(this.items.size() - 1);
+    }
+
+    public fn popFront(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.remove(0);
+    }
+
+    public fn peekFront(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(0);
+    }
+
+    public fn peekBack(): E {
+        if (this.items.size() == 0) { return null; }
+        return this.items.get(this.items.size() - 1);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+
+    public fn clear(): void {
+        this.items.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_deque_stack(): void {
+    let empty: DequeStack<int> = new DequeStack<int>();
+    let emptyOk: bool = empty.size() == 0 && empty.isEmpty()
+            && empty.peekFront() == null && empty.peekBack() == null
+            && empty.popFront() == null && empty.popBack() == null;
+
+    let one: DequeStack<int> = new DequeStack<int>();
+    one.pushBack(1);
+    let singleOk: bool = one.size() == 1 && one.peekFront() == 1 && one.peekBack() == 1
+            && one.popFront() == 1 && one.size() == 0;
+
+    let dup: DequeStack<int> = new DequeStack<int>();
+    dup.pushBack(2);
+    dup.pushBack(2);
+    dup.pushFront(2);
+    let dupOk: bool = dup.size() == 3 && dup.popBack() == 2
+            && dup.popFront() == 2 && dup.popFront() == 2 && dup.isEmpty();
+
+    let d: DequeStack<int> = new DequeStack<int>();
+    d.pushBack(1);
+    d.pushBack(2);
+    d.pushFront(0);
+    let boundsOk: bool = d.peekFront() == 0 && d.peekBack() == 2
+            && d.popBack() == 2 && d.popFront() == 0 && d.popFront() == 1
+            && d.popFront() == null;
+    d.pushBack(5);
+    d.clear();
+    let clearOk: bool = d.isEmpty() && d.size() == 0;
+
+    if (emptyOk && singleOk && dupOk && boundsOk && clearOk) {
+        io::println("PASS: deque stack");
+    } else {
+        io::println("FAIL: deque stack");
+    }
+}
+
+public fn run_all_deque_stack_tests(): void {
+    io::println("=== datastruct/DequeStack.tr Tests ===");
+    test_deque_stack();
+}

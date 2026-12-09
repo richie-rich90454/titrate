@@ -263,7 +263,8 @@ public fn random(): double {
 // ==================== Number-theoretic functions ====================
 
 // Binomial coefficient C(n, k) using multiplicative formula with long arithmetic
-public fn comb(n: int, k: int): int {
+// Returns long so values above 2^31 are not truncated (C(34,17) > int max).
+public fn comb(n: int, k: int): long {
     if (k < 0 || k > n) { return 0; }
     if (k == 0 || k == n) { return 1; }
     var kk: int = k;
@@ -275,17 +276,18 @@ public fn comb(n: int, k: int): int {
         result = result / ((i + 1) as long);
         i = i + 1;
     }
-    return result as int;
+    return result;
 }
 
-// Factorial n! using iterative multiplication
-public fn factorial(n: int): int {
+// Factorial n! using iterative multiplication.
+// Returns long: 13! exceeds 32-bit int.
+public fn factorial(n: int): long {
     if (n < 0) { return 0; }
     if (n <= 1) { return 1; }
-    var result: int = 1;
+    var result: long = 1;
     var i: int = 2;
     while (i <= n) {
-        result = result * i;
+        result = result * (i as long);
         i = i + 1;
     }
     return result;
@@ -318,10 +320,10 @@ public fn perm(n: int, k: int): int {
 
 // ==================== Floating-point utilities ====================
 
-// Floating-point remainder: x - floor(x/y) * y
+// C-style floating-point remainder: x - trunc(x/y) * y (sign follows x).
 public fn fmod(x: double, y: double): double {
     if (y == 0.0) { return NAN(); }
-    return x - Math_floor(x / y) * y;
+    return x - trunc(x / y) * y;
 }
 
 // Decompose x into (fractional, integer) parts
@@ -333,11 +335,21 @@ public fn modf(x: double): Pair<double, double> {
     return new Pair<double, double>(fracPart, signedInt);
 }
 
-// IEEE 754 remainder: x - n*y where n is the integer nearest to x/y
+// IEEE 754 remainder: x - n*y where n is the integer nearest to x/y,
+// with ties rounded to even.
 public fn remainder(x: double, y: double): double {
     if (y == 0.0) { return NAN(); }
     let q: double = x / y;
-    let n: double = Math_round(q);
+    var n: double = Math_floor(q);
+    let frac: double = q - n;
+    if (frac > 0.5) {
+        n = n + 1.0;
+    } else if (frac == 0.5) {
+        // Round to even: n is integral here, so check its parity.
+        if (((n as int) % 2) != 0) {
+            n = n + 1.0;
+        }
+    }
     return x - n * y;
 }
 
@@ -637,7 +649,7 @@ public fn hypotN(coords: ArrayList<double>): double {
 
 // Midpoint between a and b without overflow
 public fn midpoint(a: double, b: double): double {
-    return (a + b) / 2.0;
+    return a + (b - a) / 2.0;
 }
 
 // Linear interpolation: a + t * (b - a), where t in [0, 1]
@@ -788,6 +800,7 @@ public fn inverseLerp(a: double, b: double, value: double): double {
 
 // Ping-pong: value bounces back and forth between 0 and length
 public fn pingPong(t: double, length: double): double {
+    if (length <= 0.0) { return 0.0; }
     t = Math_abs(t);
     let period: double = t - Math_floor(t / (length * 2.0)) * length * 2.0;
     if (period > length) { return length * 2.0 - period; }
@@ -796,6 +809,7 @@ public fn pingPong(t: double, length: double): double {
 
 // Repeat: value repeats in [0, length)
 public fn repeat(t: double, length: double): double {
+    if (length == 0.0) { return 0.0; }
     return Math_abs(t - Math_floor(t / length) * length);
 }
 
@@ -863,7 +877,9 @@ public fn roundToDecimal(x: double, decimals: int): double {
 // Round to N significant figures
 public fn roundToSignificant(x: double, digits: int): double {
     if (x == 0.0) { return 0.0; }
-    let magnitude: double = Math_floor(ln(Math_abs(x)) / ln(10.0));
+    // The epsilon keeps exact powers of ten from flooring to one below
+    // (log10(1000) can evaluate to 2.9999999999999996).
+    let magnitude: double = Math_floor(ln(Math_abs(x)) / ln(10.0) + 1e-12);
     let factor: double = pow(10.0, (digits as double) - 1.0 - magnitude);
     return Math_round(x * factor) as double / factor;
 }
@@ -977,5 +993,34 @@ public fn negateExact(a: long): long {
 
 public fn toIntExact(value: long): int {
     return MathCompat.toIntExact(value);
+}
+
+// ==================== tests ====================
+
+public fn test_math_core(): void {
+    let constOk: bool = PI() > 3.14 && PI() < 3.15 && E() > 2.71 && E() < 2.72;
+    let absOk: bool = abs(-2.5) == 2.5 && abs(0.0) == 0.0;
+    let minMaxOk: bool = min(1.0, 2.0) == 1.0 && max(1.0, 2.0) == 2.0 && clamp(5.0, 0.0, 3.0) == 3.0;
+    let signOk: bool = sign(-3.0) == -1 && sign(0.0) == 0 && sign(2.0) == 1;
+    let gcdOk: bool = gcd(0, 5) == 5 && gcd(12, 18) == 6 && lcm(0, 5) == 0 && lcm(4, 6) == 12;
+    let combOk: bool = comb(0, 0) == 1 && comb(5, 2) == 10;
+    let factorialOk: bool = factorial(0) == 1 && factorial(5) == 120;
+    let isqrtOk: bool = isqrt(0) == 0 && isqrt(17) == 4;
+    let permOk: bool = perm(5, 2) == 20;
+    let lerpOk: bool = lerp(0.0, 10.0, 0.5) == 5.0 && inverseLerp(0.0, 10.0, 5.0) == 0.5;
+    let wrapOk: bool = wrap(7.0, 0.0, 5.0) == 2.0 && remap(5.0, 0.0, 10.0, 0.0, 100.0) == 50.0;
+    let roundOk: bool = roundTo(7.0, 5.0) == 5.0 && floorTo(7.0, 5.0) == 5.0 && ceilTo(7.0, 5.0) == 10.0;
+    let closeOk: bool = isclose(1.0, 1.0 + 1e-12) && !isclose(1.0, 2.0);
+    let specialOk: bool = isnan(NAN()) && isfinite(1.0) && !isinf(1.0);
+    if (constOk && absOk && minMaxOk && signOk && gcdOk && combOk && factorialOk && isqrtOk && permOk && lerpOk && wrapOk && roundOk && closeOk && specialOk) {
+        io::println("PASS: math core");
+    } else {
+        io::println("FAIL: math core");
+    }
+}
+
+public fn run_all_math_core_tests(): void {
+    io::println("=== math/Math.tr Tests ===");
+    test_math_core();
 }
 

@@ -1,0 +1,103 @@
+// ExitStackExt — an exit stack that stores cleanup callbacks as strings and
+// runs them in reverse (LIFO) order on close.
+import tt::util::ArrayList;
+
+public class ExitStackExt {
+    private ArrayList<string> _callbacks;
+    private ArrayList<string> _executed;
+    private bool _closed;
+
+    public fn init() {
+        this._callbacks = new ArrayList<string>();
+        this._executed = new ArrayList<string>();
+        this._closed = false;
+    }
+
+    // Register a cleanup callback, described by its name.
+    public fn push(callback: string): void {
+        if (this._closed) {
+            throw "ExitStackExt: cannot push after close";
+        }
+        this._callbacks.add(callback);
+    }
+
+    // Number of callbacks still pending.
+    public fn size(): int {
+        return this._callbacks.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this._callbacks.size() == 0;
+    }
+
+    public fn isClosed(): bool {
+        return this._closed;
+    }
+
+    // Run every pending callback in reverse order of registration.
+    // Returns the executed names in execution order.
+    public fn close(): ArrayList<string> {
+        this._closed = true;
+        var i: int = this._callbacks.size() - 1;
+        while (i >= 0) {
+            this._executed.add(this._callbacks.get(i));
+            i = i - 1;
+        }
+        this._callbacks.clear();
+        return this._executed.clone();
+    }
+
+    // Names executed so far, in execution order.
+    public fn executed(): ArrayList<string> {
+        return this._executed.clone();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_exit_stack_ext_empty(): void {
+    let stack: ExitStackExt = new ExitStackExt();
+    stack.close();
+    let ok: bool = stack.isEmpty() && stack.size() == 0 && stack.executed().size() == 0;
+    if (ok) {
+        io::println("PASS: exit stack ext empty");
+    } else {
+        io::println("FAIL: exit stack ext empty");
+    }
+}
+
+public fn test_exit_stack_ext_singleton(): void {
+    let stack: ExitStackExt = new ExitStackExt();
+    stack.push("a");
+    let ok: bool = stack.size() == 1 && !stack.isEmpty();
+    let ran: ArrayList<string> = stack.close();
+    ok = ok && ran.size() == 1 && ran.get(0) == "a";
+    ok = ok && stack.isClosed() && stack.size() == 0;
+    if (ok) {
+        io::println("PASS: exit stack ext singleton");
+    } else {
+        io::println("FAIL: exit stack ext singleton");
+    }
+}
+
+public fn test_exit_stack_ext_multi(): void {
+    let stack: ExitStackExt = new ExitStackExt();
+    stack.push("a");
+    stack.push("b");
+    stack.push("c");
+    let ran: ArrayList<string> = stack.close();
+    let ok: bool = ran.size() == 3;
+    ok = ok && ran.get(0) == "c" && ran.get(1) == "b" && ran.get(2) == "a";
+    if (ok) {
+        io::println("PASS: exit stack ext multi");
+    } else {
+        io::println("FAIL: exit stack ext multi");
+    }
+}
+
+public fn run_all_exit_stack_ext_tests(): void {
+    io::println("=== contextlib/ExitStackExt.tr Tests ===");
+    test_exit_stack_ext_empty();
+    test_exit_stack_ext_singleton();
+    test_exit_stack_ext_multi();
+}

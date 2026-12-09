@@ -1,0 +1,93 @@
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::lang::Integer;
+import tt::lang::Double;
+
+// Tiny printf-like formatter: %d (int), %s (string), %f (double), %% (literal).
+// Arguments are already-rendered strings; %d and %f parse and normalize them.
+// Missing arguments leave the specifier untouched.
+// shortcut: no width/precision flags, add when callers need %5d or %.2f.
+public fn sprintf(template: string, args: ArrayList<string>): string {
+    var result: string = "";
+    var argIdx: int = 0;
+    var i: int = 0;
+    let len: int = String.length(template);
+    while (i < len) {
+        let c: string = String.charAt(template, i);
+        if (c == "%" && i + 1 < len) {
+            let spec: string = String.charAt(template, i + 1);
+            if (spec == "%") {
+                result = result + "%";
+                i = i + 2;
+            } else if (spec == "d" || spec == "s" || spec == "f") {
+                if (argIdx < args.size()) {
+                    let arg: string = args.get(argIdx);
+                    if (spec == "d") {
+                        result = result + Integer.toString(Integer.parseInt(arg));
+                    } else if (spec == "f") {
+                        result = result + Double.toString(Double.parse(arg));
+                    } else {
+                        result = result + arg;
+                    }
+                    argIdx = argIdx + 1;
+                } else {
+                    result = result + "%" + spec;
+                }
+                i = i + 2;
+            } else {
+                result = result + c;
+                i = i + 1;
+            }
+        } else {
+            result = result + c;
+            i = i + 1;
+        }
+    }
+    return result;
+}
+
+// --- Self tests ---
+
+public fn test_sprintf_empty(): void {
+    let got: string = sprintf("", new ArrayList<string>());
+    if (got == "") {
+        io::println("PASS: sprintf empty");
+    } else {
+        io::println("FAIL: sprintf empty");
+    }
+}
+
+public fn test_sprintf_specs(): void {
+    let args: ArrayList<string> = new ArrayList<string>();
+    args.add("42");
+    args.add("hi");
+    args.add("3.5");
+    let got: string = sprintf("%d/%s/%f", args);
+    if (String.startsWith(got, "42/hi/3.5")) {
+        io::println("PASS: sprintf specs");
+    } else {
+        io::println("FAIL: sprintf specs");
+    }
+}
+
+public fn test_sprintf_edges(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let literalOk: bool = sprintf("100%%", empty) == "100%";
+    let missingOk: bool = sprintf("%d", empty) == "%d";
+    let multiArgs: ArrayList<string> = new ArrayList<string>();
+    multiArgs.add("1");
+    multiArgs.add("2");
+    let multiOk: bool = sprintf("a=%d b=%d", multiArgs) == "a=1 b=2";
+    if (literalOk && missingOk && multiOk) {
+        io::println("PASS: sprintf edges");
+    } else {
+        io::println("FAIL: sprintf edges");
+    }
+}
+
+public fn run_all_string_format_tests(): void {
+    io::println("=== lang/StringFormatExt.tr Tests ===");
+    test_sprintf_empty();
+    test_sprintf_specs();
+    test_sprintf_edges();
+}

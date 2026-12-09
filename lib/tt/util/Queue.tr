@@ -72,3 +72,37 @@ public class Queue<E> {
         return s;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_queue_empty(): void {
+    let q: Queue<int> = new Queue<int>();
+    if (q.isEmpty() && q.size() == 0 && !q.contains(5)) {
+        io::println("PASS: queue empty");
+    } else {
+        io::println("FAIL: queue empty");
+    }
+}
+
+public fn test_queue_multi(): void {
+    let q: Queue<int> = new Queue<int>();
+    q.enqueue(1);
+    q.enqueue(2);
+    q.enqueue(3);
+    let ok: bool = q.size() == 3 && q.peek() == 1 && q.contains(3);
+    let first: int = q.dequeue();
+    let second: int = q.dequeue();
+    ok = ok && first == 1 && second == 2 && q.size() == 1;
+    q.clear();
+    if (ok && q.isEmpty()) {
+        io::println("PASS: queue multi");
+    } else {
+        io::println("FAIL: queue multi");
+    }
+}
+
+public fn run_all_queue_tests(): void {
+    io::println("=== util/Queue.tr Tests ===");
+    test_queue_empty();
+    test_queue_multi();
+}

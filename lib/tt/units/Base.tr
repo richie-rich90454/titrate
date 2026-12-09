@@ -178,3 +178,57 @@ fn _getBaseSymbol(quantity: string): string {
     }
     return quantity;
 }
+
+// ==================== tests ====================
+
+public fn test_base_units(): void {
+    let zeroMeter: Meter = new Meter(0.0);
+    let zeroSecond: Second = new Second(0.0);
+    let emptyOk: bool = zeroMeter.getValue() == 0.0 && zeroSecond.getValue() == 0.0;
+
+    let a: Meter = new Meter(2.0);
+    let b: Meter = new Meter(3.0);
+    let sum: Meter = a.plus(b);
+    let diff: Meter = b.minus(a);
+    let scaled: Meter = a.times(2.5);
+    let halved: Meter = b.div(2.0);
+    let area: MeterSquared = a.times(b);
+    let same: Meter = new Meter(2.0);
+    let multiOk: bool = sum.getValue() == 5.0
+            && diff.getValue() == 1.0
+            && scaled.getValue() == 5.0
+            && halved.getValue() == 1.5
+            && area.getValue() == 6.0
+            && a.equals(same)
+            && a.compareTo(b) == -1
+            && b.compareTo(a) == 1
+            && a.compareTo(same) == 0;
+
+    let kgA: Kilogram = new Kilogram(1.5);
+    let kg: Kilogram = kgA.plus(new Kilogram(2.5));
+    let kelvinA: Kelvin = new Kelvin(300.0);
+    let kelvin: Kelvin = kelvinA.minus(new Kelvin(100.0));
+    let molA: Mole = new Mole(2.0);
+    let mol: Mole = molA.plus(new Mole(3.0));
+    let ampA: Ampere = new Ampere(4.0);
+    let amp: Ampere = ampA.minus(new Ampere(1.0));
+    let cdA: Candela = new Candela(2.0);
+    let cdScaled: Candela = cdA.times(3.0);
+    let cd: Candela = cdScaled.div(2.0);
+    let othersOk: bool = kg.getValue() == 4.0
+            && kelvin.getValue() == 200.0
+            && mol.getValue() == 5.0
+            && amp.getValue() == 3.0
+            && cd.getValue() == 3.0;
+
+    if (emptyOk && multiOk && othersOk) {
+        io::println("PASS: base_units");
+    } else {
+        io::println("FAIL: base_units");
+    }
+}
+
+public fn run_all_base_tests(): void {
+    io::println("=== units/Base.tr Tests ===");
+    test_base_units();
+}

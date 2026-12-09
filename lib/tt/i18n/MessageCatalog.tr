@@ -1,0 +1,105 @@
+// MessageCatalog stores locale-specific message templates and resolves
+// lookups against a fallback locale. Templates use "{}" placeholders that
+// are filled in order by String.format.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class MessageCatalog {
+    // locale -> (message key -> template)
+    private HashMap<string, HashMap<string, string>> _byLocale;
+    public string fallbackLocale;
+
+    public fn init(fallbackLocale: string) {
+        this._byLocale = new HashMap<string, HashMap<string, string>>();
+        this.fallbackLocale = fallbackLocale;
+    }
+
+    // Add or replace a template for (locale, key).
+    public fn add(locale: string, key: string, template: string): void {
+        if (!this._byLocale.containsKey(locale)) {
+            this._byLocale.put(locale, new HashMap<string, string>());
+        }
+        this._byLocale.get(locale).put(key, template);
+    }
+
+    // True when (locale, key) has an explicit template.
+    public fn has(locale: string, key: string): bool {
+        if (!this._byLocale.containsKey(locale)) {
+            return false;
+        }
+        return this._byLocale.get(locale).containsKey(key);
+    }
+
+    // All locales that have at least one template.
+    public fn locales(): ArrayList<string> {
+        return this._byLocale.keys();
+    }
+
+    // Resolve key for locale: locale first, then fallbackLocale, then key.
+    public fn lookup(locale: string, key: string): string {
+        if (this.has(locale, key)) {
+            return this._byLocale.get(locale).get(key);
+        }
+        if (this.has(this.fallbackLocale, key)) {
+            return this._byLocale.get(this.fallbackLocale).get(key);
+        }
+        return key;
+    }
+
+    // Resolve and fill "{}" placeholders with args.
+    public fn format(locale: string, key: string, args: ArrayList<string>): string {
+        return String.format(this.lookup(locale, key), args);
+    }
+}
+
+// --- Self tests ---
+
+fn _reportMessageCatalog(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_message_catalog_empty(): void {
+    let cat: MessageCatalog = new MessageCatalog("en");
+    let ok: bool = cat.locales().size() == 0
+        && !cat.has("en", "missing")
+        && cat.lookup("fr", "greeting") == "greeting";
+    _reportMessageCatalog("message catalog empty", ok);
+}
+
+public fn test_message_catalog_singleton(): void {
+    let cat: MessageCatalog = new MessageCatalog("en");
+    cat.add("en", "greeting", "Hello");
+    let ok: bool = cat.locales().size() == 1
+        && cat.has("en", "greeting")
+        && cat.lookup("en", "greeting") == "Hello";
+    _reportMessageCatalog("message catalog singleton", ok);
+}
+
+public fn test_message_catalog_multi(): void {
+    let cat: MessageCatalog = new MessageCatalog("en");
+    cat.add("en", "greeting", "Hello");
+    cat.add("en", "bye", "Goodbye");
+    cat.add("fr", "greeting", "Bonjour");
+    cat.add("en", "welcome", "Welcome, {}!");
+    let args: ArrayList<string> = new ArrayList<string>();
+    args.add("Ada");
+    let ok: bool = cat.locales().size() == 2
+        && cat.lookup("fr", "greeting") == "Bonjour"
+        && cat.lookup("fr", "bye") == "Goodbye"
+        && cat.lookup("de", "greeting") == "Hello"
+        && cat.lookup("de", "nope") == "nope"
+        && cat.format("en", "welcome", args) == "Welcome, Ada!";
+    _reportMessageCatalog("message catalog multi", ok);
+}
+
+public fn run_all_message_catalog_tests(): void {
+    io::println("=== i18n/MessageCatalog.tr Tests ===");
+    test_message_catalog_empty();
+    test_message_catalog_singleton();
+    test_message_catalog_multi();
+}

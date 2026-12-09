@@ -1,0 +1,128 @@
+// WeightedSampler.tr — pick a value with probability proportional to its weight.
+// Builds a cumulative-weight table once, then draws deterministically from a
+// caller-supplied seed using a small LCG. Entries with weight <= 0 are dropped.
+import tt::util::ArrayList;
+
+public class WeightedSampler<T> {
+    private ArrayList<T> values;
+    private ArrayList<long> cumulative;
+    private long total;
+
+    public fn init(values: ArrayList<T>, weights: ArrayList<int>) {
+        this.values = new ArrayList<T>();
+        this.cumulative = new ArrayList<long>();
+        this.total = 0L;
+        var n: int = values.size();
+        if (weights.size() < n) { n = weights.size(); }
+        var i: int = 0;
+        while (i < n) {
+            let w: int = weights.get(i);
+            if (w > 0) {
+                this.values.add(values.get(i));
+                this.total = this.total + (w as long);
+                this.cumulative.add(this.total);
+            }
+            i = i + 1;
+        }
+    }
+
+    public fn size(): int {
+        return this.values.size();
+    }
+
+    public fn totalWeight(): long {
+        return this.total;
+    }
+
+    public fn isEmpty(): bool {
+        return this.values.size() == 0 || this.total <= 0L;
+    }
+
+    // One LCG step; masked to 31 bits so the result is always non-negative.
+    fn nextSeed(seed: long): long {
+        return (1103515245L * seed + 12345L) & 0x7FFFFFFFL;
+    }
+
+    public fn sample(seed: long): T {
+        if (this.isEmpty()) { return null; }
+        let state: long = this.nextSeed(seed);
+        let r: long = state % this.total;
+        var i: int = 0;
+        while (i < this.cumulative.size()) {
+            if (r < this.cumulative.get(i)) {
+                return this.values.get(i);
+            }
+            i = i + 1;
+        }
+        return this.values.get(this.values.size() - 1);
+    }
+}
+
+// ==================== tests ====================
+
+fn test_weighted_sampler(): void {
+    // empty
+    let emptyV: ArrayList<string> = new ArrayList<string>();
+    let emptyW: ArrayList<int> = new ArrayList<int>();
+    let empty: WeightedSampler<string> = new WeightedSampler<string>(emptyV, emptyW);
+    let emptyOk: bool = empty.isEmpty() && empty.size() == 0 && empty.sample(42L) == null;
+
+    // singleton
+    let oneV: ArrayList<string> = new ArrayList<string>();
+    oneV.add("only");
+    let oneW: ArrayList<int> = new ArrayList<int>();
+    oneW.add(5);
+    let one: WeightedSampler<string> = new WeightedSampler<string>(oneV, oneW);
+    let oneOk: bool = !one.isEmpty() && one.size() == 1 && one.totalWeight() == 5L
+        && one.sample(0L) == "only" && one.sample(999L) == "only";
+
+    // all-zero weights
+    let zeroW: ArrayList<int> = new ArrayList<int>();
+    zeroW.add(0);
+    let zero: WeightedSampler<string> = new WeightedSampler<string>(oneV, zeroW);
+    let zeroOk: bool = zero.isEmpty() && zero.sample(1L) == null;
+
+    // multi: cumulative weights [1, 3, 6]
+    let mV: ArrayList<string> = new ArrayList<string>();
+    mV.add("a");
+    mV.add("b");
+    mV.add("c");
+    let mW: ArrayList<int> = new ArrayList<int>();
+    mW.add(1);
+    mW.add(2);
+    mW.add(3);
+    let multi: WeightedSampler<string> = new WeightedSampler<string>(mV, mW);
+    let first: string = multi.sample(0L);
+    let multiOk: bool = multi.size() == 3 && multi.totalWeight() == 6L
+        && (first == "a" || first == "b" || first == "c")
+        && multi.sample(0L) == first;
+
+    // zero weight in the middle is never selected
+    let zV: ArrayList<string> = new ArrayList<string>();
+    zV.add("x");
+    zV.add("skip");
+    zV.add("y");
+    let zW: ArrayList<int> = new ArrayList<int>();
+    zW.add(1);
+    zW.add(0);
+    zW.add(1);
+    let mixed: WeightedSampler<string> = new WeightedSampler<string>(zV, zW);
+    var sawSkip: bool = false;
+    var seed: long = 0L;
+    while (seed < 200L) {
+        if (mixed.sample(seed) == "skip") { sawSkip = true; }
+        seed = seed + 1L;
+    }
+    let skipOk: bool = !sawSkip && mixed.size() == 2 && mixed.totalWeight() == 2L;
+
+    if (emptyOk && oneOk && zeroOk && multiOk && skipOk) {
+        io::println("PASS: weighted_sampler");
+    } else {
+        io::println("FAIL: weighted_sampler");
+    }
+}
+
+public fn run_all_weighted_sampler_tests(): void {
+    io::println("=== random/WeightedSampler.tr Tests ===");
+    test_weighted_sampler();
+}

@@ -1,0 +1,115 @@
+// Quaternion: rotation quaternion arithmetic. Rotate-vector returns a tuple
+// (x, y, z) so this module stays independent of the vector module.
+import tt::math::MathAdvanced;
+
+public class Quaternion {
+    public double w;
+    public double x;
+    public double y;
+    public double z;
+
+    public fn init(w: double, x: double, y: double, z: double) {
+        this.w = w;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+}
+
+// Hamilton product a * b. O(1)
+public fn quatMultiply(a: Quaternion, b: Quaternion): Quaternion {
+    return new Quaternion(
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    );
+}
+
+// Conjugate (negated vector part). O(1)
+public fn quatConjugate(q: Quaternion): Quaternion {
+    return new Quaternion(q.w, -q.x, -q.y, -q.z);
+}
+
+// Squared norm. O(1)
+public fn quatNormSquared(q: Quaternion): double {
+    return q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z;
+}
+
+// Unit quaternion; a zero quaternion maps to the identity. O(1)
+public fn quatNormalize(q: Quaternion): Quaternion {
+    let n: double = MathAdvanced.sqrt(quatNormSquared(q));
+    if (n <= 1e-12) {
+        return new Quaternion(1.0, 0.0, 0.0, 0.0);
+    }
+    return new Quaternion(q.w / n, q.x / n, q.y / n, q.z / n);
+}
+
+// Rotate (vx, vy, vz) by q (normalized first); returns (x, y, z). O(1)
+public fn quatRotateVector(q: Quaternion, vx: double, vy: double, vz: double): (double, double, double) {
+    let n: Quaternion = quatNormalize(q);
+    let tx: double = 2.0 * (n.y * vz - n.z * vy);
+    let ty: double = 2.0 * (n.z * vx - n.x * vz);
+    let tz: double = 2.0 * (n.x * vy - n.y * vx);
+    return (
+        vx + n.w * tx + (n.y * tz - n.z * ty),
+        vy + n.w * ty + (n.z * tx - n.x * tz),
+        vz + n.w * tz + (n.x * ty - n.y * tx)
+    );
+}
+
+// ==================== tests ====================
+
+fn _quatApprox(a: double, b: double, tol: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) <= tol;
+}
+
+public fn test_quaternion_empty(): void {
+    let id: Quaternion = new Quaternion(1.0, 0.0, 0.0, 0.0);
+    let zero: Quaternion = new Quaternion(0.0, 0.0, 0.0, 0.0);
+    let n: Quaternion = quatNormalize(zero);
+    let (rx, ry, rz) = quatRotateVector(id, 2.0, -3.0, 4.0);
+    if (n.w == 1.0 && n.x == 0.0 && n.y == 0.0 && n.z == 0.0
+            && rx == 2.0 && ry == -3.0 && rz == 4.0) {
+        io::println("PASS: quaternion empty");
+    } else {
+        io::println("FAIL: quaternion empty");
+    }
+}
+
+public fn test_quaternion_singleton(): void {
+    let q: Quaternion = new Quaternion(1.0, 2.0, 3.0, 4.0);
+    let c: Quaternion = quatConjugate(q);
+    let u: Quaternion = quatNormalize(q);
+    if (c.w == 1.0 && c.x == -2.0 && c.y == -3.0 && c.z == -4.0
+            && _quatApprox(quatNormSquared(u), 1.0, 1e-9)) {
+        io::println("PASS: quaternion singleton");
+    } else {
+        io::println("FAIL: quaternion singleton");
+    }
+}
+
+public fn test_quaternion_multi(): void {
+    // 90 degrees about z: (cos 45, 0, 0, sin 45).
+    let s: double = MathAdvanced.sqrt(0.5);
+    let qz: Quaternion = new Quaternion(s, 0.0, 0.0, s);
+    let qx: Quaternion = new Quaternion(s, s, 0.0, 0.0);
+    let (rx, ry, rz) = quatRotateVector(qz, 1.0, 0.0, 0.0);
+    let p: Quaternion = quatMultiply(qz, qx);
+    let q: Quaternion = quatMultiply(qx, qz);
+    if (_quatApprox(rx, 0.0, 1e-9) && _quatApprox(ry, 1.0, 1e-9) && _quatApprox(rz, 0.0, 1e-9)
+            && !(_quatApprox(p.w, q.w, 1e-9) && _quatApprox(p.x, q.x, 1e-9)
+                && _quatApprox(p.y, q.y, 1e-9) && _quatApprox(p.z, q.z, 1e-9))) {
+        io::println("PASS: quaternion multi");
+    } else {
+        io::println("FAIL: quaternion multi");
+    }
+}
+
+public fn run_all_quaternion_tests(): void {
+    io::println("=== math/Quaternion.tr Tests ===");
+    test_quaternion_empty();
+    test_quaternion_singleton();
+    test_quaternion_multi();
+}

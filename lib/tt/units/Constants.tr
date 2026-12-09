@@ -90,3 +90,40 @@ public fn WIEN_DISPLACEMENT(): double { return _getConstant("wienDisplacement", 
 public fn PERMEABILITY_VACUUM(): double { return _getConstant("vacuumPermeability", 1.25663706212e-6); }
 public fn PERMITTIVITY_VACUUM(): double { return _getConstant("vacuumPermittivity", 8.8541878128e-12); }
 public fn MOLAR_GAS_VOLUME(): double { return _getConstant("molarGasVolume", 22.413969545014e-3); }
+
+// ==================== tests ====================
+
+public fn test_constants(): void {
+    let pi: double = PI();
+    let emptyOk: bool = pi > 3.14 && pi < 3.15 && BOLTZMANN() > 0.0 && AVOGADRO() > 0.0;
+    let multiOk: bool = SPEED_OF_LIGHT() > 2.9e8
+            && SPEED_OF_LIGHT() < 3.1e8
+            && GAS_CONSTANT() > 8.0
+            && GAS_CONSTANT() < 9.0
+            && PLANCK() > 0.0
+            && ELEMENTARY_CHARGE() > 0.0
+            && COULOMB_CONSTANT() > 0.0
+            && GRAVITATIONAL() > 0.0
+            && ELECTRON_MASS() > 0.0
+            && PROTON_MASS() > ELECTRON_MASS()
+            && NEUTRON_MASS() > ELECTRON_MASS()
+            && ATOMIC_MASS_UNIT() > 0.0
+            && RYDBERG() > 0.0
+            && BOHR_RADIUS() > 0.0
+            && FINE_STRUCTURE() > 0.0
+            && STEFAN_BOLTZMANN() > 0.0
+            && WIEN_DISPLACEMENT() > 0.0
+            && PERMEABILITY_VACUUM() > 0.0
+            && PERMITTIVITY_VACUUM() > 0.0
+            && MOLAR_GAS_VOLUME() > 0.0;
+    if (emptyOk && multiOk) {
+        io::println("PASS: constants");
+    } else {
+        io::println("FAIL: constants");
+    }
+}
+
+public fn run_all_constants_tests(): void {
+    io::println("=== units/Constants.tr Tests ===");
+    test_constants();
+}

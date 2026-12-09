@@ -1,0 +1,120 @@
+// Deterministic single-threaded completable future holding one value.
+import tt::util::ArrayList;
+
+public class CompletableFuture<T> {
+    private T value;
+    private bool done;
+    private ArrayList<fn(): void> callbacks;
+
+    public fn init() {
+        this.done = false;
+        this.callbacks = new ArrayList<fn(): void>();
+    }
+
+    public fn isDone(): bool {
+        return this.done;
+    }
+
+    public fn get(): T {
+        if (!this.done) {
+            throw "CompletableFuture: not complete";
+        }
+        return this.value;
+    }
+
+    // Complete once; later calls are ignored.
+    public fn complete(value: T): void {
+        if (this.done) {
+            return;
+        }
+        this.value = value;
+        this.done = true;
+        var i: int = 0;
+        while (i < this.callbacks.size()) {
+            this.callbacks.get(i)();
+            i = i + 1;
+        }
+    }
+
+    // Map the value once complete. The returned future is already complete when
+    // this one is, otherwise it completes when this one does.
+    public fn thenApply<R>(mapper: fn(T): R): CompletableFuture<R> {
+        let result: CompletableFuture<R> = new CompletableFuture<R>();
+        let apply: fn(): void = fn(): void {
+            result.complete(mapper(this.value));
+        };
+        if (this.done) {
+            apply();
+        } else {
+            this.callbacks.add(apply);
+        }
+        return result;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_completable_future_empty(): void {
+    let cf: CompletableFuture<int> = new CompletableFuture<int>();
+    let increment: fn(int): int = fn(v: int): int {
+        return v + 1;
+    };
+    let mapped: CompletableFuture<int> = cf.thenApply(increment);
+    var threw: bool = false;
+    try {
+        cf.get();
+    } catch (e: string) {
+        threw = true;
+    }
+    let ok: bool = !cf.isDone() && !mapped.isDone() && threw;
+    if (ok) {
+        io::println("PASS: completable future empty");
+    } else {
+        io::println("FAIL: completable future empty");
+    }
+}
+
+public fn test_completable_future_singleton(): void {
+    let cf: CompletableFuture<int> = new CompletableFuture<int>();
+    let doubler: fn(int): int = fn(v: int): int {
+        return v * 2;
+    };
+    let mapped: CompletableFuture<int> = cf.thenApply(doubler);
+    cf.complete(21);
+    cf.complete(99);
+    let ok: bool = cf.isDone() && cf.get() == 21;
+    ok = ok && mapped.isDone() && mapped.get() == 42;
+    if (ok) {
+        io::println("PASS: completable future singleton");
+    } else {
+        io::println("FAIL: completable future singleton");
+    }
+}
+
+public fn test_completable_future_multi(): void {
+    let cf: CompletableFuture<int> = new CompletableFuture<int>();
+    let plusOne: fn(int): int = fn(v: int): int {
+        return v + 1;
+    };
+    let timesTen: fn(int): int = fn(v: int): int {
+        return v * 10;
+    };
+    let first: CompletableFuture<int> = cf.thenApply(plusOne);
+    let second: CompletableFuture<int> = first.thenApply(timesTen);
+    let parallel: CompletableFuture<int> = cf.thenApply(timesTen);
+    cf.complete(4);
+    let ok: bool = first.isDone() && second.isDone() && parallel.isDone();
+    ok = ok && first.get() == 5 && second.get() == 50 && parallel.get() == 40;
+    if (ok) {
+        io::println("PASS: completable future multi");
+    } else {
+        io::println("FAIL: completable future multi");
+    }
+}
+
+public fn run_all_completable_future_tests(): void {
+    io::println("=== concurrent/CompletableFuture.tr Tests ===");
+    test_completable_future_empty();
+    test_completable_future_singleton();
+    test_completable_future_multi();
+}

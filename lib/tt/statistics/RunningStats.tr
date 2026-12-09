@@ -1,0 +1,163 @@
+// RunningStats module: streaming mean and variance via Welford's algorithm.
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+// Accumulates count, mean and sum of squared deviations incrementally.
+public class RunningStats {
+    public int count;
+    public double mean;
+    public double m2;
+
+    public fn init() {
+        this.count = 0;
+        this.mean = 0.0;
+        this.m2 = 0.0;
+    }
+
+    // Number of samples seen.
+    public fn samples(): int {
+        return this.count;
+    }
+
+    // Fold one value in. O(1) time, O(1) space.
+    public fn update(x: double): void {
+        this.count = this.count + 1;
+        let delta: double = x - this.mean;
+        this.mean = this.mean + delta / (this.count as double);
+        let delta2: double = x - this.mean;
+        this.m2 = this.m2 + delta * delta2;
+    }
+
+    // Merge another accumulator (Chan et al. parallel update). O(1) time, O(1) space.
+    public fn merge(other: RunningStats): void {
+        if (other.count == 0) { return; }
+        if (this.count == 0) {
+            this.count = other.count;
+            this.mean = other.mean;
+            this.m2 = other.m2;
+            return;
+        }
+        let n1: int = this.count;
+        let n2: int = other.count;
+        let n: int = n1 + n2;
+        let delta: double = other.mean - this.mean;
+        this.mean = this.mean + delta * (n2 as double) / (n as double);
+        this.m2 = this.m2 + other.m2
+            + delta * delta * (n1 as double) * (n2 as double) / (n as double);
+        this.count = n;
+    }
+
+    // Unbiased sample variance. O(1).
+    public fn variance(): double {
+        if (this.count < 2) { return 0.0; }
+        return this.m2 / ((this.count - 1) as double);
+    }
+
+    // Population variance. O(1).
+    public fn populationVariance(): double {
+        if (this.count < 1) { return 0.0; }
+        return this.m2 / (this.count as double);
+    }
+
+    // Sample standard deviation. O(1).
+    public fn stddev(): double {
+        return MathAdvanced.sqrt(this.variance());
+    }
+}
+
+// Build an accumulator from a list of samples. O(n) time.
+public fn runningStats(data: ArrayList<double>): RunningStats {
+    let rs: RunningStats = new RunningStats();
+    var i: int = 0;
+    while (i < data.size()) {
+        rs.update(data.get(i));
+        i = i + 1;
+    }
+    return rs;
+}
+
+// ==================== tests ====================
+
+fn _runningApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000001;
+}
+
+public fn test_running_stats_empty(): void {
+    let rs: RunningStats = new RunningStats();
+    let ok: bool = rs.samples() == 0
+        && _runningApprox(rs.mean, 0.0)
+        && _runningApprox(rs.variance(), 0.0)
+        && _runningApprox(rs.populationVariance(), 0.0);
+    if (ok) {
+        io::println("PASS: running stats empty");
+    } else {
+        io::println("FAIL: running stats empty");
+    }
+}
+
+public fn test_running_stats_singleton(): void {
+    let rs: RunningStats = new RunningStats();
+    rs.update(7.0);
+    let ok: bool = rs.samples() == 1
+        && _runningApprox(rs.mean, 7.0)
+        && _runningApprox(rs.variance(), 0.0)
+        && _runningApprox(rs.populationVariance(), 0.0)
+        && _runningApprox(rs.stddev(), 0.0);
+    if (ok) {
+        io::println("PASS: running stats singleton");
+    } else {
+        io::println("FAIL: running stats singleton");
+    }
+}
+
+public fn test_running_stats_multi(): void {
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(2.0);
+    d.add(4.0);
+    d.add(4.0);
+    d.add(4.0);
+    d.add(5.0);
+    d.add(5.0);
+    d.add(7.0);
+    d.add(9.0);
+    let rs: RunningStats = runningStats(d);
+    let ok: bool = rs.samples() == 8
+        && _runningApprox(rs.mean, 5.0)
+        && _runningApprox(rs.populationVariance(), 4.0)
+        && _runningApprox(rs.variance(), 32.0 / 7.0);
+    if (ok) {
+        io::println("PASS: running stats multi");
+    } else {
+        io::println("FAIL: running stats multi");
+    }
+}
+
+public fn test_running_stats_merge(): void {
+    let a: RunningStats = new RunningStats();
+    a.update(1.0);
+    a.update(2.0);
+    a.update(3.0);
+    let b: RunningStats = new RunningStats();
+    b.update(4.0);
+    b.update(5.0);
+    b.update(6.0);
+    a.merge(b);
+    let ok: bool = a.samples() == 6
+        && _runningApprox(a.mean, 3.5)
+        && _runningApprox(a.variance(), 3.5);
+    if (ok) {
+        io::println("PASS: running stats merge");
+    } else {
+        io::println("FAIL: running stats merge");
+    }
+}
+
+public fn run_all_running_stats_tests(): void {
+    io::println("=== statistics/RunningStats.tr Tests ===");
+    test_running_stats_empty();
+    test_running_stats_singleton();
+    test_running_stats_multi();
+    test_running_stats_merge();
+}

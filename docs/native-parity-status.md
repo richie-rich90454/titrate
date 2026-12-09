@@ -7,6 +7,18 @@
 > the historical audit, and any "count is being measured" line there is
 > superseded by this note and `HANDOFF.md` §10.
 
+> **G2 triage (2026-11-30):** the last full native measurement recorded **177
+> failures**. The dominant buckets, in order: generic-class vtable missing a
+> method (`NDArray__double.map`, 14), unsupported call target expression (7),
+> constructor arity mismatch (`JThread_new`, 4), missing native bridge entries
+> (`Random_nextDouble`, `Ws_connect`, `Fs_deleteFile`, ...), shift amount wider
+> than the operand (`BitShl`, 3), interface dispatch degradation, and two LLVM
+> module verification failures. Two hard crashes from that run
+> (`calculus/test_series.tr`, `chem/test_atom.tr`) are fixed: the first was an
+> uninitialized closure capture cell (now initialized at function entry), the
+> second a 10s harness timeout on a 13s program (now 30s). Every remaining
+> bucket needs a regression test before it can be marked fixed.
+
 This is the machine-readable tracker for the remaining native stdlib parity
 gaps. `scripts/classify-native-failures.ps1` counts failures in a
 `.local/*.log` harness log and emits a Markdown table with counts and

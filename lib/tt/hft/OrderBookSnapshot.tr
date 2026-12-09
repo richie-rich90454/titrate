@@ -1,0 +1,176 @@
+// OrderBookSnapshot.tr — Best bid/ask snapshot with depth aggregation
+import tt::util::ArrayList;
+
+public class OrderBookSnapshot {
+    public ArrayList<double> bidPrices;
+    public ArrayList<double> bidSizes;
+    public ArrayList<double> askPrices;
+    public ArrayList<double> askSizes;
+    public double bestBid;
+    public double bestAsk;
+
+    // Levels are supplied as parallel price/size lists.
+    public fn init(bidP: ArrayList<double>, bidS: ArrayList<double>, askP: ArrayList<double>, askS: ArrayList<double>) {
+        this.bidPrices = bidP;
+        this.bidSizes = bidS;
+        this.askPrices = askP;
+        this.askSizes = askS;
+        this.bestBid = 0.0;
+        this.bestAsk = 0.0;
+        var i: int = 0;
+        while (i < bidP.size()) {
+            if (i == 0 || bidP.get(i) > this.bestBid) { this.bestBid = bidP.get(i); }
+            i = i + 1;
+        }
+        i = 0;
+        while (i < askP.size()) {
+            if (i == 0 || askP.get(i) < this.bestAsk) { this.bestAsk = askP.get(i); }
+            i = i + 1;
+        }
+    }
+
+    public fn spread(): double {
+        if (this.bidPrices.size() == 0 || this.askPrices.size() == 0) { return 0.0; }
+        return this.bestAsk - this.bestBid;
+    }
+
+    public fn midPrice(): double {
+        if (this.bidPrices.size() == 0 || this.askPrices.size() == 0) { return 0.0; }
+        return (this.bestBid + this.bestAsk) / 2.0;
+    }
+
+    public fn totalBidDepth(): double {
+        return this._sum(this.bidSizes);
+    }
+
+    public fn totalAskDepth(): double {
+        return this._sum(this.askSizes);
+    }
+
+    public fn bidDepth(levels: int): double {
+        return this._topDepth(this.bidPrices, this.bidSizes, levels, true);
+    }
+
+    public fn askDepth(levels: int): double {
+        return this._topDepth(this.askPrices, this.askSizes, levels, false);
+    }
+
+    public fn depthImbalance(): double {
+        let b: double = this.totalBidDepth();
+        let a: double = this.totalAskDepth();
+        let sum: double = b + a;
+        if (sum == 0.0) { return 0.0; }
+        return (b - a) / sum;
+    }
+
+    // O(n) sum over a size list.
+    private fn _sum(sizes: ArrayList<double>): double {
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < sizes.size()) { total = total + sizes.get(i); i = i + 1; }
+        return total;
+    }
+
+    // O(n^2) insertion sort of a copy, then O(levels) sum.
+    private fn _topDepth(prices: ArrayList<double>, sizes: ArrayList<double>, levels: int, highest: bool): double {
+        let n: int = prices.size();
+        if (levels <= 0 || n == 0) { return 0.0; }
+        let sortedPrices: ArrayList<double> = new ArrayList<double>();
+        let sortedSizes: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < n) {
+            let p: double = prices.get(i);
+            let s: double = sizes.get(i);
+            var pos: int = sortedPrices.size();
+            sortedPrices.add(0.0);
+            sortedSizes.add(0.0);
+            while (pos > 0 && ((highest && sortedPrices.get(pos - 1) < p) || (!highest && sortedPrices.get(pos - 1) > p))) {
+                sortedPrices.set(pos, sortedPrices.get(pos - 1));
+                sortedSizes.set(pos, sortedSizes.get(pos - 1));
+                pos = pos - 1;
+            }
+            sortedPrices.set(pos, p);
+            sortedSizes.set(pos, s);
+            i = i + 1;
+        }
+        let take: int = levels < n ? levels : n;
+        var sum: double = 0.0;
+        i = 0;
+        while (i < take) { sum = sum + sortedSizes.get(i); i = i + 1; }
+        return sum;
+    }
+}
+
+fn _close(a: double, b: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) < 1e-9;
+}
+
+// ==================== tests ====================
+
+public fn test_order_book_snapshot(): void {
+    let emptyBidP: ArrayList<double> = new ArrayList<double>();
+    let emptyBidS: ArrayList<double> = new ArrayList<double>();
+    let emptyAskP: ArrayList<double> = new ArrayList<double>();
+    let emptyAskS: ArrayList<double> = new ArrayList<double>();
+    let empty: OrderBookSnapshot = new OrderBookSnapshot(emptyBidP, emptyBidS, emptyAskP, emptyAskS);
+
+    let oneBidP: ArrayList<double> = new ArrayList<double>();
+    oneBidP.add(100.0);
+    let oneBidS: ArrayList<double> = new ArrayList<double>();
+    oneBidS.add(5.0);
+    let oneAskP: ArrayList<double> = new ArrayList<double>();
+    oneAskP.add(101.0);
+    let oneAskS: ArrayList<double> = new ArrayList<double>();
+    oneAskS.add(4.0);
+    let single: OrderBookSnapshot = new OrderBookSnapshot(oneBidP, oneBidS, oneAskP, oneAskS);
+
+    let bidP: ArrayList<double> = new ArrayList<double>();
+    bidP.add(100.0);
+    bidP.add(101.0);
+    bidP.add(99.0);
+    let bidS: ArrayList<double> = new ArrayList<double>();
+    bidS.add(5.0);
+    bidS.add(3.0);
+    bidS.add(7.0);
+    let askP: ArrayList<double> = new ArrayList<double>();
+    askP.add(102.0);
+    askP.add(103.0);
+    askP.add(101.5);
+    let askS: ArrayList<double> = new ArrayList<double>();
+    askS.add(4.0);
+    askS.add(2.0);
+    askS.add(6.0);
+    let multi: OrderBookSnapshot = new OrderBookSnapshot(bidP, bidS, askP, askS);
+
+    let emptyOk: bool = empty.spread() == 0.0
+        && empty.midPrice() == 0.0
+        && empty.bidDepth(5) == 0.0
+        && empty.askDepth(5) == 0.0
+        && empty.depthImbalance() == 0.0;
+    let singleOk: bool = single.bestBid == 100.0
+        && single.bestAsk == 101.0
+        && single.spread() == 1.0
+        && single.midPrice() == 100.5
+        && single.bidDepth(1) == 5.0
+        && single.askDepth(1) == 4.0;
+    let multiOk: bool = multi.bestBid == 101.0
+        && multi.bestAsk == 101.5
+        && _close(multi.spread(), 0.5)
+        && _close(multi.midPrice(), 101.25)
+        && _close(multi.bidDepth(2), 8.0)
+        && _close(multi.askDepth(2), 10.0)
+        && _close(multi.totalBidDepth(), 15.0)
+        && _close(multi.totalAskDepth(), 12.0)
+        && _close(multi.depthImbalance(), 3.0 / 27.0);
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: OrderBookSnapshot");
+    } else {
+        io::println("FAIL: OrderBookSnapshot");
+    }
+}
+
+public fn run_all_order_book_snapshot_tests(): void {
+    io::println("=== hft/OrderBookSnapshot.tr Tests ===");
+    test_order_book_snapshot();
+}

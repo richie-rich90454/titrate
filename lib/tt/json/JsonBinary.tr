@@ -627,3 +627,61 @@ fn _hexVal(c: string): int {
     }
     return 0;
 }
+
+// ==================== tests ====================
+
+public fn test_json_binary_empty(): void {
+    let codec: JsonBinary = new JsonBinary();
+    let emptyBytes: ArrayList<int> = new ArrayList<int>();
+    let nullBytes: ArrayList<int> = codec.encode(JsonValue.ofNull());
+    let emptyArray: ArrayList<int> = codec.encode(JsonValue.ofArray(new ArrayList<JsonValue>()));
+    let emptyObject: ArrayList<int> = codec.encode(JsonValue.ofObject(new HashMap<string, JsonValue>()));
+    let emptyString: ArrayList<int> = codec.encode(JsonValue.ofStr(""));
+    let ok: bool = nullBytes.size() == 1 && nullBytes.get(0) == 0xc0
+        && codec.decode(emptyBytes).isNull()
+        && emptyArray.size() == 1 && emptyArray.get(0) == 0x90
+        && codec.decode(emptyArray).isArray() && codec.decode(emptyArray).size() == 0
+        && emptyObject.size() == 1 && emptyObject.get(0) == 0x80
+        && codec.decode(emptyObject).isObject() && codec.decode(emptyObject).size() == 0
+        && emptyString.size() == 1 && emptyString.get(0) == 0xa0
+        && codec.decode(emptyString).asString() == "";
+    if (ok) {
+        io::println("PASS: json binary empty");
+    } else {
+        io::println("FAIL: json binary empty");
+    }
+}
+
+public fn test_json_binary_roundtrip(): void {
+    let codec: JsonBinary = new JsonBinary();
+    let nums: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    nums.add(JsonValue.ofNum(1.0));
+    nums.add(JsonValue.ofNum(200.0));
+    nums.add(JsonValue.ofNum(-1.0));
+    let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    obj.put("name", JsonValue.ofStr("hi"));
+    obj.put("ok", JsonValue.ofBool(true));
+    obj.put("list", JsonValue.ofArray(nums));
+    let value: JsonValue = JsonValue.ofObject(obj);
+    let hex: string = codec.encodeToHex(value);
+    let decoded: JsonValue = codec.decodeFromHex(hex);
+    let roundtripOk: bool = decoded.equals(value)
+        && decoded.get("name").asString() == "hi"
+        && decoded.get("ok").asBool()
+        && decoded.get("list").size() == 3
+        && decoded.get("list").getAt(1).asNumber() == 200.0
+        && decoded.get("list").getAt(2).asNumber() == -1.0;
+    let multiOk: bool = codec.encodeToHex(JsonValue.ofStr("A")) == "a141"
+        && codec.decodeFromHex("a141").asString() == "A";
+    if (roundtripOk && multiOk) {
+        io::println("PASS: json binary roundtrip");
+    } else {
+        io::println("FAIL: json binary roundtrip");
+    }
+}
+
+public fn run_all_json_binary_tests(): void {
+    io::println("=== json/JsonBinary.tr Tests ===");
+    test_json_binary_empty();
+    test_json_binary_roundtrip();
+}

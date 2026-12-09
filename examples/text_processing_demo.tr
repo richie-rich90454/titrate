@@ -1,0 +1,42 @@
+// Text processing demo.
+// APIs verified against lib/tt/text:
+//   WordWrap.wrap(text, width)                 -> string
+//   Slugify.slugify(text)                      -> string
+//   Pluralize.pluralize(word) / singularize(word) -> string
+//   Capitalize.capitalize(word) / titleCase(text) / sentenceCase(text) -> string
+//   Indent.indent(text, prefix) / dedent(text) -> string
+
+import tt::text::WordWrap;
+import tt::text::Slugify;
+import tt::text::Pluralize;
+import tt::text::Capitalize;
+import tt::text::Indent;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn main(): void {
+    io::println("=== Text Processing Demo ===");
+
+    check("WordWrap.wrap", WordWrap.wrap("the quick brown fox", 9) == "the quick\nbrown fox");
+    check("WordWrap.wrap long word", WordWrap.wrap("supercalifragilistic x", 5) == "supercalifragilistic\nx");
+
+    check("Slugify.slugify", Slugify.slugify("Hello, World!") == "hello-world");
+    check("Slugify.slugify digits", Slugify.slugify("Version 2.0") == "version-2-0");
+
+    check("Pluralize.pluralize", Pluralize.pluralize("box") == "boxes");
+    check("Pluralize.pluralize y", Pluralize.pluralize("baby") == "babies");
+    check("Pluralize.singularize", Pluralize.singularize("babies") == "baby");
+
+    check("Capitalize.capitalize", Capitalize.capitalize("hELLO") == "Hello");
+    check("Capitalize.titleCase", Capitalize.titleCase("hello WORLD") == "Hello World");
+    check("Capitalize.sentenceCase", Capitalize.sentenceCase("hELLO wORLD") == "Hello world");
+
+    check("Indent.indent", Indent.indent("a\nb", "  ") == "  a\n  b");
+    check("Indent.dedent", Indent.dedent("    a\n      b") == "a\n  b");
+}

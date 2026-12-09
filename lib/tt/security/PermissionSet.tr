@@ -1,0 +1,109 @@
+// PermissionSet.tr — a set of permission bits (strings) with allow/deny/implies checks.
+// Deny wins over allow, and "*" acts as a wildcard bit.
+
+import tt::util::ArrayList;
+
+public class PermissionSet {
+    private ArrayList<string> allowed;
+    private ArrayList<string> denied;
+
+    public fn init() {
+        this.allowed = new ArrayList<string>();
+        this.denied = new ArrayList<string>();
+    }
+
+    public fn allow(perm: string): void {
+        if (!this.allowed.contains(perm)) {
+            this.allowed.add(perm);
+        }
+    }
+
+    public fn deny(perm: string): void {
+        if (!this.denied.contains(perm)) {
+            this.denied.add(perm);
+        }
+    }
+
+    public fn isDenied(perm: string): bool {
+        return this.denied.contains(perm) || this.denied.contains("*");
+    }
+
+    public fn isAllowed(perm: string): bool {
+        if (this.isDenied(perm)) {
+            return false;
+        }
+        return this.allowed.contains(perm) || this.allowed.contains("*");
+    }
+
+    public fn implies(perm: string): bool {
+        return this.isAllowed(perm);
+    }
+
+    public fn allowedBits(): ArrayList<string> {
+        return this.allowed.clone();
+    }
+
+    public fn deniedBits(): ArrayList<string> {
+        return this.denied.clone();
+    }
+
+    public fn isEmpty(): bool {
+        return this.allowed.isEmpty() && this.denied.isEmpty();
+    }
+}
+
+// ==================== tests ====================
+
+fn test_permission_set(): void {
+    let empty: PermissionSet = new PermissionSet();
+    let emptyOk: bool = empty.isEmpty()
+        && !empty.isAllowed("read")
+        && !empty.isDenied("read")
+        && !empty.implies("read");
+
+    let single: PermissionSet = new PermissionSet();
+    single.allow("read");
+    let singleOk: bool = !single.isEmpty()
+        && single.isAllowed("read")
+        && single.implies("read")
+        && !single.isAllowed("write")
+        && !single.isDenied("read")
+        && single.allowedBits().size() == 1;
+
+    let multi: PermissionSet = new PermissionSet();
+    multi.allow("read");
+    multi.allow("write");
+    let multiOk: bool = multi.isAllowed("read")
+        && multi.isAllowed("write")
+        && !multi.isAllowed("delete")
+        && multi.allowedBits().size() == 2;
+
+    let denied: PermissionSet = new PermissionSet();
+    denied.allow("read");
+    denied.allow("write");
+    denied.deny("write");
+    let denyOk: bool = denied.isAllowed("read")
+        && !denied.isAllowed("write")
+        && denied.isDenied("write")
+        && !denied.implies("write")
+        && denied.deniedBits().size() == 1;
+
+    let wild: PermissionSet = new PermissionSet();
+    wild.allow("*");
+    wild.deny("admin");
+    let wildOk: bool = wild.isAllowed("read")
+        && wild.isAllowed("write")
+        && !wild.isAllowed("admin")
+        && wild.isDenied("admin");
+
+    if (emptyOk && singleOk && multiOk && denyOk && wildOk) {
+        io::println("PASS: permission set");
+    } else {
+        io::println("FAIL: permission set");
+    }
+}
+
+public fn run_all_permission_set_tests(): void {
+    io::println("=== security/PermissionSet.tr Tests ===");
+    test_permission_set();
+}

@@ -1,0 +1,104 @@
+// SetViewExt - set views over a HashSet with set algebra.
+// A view holds the underlying set by reference; toList materializes a snapshot
+// and union/intersection/difference return new views without touching inputs.
+import tt::util::ArrayList;
+import tt::util::HashSet;
+
+public class SetView<E> {
+    private HashSet<E> _set;
+
+    public fn init(set: HashSet<E>) {
+        this._set = set;
+    }
+
+    public fn size(): int {
+        return this._set.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this._set.isEmpty();
+    }
+
+    public fn toList(): ArrayList<E> {
+        return this._set.toArrayList();
+    }
+
+    public fn union(other: SetView<E>): SetView<E> {
+        return new SetView<E>(this._set.union(other._set));
+    }
+
+    public fn intersection(other: SetView<E>): SetView<E> {
+        return new SetView<E>(this._set.intersection(other._set));
+    }
+
+    public fn difference(other: SetView<E>): SetView<E> {
+        return new SetView<E>(this._set.difference(other._set));
+    }
+}
+
+public fn setView<E>(set: HashSet<E>): SetView<E> {
+    return new SetView<E>(set);
+}
+
+// ==================== tests ====================
+
+public fn test_setviewext_empty(): void {
+    let empty: SetView<int> = setView(new HashSet<int>());
+    if (empty.size() == 0 && empty.isEmpty() && empty.toList().size() == 0
+            && empty.union(empty).size() == 0
+            && empty.intersection(empty).size() == 0
+            && empty.difference(empty).size() == 0) {
+        io::println("PASS: setviewext empty");
+    } else {
+        io::println("FAIL: setviewext empty");
+    }
+}
+
+public fn test_setviewext_singleton(): void {
+    let set: HashSet<int> = new HashSet<int>();
+    set.add(1);
+    let view: SetView<int> = setView(set);
+    let empty: SetView<int> = setView(new HashSet<int>());
+    if (view.size() == 1 && !view.isEmpty() && view.toList().get(0) == 1
+            && view.union(empty).size() == 1
+            && view.intersection(empty).size() == 0
+            && view.difference(empty).size() == 1) {
+        io::println("PASS: setviewext singleton");
+    } else {
+        io::println("FAIL: setviewext singleton");
+    }
+}
+
+public fn test_setviewext_multi(): void {
+    let a: HashSet<int> = new HashSet<int>();
+    a.add(1);
+    a.add(2);
+    a.add(3);
+    let b: HashSet<int> = new HashSet<int>();
+    b.add(2);
+    b.add(3);
+    b.add(4);
+    let va: SetView<int> = setView(a);
+    let vb: SetView<int> = setView(b);
+    let u: SetView<int> = va.union(vb);
+    let i: SetView<int> = va.intersection(vb);
+    let d: SetView<int> = va.difference(vb);
+    let ok: bool = va.size() == 3 && va.toList().size() == 3
+        && u.size() == 4 && u.toList().contains(4)
+        && i.size() == 2 && i.toList().contains(2) && i.toList().contains(3)
+        && d.size() == 1 && d.toList().contains(1) && !d.toList().contains(2);
+    // Inputs are untouched by the algebra.
+    ok = ok && a.size() == 3 && b.size() == 3;
+    if (ok) {
+        io::println("PASS: setviewext multi");
+    } else {
+        io::println("FAIL: setviewext multi");
+    }
+}
+
+public fn run_all_setviewext_tests(): void {
+    io::println("=== util/SetViewExt.tr Tests ===");
+    test_setviewext_empty();
+    test_setviewext_singleton();
+    test_setviewext_multi();
+}

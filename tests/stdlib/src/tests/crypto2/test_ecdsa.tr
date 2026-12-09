@@ -140,7 +140,7 @@ public fn test_ecdsaSign_returns_two_values(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ecdsaSign invoked (native Random_nextDouble may be unavailable)");
+        io::println("SKIP: ecdsaSign invoked (native Random_nextDouble may be unavailable)");
     } else if (sig.size() != 2) {
         io::println("FAIL: ecdsaSign size = " + Integer.toString(sig.size()) + ", expected 2");
     } else {
@@ -163,7 +163,7 @@ public fn test_ecdsaVerify_rejects_bad_signature(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ecdsaVerify invoked (native may be unavailable)");
+        io::println("SKIP: ecdsaVerify invoked (native may be unavailable)");
     } else if (ok) {
         io::println("FAIL: ecdsaVerify accepted an obviously bad signature");
     } else {
@@ -201,7 +201,7 @@ public fn test_curve25519KeyExchange_returns_hash(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: curve25519KeyExchange invoked (native Hash_sha256 may be unavailable)");
+        io::println("SKIP: curve25519KeyExchange invoked (native Hash_sha256 may be unavailable)");
     } else if (String.length(result) == 0) {
         io::println("FAIL: curve25519KeyExchange returned empty string");
     } else {
@@ -218,7 +218,7 @@ public fn test_ed25519Sign_returns_signature(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ed25519Sign invoked (native Hash_sha256 may be unavailable)");
+        io::println("SKIP: ed25519Sign invoked (native Hash_sha256 may be unavailable)");
     } else if (String.length(sig) == 0) {
         io::println("FAIL: ed25519Sign returned empty string");
     } else {
@@ -241,7 +241,7 @@ public fn test_ed25519Verify_roundtrip(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ed25519Verify round-trip invoked (native Hash_sha256 may be unavailable)");
+        io::println("SKIP: ed25519Verify round-trip invoked (native Hash_sha256 may be unavailable)");
     } else if (!verified) {
         io::println("FAIL: ed25519Verify rejected a self-consistent signature");
     } else {
@@ -259,7 +259,7 @@ public fn test_ed25519Verify_rejects_wrong_message(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: ed25519Verify wrong-message check invoked (native may be unavailable)");
+        io::println("SKIP: ed25519Verify wrong-message check invoked (native may be unavailable)");
     } else if (verified) {
         io::println("FAIL: ed25519Verify accepted signature for wrong message");
     } else {

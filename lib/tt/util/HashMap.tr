@@ -289,11 +289,11 @@ public fn mapPopDefault(map: HashMap<string, string>, key: string, defaultValue:
 
 // Merge all entries from source into target.
 public fn mapMerge(target: HashMap<string, string>, source: HashMap<string, string>): void {
-    let entries: ArrayList<(string, string)> = source.entries();
+    let keys: ArrayList<string> = source.keys();
     var i: int = 0;
-    while (i < entries.size()) {
-        let (key, val) = entries.get(i);
-        target.put(key, val);
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        target.put(key, source.get(key));
         i = i + 1;
     }
 }

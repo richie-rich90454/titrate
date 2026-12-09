@@ -1,0 +1,141 @@
+// Drawdown statistics: max drawdown, ulcer index, longest recovery, current drawdown.
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+// Aggregate drawdown metrics for an equity series.
+public class DrawdownStats {
+    public double maxDrawdown;
+    public double ulcerIndex;
+    public int longestRecovery;
+    public int peakIndex;
+    public int troughIndex;
+    public double currentDrawdown;
+
+    public fn init(maxDrawdown: double, ulcerIndex: double, longestRecovery: int, peakIndex: int, troughIndex: int, currentDrawdown: double) {
+        this.maxDrawdown = maxDrawdown;
+        this.ulcerIndex = ulcerIndex;
+        this.longestRecovery = longestRecovery;
+        this.peakIndex = peakIndex;
+        this.troughIndex = troughIndex;
+        this.currentDrawdown = currentDrawdown;
+    }
+}
+
+// Compute drawdown stats in two linear passes: O(n) time, O(1) extra space.
+public fn computeDrawdownStats(equity: ArrayList<double>): DrawdownStats {
+    let n: int = equity.size();
+    if (n == 0) {
+        return new DrawdownStats(0.0, 0.0, 0, 0, 0, 0.0);
+    }
+    var peak: double = equity.get(0);
+    var peakIdx: int = 0;
+    var maxDD: double = 0.0;
+    var maxPeakIdx: int = 0;
+    var maxTroughIdx: int = 0;
+    var sumSq: double = 0.0;
+    var lastDD: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        let v: double = equity.get(i);
+        if (v > peak) {
+            peak = v;
+            peakIdx = i;
+        }
+        let dd: double = peak > 0.0 ? (peak - v) / peak : 0.0;
+        sumSq = sumSq + dd * dd;
+        if (dd > maxDD) {
+            maxDD = dd;
+            maxPeakIdx = peakIdx;
+            maxTroughIdx = i;
+        }
+        lastDD = dd;
+        i = i + 1;
+    }
+    let ulcer: double = MathAdvanced.sqrt(sumSq / (n as double));
+
+    // Longest underwater stretch: from a peak until equity fully regains it.
+    var p: double = equity.get(0);
+    var pIdx: int = 0;
+    var underwater: bool = false;
+    var startPeak: int = 0;
+    var longest: int = 0;
+    var j: int = 1;
+    while (j < n) {
+        let v: double = equity.get(j);
+        if (!underwater) {
+            if (v < p) {
+                underwater = true;
+                startPeak = pIdx;
+            } else {
+                p = v;
+                pIdx = j;
+            }
+        } else if (v >= p) {
+            let recovery: int = j - startPeak;
+            if (recovery > longest) {
+                longest = recovery;
+            }
+            underwater = false;
+            p = v;
+            pIdx = j;
+        }
+        j = j + 1;
+    }
+    return new DrawdownStats(maxDD, ulcer, longest, maxPeakIdx, maxTroughIdx, lastDD);
+}
+
+// ==================== tests ====================
+
+fn ddApprox(a: double, b: double, tol: double): bool {
+    return MathAdvanced.sqrt((a - b) * (a - b)) <= tol;
+}
+
+public fn test_drawdown_empty(): void {
+    let stats: DrawdownStats = computeDrawdownStats(new ArrayList<double>());
+    if (stats.maxDrawdown == 0.0 && stats.ulcerIndex == 0.0
+            && stats.longestRecovery == 0 && stats.currentDrawdown == 0.0) {
+        io::println("PASS: drawdown empty");
+    } else {
+        io::println("FAIL: drawdown empty");
+    }
+}
+
+public fn test_drawdown_singleton(): void {
+    let one: ArrayList<double> = new ArrayList<double>();
+    one.add(100.0);
+    let stats: DrawdownStats = computeDrawdownStats(one);
+    if (stats.maxDrawdown == 0.0 && stats.ulcerIndex == 0.0
+            && stats.longestRecovery == 0 && stats.currentDrawdown == 0.0) {
+        io::println("PASS: drawdown singleton");
+    } else {
+        io::println("FAIL: drawdown singleton");
+    }
+}
+
+public fn test_drawdown_multi(): void {
+    let equity: ArrayList<double> = new ArrayList<double>();
+    equity.add(100.0);
+    equity.add(120.0);
+    equity.add(90.0);
+    equity.add(110.0);
+    equity.add(130.0);
+    let stats: DrawdownStats = computeDrawdownStats(equity);
+    // Peak 120 at index 1, trough 90 at index 2, recovery at index 4 (3 periods).
+    if (ddApprox(stats.maxDrawdown, 0.25, 1e-9)
+            && ddApprox(stats.ulcerIndex, 0.117851, 1e-6)
+            && stats.longestRecovery == 3
+            && stats.peakIndex == 1
+            && stats.troughIndex == 2
+            && ddApprox(stats.currentDrawdown, 0.0, 1e-9)) {
+        io::println("PASS: drawdown multi");
+    } else {
+        io::println("FAIL: drawdown multi");
+    }
+}
+
+public fn run_all_drawdown_tests(): void {
+    io::println("=== finance/DrawdownStats.tr Tests ===");
+    test_drawdown_empty();
+    test_drawdown_singleton();
+    test_drawdown_multi();
+}

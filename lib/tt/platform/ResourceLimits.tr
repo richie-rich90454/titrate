@@ -1,0 +1,94 @@
+// ResourceLimits - soft/hard limits for a resource. The soft limit is the
+// advisory ceiling; the hard limit is the absolute ceiling. Plain data with
+// formatting, clamping and exceeded checks, no native calls.
+
+import tt::lang::Long;
+
+public class ResourceLimits {
+    public long soft;
+    public long hard;
+
+    public fn init(soft: long, hard: long) {
+        this.soft = soft;
+        this.hard = hard;
+    }
+
+    // Limits are usable when both are non-negative and soft <= hard.
+    public fn isValid(): bool {
+        return this.soft >= 0L && this.hard >= 0L && this.soft <= this.hard;
+    }
+
+    // Clamp a requested amount into [0, hard].
+    public fn clamp(value: long): long {
+        if (value < 0L) { return 0L; }
+        if (value > this.hard) { return this.hard; }
+        return value;
+    }
+
+    // True once usage passes the advisory ceiling.
+    public fn exceededSoft(value: long): bool {
+        return value > this.soft;
+    }
+
+    // True once usage passes the absolute ceiling.
+    public fn exceededHard(value: long): bool {
+        return value > this.hard;
+    }
+
+    // True once usage passes the hard limit (the check that must block).
+    public fn exceeded(value: long): bool {
+        return value > this.hard;
+    }
+
+    public fn format(): string {
+        return "soft=" + Long.toString(this.soft) + ", hard=" + Long.toString(this.hard);
+    }
+}
+
+// ==================== tests ====================
+
+fn test_resource_limits_empty(): void {
+    let limits: ResourceLimits = new ResourceLimits(0L, 0L);
+    if (limits.isValid() && limits.clamp(5L) == 0L && limits.clamp(-1L) == 0L
+            && !limits.exceeded(0L) && limits.exceeded(1L)
+            && !limits.exceededSoft(0L) && limits.exceededHard(1L)
+            && limits.format() == "soft=0, hard=0") {
+        io::println("PASS: resource limits empty");
+    } else {
+        io::println("FAIL: resource limits empty");
+    }
+}
+
+fn test_resource_limits_singleton(): void {
+    let limits: ResourceLimits = new ResourceLimits(10L, 20L);
+    if (limits.isValid() && limits.clamp(-5L) == 0L && limits.clamp(15L) == 15L
+            && limits.clamp(50L) == 20L && limits.exceededSoft(15L)
+            && !limits.exceededHard(15L) && !limits.exceeded(20L)
+            && limits.exceeded(21L) && limits.format() == "soft=10, hard=20") {
+        io::println("PASS: resource limits singleton");
+    } else {
+        io::println("FAIL: resource limits singleton");
+    }
+}
+
+fn test_resource_limits_multi(): void {
+    let low: ResourceLimits = new ResourceLimits(1L, 2L);
+    let high: ResourceLimits = new ResourceLimits(100L, 200L);
+    let invalid: ResourceLimits = new ResourceLimits(30L, 20L);
+    if (low.isValid() && high.isValid() && !invalid.isValid()
+            && low.clamp(100L) == 2L && high.clamp(100L) == 100L
+            && low.exceeded(3L) && !high.exceeded(3L)
+            && high.exceededSoft(150L) && !high.exceededHard(150L)
+            && high.format() == "soft=100, hard=200") {
+        io::println("PASS: resource limits multi");
+    } else {
+        io::println("FAIL: resource limits multi");
+    }
+}
+
+public fn run_all_resource_limits_tests(): void {
+    io::println("=== platform/ResourceLimits.tr Tests ===");
+    test_resource_limits_empty();
+    test_resource_limits_singleton();
+    test_resource_limits_multi();
+}

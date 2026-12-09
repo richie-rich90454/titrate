@@ -1,0 +1,221 @@
+// Cookie parsing with attributes and an in-memory jar. Pure data handling;
+// no sockets and no native calls.
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::util::HashMap;
+
+public class Cookie {
+    public string name;
+    public string value;
+    public string domain;
+    public string path;
+    public string expires;
+    public int maxAge;
+    public bool secure;
+    public bool httpOnly;
+
+    public fn init(name: string, value: string) {
+        this.name = name;
+        this.value = value;
+        this.domain = "";
+        this.path = "";
+        this.expires = "";
+        this.maxAge = -1;
+        this.secure = false;
+        this.httpOnly = false;
+    }
+
+    // Set-Cookie wire format, attributes in a fixed order.
+    public fn toString(): string {
+        var result: string = this.name + "=" + this.value;
+        if (String.length(this.path) > 0) {
+            result = result + "; Path=" + this.path;
+        }
+        if (String.length(this.domain) > 0) {
+            result = result + "; Domain=" + this.domain;
+        }
+        if (this.maxAge >= 0) {
+            result = result + "; Max-Age=" + Integer.toString(this.maxAge);
+        }
+        if (String.length(this.expires) > 0) {
+            result = result + "; Expires=" + this.expires;
+        }
+        if (this.secure) {
+            result = result + "; Secure";
+        }
+        if (this.httpOnly) {
+            result = result + "; HttpOnly";
+        }
+        return result;
+    }
+}
+
+// Parse one Set-Cookie header. Returns null when there is no name=value pair.
+public fn parseCookie(raw: string): Cookie {
+    if (raw == null || String.length(String.trim(raw)) == 0) {
+        return null;
+    }
+    let parts: ArrayList<string> = String.split(raw, ";");
+    let pair: string = String.trim(parts.get(0));
+    let equals: int = String.indexOf(pair, "=");
+    if (equals <= 0) {
+        return null;
+    }
+    let cookieName: string = String.trim(String.substring(pair, 0, equals));
+    let cookieValue: string = String.trim(String.substring(pair, equals + 1));
+    let cookie: Cookie = new Cookie(cookieName, cookieValue);
+    var i: int = 1;
+    while (i < parts.size()) {
+        let attribute: string = String.trim(parts.get(i));
+        let colon: int = String.indexOf(attribute, "=");
+        var key: string = String.toLowerCase(attribute);
+        var val: string = "";
+        if (colon >= 0) {
+            key = String.toLowerCase(String.trim(String.substring(attribute, 0, colon)));
+            val = String.trim(String.substring(attribute, colon + 1));
+        }
+        if (key == "domain") {
+            cookie.domain = val;
+        } else if (key == "path") {
+            cookie.path = val;
+        } else if (key == "expires") {
+            cookie.expires = val;
+        } else if (key == "max-age") {
+            if (String.isDigit(val)) {
+                cookie.maxAge = Integer.parseInt(val);
+            } else if (String.startsWith(val, "-") && String.isDigit(String.substring(val, 1))) {
+                cookie.maxAge = -Integer.parseInt(String.substring(val, 1));
+            }
+        } else if (key == "secure") {
+            cookie.secure = true;
+        } else if (key == "httponly") {
+            cookie.httpOnly = true;
+        }
+        i = i + 1;
+    }
+    return cookie;
+}
+
+public class CookieStore {
+    private HashMap<string, Cookie> cookies;
+
+    public fn init() {
+        this.cookies = new HashMap<string, Cookie>();
+    }
+
+    // Store a cookie by name. A cookie with Max-Age=0 removes the entry.
+    public fn set(cookie: Cookie): void {
+        if (cookie == null || String.length(cookie.name) == 0) {
+            return;
+        }
+        if (cookie.maxAge == 0) {
+            this.cookies.remove(cookie.name);
+        } else {
+            this.cookies.put(cookie.name, cookie);
+        }
+    }
+
+    public fn get(name: string): Cookie {
+        if (name == null || !this.cookies.containsKey(name)) {
+            return null;
+        }
+        return this.cookies.get(name);
+    }
+
+    public fn expire(name: string): void {
+        if (name == null) {
+            return;
+        }
+        this.cookies.remove(name);
+    }
+
+    public fn size(): int {
+        return this.cookies.size();
+    }
+
+    public fn clear(): void {
+        this.cookies.clear();
+    }
+}
+
+// ==================== Tests ====================
+
+fn _cookieReport(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_cookie_parse(): void {
+    let raw: string = "session=abc123; Path=/app; Domain=example.com; Max-Age=3600; Secure; HttpOnly; Expires=Wed, 21 Oct 2015 07:28:00 GMT";
+    let cookie: Cookie = parseCookie(raw);
+    let ok: bool = cookie != null
+        && cookie.name == "session"
+        && cookie.value == "abc123"
+        && cookie.path == "/app"
+        && cookie.domain == "example.com"
+        && cookie.maxAge == 3600
+        && cookie.secure
+        && cookie.httpOnly
+        && cookie.expires == "Wed, 21 Oct 2015 07:28:00 GMT";
+    _cookieReport("cookie parse attributes", ok);
+}
+
+public fn test_cookie_render(): void {
+    let cookie: Cookie = parseCookie("id=42; Path=/; Secure; Max-Age=60");
+    let rendered: string = cookie.toString();
+    let round: Cookie = parseCookie(rendered);
+    let ok: bool = rendered == "id=42; Path=/; Max-Age=60; Secure"
+        && round.name == "id" && round.value == "42"
+        && round.path == "/" && round.maxAge == 60 && round.secure;
+    _cookieReport("cookie render/round-trip", ok);
+}
+
+public fn test_cookie_jar(): void {
+    let jar: CookieStore = new CookieStore();
+    let first: Cookie = new Cookie("a", "1");
+    jar.set(first);
+    let second: Cookie = new Cookie("b", "2");
+    second.path = "/x";
+    jar.set(second);
+    let ok: bool = jar.size() == 2
+        && jar.get("a").value == "1"
+        && jar.get("b").path == "/x";
+    jar.expire("a");
+    ok = ok && jar.size() == 1 && jar.get("a") == null;
+    let removed: Cookie = new Cookie("b", "");
+    removed.maxAge = 0;
+    jar.set(removed);
+    ok = ok && jar.size() == 0 && jar.get("b") == null;
+    jar.set(first);
+    jar.clear();
+    ok = ok && jar.size() == 0;
+    _cookieReport("cookie jar set/get/expire", ok);
+}
+
+public fn test_cookie_empty_malformed(): void {
+    let ok: bool = parseCookie("") == null
+        && parseCookie(null) == null
+        && parseCookie("novalue") == null
+        && parseCookie("=x") == null;
+    let bare: Cookie = parseCookie("a=b; Secure; HttpOnly; Path");
+    ok = ok && bare.name == "a" && bare.value == "b"
+        && bare.secure && bare.httpOnly && String.length(bare.path) == 0;
+    let negative: Cookie = parseCookie("x=y; Max-Age=-1");
+    ok = ok && negative.maxAge == -1;
+    let emptyJar: CookieStore = new CookieStore();
+    emptyJar.set(null);
+    emptyJar.expire(null);
+    ok = ok && emptyJar.size() == 0 && emptyJar.get("missing") == null;
+    _cookieReport("cookie empty/malformed", ok);
+}
+
+public fn run_all_cookie_store_tests(): void {
+    io::println("=== CookieStore.tr Tests ===");
+    test_cookie_parse();
+    test_cookie_render();
+    test_cookie_jar();
+    test_cookie_empty_malformed();
+}

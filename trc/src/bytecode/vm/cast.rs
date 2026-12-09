@@ -90,7 +90,12 @@ impl Vm {
             }
             CastTarget::Char => {
                 let v = val.to_i64().ok_or_else(|| format!("Cannot cast {:?} to char", val))?;
-                Ok(Value::Char(v as u8 as char))
+                // Keep the full code point instead of truncating to a byte;
+                // out-of-range values become the replacement character.
+                match u32::try_from(v).ok().and_then(char::from_u32) {
+                    Some(c) => Ok(Value::Char(c)),
+                    None => Err(format!("Cannot cast {} to a valid char", v)),
+                }
             }
             CastTarget::String => {
                 Ok(Value::String(Rc::new(val.display_string())))

@@ -1,0 +1,65 @@
+// Pluralize applies simple English plural/singular suffix rules.
+import tt::lang::String;
+
+// O(1) membership check for a single lowercase vowel.
+fn isVowel(ch: string): bool {
+    return ch == "a" || ch == "e" || ch == "i" || ch == "o" || ch == "u";
+}
+
+// O(n) suffix matching; irregular words are not handled.
+public fn pluralize(word: string): string {
+    if (String.length(word) == 0) { return ""; }
+    let lower: string = String.toLowerCase(word);
+    if (String.endsWith(lower, "s") || String.endsWith(lower, "x") || String.endsWith(lower, "z")
+            || String.endsWith(lower, "ch") || String.endsWith(lower, "sh")) {
+        return word + "es";
+    }
+    if (String.endsWith(lower, "y") && String.length(lower) > 1) {
+        let prev: string = String.charAt(lower, String.length(lower) - 2);
+        if (!isVowel(prev)) {
+            return String.substring(word, 0, String.length(word) - 1) + "ies";
+        }
+    }
+    return word + "s";
+}
+
+// O(n) suffix matching; irregular words are not handled.
+public fn singularize(word: string): string {
+    if (String.length(word) == 0) { return ""; }
+    let lower: string = String.toLowerCase(word);
+    if (String.endsWith(lower, "ies") && String.length(lower) > 3) {
+        return String.substring(word, 0, String.length(word) - 3) + "y";
+    }
+    if (String.endsWith(lower, "es") && String.length(lower) > 2) {
+        let stem: string = String.substring(lower, 0, String.length(lower) - 2);
+        if (String.endsWith(stem, "s") || String.endsWith(stem, "x") || String.endsWith(stem, "z")
+                || String.endsWith(stem, "ch") || String.endsWith(stem, "sh")) {
+            return String.substring(word, 0, String.length(word) - 2);
+        }
+    }
+    if (String.endsWith(lower, "s") && !String.endsWith(lower, "ss")) {
+        return String.substring(word, 0, String.length(word) - 1);
+    }
+    return word;
+}
+
+// ==================== tests ====================
+
+public fn test_pluralize(): void {
+    let emptyOk: bool = pluralize("") == "" && singularize("") == "";
+    let singleOk: bool = pluralize("cat") == "cats" && singularize("cat") == "cat";
+    let multiOk: bool = pluralize("box") == "boxes" && pluralize("baby") == "babies"
+            && pluralize("day") == "days";
+    let backOk: bool = singularize("cats") == "cat" && singularize("boxes") == "box"
+            && singularize("babies") == "baby" && singularize("glass") == "glass";
+    if (emptyOk && singleOk && multiOk && backOk) {
+        io::println("PASS: pluralize");
+    } else {
+        io::println("FAIL: pluralize");
+    }
+}
+
+public fn run_all_pluralize_tests(): void {
+    io::println("=== text/Pluralize.tr Tests ===");
+    test_pluralize();
+}

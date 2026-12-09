@@ -1,0 +1,149 @@
+// DurationExt represents a duration in seconds with parsing, formatting,
+// arithmetic and comparison. No clock or native calls are used.
+import tt::lang::String;
+import tt::io::IO;
+
+public class DurationExt {
+    public long seconds;
+    public bool valid;
+
+    public fn init(seconds: long, valid: bool) {
+        this.seconds = seconds;
+        this.valid = valid;
+    }
+
+    public fn plus(other: DurationExt): DurationExt {
+        return new DurationExt(this.seconds + other.seconds, this.valid && other.valid);
+    }
+
+    public fn minus(other: DurationExt): DurationExt {
+        return new DurationExt(this.seconds - other.seconds, this.valid && other.valid);
+    }
+
+    public fn compareTo(other: DurationExt): int {
+        if (this.seconds < other.seconds) { return -1; }
+        if (this.seconds > other.seconds) { return 1; }
+        return 0;
+    }
+
+    public fn format(): string {
+        return formatDuration(this.seconds);
+    }
+}
+
+// Parse strings like "1h30m", "45s", "2d", "1h 30m" or a bare "90" (seconds).
+// Returns a DurationExt with valid == false for empty or malformed input.
+public fn parseDuration(s: string): DurationExt {
+    let text: string = String.trim(s);
+    if (String.length(text) == 0) {
+        return new DurationExt(0, false);
+    }
+    var total: long = 0;
+    var num: long = 0;
+    var hasNum: bool = false;
+    var sawAny: bool = false;
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let c: string = String.charAt(text, i);
+        if (c == " ") {
+            i = i + 1;
+            continue;
+        }
+        if (c >= "0" && c <= "9") {
+            num = num * 10 + ((c as int - 48) as long);
+            hasNum = true;
+        } else {
+            if (!hasNum) {
+                return new DurationExt(0, false);
+            }
+            let mult: long = unitSeconds(c);
+            if (mult < 0) {
+                return new DurationExt(0, false);
+            }
+            total = total + num * mult;
+            num = 0;
+            hasNum = false;
+            sawAny = true;
+        }
+        i = i + 1;
+    }
+    if (hasNum) {
+        total = total + num;
+        sawAny = true;
+    }
+    if (!sawAny) {
+        return new DurationExt(0, false);
+    }
+    return new DurationExt(total, true);
+}
+
+// Format seconds as a compact duration such as "1h30m" or "1m30s".
+public fn formatDuration(totalSeconds: long): string {
+    if (totalSeconds == 0) {
+        return "0s";
+    }
+    var sign: string = "";
+    var t: long = totalSeconds;
+    if (t < 0) {
+        sign = "-";
+        t = -t;
+    }
+    let days: long = t / 86400;
+    t = t % 86400;
+    let hours: long = t / 3600;
+    t = t % 3600;
+    let minutes: long = t / 60;
+    let seconds: long = t % 60;
+    var out: string = "";
+    if (days > 0) { out = out + days + "d"; }
+    if (hours > 0) { out = out + hours + "h"; }
+    if (minutes > 0) { out = out + minutes + "m"; }
+    if (seconds > 0 || out == "") { out = out + seconds + "s"; }
+    return sign + out;
+}
+
+fn unitSeconds(c: string): long {
+    if (c == "d" || c == "D") { return 86400; }
+    if (c == "h" || c == "H") { return 3600; }
+    if (c == "m" || c == "M") { return 60; }
+    if (c == "s" || c == "S") { return 1; }
+    return -1;
+}
+
+public fn test_duration_ext(): void {
+    let ok: bool = true;
+    let multi: DurationExt = parseDuration("1h30m");
+    ok = ok && multi.valid && multi.seconds == 5400;
+    ok = ok && multi.format() == "1h30m";
+    let spaced: DurationExt = parseDuration("1h 30m");
+    ok = ok && spaced.valid && spaced.seconds == 5400;
+    let bare: DurationExt = parseDuration("90");
+    ok = ok && bare.valid && bare.seconds == 90;
+    ok = ok && bare.format() == "1m30s";
+    let days: DurationExt = parseDuration("2d");
+    ok = ok && days.valid && days.seconds == 172800;
+    // empty
+    ok = ok && !parseDuration("").valid;
+    // malformed
+    ok = ok && !parseDuration("abc").valid;
+    ok = ok && !parseDuration("1x").valid;
+    ok = ok && !parseDuration("h").valid;
+    // arithmetic and compare
+    let a: DurationExt = parseDuration("1h");
+    let b: DurationExt = parseDuration("30m");
+    ok = ok && a.plus(b).seconds == 5400;
+    ok = ok && a.minus(b).seconds == 1800;
+    ok = ok && a.compareTo(b) > 0;
+    ok = ok && b.compareTo(a) < 0;
+    ok = ok && a.compareTo(a) == 0;
+    if (ok) {
+        io::println("PASS: duration ext");
+    } else {
+        io::println("FAIL: duration ext");
+    }
+}
+
+public fn run_all_duration_ext_tests(): void {
+    io::println("=== time/DurationExt.tr Tests ===");
+    test_duration_ext();
+}

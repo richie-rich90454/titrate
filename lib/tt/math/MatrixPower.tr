@@ -1,0 +1,154 @@
+// MatrixPower: non-negative integer powers of a square matrix stored as
+// nested ArrayList<double> (row-major), by repeated squaring.
+import tt::util::ArrayList;
+
+// A^n for n >= 0, with A^0 the identity. Returns the empty matrix for a
+// non-square input or n < 0 (no inverse here). O(log n * rows^3)
+public fn matrixPower(a: ArrayList<ArrayList<double>>, n: int): ArrayList<ArrayList<double>> {
+    let rows: int = a.size();
+    if (rows == 0) {
+        if (n == 0) { return _powerIdentity(0); }
+        return new ArrayList<ArrayList<double>>();
+    }
+    if (rows != a.get(0).size()) { return new ArrayList<ArrayList<double>>(); }
+    // shortcut: negative powers need an inverse, which this module does not provide
+    if (n < 0) { return new ArrayList<ArrayList<double>>(); }
+
+    var result: ArrayList<ArrayList<double>> = _powerIdentity(rows);
+    var base: ArrayList<ArrayList<double>> = a;
+    var exp: int = n;
+    while (exp > 0) {
+        if (exp % 2 == 1) {
+            result = _powerMultiply(result, base);
+        }
+        exp = exp / 2;
+        if (exp > 0) {
+            base = _powerMultiply(base, base);
+        }
+    }
+    return result;
+}
+
+fn _powerIdentity(n: int): ArrayList<ArrayList<double>> {
+    let m = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < n) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < n) {
+            if (i == j) {
+                row.add(1.0);
+            } else {
+                row.add(0.0);
+            }
+            j = j + 1;
+        }
+        m.add(row);
+        i = i + 1;
+    }
+    return m;
+}
+
+fn _powerMultiply(a: ArrayList<ArrayList<double>>, b: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let m: int = a.size();
+    let n: int = a.get(0).size();
+    let p: int = b.get(0).size();
+    let out = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < m) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < p) {
+            var sum: double = 0.0;
+            var k: int = 0;
+            while (k < n) {
+                sum = sum + a.get(i).get(k) * b.get(k).get(j);
+                k = k + 1;
+            }
+            row.add(sum);
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ==================== Tests ====================
+
+fn _checkPower(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _powerApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000000001;
+}
+
+fn _powerOnes(rows: int, cols: int): ArrayList<ArrayList<double>> {
+    let m = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < rows) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < cols) {
+            row.add(1.0);
+            j = j + 1;
+        }
+        m.add(row);
+        i = i + 1;
+    }
+    return m;
+}
+
+public fn test_matrix_power_empty(): void {
+    let empty = new ArrayList<ArrayList<double>>();
+    _checkPower("power empty n=0", matrixPower(empty, 0).size() == 0);
+    _checkPower("power empty n=3", matrixPower(empty, 3).size() == 0);
+}
+
+public fn test_matrix_power_singleton(): void {
+    let one = _powerOnes(1, 1);
+    one.get(0).set(0, 2.0);
+    _checkPower("power 1x1 n=0", _powerApprox(matrixPower(one, 0).get(0).get(0), 1.0));
+    _checkPower("power 1x1 n=5", _powerApprox(matrixPower(one, 5).get(0).get(0), 32.0));
+}
+
+public fn test_matrix_power_multi(): void {
+    let fib = _powerOnes(2, 2);
+    fib.get(0).set(0, 1.0); fib.get(0).set(1, 1.0);
+    fib.get(1).set(0, 1.0); fib.get(1).set(1, 0.0);
+    let p5 = matrixPower(fib, 5);
+    _checkPower("power 2x2 n=5",
+        _powerApprox(p5.get(0).get(0), 8.0) && _powerApprox(p5.get(0).get(1), 5.0)
+        && _powerApprox(p5.get(1).get(0), 5.0) && _powerApprox(p5.get(1).get(1), 3.0));
+
+    let p0 = matrixPower(fib, 0);
+    _checkPower("power 2x2 n=0 identity",
+        _powerApprox(p0.get(0).get(0), 1.0) && _powerApprox(p0.get(0).get(1), 0.0)
+        && _powerApprox(p0.get(1).get(0), 0.0) && _powerApprox(p0.get(1).get(1), 1.0));
+
+    let diag = _powerOnes(3, 3);
+    diag.get(0).set(0, 2.0); diag.get(0).set(1, 0.0); diag.get(0).set(2, 0.0);
+    diag.get(1).set(0, 0.0); diag.get(1).set(1, 3.0); diag.get(1).set(2, 0.0);
+    diag.get(2).set(0, 0.0); diag.get(2).set(1, 0.0); diag.get(2).set(2, 4.0);
+    let d2 = matrixPower(diag, 2);
+    _checkPower("power 3x3 diagonal",
+        _powerApprox(d2.get(0).get(0), 4.0) && _powerApprox(d2.get(1).get(1), 9.0)
+        && _powerApprox(d2.get(2).get(2), 16.0));
+
+    _checkPower("power non-square empty", matrixPower(_powerOnes(2, 3), 2).size() == 0);
+    _checkPower("power negative empty", matrixPower(fib, -1).size() == 0);
+}
+
+public fn run_all_matrix_power_tests(): void {
+    io::println("=== math/MatrixPower.tr Tests ===");
+    test_matrix_power_empty();
+    test_matrix_power_singleton();
+    test_matrix_power_multi();
+}

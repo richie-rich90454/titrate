@@ -1,0 +1,164 @@
+// GraphView: read-only graph queries over an adjacency map.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class GraphView {
+    private HashMap<int, ArrayList<int>> adj;
+
+    public fn init() {
+        this.adj = new HashMap<int, ArrayList<int>>();
+    }
+
+    public fn addVertex(v: int): void {
+        if (!this.adj.containsKey(v)) {
+            this.adj.put(v, new ArrayList<int>());
+        }
+    }
+
+    public fn addEdge(a: int, b: int): void {
+        this.addVertex(a);
+        this.addVertex(b);
+        let fromA: ArrayList<int> = this.adj.get(a);
+        if (!fromA.contains(b)) {
+            fromA.add(b);
+        }
+        let fromB: ArrayList<int> = this.adj.get(b);
+        if (!fromB.contains(a)) {
+            fromB.add(a);
+        }
+    }
+
+    public fn vertexCount(): int {
+        return this.adj.size();
+    }
+
+    public fn neighbors(v: int): ArrayList<int> {
+        if (!this.adj.containsKey(v)) {
+            return new ArrayList<int>();
+        }
+        return this.adj.get(v);
+    }
+
+    public fn degree(v: int): int {
+        return this.neighbors(v).size();
+    }
+
+    public fn bfsOrder(start: int): ArrayList<int> {
+        let order: ArrayList<int> = new ArrayList<int>();
+        if (!this.adj.containsKey(start)) {
+            return order;
+        }
+        let seen: HashMap<int, bool> = new HashMap<int, bool>();
+        let queue: ArrayList<int> = new ArrayList<int>();
+        queue.add(start);
+        seen.put(start, true);
+        var i: int = 0;
+        while (i < queue.size()) {
+            let cur: int = queue.get(i);
+            order.add(cur);
+            let nbrs: ArrayList<int> = this.adj.get(cur);
+            var j: int = 0;
+            while (j < nbrs.size()) {
+                let next: int = nbrs.get(j);
+                if (!seen.containsKey(next)) {
+                    seen.put(next, true);
+                    queue.add(next);
+                }
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        return order;
+    }
+
+    public fn dfsOrder(start: int): ArrayList<int> {
+        let order: ArrayList<int> = new ArrayList<int>();
+        if (!this.adj.containsKey(start)) {
+            return order;
+        }
+        let seen: HashMap<int, bool> = new HashMap<int, bool>();
+        let stack: ArrayList<int> = new ArrayList<int>();
+        stack.add(start);
+        while (stack.size() > 0) {
+            let cur: int = stack.pop();
+            if (!seen.containsKey(cur)) {
+                seen.put(cur, true);
+                order.add(cur);
+                let nbrs: ArrayList<int> = this.adj.get(cur);
+                var j: int = nbrs.size() - 1;
+                while (j >= 0) {
+                    let next: int = nbrs.get(j);
+                    if (!seen.containsKey(next)) {
+                        stack.add(next);
+                    }
+                    j = j - 1;
+                }
+            }
+        }
+        return order;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_graphview_empty(): void {
+    let g: GraphView = new GraphView();
+    if (g.vertexCount() == 0 && g.neighbors(1).size() == 0 && g.degree(1) == 0
+            && g.bfsOrder(1).size() == 0 && g.dfsOrder(1).size() == 0) {
+        io::println("PASS: graphview empty");
+    } else {
+        io::println("FAIL: graphview empty");
+    }
+}
+
+public fn test_graphview_singleton(): void {
+    let g: GraphView = new GraphView();
+    g.addVertex(5);
+    let bfs: ArrayList<int> = g.bfsOrder(5);
+    let dfs: ArrayList<int> = g.dfsOrder(5);
+    if (g.vertexCount() == 1 && g.degree(5) == 0
+            && bfs.size() == 1 && bfs.get(0) == 5
+            && dfs.size() == 1 && dfs.get(0) == 5) {
+        io::println("PASS: graphview singleton");
+    } else {
+        io::println("FAIL: graphview singleton");
+    }
+}
+
+public fn test_graphview_multi(): void {
+    let g: GraphView = new GraphView();
+    g.addEdge(1, 2);
+    g.addEdge(2, 3);
+    let bfs: ArrayList<int> = g.bfsOrder(1);
+    let dfs: ArrayList<int> = g.dfsOrder(1);
+    if (g.vertexCount() == 3 && g.degree(2) == 2 && g.neighbors(1).contains(2)
+            && bfs.size() == 3 && bfs.get(0) == 1 && bfs.get(1) == 2 && bfs.get(2) == 3
+            && dfs.size() == 3 && dfs.get(0) == 1 && dfs.contains(3)) {
+        io::println("PASS: graphview multi");
+    } else {
+        io::println("FAIL: graphview multi");
+    }
+}
+
+public fn test_graphview_disconnected(): void {
+    let g: GraphView = new GraphView();
+    g.addEdge(1, 2);
+    g.addEdge(3, 4);
+    let fromOne: ArrayList<int> = g.bfsOrder(1);
+    let fromThree: ArrayList<int> = g.dfsOrder(3);
+    if (g.vertexCount() == 4 && fromOne.size() == 2 && !fromOne.contains(3)
+            && fromThree.size() == 2 && fromThree.get(0) == 3
+            && g.degree(1) == 1 && g.degree(4) == 1) {
+        io::println("PASS: graphview disconnected");
+    } else {
+        io::println("FAIL: graphview disconnected");
+    }
+}
+
+public fn run_all_graphview_tests(): void {
+    io::println("=== datastruct/GraphView.tr Tests ===");
+    test_graphview_empty();
+    test_graphview_singleton();
+    test_graphview_multi();
+    test_graphview_disconnected();
+}

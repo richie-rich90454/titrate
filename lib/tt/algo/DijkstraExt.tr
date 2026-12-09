@@ -1,0 +1,187 @@
+// Dijkstra shortest paths over an adjacency map with a weight callback.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+const INF = 999999999.0;
+
+// Single-source shortest paths for non-negative weights. The next vertex is
+// chosen by a linear scan instead of a heap. O(V^2 + E) time, O(V) space.
+public fn dijkstraExt(adj: HashMap<int, ArrayList<int>>, start: int, weight: fn(int, int): double): HashMap<int, double> {
+    let vertices: ArrayList<int> = _verticesOf(adj);
+    if (!vertices.contains(start)) {
+        vertices.add(start);
+    }
+    let dist: HashMap<int, double> = new HashMap<int, double>();
+    let visited: HashMap<int, bool> = new HashMap<int, bool>();
+    var i: int = 0;
+    while (i < vertices.size()) {
+        let v: int = vertices.get(i);
+        dist.put(v, INF);
+        visited.put(v, false);
+        i = i + 1;
+    }
+    dist.put(start, 0.0);
+    var count: int = 0;
+    while (count < vertices.size()) {
+        var u: int = -1;
+        var best: double = INF;
+        var j: int = 0;
+        while (j < vertices.size()) {
+            let v: int = vertices.get(j);
+            if (!visited.get(v) && dist.get(v) < best) {
+                best = dist.get(v);
+                u = v;
+            }
+            j = j + 1;
+        }
+        if (u == -1 || best >= INF) {
+            break;
+        }
+        visited.put(u, true);
+        let nbrs: ArrayList<int> = _neighbors(adj, u);
+        var k: int = 0;
+        while (k < nbrs.size()) {
+            let w: int = nbrs.get(k);
+            if (!visited.getOrDefault(w, false)) {
+                let alt: double = dist.get(u) + weight(u, w);
+                if (alt < dist.get(w)) {
+                    dist.put(w, alt);
+                }
+            }
+            k = k + 1;
+        }
+        count = count + 1;
+    }
+    return dist;
+}
+
+fn _neighbors(adj: HashMap<int, ArrayList<int>>, v: int): ArrayList<int> {
+    if (adj.containsKey(v)) {
+        return adj.get(v);
+    }
+    return new ArrayList<int>();
+}
+
+fn _verticesOf(adj: HashMap<int, ArrayList<int>>): ArrayList<int> {
+    let seen: HashMap<int, bool> = new HashMap<int, bool>();
+    let result: ArrayList<int> = new ArrayList<int>();
+    let keys: ArrayList<int> = adj.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let k: int = keys.get(i);
+        if (!seen.containsKey(k)) {
+            seen.put(k, true);
+            result.add(k);
+        }
+        let nbrs: ArrayList<int> = _neighbors(adj, k);
+        var j: int = 0;
+        while (j < nbrs.size()) {
+            let w: int = nbrs.get(j);
+            if (!seen.containsKey(w)) {
+                seen.put(w, true);
+                result.add(w);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _addEdge(adj: HashMap<int, ArrayList<int>>, u: int, v: int): void {
+    let lst: ArrayList<int> = adj.getOrDefault(u, new ArrayList<int>());
+    lst.add(v);
+    adj.put(u, lst);
+}
+
+fn _approx(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) {
+        d = -d;
+    }
+    return d < 0.000001;
+}
+
+public fn test_dijkstra_empty(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let dist: HashMap<int, double> = dijkstraExt(g, 0, w);
+    if (dist.size() == 1 && _approx(dist.get(0), 0.0)) {
+        io::println("PASS: dijkstra empty");
+    } else {
+        io::println("FAIL: dijkstra empty");
+    }
+}
+
+public fn test_dijkstra_singleton(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    g.put(5, new ArrayList<int>());
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let dist: HashMap<int, double> = dijkstraExt(g, 5, w);
+    if (dist.size() == 1 && _approx(dist.get(5), 0.0)) {
+        io::println("PASS: dijkstra singleton");
+    } else {
+        io::println("FAIL: dijkstra singleton");
+    }
+}
+
+public fn test_dijkstra_multi(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 0, 2);
+    _addEdge(g, 1, 2);
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        if (u == 0 && v == 1) {
+            return 1.0;
+        }
+        if (u == 0 && v == 2) {
+            return 5.0;
+        }
+        if (u == 1 && v == 2) {
+            return 2.0;
+        }
+        return 100.0;
+    };
+    let dist: HashMap<int, double> = dijkstraExt(g, 0, w);
+    let ok: bool = _approx(dist.get(0), 0.0)
+        && _approx(dist.get(1), 1.0)
+        && _approx(dist.get(2), 3.0);
+    if (ok) {
+        io::println("PASS: dijkstra multi");
+    } else {
+        io::println("FAIL: dijkstra multi");
+    }
+}
+
+public fn test_dijkstra_disconnected(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 0);
+    g.put(2, new ArrayList<int>());
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 4.0;
+    };
+    let dist: HashMap<int, double> = dijkstraExt(g, 0, w);
+    let ok: bool = _approx(dist.get(0), 0.0)
+        && _approx(dist.get(1), 4.0)
+        && dist.get(2) >= INF;
+    if (ok) {
+        io::println("PASS: dijkstra disconnected");
+    } else {
+        io::println("FAIL: dijkstra disconnected");
+    }
+}
+
+public fn run_all_dijkstra_ext_tests(): void {
+    io::println("=== algo/DijkstraExt.tr Tests ===");
+    test_dijkstra_empty();
+    test_dijkstra_singleton();
+    test_dijkstra_multi();
+    test_dijkstra_disconnected();
+}

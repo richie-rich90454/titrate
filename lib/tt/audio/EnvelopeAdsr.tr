@@ -1,0 +1,123 @@
+// EnvelopeAdsr — ADSR amplitude over time with a gate (note-off) input.
+import tt::util::ArrayList;
+
+public class EnvelopeAdsr {
+    public double attack;
+    public double decay;
+    public double sustain;
+    public double release;
+
+    public fn init(attack: double, decay: double, sustain: double, release: double) {
+        this.attack = attack > 0.0 ? attack : 0.0;
+        this.decay = decay > 0.0 ? decay : 0.0;
+        this.sustain = sustain < 0.0 ? 0.0 : (sustain > 1.0 ? 1.0 : sustain);
+        this.release = release > 0.0 ? release : 0.0;
+    }
+
+    // Held level before note-off: attack ramp, decay to sustain, then sustain.
+    private fn held(t: double): double {
+        if (this.attack > 0.0 && t < this.attack) {
+            return t / this.attack;
+        }
+        let decayStart: double = this.attack;
+        if (this.decay > 0.0 && t < decayStart + this.decay) {
+            return 1.0 - (1.0 - this.sustain) * ((t - decayStart) / this.decay);
+        }
+        return this.sustain;
+    }
+
+    // Amplitude at time t; gate is the note-off time in seconds.
+    public fn amplitude(t: double, gate: double): double {
+        if (t < 0.0 || gate < 0.0) { return 0.0; }
+        if (t < gate) { return this.held(t); }
+        let level: double = this.held(gate);
+        if (this.release <= 0.0) { return 0.0; }
+        let elapsed: double = t - gate;
+        if (elapsed >= this.release) { return 0.0; }
+        return level * (1.0 - elapsed / this.release);
+    }
+
+    public fn apply(times: ArrayList<double>, gate: double): ArrayList<double> {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < times.size()) {
+            result.add(this.amplitude(times.get(i), gate));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+fn nearAdsr(a: double, b: double): bool {
+    let d: double = a - b;
+    return d < 0.000001 && d > -0.000001;
+}
+
+public fn test_envelope_adsr(): void {
+    let env: EnvelopeAdsr = new EnvelopeAdsr(1.0, 1.0, 0.5, 1.0);
+    if (nearAdsr(env.amplitude(0.5, 4.0), 0.5)
+            && nearAdsr(env.amplitude(1.0, 4.0), 1.0)
+            && nearAdsr(env.amplitude(1.5, 4.0), 0.75)
+            && nearAdsr(env.amplitude(2.0, 4.0), 0.5)) {
+        io::println("PASS: EnvelopeAdsr attack and decay");
+    } else {
+        io::println("FAIL: EnvelopeAdsr attack and decay");
+    }
+    if (nearAdsr(env.amplitude(4.0, 4.0), 0.5)
+            && nearAdsr(env.amplitude(4.5, 4.0), 0.25)
+            && nearAdsr(env.amplitude(5.0, 4.0), 0.0)
+            && nearAdsr(env.amplitude(6.0, 4.0), 0.0)) {
+        io::println("PASS: EnvelopeAdsr release and tail");
+    } else {
+        io::println("FAIL: EnvelopeAdsr release and tail");
+    }
+}
+
+public fn run_all_envelope_adsr_tests(): void {
+    io::println("=== EnvelopeAdsr.tr Tests ===");
+    test_envelope_adsr();
+
+    let env: EnvelopeAdsr = new EnvelopeAdsr(1.0, 1.0, 0.5, 1.0);
+
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let shapedEmpty: ArrayList<double> = env.apply(empty, 4.0);
+    if (shapedEmpty.size() == 0) {
+        io::println("PASS: EnvelopeAdsr empty input");
+    } else {
+        io::println("FAIL: EnvelopeAdsr empty input");
+    }
+
+    let single: ArrayList<double> = new ArrayList<double>();
+    single.add(0.5);
+    let shapedSingle: ArrayList<double> = env.apply(single, 4.0);
+    if (shapedSingle.size() == 1 && nearAdsr(shapedSingle.get(0), 0.5)) {
+        io::println("PASS: EnvelopeAdsr singleton input");
+    } else {
+        io::println("FAIL: EnvelopeAdsr singleton input");
+    }
+
+    let multi: ArrayList<double> = new ArrayList<double>();
+    multi.add(0.5);
+    multi.add(1.5);
+    multi.add(4.5);
+    let shapedMulti: ArrayList<double> = env.apply(multi, 4.0);
+    if (shapedMulti.size() == 3 && nearAdsr(shapedMulti.get(0), 0.5)
+            && nearAdsr(shapedMulti.get(1), 0.75) && nearAdsr(shapedMulti.get(2), 0.25)) {
+        io::println("PASS: EnvelopeAdsr multi input");
+    } else {
+        io::println("FAIL: EnvelopeAdsr multi input");
+    }
+
+    if (nearAdsr(env.amplitude(-1.0, 4.0), 0.0) && nearAdsr(env.amplitude(1.0, -1.0), 0.0)) {
+        io::println("PASS: EnvelopeAdsr rejects negative time");
+    } else {
+        io::println("FAIL: EnvelopeAdsr rejects negative time");
+    }
+
+    let instant: EnvelopeAdsr = new EnvelopeAdsr(0.0, 0.0, 1.0, 0.0);
+    if (nearAdsr(instant.amplitude(0.0, 1.0), 1.0) && nearAdsr(instant.amplitude(1.0, 1.0), 0.0)) {
+        io::println("PASS: EnvelopeAdsr zero-length stages");
+    } else {
+        io::println("FAIL: EnvelopeAdsr zero-length stages");
+    }
+}

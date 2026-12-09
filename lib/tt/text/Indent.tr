@@ -1,0 +1,79 @@
+// Indent prefixes or strips common leading whitespace on whole text blocks.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+// Count leading spaces/tabs: O(n) on the line length.
+fn leadingWhitespace(line: string): int {
+    var n: int = 0;
+    while (n < String.length(line)) {
+        let ch: string = String.charAt(line, n);
+        if (ch != " " && ch != "\t") { break; }
+        n = n + 1;
+    }
+    return n;
+}
+
+// O(n) scan; prefixes each non-empty line and leaves blank lines untouched.
+public fn indent(text: string, prefix: string): string {
+    let lines: ArrayList<string> = String.split(text, "\n");
+    var result: string = "";
+    var i: int = 0;
+    while (i < lines.size()) {
+        if (i > 0) { result = result + "\n"; }
+        let line: string = lines.get(i);
+        if (String.length(line) > 0) {
+            result = result + prefix + line;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// O(n) scan; strips the smallest common leading whitespace from non-blank lines.
+public fn dedent(text: string): string {
+    let lines: ArrayList<string> = String.split(text, "\n");
+    var minIndent: int = -1;
+    var i: int = 0;
+    while (i < lines.size()) {
+        let line: string = lines.get(i);
+        if (!String.isBlank(line)) {
+            let lead: int = leadingWhitespace(line);
+            if (minIndent < 0 || lead < minIndent) { minIndent = lead; }
+        }
+        i = i + 1;
+    }
+    if (minIndent <= 0) { return text; }
+    var result: string = "";
+    i = 0;
+    while (i < lines.size()) {
+        if (i > 0) { result = result + "\n"; }
+        let line: string = lines.get(i);
+        if (!String.isBlank(line)) {
+            result = result + String.substring(line, minIndent, String.length(line));
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_indent(): void {
+    let emptyOk: bool = indent("", "  ") == "" && dedent("") == "";
+    let singleOk: bool = indent("a", "  ") == "  a" && dedent("  hi") == "hi";
+    let multiOk: bool = indent("a\nb", "  ") == "  a\n  b"
+            && indent("a\n\nb", "  ") == "  a\n\n  b";
+    let dedentOk: bool = dedent("    a\n      b") == "a\n  b"
+            && dedent("    a\n\n      b") == "a\n\n  b"
+            && dedent("a\n  b") == "a\n  b";
+    if (emptyOk && singleOk && multiOk && dedentOk) {
+        io::println("PASS: indent");
+    } else {
+        io::println("FAIL: indent");
+    }
+}
+
+public fn run_all_indent_tests(): void {
+    io::println("=== text/Indent.tr Tests ===");
+    test_indent();
+}

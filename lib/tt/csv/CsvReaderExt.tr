@@ -1,0 +1,253 @@
+// CsvReaderExt -- quote-aware CSV parsing with header mapping, pure Titrate.
+// Unlike the minimal reader it keeps empty rows and does not trim fields.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::Integer;
+
+public class CsvReaderExt {
+    public string delimiter;
+    public string quote;
+    public bool hasHeader;
+
+    public fn init() {
+        this.delimiter = ",";
+        this.quote = "\"";
+        this.hasHeader = true;
+    }
+
+    public fn setDelimiter(d: string): void {
+        this.delimiter = d;
+    }
+
+    public fn setQuote(q: string): void {
+        this.quote = q;
+    }
+
+    public fn setHasHeader(h: bool): void {
+        this.hasHeader = h;
+    }
+
+    // Parse CSV text into rows of fields. A quoted field may contain the
+    // delimiter, newlines, and a doubled quote as an escaped quote. An
+    // unterminated quote simply consumes the rest of the input.
+    public fn parseRows(input: string): ArrayList<ArrayList<string>> {
+        let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+        let len: int = String.length(input);
+        if (len == 0) {
+            return rows;
+        }
+        let row: ArrayList<string> = new ArrayList<string>();
+        let field: string = "";
+        let inQuotes: bool = false;
+        let i: int = 0;
+        while (i < len) {
+            let c: string = String.charAt(input, i);
+            if (inQuotes) {
+                if (c == this.quote) {
+                    if (i + 1 < len && String.charAt(input, i + 1) == this.quote) {
+                        field = field + this.quote;
+                        i = i + 2;
+                    } else {
+                        inQuotes = false;
+                        i = i + 1;
+                    }
+                } else {
+                    field = field + c;
+                    i = i + 1;
+                }
+            } else if (c == this.quote && String.length(field) == 0) {
+                inQuotes = true;
+                i = i + 1;
+            } else if (c == this.delimiter) {
+                row.add(field);
+                field = "";
+                i = i + 1;
+            } else if (c == "\r" || c == "\n") {
+                row.add(field);
+                field = "";
+                rows.add(row);
+                row = new ArrayList<string>();
+                i = i + 1;
+                if (c == "\r" && i < len && String.charAt(input, i) == "\n") {
+                    i = i + 1;
+                }
+            } else {
+                field = field + c;
+                i = i + 1;
+            }
+        }
+        // Flush the last field unless the input ended exactly on a newline.
+        if (String.length(field) > 0 || row.size() > 0) {
+            row.add(field);
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    // Parse CSV text into records keyed by the header row. When hasHeader is
+    // false the keys are "column0", "column1", ... Missing cells map to "".
+    public fn parseRecords(input: string): ArrayList<HashMap<string, string>> {
+        let result: ArrayList<HashMap<string, string>> = new ArrayList<HashMap<string, string>>();
+        let rows: ArrayList<ArrayList<string>> = this.parseRows(input);
+        if (rows.size() == 0) {
+            return result;
+        }
+        let headers: ArrayList<string>;
+        let start: int;
+        if (this.hasHeader) {
+            headers = rows.get(0);
+            start = 1;
+        } else {
+            headers = new ArrayList<string>();
+            let first: ArrayList<string> = rows.get(0);
+            let c: int = 0;
+            while (c < first.size()) {
+                headers.add("column" + Integer.toString(c));
+                c = c + 1;
+            }
+            start = 0;
+        }
+        let r: int = start;
+        while (r < rows.size()) {
+            let row: ArrayList<string> = rows.get(r);
+            let map: HashMap<string, string> = new HashMap<string, string>();
+            let col: int = 0;
+            while (col < headers.size()) {
+                let value: string = "";
+                if (col < row.size()) {
+                    value = row.get(col);
+                }
+                map.put(headers.get(col), value);
+                col = col + 1;
+            }
+            result.add(map);
+            r = r + 1;
+        }
+        return result;
+    }
+
+    // Return the header row, or an empty list when there is none.
+    public fn getHeaders(input: string): ArrayList<string> {
+        let rows: ArrayList<ArrayList<string>> = this.parseRows(input);
+        if (!this.hasHeader || rows.size() == 0) {
+            return new ArrayList<string>();
+        }
+        return rows.get(0);
+    }
+}
+
+// ---- Self tests ----
+
+fn _rowEquals(actual: ArrayList<string>, expected: ArrayList<string>): bool {
+    if (actual.size() != expected.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < actual.size()) {
+        if (actual.get(i) != expected.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _two(a: string, b: string): ArrayList<string> {
+    let row: ArrayList<string> = new ArrayList<string>();
+    row.add(a);
+    row.add(b);
+    return row;
+}
+
+public fn test_parse_basic(): void {
+    let reader: CsvReaderExt = new CsvReaderExt();
+    let rows: ArrayList<ArrayList<string>> = reader.parseRows("name,age\nalice,30\nbob,40");
+    let ok: bool = rows.size() == 3
+        && _rowEquals(rows.get(0), _two("name", "age"))
+        && _rowEquals(rows.get(1), _two("alice", "30"))
+        && _rowEquals(rows.get(2), _two("bob", "40"));
+    if (ok) {
+        io::println("PASS: csv reader basic");
+    } else {
+        io::println("FAIL: csv reader basic");
+    }
+}
+
+public fn test_parse_quoted(): void {
+    let reader: CsvReaderExt = new CsvReaderExt();
+    let rows: ArrayList<ArrayList<string>> = reader.parseRows("\"a,b\",c\n\"he said \"\"hi\"\"\",d");
+    let ok: bool = rows.size() == 2
+        && _rowEquals(rows.get(0), _two("a,b", "c"))
+        && _rowEquals(rows.get(1), _two("he said \"hi\"", "d"));
+    if (ok) {
+        io::println("PASS: csv reader quoted");
+    } else {
+        io::println("FAIL: csv reader quoted");
+    }
+}
+
+public fn test_header_mapping(): void {
+    let reader: CsvReaderExt = new CsvReaderExt();
+    let records: ArrayList<HashMap<string, string>> = reader.parseRecords("id,city\n1,Paris\n2,Rome");
+    let headers: ArrayList<string> = reader.getHeaders("id,city\n1,Paris");
+    let ok: bool = records.size() == 2
+        && headers.size() == 2
+        && headers.get(0) == "id"
+        && records.get(0).get("id") == "1"
+        && records.get(0).get("city") == "Paris"
+        && records.get(1).get("city") == "Rome";
+    if (ok) {
+        io::println("PASS: csv reader header mapping");
+    } else {
+        io::println("FAIL: csv reader header mapping");
+    }
+}
+
+public fn test_empty_and_malformed(): void {
+    let reader: CsvReaderExt = new CsvReaderExt();
+    let unclosed: ArrayList<ArrayList<string>> = reader.parseRows("\"abc");
+    let trailing: ArrayList<ArrayList<string>> = reader.parseRows("a\n");
+    let missing: ArrayList<HashMap<string, string>> = reader.parseRecords("h1,h2\nonly");
+    let ok: bool = reader.parseRows("").size() == 0
+        && reader.parseRecords("").size() == 0
+        && reader.getHeaders("").size() == 0
+        && trailing.size() == 1
+        && unclosed.size() == 1
+        && unclosed.get(0).get(0) == "abc"
+        && missing.size() == 1
+        && missing.get(0).get("h1") == "only"
+        && missing.get(0).get("h2") == "";
+    if (ok) {
+        io::println("PASS: csv reader empty/malformed");
+    } else {
+        io::println("FAIL: csv reader empty/malformed");
+    }
+}
+
+public fn test_multi(): void {
+    let reader: CsvReaderExt = new CsvReaderExt();
+    reader.setDelimiter(";");
+    let rows: ArrayList<ArrayList<string>> = reader.parseRows("a;b\n1;2");
+    reader.setDelimiter(",");
+    let wrapped: ArrayList<ArrayList<string>> = reader.parseRows("\"line1\nline2\",x");
+    let ok: bool = rows.size() == 2
+        && rows.get(0).size() == 2
+        && rows.get(1).get(1) == "2"
+        && wrapped.size() == 1
+        && wrapped.get(0).get(0) == "line1\nline2"
+        && wrapped.get(0).get(1) == "x";
+    if (ok) {
+        io::println("PASS: csv reader multi");
+    } else {
+        io::println("FAIL: csv reader multi");
+    }
+}
+
+public fn run_all_csv_reader_ext_tests(): void {
+    io::println("=== csv/CsvReaderExt.tr Tests ===");
+    test_parse_basic();
+    test_parse_quoted();
+    test_header_mapping();
+    test_empty_and_malformed();
+    test_multi();
+}

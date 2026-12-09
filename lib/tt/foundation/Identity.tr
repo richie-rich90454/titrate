@@ -1,0 +1,50 @@
+// Identity<T> - the trivial wrapper: a value that maps by plain application.
+
+public fn identity<T>(value: T): T {
+    return value;
+}
+
+public fn identityMap<T, R>(value: T, f: fn(T): R): R {
+    return f(value);
+}
+
+public fn identityPair<A, B>(a: A, b: B): (A, B) {
+    return (a, b);
+}
+
+// ==================== tests ====================
+
+fn test_identity(): void {
+    if (identity<int>(7) == 7 && identity<string>("hi") == "hi") {
+        io::println("PASS: identity");
+    } else {
+        io::println("FAIL: identity");
+    }
+}
+
+fn test_identity_map(): void {
+    let doubled: int = identityMap<int, int>(3, fn(x: int): int { return x * 2; });
+    let label: string = identityMap<int, string>(5, fn(x: int): string { return "v" + x; });
+    if (doubled == 6 && label == "v5") {
+        io::println("PASS: identity map");
+    } else {
+        io::println("FAIL: identity map");
+    }
+}
+
+fn test_identity_pair(): void {
+    let pair: (int, string) = identityPair<int, string>(1, "one");
+    let (n, s) = pair;
+    if (n == 1 && s == "one") {
+        io::println("PASS: identity pair");
+    } else {
+        io::println("FAIL: identity pair");
+    }
+}
+
+public fn run_all_identity_tests(): void {
+    io::println("=== foundation/Identity.tr Tests ===");
+    test_identity();
+    test_identity_map();
+    test_identity_pair();
+}

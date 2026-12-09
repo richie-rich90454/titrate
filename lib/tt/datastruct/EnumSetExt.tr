@@ -1,0 +1,108 @@
+// EnumSetExt<E> is a bounded set over arbitrary element values. It generalizes
+// the ordinal-only EnumSet to a generic universe: add() refuses new members once
+// the configured capacity is reached, while existing members can always be
+// re-added or removed.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+
+public class EnumSetExt<E> {
+    private HashMap<E, bool> members;
+    private int capacityLimit;
+
+    public fn init(capacity: int) {
+        var c: int = capacity;
+        if (c < 0) { c = 0; }
+        this.capacityLimit = c;
+        this.members = new HashMap<E, bool>();
+    }
+
+    public fn add(item: E): bool {
+        if (this.members.containsKey(item)) { return false; }
+        if (this.members.size() >= this.capacityLimit) { return false; }
+        this.members.put(item, true);
+        return true;
+    }
+
+    public fn contains(item: E): bool {
+        return this.members.containsKey(item);
+    }
+
+    public fn remove(item: E): bool {
+        if (!this.members.containsKey(item)) { return false; }
+        this.members.remove(item);
+        return true;
+    }
+
+    public fn size(): int { return this.members.size(); }
+    public fn capacity(): int { return this.capacityLimit; }
+    public fn isEmpty(): bool { return this.members.size() == 0; }
+    public fn isFull(): bool { return this.members.size() >= this.capacityLimit; }
+    public fn clear(): void { this.members.clear(); }
+    public fn toArray(): ArrayList<E> { return this.members.keys(); }
+}
+
+// ==================== tests ====================
+
+public fn test_enumext_empty_and_singleton(): void {
+    let s: EnumSetExt<string> = new EnumSetExt<string>(3);
+    let emptyState: bool = s.isEmpty() && s.size() == 0 && !s.isFull()
+            && !s.contains("a") && s.toArray().size() == 0;
+    let added: bool = s.add("a");
+    if (emptyState && added && s.size() == 1 && s.contains("a") && !s.isEmpty()
+            && !s.isFull() && s.toArray().size() == 1) {
+        io::println("PASS: enumext empty and singleton");
+    } else {
+        io::println("FAIL: enumext empty and singleton");
+    }
+}
+
+public fn test_enumext_duplicates(): void {
+    let s: EnumSetExt<int> = new EnumSetExt<int>(3);
+    let first: bool = s.add(1);
+    let dup: bool = s.add(1);
+    if (first && !dup && s.size() == 1 && s.contains(1)) {
+        io::println("PASS: enumext duplicates");
+    } else {
+        io::println("FAIL: enumext duplicates");
+    }
+}
+
+public fn test_enumext_bounds(): void {
+    let s: EnumSetExt<int> = new EnumSetExt<int>(2);
+    s.add(1);
+    s.add(2);
+    let overflow: bool = s.add(3);
+    let reAdd: bool = s.add(1);
+    let removed: bool = s.remove(1);
+    let readded: bool = s.add(3);
+    let zero: EnumSetExt<int> = new EnumSetExt<int>(-1);
+    let refused: bool = zero.add(1);
+    if (!overflow && !reAdd && s.isFull() && removed && readded
+            && s.size() == 2 && s.contains(2) && s.contains(3) && !s.contains(1)
+            && zero.capacity() == 0 && !refused && zero.isFull()) {
+        io::println("PASS: enumext bounds");
+    } else {
+        io::println("FAIL: enumext bounds");
+    }
+}
+
+public fn test_enumext_remove_and_clear(): void {
+    let s: EnumSetExt<string> = new EnumSetExt<string>(2);
+    s.add("x");
+    let missing: bool = s.remove("y");
+    s.clear();
+    if (!missing && s.isEmpty() && s.size() == 0 && !s.contains("x")
+            && s.toArray().size() == 0) {
+        io::println("PASS: enumext remove and clear");
+    } else {
+        io::println("FAIL: enumext remove and clear");
+    }
+}
+
+public fn run_all_enumext_tests(): void {
+    io::println("=== datastruct/EnumSetExt.tr Tests ===");
+    test_enumext_empty_and_singleton();
+    test_enumext_duplicates();
+    test_enumext_bounds();
+    test_enumext_remove_and_clear();
+}

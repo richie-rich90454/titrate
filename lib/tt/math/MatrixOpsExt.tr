@@ -1,0 +1,271 @@
+// MatrixOpsExt: matrix arithmetic on nested ArrayList<double> (row-major).
+// An empty matrix is an empty outer list; shapes are derived from it.
+import tt::util::ArrayList;
+
+// Number of rows; 0 for an empty matrix. O(1)
+public fn matrixRowCount(a: ArrayList<ArrayList<double>>): int {
+    return a.size();
+}
+
+// Number of columns; 0 for an empty matrix. O(1)
+public fn matrixColCount(a: ArrayList<ArrayList<double>>): int {
+    if (a.size() == 0) { return 0; }
+    return a.get(0).size();
+}
+
+// Build a rows x cols matrix of zeros. O(rows * cols)
+public fn matrixZeros(rows: int, cols: int): ArrayList<ArrayList<double>> {
+    let m = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < rows) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < cols) {
+            row.add(0.0);
+            j = j + 1;
+        }
+        m.add(row);
+        i = i + 1;
+    }
+    return m;
+}
+
+// Identity matrix of size n. O(n^2)
+public fn matrixIdentity(n: int): ArrayList<ArrayList<double>> {
+    let m = matrixZeros(n, n);
+    var i: int = 0;
+    while (i < n) {
+        m.get(i).set(i, 1.0);
+        i = i + 1;
+    }
+    return m;
+}
+
+// Deep copy of a matrix. O(rows * cols)
+fn _matrixCopy(a: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let out = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < a.size()) {
+        let row = new ArrayList<double>();
+        var j: int = 0;
+        while (j < a.get(i).size()) {
+            row.add(a.get(i).get(j));
+            j = j + 1;
+        }
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Element-wise addition; empty result on shape mismatch. O(rows * cols)
+public fn matrixAdd(a: ArrayList<ArrayList<double>>, b: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let rows: int = matrixRowCount(a);
+    let cols: int = matrixColCount(a);
+    if (rows != matrixRowCount(b) || cols != matrixColCount(b)) {
+        return new ArrayList<ArrayList<double>>();
+    }
+    let out = matrixZeros(rows, cols);
+    var i: int = 0;
+    while (i < rows) {
+        var j: int = 0;
+        while (j < cols) {
+            out.get(i).set(j, a.get(i).get(j) + b.get(i).get(j));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Multiply every entry by a scalar. O(rows * cols)
+public fn matrixScale(a: ArrayList<ArrayList<double>>, s: double): ArrayList<ArrayList<double>> {
+    let rows: int = matrixRowCount(a);
+    let cols: int = matrixColCount(a);
+    let out = matrixZeros(rows, cols);
+    var i: int = 0;
+    while (i < rows) {
+        var j: int = 0;
+        while (j < cols) {
+            out.get(i).set(j, a.get(i).get(j) * s);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Matrix product A(m x n) * B(n x p); empty result on inner-dimension mismatch. O(m * n * p)
+public fn matrixMultiply(a: ArrayList<ArrayList<double>>, b: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let m: int = matrixRowCount(a);
+    let n: int = matrixColCount(a);
+    let p: int = matrixColCount(b);
+    if (n != matrixRowCount(b)) {
+        return new ArrayList<ArrayList<double>>();
+    }
+    let out = matrixZeros(m, p);
+    var i: int = 0;
+    while (i < m) {
+        var j: int = 0;
+        while (j < p) {
+            var sum: double = 0.0;
+            var k: int = 0;
+            while (k < n) {
+                sum = sum + a.get(i).get(k) * b.get(k).get(j);
+                k = k + 1;
+            }
+            out.get(i).set(j, sum);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Transpose A(m x n) -> (n x m). O(m * n)
+public fn matrixTranspose(a: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+    let rows: int = matrixRowCount(a);
+    let cols: int = matrixColCount(a);
+    let out = matrixZeros(cols, rows);
+    var i: int = 0;
+    while (i < rows) {
+        var j: int = 0;
+        while (j < cols) {
+            out.get(j).set(i, a.get(i).get(j));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _matrixAbs(x: double): double {
+    if (x < 0.0) { return -x; }
+    return x;
+}
+
+// Determinant by Gaussian elimination with partial pivoting. O(n^3)
+// Returns 1.0 for the empty (0x0) matrix and 0.0 for a non-square matrix.
+public fn matrixDeterminant(a: ArrayList<ArrayList<double>>): double {
+    let n: int = matrixRowCount(a);
+    if (n != matrixColCount(a)) { return 0.0; }
+    if (n == 0) { return 1.0; }
+    let m = _matrixCopy(a);
+    var det: double = 1.0;
+    var col: int = 0;
+    while (col < n) {
+        var pivot: int = col;
+        var best: double = _matrixAbs(m.get(col).get(col));
+        var r: int = col + 1;
+        while (r < n) {
+            let v: double = _matrixAbs(m.get(r).get(col));
+            if (v > best) {
+                best = v;
+                pivot = r;
+            }
+            r = r + 1;
+        }
+        if (best == 0.0) { return 0.0; }
+        if (pivot != col) {
+            let tmp: ArrayList<double> = m.get(col);
+            m.set(col, m.get(pivot));
+            m.set(pivot, tmp);
+            det = -det;
+        }
+        let pivotVal: double = m.get(col).get(col);
+        det = det * pivotVal;
+        var rr: int = col + 1;
+        while (rr < n) {
+            let factor: double = m.get(rr).get(col) / pivotVal;
+            var cc: int = col;
+            while (cc < n) {
+                m.get(rr).set(cc, m.get(rr).get(cc) - factor * m.get(col).get(cc));
+                cc = cc + 1;
+            }
+            rr = rr + 1;
+        }
+        col = col + 1;
+    }
+    return det;
+}
+
+// ==================== Tests ====================
+
+fn _checkMatrix(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _matrixApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 0.000000001;
+}
+
+public fn test_matrix_ops_empty(): void {
+    let empty = new ArrayList<ArrayList<double>>();
+    _checkMatrix("matrix empty shape", matrixRowCount(empty) == 0 && matrixColCount(empty) == 0);
+    _checkMatrix("matrix empty det", _matrixApprox(matrixDeterminant(empty), 1.0));
+    _checkMatrix("matrix empty transpose", matrixTranspose(empty).size() == 0);
+    _checkMatrix("matrix empty multiply", matrixMultiply(empty, empty).size() == 0);
+    _checkMatrix("matrix empty add", matrixAdd(empty, empty).size() == 0);
+}
+
+public fn test_matrix_ops_singleton(): void {
+    let one = matrixZeros(1, 1);
+    one.get(0).set(0, 5.0);
+    _checkMatrix("matrix 1x1 det", _matrixApprox(matrixDeterminant(one), 5.0));
+    _checkMatrix("matrix 1x1 transpose", _matrixApprox(matrixTranspose(one).get(0).get(0), 5.0));
+    let prod = matrixMultiply(one, matrixIdentity(1));
+    _checkMatrix("matrix 1x1 multiply", _matrixApprox(prod.get(0).get(0), 5.0));
+    let scaled = matrixScale(one, 3.0);
+    _checkMatrix("matrix 1x1 scale", _matrixApprox(scaled.get(0).get(0), 15.0));
+}
+
+public fn test_matrix_ops_multi(): void {
+    let a = matrixZeros(2, 2);
+    a.get(0).set(0, 1.0); a.get(0).set(1, 2.0);
+    a.get(1).set(0, 3.0); a.get(1).set(1, 4.0);
+
+    let b = matrixZeros(2, 2);
+    b.get(0).set(0, 5.0); b.get(0).set(1, 6.0);
+    b.get(1).set(0, 7.0); b.get(1).set(1, 8.0);
+
+    let prod = matrixMultiply(a, b);
+    _checkMatrix("matrix 2x2 multiply",
+        _matrixApprox(prod.get(0).get(0), 19.0) && _matrixApprox(prod.get(0).get(1), 22.0)
+        && _matrixApprox(prod.get(1).get(0), 43.0) && _matrixApprox(prod.get(1).get(1), 50.0));
+
+    _checkMatrix("matrix 2x2 det", _matrixApprox(matrixDeterminant(a), -2.0));
+
+    let t = matrixTranspose(a);
+    _checkMatrix("matrix 2x2 transpose",
+        _matrixApprox(t.get(0).get(0), 1.0) && _matrixApprox(t.get(0).get(1), 3.0)
+        && _matrixApprox(t.get(1).get(0), 2.0) && _matrixApprox(t.get(1).get(1), 4.0));
+
+    let sum = matrixAdd(a, b);
+    _checkMatrix("matrix 2x2 add", _matrixApprox(sum.get(0).get(0), 6.0) && _matrixApprox(sum.get(1).get(1), 12.0));
+    _checkMatrix("matrix multiply mismatch", matrixMultiply(a, matrixIdentity(3)).size() == 0);
+    _checkMatrix("matrix add mismatch", matrixAdd(a, matrixIdentity(3)).size() == 0);
+
+    let c = matrixZeros(3, 3);
+    c.get(0).set(0, 2.0); c.get(0).set(1, 1.0); c.get(0).set(2, 1.0);
+    c.get(1).set(0, 1.0); c.get(1).set(1, 3.0); c.get(1).set(2, 2.0);
+    c.get(2).set(0, 1.0); c.get(2).set(1, 0.0); c.get(2).set(2, 0.0);
+    _checkMatrix("matrix 3x3 det", _matrixApprox(matrixDeterminant(c), -1.0));
+
+    let singular = matrixZeros(2, 2);
+    singular.get(0).set(0, 1.0); singular.get(0).set(1, 2.0);
+    singular.get(1).set(0, 2.0); singular.get(1).set(1, 4.0);
+    _checkMatrix("matrix singular det", _matrixApprox(matrixDeterminant(singular), 0.0));
+}
+
+public fn run_all_matrix_ops_tests(): void {
+    io::println("=== math/MatrixOpsExt.tr Tests ===");
+    test_matrix_ops_empty();
+    test_matrix_ops_singleton();
+    test_matrix_ops_multi();
+}

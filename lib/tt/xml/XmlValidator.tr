@@ -1,0 +1,151 @@
+// XmlValidator checks that an XML string has balanced tags using a stack.
+// Pure Titrate: no native calls, only String and ArrayList operations.
+import tt::util::ArrayList;
+
+public class XmlValidator {
+    // Returns true when every opening tag has a matching closing tag.
+    // Self-closing tags (<a/>), comments, CDATA, declarations and
+    // processing instructions are handled.
+    public fn isValid(xml: string): bool {
+        let stack: ArrayList<string> = new ArrayList<string>();
+        let i: int = 0;
+        let len: int = String.length(xml);
+        while (i < len) {
+            let lt: int = String.indexOf(xml, "<", i);
+            if (lt < 0) {
+                break;
+            }
+            if (_xmlValidatorStartsWithAt(xml, "<!--", lt)) {
+                let end: int = String.indexOf(xml, "-->", lt + 4);
+                if (end < 0) { return false; }
+                i = end + 3;
+                continue;
+            }
+            if (_xmlValidatorStartsWithAt(xml, "<![CDATA[", lt)) {
+                let end: int = String.indexOf(xml, "]]>", lt + 9);
+                if (end < 0) { return false; }
+                i = end + 3;
+                continue;
+            }
+            if (_xmlValidatorStartsWithAt(xml, "<?", lt)) {
+                let end: int = String.indexOf(xml, "?>", lt + 2);
+                if (end < 0) { return false; }
+                i = end + 2;
+                continue;
+            }
+            if (_xmlValidatorStartsWithAt(xml, "<!", lt)) {
+                let end: int = String.indexOf(xml, ">", lt + 2);
+                if (end < 0) { return false; }
+                i = end + 1;
+                continue;
+            }
+            let gt: int = String.indexOf(xml, ">", lt + 1);
+            if (gt < 0) { return false; }
+            let inner: string = String.trim(String.substring(xml, lt + 1, gt));
+            if (String.length(inner) == 0) { return false; }
+            if (String.charAt(inner, 0) == "/") {
+                let name: string = _xmlValidatorTagName(String.substring(inner, 1, String.length(inner)));
+                if (String.length(name) == 0) { return false; }
+                if (stack.size() == 0) { return false; }
+                if (stack.get(stack.size() - 1) != name) { return false; }
+                stack.removeAt(stack.size() - 1);
+            } else {
+                let selfClosing: bool = String.charAt(inner, String.length(inner) - 1) == "/";
+                let name: string = _xmlValidatorTagName(inner);
+                if (String.length(name) == 0) { return false; }
+                if (!selfClosing) {
+                    stack.add(name);
+                }
+            }
+            // shortcut: a '>' inside a quoted attribute value ends the tag early.
+            // Upgrade to a real tokenizer if attribute values may contain '>'.
+            i = gt + 1;
+        }
+        return stack.size() == 0;
+    }
+}
+
+fn _xmlValidatorStartsWithAt(s: string, prefix: string, at: int): bool {
+    if (at + String.length(prefix) > String.length(s)) { return false; }
+    let i: int = 0;
+    while (i < String.length(prefix)) {
+        if (String.charAt(s, at + i) != String.charAt(prefix, i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _xmlValidatorTagName(raw: string): string {
+    let s: string = String.trim(raw);
+    let i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c == " " || c == "\t" || c == "\n" || c == "\r" || c == "/") { break; }
+        i = i + 1;
+    }
+    return String.substring(s, 0, i);
+}
+
+fn _reportXmlValidator(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_xml_validator_empty(): void {
+    let v: XmlValidator = new XmlValidator();
+    _reportXmlValidator("xml validator empty", v.isValid(""));
+}
+
+public fn test_xml_validator_balanced(): void {
+    let v: XmlValidator = new XmlValidator();
+    let ok: bool = v.isValid("<a></a>")
+        && v.isValid("<a><b></b></a>")
+        && v.isValid("<a/><b />")
+        && v.isValid("<a><b><c/></b></a>");
+    _reportXmlValidator("xml validator balanced", ok);
+}
+
+public fn test_xml_validator_mismatch(): void {
+    let v: XmlValidator = new XmlValidator();
+    let ok: bool = !v.isValid("<a></b>")
+        && !v.isValid("<a><b></a></b>")
+        && !v.isValid("</a>");
+    _reportXmlValidator("xml validator mismatch", ok);
+}
+
+public fn test_xml_validator_unclosed(): void {
+    let v: XmlValidator = new XmlValidator();
+    let ok: bool = !v.isValid("<a><b></b>")
+        && !v.isValid("<a>")
+        && !v.isValid("<a><b>");
+    _reportXmlValidator("xml validator unclosed", ok);
+}
+
+public fn test_xml_validator_multi(): void {
+    let v: XmlValidator = new XmlValidator();
+    let doc: string = "<?xml version=\"1.0\"?><root><!-- note --><item id=\"1\">one</item><item>two</item><empty/></root>";
+    let ok: bool = v.isValid(doc) && !v.isValid(doc + "<extra>");
+    _reportXmlValidator("xml validator multi", ok);
+}
+
+public fn test_xml_validator_malformed(): void {
+    let v: XmlValidator = new XmlValidator();
+    let ok: bool = !v.isValid("<!-- unclosed")
+        && !v.isValid("<![CDATA[unclosed")
+        && !v.isValid("<a")
+        && !v.isValid("<>");
+    _reportXmlValidator("xml validator malformed", ok);
+}
+
+public fn run_all_xml_validator_tests(): void {
+    io::println("=== xml/XmlValidator.tr Tests ===");
+    test_xml_validator_empty();
+    test_xml_validator_balanced();
+    test_xml_validator_mismatch();
+    test_xml_validator_unclosed();
+    test_xml_validator_multi();
+    test_xml_validator_malformed();
+}

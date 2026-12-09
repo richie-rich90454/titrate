@@ -1,0 +1,82 @@
+// MSB-first bit packing into bytes, written in pure Titrate -- no native calls.
+
+import tt::util::ArrayList;
+
+public class BitWriter {
+    private ArrayList<int> bytes;
+    private int current;
+    private int filled;
+
+    public fn init() {
+        this.bytes = new ArrayList<int>();
+        this.current = 0;
+        this.filled = 0;
+    }
+
+    // Append one bit; only the low bit of `bit` is used.
+    public fn writeBit(bit: int): void {
+        this.current = (this.current << 1) | (bit & 1);
+        this.filled = this.filled + 1;
+        if (this.filled == 8) {
+            this.bytes.add(this.current);
+            this.current = 0;
+            this.filled = 0;
+        }
+    }
+
+    // Append the low `count` bits of `value`, most significant first.
+    public fn writeBits(value: int, count: int): void {
+        var i: int = count - 1;
+        while (i >= 0) {
+            this.writeBit((value >> i) & 1);
+            i = i - 1;
+        }
+    }
+
+    // Flush the partial byte (zero padded) and return all bytes.
+    public fn toBytes(): ArrayList<int> {
+        let result: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < this.bytes.size()) {
+            result.add(this.bytes.get(i));
+            i = i + 1;
+        }
+        if (this.filled > 0) {
+            result.add((this.current << (8 - this.filled)) & 255);
+        }
+        return result;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_bitwriter_roundtrip(): void {
+    let empty: BitWriter = new BitWriter();
+    let zero: BitWriter = new BitWriter();
+    zero.writeBit(0);
+    let one: BitWriter = new BitWriter();
+    one.writeBit(1);
+    let multi: BitWriter = new BitWriter();
+    multi.writeBits(0b1010101010101, 13);
+    let masked: BitWriter = new BitWriter();
+    masked.writeBits(0xFF, 4);
+    let z: ArrayList<int> = empty.toBytes();
+    let a: ArrayList<int> = zero.toBytes();
+    let b: ArrayList<int> = one.toBytes();
+    let c: ArrayList<int> = multi.toBytes();
+    let d: ArrayList<int> = masked.toBytes();
+    if (z.size() == 0
+            && a.size() == 1 && a.get(0) == 0
+            && b.size() == 1 && b.get(0) == 128
+            && c.size() == 2 && c.get(0) == 170 && c.get(1) == 168
+            && d.size() == 1 && d.get(0) == 240) {
+        io::println("PASS: bitwriter roundtrip");
+    } else {
+        io::println("FAIL: bitwriter roundtrip");
+    }
+}
+
+public fn run_all_bitwriter_tests(): void {
+    io::println("=== encoding/BitWriter.tr Tests ===");
+    test_bitwriter_roundtrip();
+}

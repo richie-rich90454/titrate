@@ -1,0 +1,182 @@
+// Tarjan's strongly connected components over an adjacency map.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Tarjan's SCC. Returns components in reverse topological order.
+// O(V + E) time, O(V) space (index/lowlink/stack maps plus recursion depth).
+public fn tarjanScc(adj: HashMap<int, ArrayList<int>>): ArrayList<ArrayList<int>> {
+    let result: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    let index: HashMap<int, int> = new HashMap<int, int>();
+    let low: HashMap<int, int> = new HashMap<int, int>();
+    let onStack: HashMap<int, bool> = new HashMap<int, bool>();
+    let stack: ArrayList<int> = new ArrayList<int>();
+    let counter: ArrayList<int> = new ArrayList<int>();
+    counter.add(0);
+    let vertices: ArrayList<int> = _verticesOf(adj);
+    var i: int = 0;
+    while (i < vertices.size()) {
+        let v: int = vertices.get(i);
+        if (!index.containsKey(v)) {
+            _tarjanVisit(adj, v, index, low, onStack, stack, counter, result);
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _tarjanVisit(adj: HashMap<int, ArrayList<int>>, v: int, index: HashMap<int, int>, low: HashMap<int, int>, onStack: HashMap<int, bool>, stack: ArrayList<int>, counter: ArrayList<int>, result: ArrayList<ArrayList<int>>): void {
+    let idx: int = counter.get(0);
+    index.put(v, idx);
+    low.put(v, idx);
+    counter.set(0, idx + 1);
+    stack.add(v);
+    onStack.put(v, true);
+    let nbrs: ArrayList<int> = _neighbors(adj, v);
+    var i: int = 0;
+    while (i < nbrs.size()) {
+        let w: int = nbrs.get(i);
+        if (!index.containsKey(w)) {
+            _tarjanVisit(adj, w, index, low, onStack, stack, counter, result);
+            if (low.get(w) < low.get(v)) {
+                low.put(v, low.get(w));
+            }
+        } else if (onStack.getOrDefault(w, false)) {
+            if (index.get(w) < low.get(v)) {
+                low.put(v, index.get(w));
+            }
+        }
+        i = i + 1;
+    }
+    if (low.get(v) == index.get(v)) {
+        let comp: ArrayList<int> = new ArrayList<int>();
+        while (true) {
+            let w: int = stack.pop();
+            onStack.put(w, false);
+            comp.add(w);
+            if (w == v) {
+                break;
+            }
+        }
+        result.add(comp);
+    }
+}
+
+fn _neighbors(adj: HashMap<int, ArrayList<int>>, v: int): ArrayList<int> {
+    if (adj.containsKey(v)) {
+        return adj.get(v);
+    }
+    return new ArrayList<int>();
+}
+
+fn _verticesOf(adj: HashMap<int, ArrayList<int>>): ArrayList<int> {
+    let seen: HashMap<int, bool> = new HashMap<int, bool>();
+    let result: ArrayList<int> = new ArrayList<int>();
+    let keys: ArrayList<int> = adj.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let k: int = keys.get(i);
+        if (!seen.containsKey(k)) {
+            seen.put(k, true);
+            result.add(k);
+        }
+        let nbrs: ArrayList<int> = _neighbors(adj, k);
+        var j: int = 0;
+        while (j < nbrs.size()) {
+            let w: int = nbrs.get(j);
+            if (!seen.containsKey(w)) {
+                seen.put(w, true);
+                result.add(w);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _addEdge(adj: HashMap<int, ArrayList<int>>, u: int, v: int): void {
+    let lst: ArrayList<int> = adj.getOrDefault(u, new ArrayList<int>());
+    lst.add(v);
+    adj.put(u, lst);
+}
+
+fn _componentIndex(result: ArrayList<ArrayList<int>>, v: int): int {
+    var i: int = 0;
+    while (i < result.size()) {
+        if (result.get(i).contains(v)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+public fn test_tarjan_empty(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    let scc: ArrayList<ArrayList<int>> = tarjanScc(g);
+    if (scc.size() == 0) {
+        io::println("PASS: tarjan empty");
+    } else {
+        io::println("FAIL: tarjan empty");
+    }
+}
+
+public fn test_tarjan_singleton(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    g.put(7, new ArrayList<int>());
+    let scc: ArrayList<ArrayList<int>> = tarjanScc(g);
+    if (scc.size() == 1 && scc.get(0).size() == 1 && scc.get(0).get(0) == 7) {
+        io::println("PASS: tarjan singleton");
+    } else {
+        io::println("FAIL: tarjan singleton");
+    }
+}
+
+public fn test_tarjan_multi(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 2);
+    _addEdge(g, 2, 0);
+    _addEdge(g, 2, 3);
+    g.put(3, new ArrayList<int>());
+    let scc: ArrayList<ArrayList<int>> = tarjanScc(g);
+    let ok: bool = scc.size() == 2
+        && _componentIndex(scc, 0) == _componentIndex(scc, 1)
+        && _componentIndex(scc, 1) == _componentIndex(scc, 2)
+        && _componentIndex(scc, 2) != _componentIndex(scc, 3);
+    if (ok) {
+        io::println("PASS: tarjan multi");
+    } else {
+        io::println("FAIL: tarjan multi");
+    }
+}
+
+public fn test_tarjan_disconnected(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 0);
+    _addEdge(g, 2, 3);
+    _addEdge(g, 3, 2);
+    g.put(4, new ArrayList<int>());
+    let scc: ArrayList<ArrayList<int>> = tarjanScc(g);
+    let ok: bool = scc.size() == 3
+        && _componentIndex(scc, 0) == _componentIndex(scc, 1)
+        && _componentIndex(scc, 2) == _componentIndex(scc, 3)
+        && _componentIndex(scc, 0) != _componentIndex(scc, 2)
+        && _componentIndex(scc, 4) != _componentIndex(scc, 0);
+    if (ok) {
+        io::println("PASS: tarjan disconnected");
+    } else {
+        io::println("FAIL: tarjan disconnected");
+    }
+}
+
+public fn run_all_tarjan_scc_tests(): void {
+    io::println("=== algo/TarjanScc.tr Tests ===");
+    test_tarjan_empty();
+    test_tarjan_singleton();
+    test_tarjan_multi();
+    test_tarjan_disconnected();
+}

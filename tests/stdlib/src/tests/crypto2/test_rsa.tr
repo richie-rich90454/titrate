@@ -175,7 +175,7 @@ public fn test_rsaEncryptOAEP_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: rsaEncryptOAEP invoked (native Hash_sha256 may be unavailable)");
+        io::println("SKIP: rsaEncryptOAEP invoked (native Hash_sha256 may be unavailable)");
     } else if (String.length(ct) == 0) {
         io::println("FAIL: rsaEncryptOAEP returned empty string");
     } else {
@@ -194,7 +194,7 @@ public fn test_rsaDecryptOAEP_callable(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: rsaDecryptOAEP invoked (native Hash_sha256 may be unavailable)");
+        io::println("SKIP: rsaDecryptOAEP invoked (native Hash_sha256 may be unavailable)");
     } else if (String.length(pt) == 0) {
         io::println("FAIL: rsaDecryptOAEP returned empty string");
     } else {

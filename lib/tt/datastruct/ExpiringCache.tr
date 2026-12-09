@@ -1,0 +1,158 @@
+// Keyed cache with tick-based expiry. The caller supplies the current tick
+// (any monotonically increasing long); an entry is valid while now < expiresAt
+// and expired once now >= expiresAt. Expired entries are dropped lazily on
+// get/contains, or eagerly with purge(now).
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class ExpiringCache<K, V> {
+    private HashMap<K, V> data;
+    private HashMap<K, long> expires;
+    private long defaultTtl;
+
+    public fn init(ttl: long) {
+        var t: long = ttl;
+        if (t < 0L) { t = 0L; }
+        this.defaultTtl = t;
+        this.data = new HashMap<K, V>();
+        this.expires = new HashMap<K, long>();
+    }
+
+    public fn put(key: K, value: V, now: long): void {
+        this.putWithTtl(key, value, now, this.defaultTtl);
+    }
+
+    public fn putWithTtl(key: K, value: V, now: long, ttl: long): void {
+        var t: long = ttl;
+        if (t < 0L) { t = 0L; }
+        this.data.put(key, value);
+        this.expires.put(key, now + t);
+    }
+
+    public fn get(key: K, now: long): V {
+        if (!this.data.containsKey(key)) { return null; }
+        if (now >= this.expires.get(key)) {
+            this.data.remove(key);
+            this.expires.remove(key);
+            return null;
+        }
+        return this.data.get(key);
+    }
+
+    public fn contains(key: K, now: long): bool {
+        if (!this.data.containsKey(key)) { return false; }
+        if (now >= this.expires.get(key)) {
+            this.data.remove(key);
+            this.expires.remove(key);
+            return false;
+        }
+        return true;
+    }
+
+    public fn remove(key: K): V {
+        if (!this.data.containsKey(key)) { return null; }
+        let old: V = this.data.get(key);
+        this.data.remove(key);
+        this.expires.remove(key);
+        return old;
+    }
+
+    // Remove every entry whose expiry is at or before now. Returns the count.
+    public fn purge(now: long): int {
+        let keys: ArrayList<K> = this.data.keys();
+        let dead: ArrayList<K> = new ArrayList<K>();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let k: K = keys.get(i);
+            if (now >= this.expires.get(k)) {
+                dead.add(k);
+            }
+            i = i + 1;
+        }
+        var j: int = 0;
+        while (j < dead.size()) {
+            let k: K = dead.get(j);
+            this.data.remove(k);
+            this.expires.remove(k);
+            j = j + 1;
+        }
+        return dead.size();
+    }
+
+    public fn size(): int { return this.data.size(); }
+    public fn ttl(): long { return this.defaultTtl; }
+    public fn isEmpty(): bool { return this.data.size() == 0; }
+
+    public fn clear(): void {
+        this.data.clear();
+        this.expires.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_ecache_empty(): void {
+    let c: ExpiringCache<string, int> = new ExpiringCache<string, int>(5L);
+    if (c.size() == 0 && c.isEmpty() && c.ttl() == 5L
+            && c.get("a", 0L) == null && !c.contains("a", 0L)
+            && c.remove("a") == null && c.purge(100L) == 0) {
+        io::println("PASS: expiringcache empty");
+    } else {
+        io::println("FAIL: expiringcache empty");
+    }
+}
+
+public fn test_ecache_singleton(): void {
+    let c: ExpiringCache<string, int> = new ExpiringCache<string, int>(5L);
+    c.put("a", 42, 0L);
+    let atEdge: int = c.get("a", 5L);
+    c.put("b", 7, 0L);
+    let before: int = c.get("b", 4L);
+    let after: int = c.get("b", 5L);
+    if (atEdge == null && before == 7 && after == null
+            && c.size() == 0 && c.isEmpty()) {
+        io::println("PASS: expiringcache singleton");
+    } else {
+        io::println("FAIL: expiringcache singleton");
+    }
+}
+
+public fn test_ecache_purge(): void {
+    let c: ExpiringCache<string, int> = new ExpiringCache<string, int>(100L);
+    c.putWithTtl("short", 1, 0L, 2L);
+    c.putWithTtl("long", 2, 0L, 10L);
+    let removed: int = c.purge(2L);
+    let stillThere: int = c.get("long", 9L);
+    let gone: int = c.get("long", 10L);
+    if (removed == 1 && c.size() == 0
+            && stillThere == 2 && gone == null) {
+        io::println("PASS: expiringcache purge");
+    } else {
+        io::println("FAIL: expiringcache purge");
+    }
+}
+
+public fn test_ecache_bounds(): void {
+    let c: ExpiringCache<string, int> = new ExpiringCache<string, int>(5L);
+    c.putWithTtl("zero", 1, 100L, 0L);
+    let zeroAtNow: int = c.get("zero", 100L);
+    c.put("default", 2, 100L);
+    let inRange: int = c.get("default", 104L);
+    let outOfRange: int = c.get("default", 105L);
+    c.putWithTtl("clamped", 3, 0L, -1L);
+    let clamped: int = c.get("clamped", 0L);
+    if (zeroAtNow == null && inRange == 2 && outOfRange == null
+            && clamped == null && c.size() == 0) {
+        io::println("PASS: expiringcache bounds");
+    } else {
+        io::println("FAIL: expiringcache bounds");
+    }
+}
+
+public fn run_all_expiring_cache_tests(): void {
+    io::println("=== datastruct/ExpiringCache.tr Tests ===");
+    test_ecache_empty();
+    test_ecache_singleton();
+    test_ecache_purge();
+    test_ecache_bounds();
+}

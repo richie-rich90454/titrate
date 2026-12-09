@@ -244,8 +244,14 @@ public class ArrayList<T> implements Iterable<T> {
         } else {
             if (start == null) { s = len - 1; }
             if (stop == null) { e = -1; }
+            // Python clamps both bounds into the valid index range for a
+            // negative step; without this, start >= len yields an empty list.
+            if (s >= len) { s = len - 1; }
+            if (s < 0) { s = -1; }
+            if (e >= len) { e = len - 1; }
+            if (e < -1) { e = -1; }
             var i: int = s;
-            while (i > e && i >= 0 && i < len) {
+            while (i > e && i >= 0) {
                 result.add(this.list.get(i));
                 i = i + st;
             }

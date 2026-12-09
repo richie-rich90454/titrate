@@ -1,0 +1,169 @@
+// SourceLines.tr — line index over a source string with 1-based lookup
+// and context ranges. Pure Titrate, no native calls.
+
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class SourceLines {
+    private ArrayList<string> lines;
+
+    public fn init(source: string) {
+        this.lines = _splitLines(source);
+    }
+
+    // Number of content lines. A trailing newline does not add an empty line.
+    public fn lineCount(): int {
+        return this.lines.size();
+    }
+
+    // 1-based line lookup. Returns "" when out of range.
+    public fn getLine(number: int): string {
+        if (number < 1 || number > this.lines.size()) {
+            return "";
+        }
+        return this.lines.get(number - 1);
+    }
+
+    // 1-based line number containing the given 0-based character offset.
+    public fn lineNumberAt(offset: int): int {
+        if (this.lines.size() == 0) {
+            return 1;
+        }
+        if (offset < 0) {
+            return 1;
+        }
+        var remaining: int = offset;
+        var i: int = 0;
+        while (i < this.lines.size()) {
+            let len: int = String.length(this.lines.get(i));
+            if (remaining <= len) {
+                return i + 1;
+            }
+            remaining = remaining - (len + 1);
+            i = i + 1;
+        }
+        return this.lines.size();
+    }
+
+    // 0-based character offset where the given 1-based line starts.
+    public fn lineStartOffset(number: int): int {
+        var offset: int = 0;
+        var i: int = 1;
+        while (i < number && i <= this.lines.size()) {
+            offset = offset + String.length(this.lines.get(i - 1)) + 1;
+            i = i + 1;
+        }
+        return offset;
+    }
+
+    // Clamped 1-based inclusive range of lines around `number`.
+    // Returns (0, 0) for an empty source.
+    public fn contextRange(number: int, before: int, after: int): (int, int) {
+        let count: int = this.lines.size();
+        if (count == 0) {
+            return (0, 0);
+        }
+        var n: int = number;
+        if (n < 1) { n = 1; }
+        if (n > count) { n = count; }
+        var start: int = n - before;
+        if (start < 1) { start = 1; }
+        var end: int = n + after;
+        if (end > count) { end = count; }
+        return (start, end);
+    }
+
+    // The lines in the context range joined with newlines.
+    public fn context(number: int, before: int, after: int): string {
+        let (start, end) = this.contextRange(number, before, after);
+        if (start < 1) {
+            return "";
+        }
+        var result: string = "";
+        var i: int = start;
+        while (i <= end) {
+            if (i > start) { result = result + "\n"; }
+            result = result + this.lines.get(i - 1);
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// Split source into lines, stripping a trailing \r and a single final
+// empty line produced by a terminating newline.
+fn _splitLines(source: string): ArrayList<string> {
+    let raw: ArrayList<string> = String.split(source, "\n");
+    let result: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < raw.size()) {
+        let line: string = raw.get(i);
+        if (String.length(line) > 0 && String.endsWith(line, "\r")) {
+            line = String.substring(line, 0, String.length(line) - 1);
+        }
+        result.add(line);
+        i = i + 1;
+    }
+    if (result.size() > 0 && String.length(result.get(result.size() - 1)) == 0) {
+        result.remove(result.size() - 1);
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_sourcelines_empty(): void {
+    let sl: SourceLines = new SourceLines("");
+    let (start, end) = sl.contextRange(1, 2, 2);
+    let ok: bool = sl.lineCount() == 0
+        && sl.getLine(1) == ""
+        && start == 0 && end == 0
+        && sl.context(1, 1, 1) == "";
+    if (ok) {
+        io::println("PASS: sourcelines empty");
+    } else {
+        io::println("FAIL: sourcelines empty");
+    }
+}
+
+public fn test_sourcelines_singleton(): void {
+    let sl: SourceLines = new SourceLines("hello");
+    let ok: bool = sl.lineCount() == 1
+        && sl.getLine(1) == "hello"
+        && sl.getLine(2) == ""
+        && sl.lineNumberAt(0) == 1
+        && sl.lineNumberAt(4) == 1
+        && sl.lineStartOffset(1) == 0
+        && sl.context(1, 3, 3) == "hello";
+    if (ok) {
+        io::println("PASS: sourcelines singleton");
+    } else {
+        io::println("FAIL: sourcelines singleton");
+    }
+}
+
+public fn test_sourcelines_multi(): void {
+    let sl: SourceLines = new SourceLines("line one\nline two\nline three");
+    let ok: bool = sl.lineCount() == 3
+        && sl.getLine(2) == "line two"
+        && sl.lineStartOffset(2) == 9
+        && sl.lineNumberAt(9) == 2
+        && sl.lineNumberAt(18) == 3
+        && sl.context(2, 1, 1) == "line one\nline two\nline three"
+        && sl.context(1, 5, 5) == "line one\nline two\nline three"
+        && sl.context(3, 0, 0) == "line three";
+    let trailing: SourceLines = new SourceLines("a\nb\n");
+    let ok2: bool = trailing.lineCount() == 2 && trailing.getLine(2) == "b";
+    if (ok && ok2) {
+        io::println("PASS: sourcelines multi");
+    } else {
+        io::println("FAIL: sourcelines multi");
+    }
+}
+
+public fn run_all_sourcelines_tests(): void {
+    io::println("=== tooling/SourceLines.tr Tests ===");
+    test_sourcelines_empty();
+    test_sourcelines_singleton();
+    test_sourcelines_multi();
+}

@@ -18,7 +18,7 @@ public fn test_getTempDir_returns_nonempty(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: getTempDir invoked (native may be unavailable)");
+        io::println("SKIP: getTempDir invoked (native may be unavailable)");
     } else if (d == null || String.length(d) == 0) {
         io::println("FAIL: getTempDir returned empty");
     } else {
@@ -35,7 +35,7 @@ public fn test_getTempDirB_alias(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: getTempDirB invoked (native may be unavailable)");
+        io::println("SKIP: getTempDirB invoked (native may be unavailable)");
     } else if (d == null || String.length(d) == 0) {
         io::println("FAIL: getTempDirB returned empty");
     } else {
@@ -52,7 +52,7 @@ public fn test_createTempFile_returns_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: createTempFile invoked (native may be unavailable)");
+        io::println("SKIP: createTempFile invoked (native may be unavailable)");
     } else if (path == null || String.length(path) == 0) {
         io::println("FAIL: createTempFile returned empty path");
     } else {
@@ -69,7 +69,7 @@ public fn test_createTempDir_returns_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: createTempDir invoked (native may be unavailable)");
+        io::println("SKIP: createTempDir invoked (native may be unavailable)");
     } else if (path == null || String.length(path) == 0) {
         io::println("FAIL: createTempDir returned empty path");
     } else {
@@ -86,7 +86,7 @@ public fn test_mkstemp_returns_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: mkstemp invoked (native may be unavailable)");
+        io::println("SKIP: mkstemp invoked (native may be unavailable)");
     } else if (path == null || String.length(path) == 0) {
         io::println("FAIL: mkstemp returned empty path");
     } else {
@@ -103,7 +103,7 @@ public fn test_mkdtemp_returns_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: mkdtemp invoked (native may be unavailable)");
+        io::println("SKIP: mkdtemp invoked (native may be unavailable)");
     } else if (path == null || String.length(path) == 0) {
         io::println("FAIL: mkdtemp returned empty path");
     } else {
@@ -126,7 +126,7 @@ public fn test_namedTempFile_init(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: NamedTempFile init invoked (native may be unavailable)");
+        io::println("SKIP: NamedTempFile init invoked (native may be unavailable)");
     }
 }
 
@@ -146,7 +146,7 @@ public fn test_namedTempFile_write_read(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: NamedTempFile write/read invoked (native may be unavailable)");
+        io::println("SKIP: NamedTempFile write/read invoked (native may be unavailable)");
     }
 }
 
@@ -164,7 +164,7 @@ public fn test_namedTempFile_close(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: NamedTempFile.close invoked (native may be unavailable)");
+        io::println("SKIP: NamedTempFile.close invoked (native may be unavailable)");
     }
 }
 
@@ -184,7 +184,7 @@ public fn test_namedTempFile_read_after_close(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: NamedTempFile read-after-close invoked (native may be unavailable)");
+        io::println("SKIP: NamedTempFile read-after-close invoked (native may be unavailable)");
     }
 }
 
@@ -203,7 +203,7 @@ public fn test_namedTempFile_toString(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: NamedTempFile.toString invoked (native may be unavailable)");
+        io::println("SKIP: NamedTempFile.toString invoked (native may be unavailable)");
     }
 }
 
@@ -222,7 +222,7 @@ public fn test_tempDirectory_init(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: TempDirectory init invoked (native may be unavailable)");
+        io::println("SKIP: TempDirectory init invoked (native may be unavailable)");
     }
 }
 
@@ -236,7 +236,7 @@ public fn test_tempDirectory_cleanup(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: TempDirectory.cleanup invoked (native may be unavailable)");
+        io::println("SKIP: TempDirectory.cleanup invoked (native may be unavailable)");
     }
 }
 

@@ -1,0 +1,162 @@
+// HTTP response model: status line, headers and body parse/render.
+// Pure parsing and serialization only; no sockets and no native calls.
+import tt::util::ArrayList;
+import tt::lang::String;
+import tt::net::HttpHeaders;
+
+public class HttpResponse {
+    public string version;
+    public int status;
+    public string reason;
+    public HttpHeaders headers;
+    public string body;
+
+    public fn init() {
+        this.version = "HTTP/1.1";
+        this.status = 200;
+        this.reason = "OK";
+        this.headers = new HttpHeaders();
+        this.body = "";
+    }
+
+    public fn header(name: string): string {
+        return this.headers.get(name);
+    }
+
+    public fn setHeader(name: string, value: string): void {
+        this.headers.set(name, value);
+    }
+
+    // Status line, headers and body in wire format.
+    public fn render(): string {
+        return this.version + " " + Integer.toString(this.status) + " " + this.reason + "\r\n"
+            + this.headers.toString() + "\r\n" + this.body;
+    }
+}
+
+// Parse a raw HTTP response. Empty input keeps every default. A status line
+// that does not start with "HTTP/" is ignored; headers and body are still
+// parsed when present.
+public fn parseResponse(raw: string): HttpResponse {
+    let response: HttpResponse = new HttpResponse();
+    if (raw == null || String.length(raw) == 0) {
+        return response;
+    }
+    var head: string = raw;
+    var terminator: int = String.indexOf(raw, "\r\n\r\n");
+    var separator: int = 4;
+    if (terminator < 0) {
+        terminator = String.indexOf(raw, "\n\n");
+        separator = 2;
+    }
+    if (terminator >= 0) {
+        head = String.substring(raw, 0, terminator);
+        response.body = String.substring(raw, terminator + separator);
+    }
+    let lineEnd: int = String.indexOf(head, "\n");
+    var statusLine: string = head;
+    var headerBlock: string = "";
+    if (lineEnd >= 0) {
+        statusLine = String.substring(head, 0, lineEnd);
+        headerBlock = String.substring(head, lineEnd + 1);
+    }
+    statusLine = String.trim(statusLine);
+    let firstSpace: int = String.indexOf(statusLine, " ");
+    if (firstSpace > 0 && String.startsWith(statusLine, "HTTP/")) {
+        response.version = String.substring(statusLine, 0, firstSpace);
+        let rest: string = String.substring(statusLine, firstSpace + 1);
+        let secondSpace: int = String.indexOf(rest, " ");
+        let code: string = secondSpace >= 0 ? String.substring(rest, 0, secondSpace) : rest;
+        if (String.length(code) > 0 && String.isDigit(code)) {
+            response.status = Integer.parseInt(code);
+            if (secondSpace >= 0) {
+                response.reason = String.trim(String.substring(rest, secondSpace + 1));
+            } else {
+                response.reason = "";
+            }
+        }
+    }
+    _parseResponseHeaders(headerBlock, response.headers);
+    return response;
+}
+
+// Header lines into an HttpHeaders collection. Lines without a colon are
+// ignored, matching HttpHeaders.parse.
+fn _parseResponseHeaders(block: string, headers: HttpHeaders): void {
+    if (block == null || String.length(block) == 0) {
+        return;
+    }
+    let lines: ArrayList<string> = String.split(block, "\n");
+    var i: int = 0;
+    while (i < lines.size()) {
+        let line: string = String.trim(lines.get(i));
+        let colon: int = String.indexOf(line, ":");
+        if (colon > 0) {
+            let name: string = String.trim(String.substring(line, 0, colon));
+            let value: string = String.trim(String.substring(line, colon + 1));
+            if (String.length(name) > 0) {
+                headers.set(name, value);
+            }
+        }
+        i = i + 1;
+    }
+}
+
+// ==================== Tests ====================
+
+fn _responseReport(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_http_response_parse(): void {
+    let raw: string = "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nX-Trace: abc\r\n\r\nmissing";
+    let response: HttpResponse = parseResponse(raw);
+    let ok: bool = response.version == "HTTP/1.1"
+        && response.status == 404
+        && response.reason == "Not Found"
+        && response.header("content-type") == "text/html"
+        && response.header("x-trace") == "abc"
+        && response.body == "missing";
+    _responseReport("http response parse", ok);
+}
+
+public fn test_http_response_render(): void {
+    let response: HttpResponse = new HttpResponse();
+    response.status = 201;
+    response.reason = "Created";
+    response.setHeader("Content-Type", "text/plain");
+    response.body = "ok";
+    let rendered: string = response.render();
+    let round: HttpResponse = parseResponse(rendered);
+    let ok: bool = rendered == "HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\n\r\nok"
+        && round.status == 201
+        && round.reason == "Created"
+        && round.header("content-type") == "text/plain"
+        && round.body == "ok";
+    _responseReport("http response render/round-trip", ok);
+}
+
+public fn test_http_response_empty_malformed(): void {
+    let empty: HttpResponse = parseResponse("");
+    let nul: HttpResponse = parseResponse(null);
+    let badCode: HttpResponse = parseResponse("HTTP/1.1 abc OK\r\nX: y\r\n\r\n");
+    let noReason: HttpResponse = parseResponse("HTTP/1.1 500\r\n\r\n");
+    let garbage: HttpResponse = parseResponse("not a status line\r\nX: y");
+    let ok: bool = empty.status == 200 && empty.reason == "OK" && empty.version == "HTTP/1.1"
+        && nul.body == "" && nul.status == 200
+        && badCode.version == "HTTP/1.1" && badCode.status == 200 && badCode.header("x") == "y"
+        && noReason.status == 500 && noReason.reason == ""
+        && garbage.status == 200 && garbage.header("x") == "y";
+    _responseReport("http response empty/malformed", ok);
+}
+
+public fn run_all_http_response_tests(): void {
+    io::println("=== HttpResponse.tr Tests ===");
+    test_http_response_parse();
+    test_http_response_render();
+    test_http_response_empty_malformed();
+}

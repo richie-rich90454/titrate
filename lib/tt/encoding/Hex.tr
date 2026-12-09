@@ -63,3 +63,28 @@ public class Hex {
         return 0;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_hex(): void {
+    let emptyOk: bool = Hex.encode("") == "" && Hex.encodeBytes(new ArrayList<int>()) == "";
+    let multiOk: bool = Hex.encode("AB") == "4142" && Hex.decode("4142") == "AB";
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(15);
+    bytes.add(16);
+    bytes.add(255);
+    let bytesOk: bool = Hex.encodeBytes(bytes) == "000f10ff";
+    let roundOk: bool = Hex.decodeToBytes(Hex.encodeBytes(bytes)).size() == 4;
+    let decodeBytesOk: bool = Hex.decodeToBytes("ab").get(0) == 171;
+    if (emptyOk && multiOk && bytesOk && roundOk && decodeBytesOk) {
+        io::println("PASS: hex");
+    } else {
+        io::println("FAIL: hex");
+    }
+}
+
+public fn run_all_hex_tests(): void {
+    io::println("=== encoding/Hex.tr Tests ===");
+    test_hex();
+}

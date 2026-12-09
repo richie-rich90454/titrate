@@ -54,3 +54,38 @@ public class SimResource {
         return this.available;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_sim_resource(): void {
+    let r: SimResource = new SimResource("cpu", 2);
+    let emptyOk: bool = r.available() == 2 && r.queueLength() == 0 && r.utilization() == 0.0;
+
+    let first: bool = r.request(1);
+    let second: bool = r.request(2);
+    let third: bool = r.request(3);
+    let multiOk: bool = first
+            && second
+            && !third
+            && r.available() == 0
+            && r.queueLength() == 1
+            && r.utilization() == 1.0;
+
+    let next: int = r.release();
+    let last: int = r.release();
+    let releaseOk: bool = next == 3 && last == -1 && r.available() == 1;
+
+    let zero: SimResource = new SimResource("none", 0);
+    let zeroOk: bool = zero.utilization() == 0.0 && !zero.request(9) && zero.queueLength() == 1;
+
+    if (emptyOk && multiOk && releaseOk && zeroOk) {
+        io::println("PASS: sim_resource");
+    } else {
+        io::println("FAIL: sim_resource");
+    }
+}
+
+public fn run_all_sim_resource_tests(): void {
+    io::println("=== sim/Resource.tr Tests ===");
+    test_sim_resource();
+}

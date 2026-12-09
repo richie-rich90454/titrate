@@ -1,0 +1,26 @@
+// Facade: one import for the mathematics and science domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::math::Stats2;
+import tt::statistics::Histogram;
+import tt::physics::Kinematics;
+import tt::linalg::JacobiEigen;
+
+// The modules this bundle covers, by dotted path.
+public fn scienceModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::math::Stats2");
+    names.add("tt::statistics::Histogram");
+    names.add("tt::physics::Kinematics");
+    names.add("tt::linalg::JacobiEigen");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_science_bundle_tests(): void {
+    io::println("=== bundle/Science.tr Tests ===");
+    Stats2.run_all_stats2_tests();
+    Histogram.run_all_histogram_tests();
+    Kinematics.run_all_kinematics_tests();
+    JacobiEigen.run_all_jacobi_eigen_tests();
+}

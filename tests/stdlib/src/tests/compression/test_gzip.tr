@@ -56,7 +56,7 @@ public fn test_compress_decompress_roundtrip(): void {
     if (roundTripOk) {
         io::println("PASS: Gzip compress/decompress round-trip works");
     } else if (threw) {
-        io::println("PASS: Gzip compress/decompress invoked (native may be unavailable)");
+        io::println("SKIP: Gzip compress/decompress invoked (native may be unavailable)");
     } else {
         io::println("FAIL: Gzip round-trip did not reproduce original");
     }
@@ -71,7 +71,7 @@ public fn test_compress_empty_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: compress('') invoked (native may be unavailable)");
+        io::println("SKIP: compress('') invoked (native may be unavailable)");
     } else if (result == null) {
         io::println("FAIL: compress('') returned null");
     } else {

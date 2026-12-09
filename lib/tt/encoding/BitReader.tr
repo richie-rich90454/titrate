@@ -1,0 +1,85 @@
+// MSB-first bit reading from bytes, written in pure Titrate -- no native calls.
+
+import tt::util::ArrayList;
+
+public class BitReader {
+    private ArrayList<int> bytes;
+    private int pos;
+    private int bitPos;
+
+    public fn init(data: ArrayList<int>) {
+        this.bytes = data;
+        this.pos = 0;
+        this.bitPos = 0;
+    }
+
+    // Read the next bit (0 or 1), or -1 when the input is exhausted.
+    public fn readBit(): int {
+        if (this.pos >= this.bytes.size()) { return -1; }
+        let b: int = this.bytes.get(this.pos) & 255;
+        let bit: int = (b >> (7 - this.bitPos)) & 1;
+        this.bitPos = this.bitPos + 1;
+        if (this.bitPos == 8) {
+            this.bitPos = 0;
+            this.pos = this.pos + 1;
+        }
+        return bit;
+    }
+
+    // Read `count` bits as an int, or -1 when fewer than `count` bits remain.
+    public fn readBits(count: int): int {
+        if (count <= 0) { return 0; }
+        if (this.remaining() < count) { return -1; }
+        var value: int = 0;
+        var i: int = 0;
+        while (i < count) {
+            value = (value << 1) | this.readBit();
+            i = i + 1;
+        }
+        return value;
+    }
+
+    // Bits not yet consumed.
+    public fn remaining(): int {
+        return this.bytes.size() * 8 - (this.pos * 8 + this.bitPos);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_bitreader_roundtrip(): void {
+    let empty: BitReader = new BitReader(new ArrayList<int>());
+    let singleData: ArrayList<int> = new ArrayList<int>();
+    singleData.add(128);
+    let single: BitReader = new BitReader(singleData);
+    let multiData: ArrayList<int> = new ArrayList<int>();
+    multiData.add(170);
+    multiData.add(168);
+    let multi: BitReader = new BitReader(multiData);
+    let first: int = multi.readBits(13);
+    let tail: int = multi.readBits(3);
+    let tooMany: BitReader = new BitReader(singleData);
+    let over: int = tooMany.readBits(9);
+    if (empty.readBit() == -1
+            && empty.readBits(1) == -1
+            && empty.readBits(0) == 0
+            && empty.remaining() == 0
+            && single.readBit() == 1
+            && single.readBits(7) == 0
+            && single.remaining() == 0
+            && single.readBit() == -1
+            && first == 0x1555
+            && multi.remaining() == 0
+            && tail == 0
+            && over == -1
+            && tooMany.remaining() == 8) {
+        io::println("PASS: bitreader roundtrip");
+    } else {
+        io::println("FAIL: bitreader roundtrip");
+    }
+}
+
+public fn run_all_bitreader_tests(): void {
+    io::println("=== encoding/BitReader.tr Tests ===");
+    test_bitreader_roundtrip();
+}

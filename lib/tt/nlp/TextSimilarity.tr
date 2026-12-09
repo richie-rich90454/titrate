@@ -1,0 +1,133 @@
+// TextSimilarity.tr — Jaccard and cosine similarity over token lists
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::math::MathAdvanced;
+
+fn _tokenCounts(tokens: ArrayList<string>): HashMap<string, int> {
+    let counts: HashMap<string, int> = new HashMap<string, int>();
+    var i: int = 0;
+    while (i < tokens.size()) {
+        let token: string = tokens.get(i);
+        if (counts.containsKey(token)) {
+            counts.put(token, counts.get(token) + 1);
+        } else {
+            counts.put(token, 1);
+        }
+        i = i + 1;
+    }
+    return counts;
+}
+
+fn _vectorNorm(counts: HashMap<string, int>): double {
+    let keys: ArrayList<string> = counts.keys();
+    var sum: double = 0.0;
+    var i: int = 0;
+    while (i < keys.size()) {
+        let c: double = counts.get(keys.get(i)) as double;
+        sum = sum + c * c;
+        i = i + 1;
+    }
+    return MathAdvanced.sqrt(sum);
+}
+
+// Jaccard similarity: |intersection| / |union| over the distinct token sets.
+public fn jaccardSimilarity(a: ArrayList<string>, b: ArrayList<string>): double {
+    let countsA: HashMap<string, int> = _tokenCounts(a);
+    let countsB: HashMap<string, int> = _tokenCounts(b);
+    let keysA: ArrayList<string> = countsA.keys();
+    var intersection: int = 0;
+    var i: int = 0;
+    while (i < keysA.size()) {
+        if (countsB.containsKey(keysA.get(i))) { intersection = intersection + 1; }
+        i = i + 1;
+    }
+    let union: int = countsA.size() + countsB.size() - intersection;
+    if (union == 0) { return 1.0; }
+    return intersection as double / union as double;
+}
+
+// Cosine similarity over token frequency vectors.
+public fn cosineSimilarity(a: ArrayList<string>, b: ArrayList<string>): double {
+    let countsA: HashMap<string, int> = _tokenCounts(a);
+    let countsB: HashMap<string, int> = _tokenCounts(b);
+    let keysA: ArrayList<string> = countsA.keys();
+    var dot: double = 0.0;
+    var i: int = 0;
+    while (i < keysA.size()) {
+        let key: string = keysA.get(i);
+        if (countsB.containsKey(key)) {
+            let va: double = countsA.get(key) as double;
+            let vb: double = countsB.get(key) as double;
+            dot = dot + va * vb;
+        }
+        i = i + 1;
+    }
+    let normA: double = _vectorNorm(countsA);
+    let normB: double = _vectorNorm(countsB);
+    if (normA == 0.0 || normB == 0.0) { return 0.0; }
+    return dot / (normA * normB);
+}
+
+fn _approx(a: double, b: double): bool {
+    var diff: double = a - b;
+    if (diff < 0.0) { diff = 0.0 - diff; }
+    return diff < 0.000000001;
+}
+
+public fn test_jaccardSimilarity(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let single: ArrayList<string> = new ArrayList<string>();
+    single.add("a");
+    let other: ArrayList<string> = new ArrayList<string>();
+    other.add("b");
+    let x: ArrayList<string> = new ArrayList<string>();
+    x.add("a");
+    x.add("b");
+    x.add("c");
+    let y: ArrayList<string> = new ArrayList<string>();
+    y.add("b");
+    y.add("c");
+    y.add("d");
+    let ok: bool = _approx(jaccardSimilarity(empty, empty), 1.0);
+    ok = ok && _approx(jaccardSimilarity(empty, single), 0.0);
+    ok = ok && _approx(jaccardSimilarity(single, single), 1.0);
+    ok = ok && _approx(jaccardSimilarity(single, other), 0.0);
+    ok = ok && _approx(jaccardSimilarity(x, y), 0.5);
+    if (ok) {
+        io::println("PASS: jaccardSimilarity");
+    } else {
+        io::println("FAIL: jaccardSimilarity");
+    }
+}
+
+public fn test_cosineSimilarity(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let single: ArrayList<string> = new ArrayList<string>();
+    single.add("a");
+    let other: ArrayList<string> = new ArrayList<string>();
+    other.add("b");
+    let x: ArrayList<string> = new ArrayList<string>();
+    x.add("a");
+    x.add("a");
+    x.add("b");
+    let y: ArrayList<string> = new ArrayList<string>();
+    y.add("a");
+    y.add("b");
+    y.add("b");
+    let ok: bool = _approx(cosineSimilarity(empty, empty), 0.0);
+    ok = ok && _approx(cosineSimilarity(empty, single), 0.0);
+    ok = ok && _approx(cosineSimilarity(single, single), 1.0);
+    ok = ok && _approx(cosineSimilarity(single, other), 0.0);
+    ok = ok && _approx(cosineSimilarity(x, y), 0.8);
+    if (ok) {
+        io::println("PASS: cosineSimilarity");
+    } else {
+        io::println("FAIL: cosineSimilarity");
+    }
+}
+
+public fn run_all_text_similarity_tests(): void {
+    io::println("=== nlp/TextSimilarity.tr Tests ===");
+    test_jaccardSimilarity();
+    test_cosineSimilarity();
+}

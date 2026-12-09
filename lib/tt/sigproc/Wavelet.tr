@@ -1,4 +1,4 @@
-// Wavelet.tr — Wavelet transforms: Haar, Daubechies, CWT, DWT
+// Wavelet.tr — Wavelet transforms: Haar (DWT/IDWT, multilevel), Morlet CWT
 import tt::util::ArrayList;
 import tt::math::MathAdvanced;
 import tt::math::MathTrig;

@@ -1,0 +1,143 @@
+// FlatMultiMap<K, V> maps one key to many values while exposing the values as a
+// flat ArrayList. Values for a key keep insertion order; empty buckets are
+// dropped so keyCount() always reflects keys with at least one value.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+
+public class FlatMultiMap<K, V> {
+    private HashMap<K, ArrayList<V>> buckets;
+    private int total;
+
+    public fn init() {
+        this.buckets = new HashMap<K, ArrayList<V>>();
+        this.total = 0;
+    }
+
+    public fn put(key: K, value: V): void {
+        var list: ArrayList<V> = null;
+        if (this.buckets.containsKey(key)) {
+            list = this.buckets.get(key);
+        } else {
+            list = new ArrayList<V>();
+        }
+        list.add(value);
+        this.buckets.put(key, list);
+        this.total = this.total + 1;
+    }
+
+    // Values for key as a copy; an empty list when the key is absent.
+    public fn get(key: K): ArrayList<V> {
+        if (!this.buckets.containsKey(key)) { return new ArrayList<V>(); }
+        return this.buckets.get(key).clone();
+    }
+
+    // Remove one occurrence of value under key.
+    public fn remove(key: K, value: V): bool {
+        if (!this.buckets.containsKey(key)) { return false; }
+        let list: ArrayList<V> = this.buckets.get(key);
+        let idx: int = list.indexOf(value);
+        if (idx < 0) { return false; }
+        list.remove(idx);
+        this.total = this.total - 1;
+        if (list.size() == 0) {
+            this.buckets.remove(key);
+        } else {
+            this.buckets.put(key, list);
+        }
+        return true;
+    }
+
+    // Remove every value under key and return them; empty when absent.
+    public fn removeAll(key: K): ArrayList<V> {
+        if (!this.buckets.containsKey(key)) { return new ArrayList<V>(); }
+        let list: ArrayList<V> = this.buckets.get(key);
+        this.total = this.total - list.size();
+        this.buckets.remove(key);
+        return list;
+    }
+
+    public fn containsKey(key: K): bool { return this.buckets.containsKey(key); }
+    public fn size(): int { return this.total; }
+    public fn keyCount(): int { return this.buckets.size(); }
+    public fn isEmpty(): bool { return this.total == 0; }
+    public fn keys(): ArrayList<K> { return this.buckets.keys(); }
+
+    public fn clear(): void {
+        this.buckets.clear();
+        this.total = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_flatmultimap_empty_and_singleton(): void {
+    let m: FlatMultiMap<string, int> = new FlatMultiMap<string, int>();
+    let emptyState: bool = m.isEmpty() && m.size() == 0 && m.keyCount() == 0
+            && !m.containsKey("a") && m.get("a").size() == 0;
+    m.put("a", 1);
+    let values: ArrayList<int> = m.get("a");
+    if (emptyState && m.size() == 1 && m.keyCount() == 1 && !m.isEmpty()
+            && m.containsKey("a") && values.size() == 1 && values.get(0) == 1) {
+        io::println("PASS: flatmultimap empty and singleton");
+    } else {
+        io::println("FAIL: flatmultimap empty and singleton");
+    }
+}
+
+public fn test_flatmultimap_multiple_values(): void {
+    let m: FlatMultiMap<string, int> = new FlatMultiMap<string, int>();
+    m.put("k", 1);
+    m.put("k", 2);
+    m.put("k", 2);
+    m.put("j", 9);
+    let k: ArrayList<int> = m.get("k");
+    let before: int = m.size();
+    let dupRemoved: bool = m.remove("k", 2);
+    let after: ArrayList<int> = m.get("k");
+    if (before == 4 && k.size() == 3 && k.get(0) == 1 && k.get(1) == 2
+            && k.get(2) == 2 && dupRemoved && after.size() == 2
+            && m.size() == 3 && m.keyCount() == 2) {
+        io::println("PASS: flatmultimap multiple values");
+    } else {
+        io::println("FAIL: flatmultimap multiple values");
+    }
+}
+
+public fn test_flatmultimap_remove_and_bounds(): void {
+    let m: FlatMultiMap<string, int> = new FlatMultiMap<string, int>();
+    let absentRemove: bool = m.remove("x", 1);
+    let absentAll: ArrayList<int> = m.removeAll("x");
+    m.put("a", 1);
+    m.put("a", 2);
+    m.put("b", 3);
+    let wrongValue: bool = m.remove("a", 99);
+    let removedAll: ArrayList<int> = m.removeAll("a");
+    if (!absentRemove && absentAll.size() == 0 && !wrongValue
+            && removedAll.size() == 2 && !m.containsKey("a")
+            && m.keyCount() == 1 && m.size() == 1 && m.get("a").size() == 0) {
+        io::println("PASS: flatmultimap remove and bounds");
+    } else {
+        io::println("FAIL: flatmultimap remove and bounds");
+    }
+}
+
+public fn test_flatmultimap_keys_and_clear(): void {
+    let m: FlatMultiMap<string, int> = new FlatMultiMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    let keys: ArrayList<string> = m.keys();
+    m.clear();
+    if (keys.size() == 2 && m.isEmpty() && m.size() == 0 && m.keyCount() == 0) {
+        io::println("PASS: flatmultimap keys and clear");
+    } else {
+        io::println("FAIL: flatmultimap keys and clear");
+    }
+}
+
+public fn run_all_flatmultimap_tests(): void {
+    io::println("=== datastruct/FlatMultiMap.tr Tests ===");
+    test_flatmultimap_empty_and_singleton();
+    test_flatmultimap_multiple_values();
+    test_flatmultimap_remove_and_bounds();
+    test_flatmultimap_keys_and_clear();
+}

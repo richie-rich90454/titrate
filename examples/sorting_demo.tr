@@ -1,0 +1,149 @@
+// Sorting algorithms from tt::algorithms on sample lists.
+//
+// Verified APIs:
+//   MergeSortExt.mergeSortInts(ArrayList<int>) -> ArrayList<int>   (new list)
+//   MergeSortExt.mergeSortStrings(ArrayList<string>) -> ArrayList<string>
+//   QuickSortExt.quickSortInts(ArrayList<int>) -> void             (in place)
+//   QuickSortExt.quickSortStrings(ArrayList<string>) -> void
+//   CountingSort.countingSort(ArrayList<int>) -> ArrayList<int>
+//   RadixSort.radixSort(ArrayList<int>) -> ArrayList<int>          (non-negative)
+
+import tt::algorithms::MergeSortExt;
+import tt::algorithms::QuickSortExt;
+import tt::algorithms::CountingSort;
+import tt::algorithms::RadixSort;
+import tt::util::ArrayList;
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn eqInts(a: ArrayList<int>, b: ArrayList<int>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn eqStrings(a: ArrayList<string>, b: ArrayList<string>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn main(): void {
+    io::println("=== Sorting Demo ===");
+
+    // --- Merge sort (returns a new list) ---
+    let mergeInput: ArrayList<int> = new ArrayList<int>();
+    mergeInput.add(5);
+    mergeInput.add(3);
+    mergeInput.add(8);
+    mergeInput.add(1);
+    mergeInput.add(9);
+    mergeInput.add(2);
+    let mergeExpected: ArrayList<int> = new ArrayList<int>();
+    mergeExpected.add(1);
+    mergeExpected.add(2);
+    mergeExpected.add(3);
+    mergeExpected.add(5);
+    mergeExpected.add(8);
+    mergeExpected.add(9);
+    let merged: ArrayList<int> = MergeSortExt.mergeSortInts(mergeInput);
+    report("mergeSortInts sorts", eqInts(merged, mergeExpected));
+    report("mergeSortInts leaves input untouched", mergeInput.get(0) == 5 && mergeInput.get(5) == 2);
+
+    // --- Quick sort (in place) ---
+    let quickInput: ArrayList<int> = new ArrayList<int>();
+    quickInput.add(42);
+    quickInput.add(7);
+    quickInput.add(13);
+    quickInput.add(3);
+    quickInput.add(99);
+    quickInput.add(1);
+    let quickExpected: ArrayList<int> = new ArrayList<int>();
+    quickExpected.add(1);
+    quickExpected.add(3);
+    quickExpected.add(7);
+    quickExpected.add(13);
+    quickExpected.add(42);
+    quickExpected.add(99);
+    QuickSortExt.quickSortInts(quickInput);
+    report("quickSortInts sorts in place", eqInts(quickInput, quickExpected));
+
+    // --- String sorts ---
+    let words: ArrayList<string> = new ArrayList<string>();
+    words.add("pear");
+    words.add("apple");
+    words.add("banana");
+    words.add("cherry");
+    let wordExpected: ArrayList<string> = new ArrayList<string>();
+    wordExpected.add("apple");
+    wordExpected.add("banana");
+    wordExpected.add("cherry");
+    wordExpected.add("pear");
+    report("mergeSortStrings sorts", eqStrings(MergeSortExt.mergeSortStrings(words), wordExpected));
+
+    let words2: ArrayList<string> = new ArrayList<string>();
+    words2.add("pear");
+    words2.add("apple");
+    words2.add("banana");
+    words2.add("cherry");
+    QuickSortExt.quickSortStrings(words2);
+    report("quickSortStrings sorts in place", eqStrings(words2, wordExpected));
+
+    // --- Counting sort (handles negatives) ---
+    let countInput: ArrayList<int> = new ArrayList<int>();
+    countInput.add(4);
+    countInput.add(-1);
+    countInput.add(2);
+    countInput.add(-1);
+    countInput.add(3);
+    let countExpected: ArrayList<int> = new ArrayList<int>();
+    countExpected.add(-1);
+    countExpected.add(-1);
+    countExpected.add(2);
+    countExpected.add(3);
+    countExpected.add(4);
+    report("countingSort sorts", eqInts(CountingSort.countingSort(countInput), countExpected));
+
+    // --- Radix sort (non-negative values only) ---
+    let radixInput: ArrayList<int> = new ArrayList<int>();
+    radixInput.add(170);
+    radixInput.add(45);
+    radixInput.add(75);
+    radixInput.add(90);
+    radixInput.add(802);
+    radixInput.add(24);
+    radixInput.add(2);
+    radixInput.add(66);
+    let radixExpected: ArrayList<int> = new ArrayList<int>();
+    radixExpected.add(2);
+    radixExpected.add(24);
+    radixExpected.add(45);
+    radixExpected.add(66);
+    radixExpected.add(75);
+    radixExpected.add(90);
+    radixExpected.add(170);
+    radixExpected.add(802);
+    report("radixSort sorts", eqInts(RadixSort.radixSort(radixInput), radixExpected));
+}

@@ -1,0 +1,175 @@
+// KnnExt.tr — k-nearest-neighbour classification with a majority vote.
+// Pure .tr; deterministic tie-breaking keeps the earliest training row.
+
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+public class KnnExt {
+    public int k;
+    public ArrayList<ArrayList<double>> trainX;
+    public ArrayList<int> trainY;
+
+    public fn init(k: int) {
+        this.k = k;
+        this.trainX = new ArrayList<ArrayList<double>>();
+        this.trainY = new ArrayList<int>();
+    }
+
+    public fn fit(x: ArrayList<ArrayList<double>>, y: ArrayList<int>): void {
+        this.trainX = x;
+        this.trainY = y;
+    }
+
+    // O(d) Euclidean distance over the shared dimensions of both points.
+    public fn distance(a: ArrayList<double>, b: ArrayList<double>): double {
+        var n: int = a.size();
+        if (b.size() < n) { n = b.size(); }
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            let d: double = a.get(i) - b.get(i);
+            total = total + d * d;
+            i = i + 1;
+        }
+        return MathAdvanced.sqrt(total);
+    }
+
+    // O(k * n) selection of the k nearest rows, then an O(k^2) vote.
+    public fn predictRow(row: ArrayList<double>): int {
+        let n: int = this.trainX.size();
+        if (n == 0) { return -1; }
+        var kk: int = this.k;
+        if (kk < 1) { kk = 1; }
+        if (kk > n) { kk = n; }
+
+        let used: ArrayList<bool> = new ArrayList<bool>();
+        var i: int = 0;
+        while (i < n) { used.add(false); i = i + 1; }
+
+        let votes: ArrayList<int> = new ArrayList<int>();
+        var pick: int = 0;
+        while (pick < kk) {
+            var bestIdx: int = -1;
+            var bestDist: double = 0.0;
+            var j: int = 0;
+            while (j < n) {
+                if (!used.get(j)) {
+                    let d: double = this.distance(row, this.trainX.get(j));
+                    if (bestIdx < 0 || d < bestDist) {
+                        bestDist = d;
+                        bestIdx = j;
+                    }
+                }
+                j = j + 1;
+            }
+            if (bestIdx < 0) { break; }
+            used.set(bestIdx, true);
+            votes.add(this.trainY.get(bestIdx));
+            pick = pick + 1;
+        }
+        return _knnMajority(votes);
+    }
+
+    // O(m * k * n) prediction over m query rows.
+    public fn predict(x: ArrayList<ArrayList<double>>): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < x.size()) {
+            out.add(this.predictRow(x.get(i)));
+            i = i + 1;
+        }
+        return out;
+    }
+}
+
+fn _knnMajority(votes: ArrayList<int>): int {
+    if (votes.size() == 0) { return -1; }
+    var bestLabel: int = votes.get(0);
+    var bestCount: int = 0;
+    var i: int = 0;
+    while (i < votes.size()) {
+        let label: int = votes.get(i);
+        var count: int = 0;
+        var j: int = 0;
+        while (j < votes.size()) {
+            if (votes.get(j) == label) { count = count + 1; }
+            j = j + 1;
+        }
+        if (count > bestCount || (count == bestCount && label < bestLabel)) {
+            bestCount = count;
+            bestLabel = label;
+        }
+        i = i + 1;
+    }
+    return bestLabel;
+}
+
+fn _knnApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn _knnPoint(a: double, b: double): ArrayList<double> {
+    let p: ArrayList<double> = new ArrayList<double>();
+    p.add(a);
+    p.add(b);
+    return p;
+}
+
+fn test_knnext_empty(): void {
+    let knn: KnnExt = new KnnExt(3);
+    let query: ArrayList<double> = _knnPoint(0.0, 0.0);
+    let empty: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    if (knn.predictRow(query) == -1 && knn.predict(empty).size() == 0) {
+        io::println("PASS: knnext empty");
+    } else {
+        io::println("FAIL: knnext empty");
+    }
+}
+
+fn test_knnext_singleton(): void {
+    let knn: KnnExt = new KnnExt(5);
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    x.add(_knnPoint(0.0, 0.0));
+    let y: ArrayList<int> = new ArrayList<int>();
+    y.add(7);
+    knn.fit(x, y);
+    if (knn.predictRow(_knnPoint(100.0, 100.0)) == 7) {
+        io::println("PASS: knnext singleton");
+    } else {
+        io::println("FAIL: knnext singleton");
+    }
+}
+
+fn test_knnext_multi(): void {
+    let knn: KnnExt = new KnnExt(1);
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    x.add(_knnPoint(0.0, 0.0));
+    x.add(_knnPoint(0.0, 1.0));
+    x.add(_knnPoint(10.0, 10.0));
+    let y: ArrayList<int> = new ArrayList<int>();
+    y.add(0); y.add(0); y.add(1);
+    knn.fit(x, y);
+    let queries: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    queries.add(_knnPoint(0.1, 0.1));
+    queries.add(_knnPoint(9.0, 9.0));
+    let pred: ArrayList<int> = knn.predict(queries);
+
+    let tie: KnnExt = new KnnExt(2);
+    tie.fit(x, y);
+    if (_knnApprox(knn.distance(_knnPoint(0.0, 0.0), _knnPoint(3.0, 4.0)), 5.0)
+            && pred.get(0) == 0 && pred.get(1) == 1
+            && tie.predictRow(_knnPoint(9.0, 9.0)) == 0) {
+        io::println("PASS: knnext multi");
+    } else {
+        io::println("FAIL: knnext multi");
+    }
+}
+
+public fn run_all_knnext_tests(): void {
+    io::println("=== ml/KnnExt.tr Tests ===");
+    test_knnext_empty();
+    test_knnext_singleton();
+    test_knnext_multi();
+}

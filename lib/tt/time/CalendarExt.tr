@@ -1,0 +1,145 @@
+// CalendarExt builds Monday-first month grids with plain integer date math.
+// No OS clock or native calls are used.
+import tt::util::ArrayList;
+import tt::io::IO;
+import tt::time::IsoDate;
+import tt::time::Weekday;
+
+// True when year/month/day name a real calendar date.
+public fn isValidDate(year: int, month: int, day: int): bool {
+    if (year < 1 || month < 1 || month > 12) { return false; }
+    return day >= 1 && day <= IsoDate.daysInMonth(year, month);
+}
+
+// Weekday (Monday=0) of the first day of a month, or -1 for an invalid month.
+public fn firstWeekdayOfMonth(year: int, month: int): int {
+    if (year < 1 || month < 1 || month > 12) { return -1; }
+    return Weekday.dayOfWeek(year, month, 1);
+}
+
+// Number of week rows needed to display a month, or 0 for an invalid month.
+public fn monthGridWeeks(year: int, month: int): int {
+    if (year < 1 || month < 1 || month > 12) { return 0; }
+    let offset: int = firstWeekdayOfMonth(year, month);
+    let total: int = offset + IsoDate.daysInMonth(year, month);
+    return (total + 6) / 7;
+}
+
+// Matrix of week rows for a month. Each row has exactly 7 cells holding the
+// day of month, or 0 for padding outside the month. Invalid months yield an
+// empty list.
+public fn monthGrid(year: int, month: int): ArrayList<ArrayList<int>> {
+    let grid: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    if (year < 1 || month < 1 || month > 12) { return grid; }
+    let offset: int = firstWeekdayOfMonth(year, month);
+    let len: int = IsoDate.daysInMonth(year, month);
+    let weeks: int = (offset + len + 6) / 7;
+    var day: int = 1;
+    var w: int = 0;
+    while (w < weeks) {
+        let week: ArrayList<int> = new ArrayList<int>();
+        var d: int = 0;
+        while (d < 7) {
+            let cell: int = w * 7 + d;
+            if (cell < offset || day > len) {
+                week.add(0);
+            } else {
+                week.add(day);
+                day = day + 1;
+            }
+            d = d + 1;
+        }
+        grid.add(week);
+        w = w + 1;
+    }
+    return grid;
+}
+
+// 1-based day of year for a date, or -1 when the date is invalid.
+public fn dayOfYear(year: int, month: int, day: int): int {
+    if (!isValidDate(year, month, day)) { return -1; }
+    var total: int = day;
+    var m: int = 1;
+    while (m < month) {
+        total = total + IsoDate.daysInMonth(year, m);
+        m = m + 1;
+    }
+    return total;
+}
+
+public fn test_calendar_ext(): void {
+    let ok: bool = true;
+    // January 2024 starts on Monday and spans 5 week rows.
+    let jan: ArrayList<ArrayList<int>> = monthGrid(2024, 1);
+    ok = ok && jan.size() == 5;
+    ok = ok && monthGridWeeks(2024, 1) == 5;
+    ok = ok && firstWeekdayOfMonth(2024, 1) == 0;
+    ok = ok && jan.get(0).get(0) == 1;
+    ok = ok && jan.get(4).get(2) == 31;
+    ok = ok && jan.get(4).get(6) == 0;
+    // February 2024 is a leap month starting on Thursday.
+    let feb: ArrayList<ArrayList<int>> = monthGrid(2024, 2);
+    ok = ok && firstWeekdayOfMonth(2024, 2) == 3;
+    ok = ok && feb.get(0).get(3) == 1;
+    ok = ok && feb.get(4).get(3) == 29;
+    ok = ok && feb.get(4).get(4) == 0;
+    // Empty result for invalid months.
+    ok = ok && monthGrid(2024, 0).isEmpty();
+    ok = ok && monthGrid(2024, 13).isEmpty();
+    ok = ok && monthGridWeeks(2024, 0) == 0;
+    ok = ok && firstWeekdayOfMonth(2024, 13) == -1;
+    // Malformed dates.
+    ok = ok && !isValidDate(2024, 2, 30);
+    ok = ok && !isValidDate(2023, 2, 29);
+    ok = ok && !isValidDate(0, 1, 1);
+    ok = ok && dayOfYear(2024, 13, 1) == -1;
+    // Day of year across leap and common years.
+    ok = ok && dayOfYear(2024, 3, 1) == 61;
+    ok = ok && dayOfYear(2024, 12, 31) == 366;
+    ok = ok && dayOfYear(2023, 12, 31) == 365;
+    ok = ok && dayOfYear(2023, 3, 1) == 60;
+    // Grid invariants across many months.
+    var y: int = 2023;
+    while (y <= 2025) {
+        var m: int = 1;
+        while (m <= 12) {
+            let g: ArrayList<ArrayList<int>> = monthGrid(y, m);
+            let len: int = IsoDate.daysInMonth(y, m);
+            ok = ok && g.size() == monthGridWeeks(y, m);
+            var count: int = 0;
+            var expected: int = 1;
+            var wi: int = 0;
+            while (wi < g.size()) {
+                let week: ArrayList<int> = g.get(wi);
+                ok = ok && week.size() == 7;
+                var di: int = 0;
+                while (di < 7) {
+                    let v: int = week.get(di);
+                    if (v != 0) {
+                        ok = ok && v == expected;
+                        expected = expected + 1;
+                        count = count + 1;
+                    }
+                    di = di + 1;
+                }
+                wi = wi + 1;
+            }
+            ok = ok && count == len;
+            var lead: int = 0;
+            while (lead < 7 && g.get(0).get(lead) == 0) { lead = lead + 1; }
+            ok = ok && lead == firstWeekdayOfMonth(y, m);
+            m = m + 1;
+        }
+        y = y + 1;
+    }
+    if (ok) {
+        io::println("PASS: calendar ext");
+    } else {
+        io::println("FAIL: calendar ext");
+    }
+}
+
+public fn run_all_calendar_ext_tests(): void {
+    io::println("=== time/CalendarExt.tr Tests ===");
+    test_calendar_ext();
+}

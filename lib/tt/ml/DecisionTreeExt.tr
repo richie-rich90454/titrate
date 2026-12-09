@@ -1,0 +1,189 @@
+// DecisionTreeExt.tr — entropy and information-gain split selection.
+// Pure .tr; deterministic tie-breaking keeps the first best split.
+
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+public class SplitInfo {
+    public int feature;
+    public double threshold;
+    public double gain;
+
+    public fn init(feature: int, threshold: double, gain: double) {
+        this.feature = feature;
+        this.threshold = threshold;
+        this.gain = gain;
+    }
+}
+
+public class DecisionTreeExt {
+    public fn init() {
+    }
+
+    // O(n^2) entropy: indexOf scan per label, then a frequency pass.
+    public fn entropy(y: ArrayList<int>): double {
+        if (y.size() == 0) { return 0.0; }
+        let labels: ArrayList<int> = new ArrayList<int>();
+        let counts: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < y.size()) {
+            let idx: int = _dtxIndexOf(labels, y.get(i));
+            if (idx < 0) {
+                labels.add(y.get(i));
+                counts.add(1);
+            } else {
+                counts.set(idx, counts.get(idx) + 1);
+            }
+            i = i + 1;
+        }
+        let n: double = y.size() as double;
+        var h: double = 0.0;
+        var c: int = 0;
+        while (c < counts.size()) {
+            let p: double = counts.get(c) as double / n;
+            if (p > 0.0) { h = h - p * MathAdvanced.log2(p); }
+            c = c + 1;
+        }
+        return h;
+    }
+
+    // O(f * n^3) exhaustive threshold search scored by information gain.
+    public fn bestSplit(x: ArrayList<ArrayList<double>>, y: ArrayList<int>): SplitInfo {
+        var n: int = x.size();
+        if (y.size() < n) { n = y.size(); }
+        var best: SplitInfo = new SplitInfo(-1, 0.0, 0.0);
+        if (n == 0) { return best; }
+
+        var features: int = x.get(0).size();
+        var r0: int = 1;
+        while (r0 < n) {
+            if (x.get(r0).size() < features) { features = x.get(r0).size(); }
+            r0 = r0 + 1;
+        }
+
+        let parent: double = this.entropy(y.subList(0, n));
+        var f: int = 0;
+        while (f < features) {
+            var t: int = 0;
+            while (t < n) {
+                let threshold: double = x.get(t).get(f);
+                let left: ArrayList<int> = new ArrayList<int>();
+                let right: ArrayList<int> = new ArrayList<int>();
+                var r: int = 0;
+                while (r < n) {
+                    if (x.get(r).get(f) <= threshold) { left.add(y.get(r)); }
+                    else { right.add(y.get(r)); }
+                    r = r + 1;
+                }
+                if (left.size() > 0 && right.size() > 0) {
+                    let weighted: double = (left.size() as double / n as double) * this.entropy(left)
+                        + (right.size() as double / n as double) * this.entropy(right);
+                    let gain: double = parent - weighted;
+                    if (gain > best.gain) { best = new SplitInfo(f, threshold, gain); }
+                }
+                t = t + 1;
+            }
+            f = f + 1;
+        }
+        return best;
+    }
+
+    // O(n^2) majority vote; ties resolve to the smallest label.
+    public fn majority(y: ArrayList<int>): int {
+        if (y.size() == 0) { return -1; }
+        var bestLabel: int = y.get(0);
+        var bestCount: int = 0;
+        var i: int = 0;
+        while (i < y.size()) {
+            let label: int = y.get(i);
+            var count: int = 0;
+            var j: int = 0;
+            while (j < y.size()) {
+                if (y.get(j) == label) { count = count + 1; }
+                j = j + 1;
+            }
+            if (count > bestCount || (count == bestCount && label < bestLabel)) {
+                bestCount = count;
+                bestLabel = label;
+            }
+            i = i + 1;
+        }
+        return bestLabel;
+    }
+}
+
+fn _dtxIndexOf(values: ArrayList<int>, target: int): int {
+    var i: int = 0;
+    while (i < values.size()) {
+        if (values.get(i) == target) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn _dtxApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn test_decisiontreeext_empty(): void {
+    let dt: DecisionTreeExt = new DecisionTreeExt();
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<int> = new ArrayList<int>();
+    let split: SplitInfo = dt.bestSplit(x, y);
+    if (dt.entropy(y) == 0.0 && split.feature == -1 && dt.majority(y) == -1) {
+        io::println("PASS: decisiontreeext empty");
+    } else {
+        io::println("FAIL: decisiontreeext empty");
+    }
+}
+
+fn test_decisiontreeext_singleton(): void {
+    let dt: DecisionTreeExt = new DecisionTreeExt();
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let row: ArrayList<double> = new ArrayList<double>();
+    row.add(1.0);
+    x.add(row);
+    let y: ArrayList<int> = new ArrayList<int>();
+    y.add(5);
+    let split: SplitInfo = dt.bestSplit(x, y);
+    if (dt.entropy(y) == 0.0 && split.feature == -1 && dt.majority(y) == 5) {
+        io::println("PASS: decisiontreeext singleton");
+    } else {
+        io::println("FAIL: decisiontreeext singleton");
+    }
+}
+
+fn test_decisiontreeext_multi(): void {
+    let dt: DecisionTreeExt = new DecisionTreeExt();
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < 4) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(i as double);
+        x.add(row);
+        i = i + 1;
+    }
+    let y: ArrayList<int> = new ArrayList<int>();
+    y.add(0); y.add(0); y.add(1); y.add(1);
+    let split: SplitInfo = dt.bestSplit(x, y);
+    let votes: ArrayList<int> = new ArrayList<int>();
+    votes.add(1); votes.add(2); votes.add(2); votes.add(3); votes.add(3); votes.add(3);
+    let tied: ArrayList<int> = new ArrayList<int>();
+    tied.add(2); tied.add(2); tied.add(1); tied.add(1);
+    if (_dtxApprox(dt.entropy(y), 1.0) && split.feature == 0
+            && _dtxApprox(split.threshold, 1.0) && _dtxApprox(split.gain, 1.0)
+            && dt.majority(votes) == 3 && dt.majority(tied) == 1) {
+        io::println("PASS: decisiontreeext multi");
+    } else {
+        io::println("FAIL: decisiontreeext multi");
+    }
+}
+
+public fn run_all_decisiontreeext_tests(): void {
+    io::println("=== ml/DecisionTreeExt.tr Tests ===");
+    test_decisiontreeext_empty();
+    test_decisiontreeext_singleton();
+    test_decisiontreeext_multi();
+}

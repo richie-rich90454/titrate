@@ -1,0 +1,147 @@
+// NumberTheoryExt: gcd/lcm, extended Euclid, modular inverse and a prime sieve.
+import tt::util::ArrayList;
+
+// Greatest common divisor by Euclid's algorithm; always non-negative. O(log min(|a|, |b|))
+// Note: |INT_MIN| is not representable as a positive int.
+public fn gcd(a: int, b: int): int {
+    var x: int = a;
+    var y: int = b;
+    if (x < 0) { x = -x; }
+    if (y < 0) { y = -y; }
+    while (y != 0) {
+        let t: int = y;
+        y = x % y;
+        x = t;
+    }
+    return x;
+}
+
+// Least common multiple; 0 if either argument is 0. O(log min(|a|, |b|))
+// Overflow: the true lcm may exceed a signed 32-bit int (computed via long, then cast).
+public fn lcm(a: int, b: int): int {
+    if (a == 0 || b == 0) { return 0; }
+    let g: int = gcd(a, b);
+    let q: long = (a as long) / (g as long);
+    var p: long = q * (b as long);
+    if (p < 0) { p = -p; }
+    return p as int;
+}
+
+// Extended Euclid: returns [g, x, y] with a*x + b*y = g = gcd(a, b). O(log min(|a|, |b|))
+public fn extendedGcd(a: int, b: int): ArrayList<int> {
+    var oldR: int = a;
+    var r: int = b;
+    var oldS: int = 1;
+    var s: int = 0;
+    var oldT: int = 0;
+    var t: int = 1;
+    while (r != 0) {
+        let q: int = oldR / r;
+        let tr: int = oldR - q * r;
+        oldR = r;
+        r = tr;
+        let ts: int = oldS - q * s;
+        oldS = s;
+        s = ts;
+        let tt: int = oldT - q * t;
+        oldT = t;
+        t = tt;
+    }
+    var g: int = oldR;
+    var x: int = oldS;
+    var y: int = oldT;
+    if (g < 0) {
+        g = -g;
+        x = -x;
+        y = -y;
+    }
+    let out = new ArrayList<int>();
+    out.add(g);
+    out.add(x);
+    out.add(y);
+    return out;
+}
+
+// Modular inverse of a modulo m (0 <= result < m), or -1 when gcd(a, m) != 1. O(log m)
+public fn modInverse(a: int, m: int): int {
+    if (m <= 0) { return -1; }
+    let gxy: ArrayList<int> = extendedGcd(a, m);
+    if (gxy.get(0) != 1) { return -1; }
+    var x: int = gxy.get(1) % m;
+    if (x < 0) { x = x + m; }
+    return x;
+}
+
+// Sieve of Eratosthenes: all primes <= limit in ascending order. O(limit log log limit)
+public fn primeSieve(limit: int): ArrayList<int> {
+    let primes = new ArrayList<int>();
+    if (limit < 2) { return primes; }
+    let composite = new ArrayList<bool>();
+    var i: int = 0;
+    while (i <= limit) {
+        composite.add(false);
+        i = i + 1;
+    }
+    var p: int = 2;
+    while (p * p <= limit) {
+        if (!composite.get(p)) {
+            var multiple: int = p * p;
+            while (multiple <= limit) {
+                composite.set(multiple, true);
+                multiple = multiple + p;
+            }
+        }
+        p = p + 1;
+    }
+    i = 2;
+    while (i <= limit) {
+        if (!composite.get(i)) { primes.add(i); }
+        i = i + 1;
+    }
+    return primes;
+}
+
+// ==================== Tests ====================
+
+fn _checkNT(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_number_theory_gcd(): void {
+    _checkNT("gcd empty", gcd(0, 0) == 0);
+    _checkNT("gcd zero", gcd(0, 5) == 5 && gcd(5, 0) == 5);
+    _checkNT("gcd singleton", gcd(7, 7) == 7);
+    _checkNT("gcd multi", gcd(48, 18) == 6 && gcd(-48, 18) == 6 && gcd(17, 13) == 1);
+    _checkNT("lcm zero", lcm(0, 5) == 0 && lcm(5, 0) == 0);
+    _checkNT("lcm multi", lcm(4, 6) == 12 && lcm(21, 6) == 42 && lcm(7, 7) == 7);
+}
+
+public fn test_number_theory_euclid(): void {
+    let e: ArrayList<int> = extendedGcd(30, 18);
+    _checkNT("extendedGcd gcd", e.get(0) == 6);
+    _checkNT("extendedGcd bezout", 30 * e.get(1) + 18 * e.get(2) == 6);
+    let e2: ArrayList<int> = extendedGcd(17, 5);
+    _checkNT("extendedGcd coprime", e2.get(0) == 1 && 17 * e2.get(1) + 5 * e2.get(2) == 1);
+    _checkNT("modInverse none", modInverse(2, 4) == -1);
+    _checkNT("modInverse simple", modInverse(3, 7) == 5);
+    _checkNT("modInverse multi", modInverse(10, 17) == 12 && (10 * 12) % 17 == 1);
+}
+
+public fn test_number_theory_sieve(): void {
+    _checkNT("sieve empty", primeSieve(0).size() == 0 && primeSieve(1).size() == 0);
+    _checkNT("sieve singleton", primeSieve(2).size() == 1 && primeSieve(2).get(0) == 2);
+    let primes: ArrayList<int> = primeSieve(30);
+    _checkNT("sieve multi count", primes.size() == 10);
+    _checkNT("sieve multi bounds", primes.get(0) == 2 && primes.get(primes.size() - 1) == 29);
+}
+
+public fn run_all_number_theory_tests(): void {
+    io::println("=== math/NumberTheoryExt.tr Tests ===");
+    test_number_theory_gcd();
+    test_number_theory_euclid();
+    test_number_theory_sieve();
+}

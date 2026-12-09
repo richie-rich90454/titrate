@@ -1,0 +1,129 @@
+// AssertReport — collects PASS/FAIL assertion messages with counts and a summary.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+
+public class AssertReport {
+    private ArrayList<string> _messages;
+    private int _passed;
+    private int _failed;
+
+    public fn init() {
+        this._messages = new ArrayList<string>();
+        this._passed = 0;
+        this._failed = 0;
+    }
+
+    public fn pass(message: string): void {
+        this._passed = this._passed + 1;
+        this._messages.add("PASS: " + message);
+    }
+
+    public fn fail(message: string): void {
+        this._failed = this._failed + 1;
+        this._messages.add("FAIL: " + message);
+    }
+
+    // Record PASS when the condition holds, FAIL otherwise.
+    public fn check(condition: bool, message: string): void {
+        if (condition) {
+            this.pass(message);
+        } else {
+            this.fail(message);
+        }
+    }
+
+    public fn passedCount(): int {
+        return this._passed;
+    }
+
+    public fn failedCount(): int {
+        return this._failed;
+    }
+
+    public fn totalCount(): int {
+        return this._passed + this._failed;
+    }
+
+    public fn isOk(): bool {
+        return this._failed == 0;
+    }
+
+    public fn messages(): ArrayList<string> {
+        return this._messages.clone();
+    }
+
+    public fn summary(): string {
+        return Integer.toString(this._passed) + " passed, "
+            + Integer.toString(this._failed) + " failed, "
+            + Integer.toString(this.totalCount()) + " total";
+    }
+
+    // Each message on its own line, followed by the summary.
+    public fn report(): string {
+        var s: string = "";
+        var i: int = 0;
+        while (i < this._messages.size()) {
+            s = s + this._messages.get(i) + "\n";
+            i = i + 1;
+        }
+        return s + this.summary();
+    }
+
+    public fn reset(): void {
+        this._messages.clear();
+        this._passed = 0;
+        this._failed = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_assert_report_empty(): void {
+    let report: AssertReport = new AssertReport();
+    let ok: bool = report.passedCount() == 0 && report.failedCount() == 0;
+    ok = ok && report.totalCount() == 0 && report.isOk();
+    ok = ok && report.summary() == "0 passed, 0 failed, 0 total";
+    if (ok) {
+        io::println("PASS: assert report empty");
+    } else {
+        io::println("FAIL: assert report empty");
+    }
+}
+
+public fn test_assert_report_singleton(): void {
+    let report: AssertReport = new AssertReport();
+    report.check(true, "x");
+    let messages: ArrayList<string> = report.messages();
+    let ok: bool = report.passedCount() == 1 && report.failedCount() == 0;
+    ok = ok && messages.size() == 1 && messages.get(0) == "PASS: x";
+    if (ok) {
+        io::println("PASS: assert report singleton");
+    } else {
+        io::println("FAIL: assert report singleton");
+    }
+}
+
+public fn test_assert_report_multi(): void {
+    let report: AssertReport = new AssertReport();
+    report.pass("a");
+    report.fail("b");
+    report.check(false, "c");
+    let ok: bool = report.passedCount() == 1 && report.failedCount() == 2;
+    ok = ok && report.totalCount() == 3 && !report.isOk();
+    ok = ok && report.summary() == "1 passed, 2 failed, 3 total";
+    ok = ok && report.messages().size() == 3;
+    report.reset();
+    ok = ok && report.totalCount() == 0 && report.messages().size() == 0;
+    if (ok) {
+        io::println("PASS: assert report multi");
+    } else {
+        io::println("FAIL: assert report multi");
+    }
+}
+
+public fn run_all_assert_report_tests(): void {
+    io::println("=== assert/AssertReport.tr Tests ===");
+    test_assert_report_empty();
+    test_assert_report_singleton();
+    test_assert_report_multi();
+}

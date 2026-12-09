@@ -1,0 +1,23 @@
+// Facade: one import for the machine learning domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::ml::LinearRegression;
+import tt::ml::KnnExt;
+import tt::ml::MetricsExt;
+
+// The modules this bundle covers, by dotted path.
+public fn mlModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::ml::LinearRegression");
+    names.add("tt::ml::KnnExt");
+    names.add("tt::ml::MetricsExt");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_ml_bundle_tests(): void {
+    io::println("=== bundle/Ml.tr Tests ===");
+    LinearRegression.run_all_linearregression_tests();
+    KnnExt.run_all_knnext_tests();
+    MetricsExt.run_all_metricsext_tests();
+}

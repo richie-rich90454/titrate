@@ -1,0 +1,111 @@
+// Insertion-ordered map: HashMap lookup plus an ordered key list.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class LinkedMap<K, V> {
+    private HashMap<K, V> map;
+    private ArrayList<K> order;
+
+    public fn init() {
+        this.map = new HashMap<K, V>();
+        this.order = new ArrayList<K>();
+    }
+
+    public fn put(key: K, value: V): void {
+        if (!this.map.containsKey(key)) {
+            this.order.add(key);
+        }
+        this.map.put(key, value);
+    }
+
+    public fn get(key: K): V {
+        return this.map.get(key);
+    }
+
+    public fn containsKey(key: K): bool {
+        return this.map.containsKey(key);
+    }
+
+    public fn remove(key: K): bool {
+        if (!this.map.containsKey(key)) { return false; }
+        this.map.remove(key);
+        let index: int = this.order.indexOf(key);
+        if (index >= 0) { this.order.remove(index); }
+        return true;
+    }
+
+    public fn keys(): ArrayList<K> {
+        return this.order.clone();
+    }
+
+    public fn values(): ArrayList<V> {
+        let result: ArrayList<V> = new ArrayList<V>();
+        var i: int = 0;
+        while (i < this.order.size()) {
+            result.add(this.map.get(this.order.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn size(): int {
+        return this.map.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.map.isEmpty();
+    }
+
+    public fn clear(): void {
+        this.map.clear();
+        this.order.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_linked_map(): void {
+    let empty: LinkedMap<string, int> = new LinkedMap<string, int>();
+    let emptyOk: bool = empty.size() == 0 && empty.isEmpty()
+            && !empty.containsKey("a") && !empty.remove("a")
+            && empty.keys().size() == 0 && empty.values().size() == 0;
+
+    let one: LinkedMap<string, int> = new LinkedMap<string, int>();
+    one.put("a", 1);
+    let singleOk: bool = one.size() == 1 && one.get("a") == 1 && one.containsKey("a")
+            && one.keys().size() == 1 && one.keys().get(0) == "a"
+            && one.values().get(0) == 1 && one.remove("a")
+            && !one.containsKey("a") && one.size() == 0;
+
+    let dup: LinkedMap<string, int> = new LinkedMap<string, int>();
+    dup.put("a", 1);
+    dup.put("a", 2);
+    dup.put("b", 3);
+    let dupKeys: ArrayList<string> = dup.keys();
+    let dupOk: bool = dup.size() == 2 && dup.get("a") == 2
+            && dupKeys.size() == 2 && dupKeys.get(0) == "a" && dupKeys.get(1) == "b";
+
+    let order: LinkedMap<string, int> = new LinkedMap<string, int>();
+    order.put("b", 1);
+    order.put("a", 2);
+    order.put("c", 3);
+    order.remove("a");
+    let orderKeys: ArrayList<string> = order.keys();
+    let orderVals: ArrayList<int> = order.values();
+    let boundsOk: bool = orderKeys.size() == 2 && orderKeys.get(0) == "b"
+            && orderKeys.get(1) == "c" && orderVals.get(0) == 1 && orderVals.get(1) == 3
+            && !order.remove("missing");
+    order.clear();
+    let clearOk: bool = order.isEmpty() && order.size() == 0;
+
+    if (emptyOk && singleOk && dupOk && boundsOk && clearOk) {
+        io::println("PASS: linked map");
+    } else {
+        io::println("FAIL: linked map");
+    }
+}
+
+public fn run_all_linked_map_tests(): void {
+    io::println("=== datastruct/LinkedMap.tr Tests ===");
+    test_linked_map();
+}

@@ -792,3 +792,91 @@ fn _min2(a: int, b: int): int {
     if (a < b) { return a; }
     return b;
 }
+
+// ==================== tests ====================
+
+public fn test_valarray_empty(): void {
+    let empty: ValArray = zeros(0);
+    let fromEmpty: ValArray = of(new ArrayList<double>());
+    if (empty.size() == 0 && fromEmpty.size() == 0
+            && empty.sum() == 0.0 && empty.min() == 0.0 && empty.max() == 0.0
+            && empty.equals(fromEmpty)) {
+        io::println("PASS: valarray empty");
+    } else {
+        io::println("FAIL: valarray empty");
+    }
+}
+
+public fn test_valarray_ops(): void {
+    let a: ValArray = zeros(3);
+    a.set(0, 1.0);
+    a.set(1, 2.0);
+    a.set(2, 3.0);
+    let b: ValArray = filled(3, 2.0);
+    let added: ValArray = a.add(b);
+    let subbed: ValArray = a.subtract(b);
+    let mult: ValArray = a.multiply(b);
+    let divd: ValArray = a.divide(b);
+    let scaled: ValArray = a.multiplyScalar(2.0);
+    let shifted: ValArray = a.addScalar(1.0);
+    let left: ValArray = a.shift(1);
+    let right: ValArray = a.shift(-1);
+    let circular: ValArray = a.cshift(1);
+    let circularBack: ValArray = a.cshift(-1);
+    let neg: ValArray = zeros(2);
+    neg.set(0, -1.5);
+    neg.set(1, 2.0);
+    let absed: ValArray = abs(neg);
+    if (a.sum() == 6.0 && a.min() == 1.0 && a.max() == 3.0
+            && added.get(0) == 3.0 && added.get(2) == 5.0
+            && subbed.get(0) == -1.0 && subbed.get(2) == 1.0
+            && mult.get(1) == 4.0 && divd.get(0) == 0.5 && divd.get(2) == 1.5
+            && scaled.get(2) == 6.0 && shifted.get(0) == 2.0
+            && left.get(0) == 2.0 && left.get(2) == 0.0
+            && right.get(0) == 0.0 && right.get(2) == 2.0
+            && circular.get(0) == 2.0 && circular.get(2) == 1.0
+            && circularBack.get(0) == 3.0 && circularBack.get(2) == 2.0
+            && absed.get(0) == 1.5 && absed.get(1) == 2.0) {
+        io::println("PASS: valarray ops");
+    } else {
+        io::println("FAIL: valarray ops");
+    }
+}
+
+public fn test_valarray_slices(): void {
+    let a: ValArray = zeros(3);
+    a.set(0, 10.0);
+    a.set(1, 20.0);
+    a.set(2, 30.0);
+    let s: Slice = slice(1, 2, 1);
+    let sliced: ValArray = a.applySlice(s);
+    let mask: ArrayList<bool> = new ArrayList<bool>();
+    mask.add(true);
+    mask.add(false);
+    mask.add(true);
+    let masked: ValArray = a.applyMask(mask);
+    let indices: ArrayList<int> = new ArrayList<int>();
+    indices.add(2);
+    indices.add(0);
+    let indirect: ValArray = a.applyIndirect(indices);
+    let proxy: ValArray = a.sliceProxy(s).toArray();
+    a.assignSlice(slice(0, 2, 2), 9.0);
+    if (s.getStart() == 1L && s.getSize() == 2L && s.getStride() == 1L
+            && s.index(0) == 1L && s.index(1) == 2L
+            && sliced.get(0) == 20.0 && sliced.get(1) == 30.0
+            && masked.size() == 2 && masked.get(0) == 10.0 && masked.get(1) == 30.0
+            && indirect.get(0) == 30.0 && indirect.get(1) == 10.0
+            && proxy.get(0) == 20.0 && proxy.get(1) == 30.0
+            && a.get(0) == 9.0 && a.get(1) == 20.0 && a.get(2) == 9.0) {
+        io::println("PASS: valarray slices");
+    } else {
+        io::println("FAIL: valarray slices");
+    }
+}
+
+public fn run_all_valarray_tests(): void {
+    io::println("=== math/ValArray.tr Tests ===");
+    test_valarray_empty();
+    test_valarray_ops();
+    test_valarray_slices();
+}

@@ -1,0 +1,79 @@
+// Semigroup<T> - combine helpers for strings, ints, and ArrayLists.
+
+import tt::util::ArrayList;
+
+public fn combineStrings(a: string, b: string): string {
+    return a + b;
+}
+
+public fn combineInts(a: int, b: int): int {
+    return a + b;
+}
+
+public fn combineArrayLists<T>(a: ArrayList<T>, b: ArrayList<T>): ArrayList<T> {
+    let result: ArrayList<T> = new ArrayList<T>();
+    result.addAll(a);
+    result.addAll(b);
+    return result;
+}
+
+public fn combineAllStrings(parts: ArrayList<string>): string {
+    let result: string = "";
+    for (part in parts) {
+        result = result + part;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn test_semigroup_string(): void {
+    if (combineStrings("ab", "cd") == "abcd") {
+        io::println("PASS: semigroup string");
+    } else {
+        io::println("FAIL: semigroup string");
+    }
+}
+
+fn test_semigroup_int(): void {
+    if (combineInts(2, 3) == 5) {
+        io::println("PASS: semigroup int");
+    } else {
+        io::println("FAIL: semigroup int");
+    }
+}
+
+fn test_semigroup_arraylist(): void {
+    let a: ArrayList<int> = new ArrayList<int>();
+    a.add(1);
+    a.add(2);
+    let b: ArrayList<int> = new ArrayList<int>();
+    b.add(3);
+    let combined: ArrayList<int> = combineArrayLists<int>(a, b);
+    if (combined.size() == 3 && combined.get(0) == 1 && combined.get(2) == 3
+            && a.size() == 2) {
+        io::println("PASS: semigroup arraylist");
+    } else {
+        io::println("FAIL: semigroup arraylist");
+    }
+}
+
+fn test_semigroup_all_strings(): void {
+    let parts: ArrayList<string> = new ArrayList<string>();
+    parts.add("x");
+    parts.add("y");
+    parts.add("z");
+    if (combineAllStrings(parts) == "xyz") {
+        io::println("PASS: semigroup all strings");
+    } else {
+        io::println("FAIL: semigroup all strings");
+    }
+}
+
+public fn run_all_semigroup_tests(): void {
+    io::println("=== foundation/Semigroup.tr Tests ===");
+    test_semigroup_string();
+    test_semigroup_int();
+    test_semigroup_arraylist();
+    test_semigroup_all_strings();
+}

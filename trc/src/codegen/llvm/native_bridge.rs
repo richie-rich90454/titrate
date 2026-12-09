@@ -962,7 +962,8 @@ pub fn infer_native_return_type(native_name: &str) -> Type {
 pub fn infer_native_return_type_for_args(native_name: &str, argc: usize) -> Type {
     match (native_name, argc) {
         ("Random_nextLong", 2) => Type::generic("array", vec![Type::simple("long")]),
-        ("Random_nextDouble", 2) => Type::generic("array", vec![Type::simple("double")]),
+        ("Random_nextDouble", _) => Type::simple("double"),
+        ("Random_nextInt", _) => Type::simple("int"),
         _ => infer_native_return_type(native_name),
     }
 }

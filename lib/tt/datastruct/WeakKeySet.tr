@@ -1,0 +1,127 @@
+// WeakKeySet<E> models a set of weakly held keys. discard() drops the weak
+// reference to a key, leaving a stale entry that contains() never reports.
+// collect() physically removes stale keys and reports how many it removed.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+
+public class WeakKeySet<E> {
+    private HashMap<E, bool> keys;
+    private HashMap<E, bool> released;
+
+    public fn init() {
+        this.keys = new HashMap<E, bool>();
+        this.released = new HashMap<E, bool>();
+    }
+
+    // Add a key, reviving it if it was previously discarded.
+    public fn add(item: E): void {
+        this.released.remove(item);
+        this.keys.put(item, true);
+    }
+
+    // Drop the weak reference to item; its membership becomes stale.
+    public fn discard(item: E): void {
+        if (this.keys.containsKey(item)) {
+            this.released.put(item, true);
+        }
+    }
+
+    // True only when item is present and its reference is live.
+    public fn contains(item: E): bool {
+        if (this.released.containsKey(item)) { return false; }
+        return this.keys.containsKey(item);
+    }
+
+    // Physically remove stale keys and return how many were removed.
+    public fn collect(): int {
+        let items: ArrayList<E> = this.keys.keys();
+        var removed: int = 0;
+        var i: int = 0;
+        while (i < items.size()) {
+            let item: E = items.get(i);
+            if (this.released.containsKey(item)) {
+                this.keys.remove(item);
+                this.released.remove(item);
+                removed = removed + 1;
+            }
+            i = i + 1;
+        }
+        return removed;
+    }
+
+    // Number of live (non-stale) keys.
+    public fn size(): int {
+        let items: ArrayList<E> = this.keys.keys();
+        var count: int = 0;
+        var i: int = 0;
+        while (i < items.size()) {
+            if (!this.released.containsKey(items.get(i))) {
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        return count;
+    }
+
+    public fn isEmpty(): bool {
+        return this.size() == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_weakkeyset_add_contains(): void {
+    let s: WeakKeySet<string> = new WeakKeySet<string>();
+    s.add("a");
+    s.add("b");
+    s.add("a");
+    if (s.size() == 2 && s.contains("a") && s.contains("b") && !s.contains("z")
+            && s.collect() == 0 && !s.isEmpty()) {
+        io::println("PASS: weakkeyset add/contains");
+    } else {
+        io::println("FAIL: weakkeyset add/contains");
+    }
+}
+
+public fn test_weakkeyset_discard_collect(): void {
+    let s: WeakKeySet<int> = new WeakKeySet<int>();
+    s.add(1);
+    s.add(2);
+    s.add(3);
+    s.add(4);
+    s.discard(2);
+    s.discard(4);
+    let hidden: bool = !s.contains(2) && !s.contains(4) && s.contains(1)
+            && s.contains(3) && s.size() == 2;
+    let removed: int = s.collect();
+    if (hidden && removed == 2 && s.size() == 2 && !s.contains(2)
+            && !s.contains(4) && s.contains(1) && s.contains(3)
+            && s.collect() == 0) {
+        io::println("PASS: weakkeyset discard/collect");
+    } else {
+        io::println("FAIL: weakkeyset discard/collect");
+    }
+}
+
+public fn test_weakkeyset_readd_and_bounds(): void {
+    let s: WeakKeySet<string> = new WeakKeySet<string>();
+    let emptyCollect: int = s.collect();
+    s.add("x");
+    s.discard("x");
+    let stale: bool = !s.contains("x") && s.size() == 0 && s.isEmpty();
+    s.discard("absent");
+    s.add("x");
+    if (emptyCollect == 0 && stale && s.contains("x") && s.size() == 1
+            && !s.isEmpty() && s.collect() == 0) {
+        io::println("PASS: weakkeyset re-add/bounds");
+    } else {
+        io::println("FAIL: weakkeyset re-add/bounds");
+    }
+}
+
+public fn run_all_weakkeyset_tests(): void {
+    io::println("=== datastruct/WeakKeySet.tr Tests ===");
+    test_weakkeyset_add_contains();
+    test_weakkeyset_discard_collect();
+    test_weakkeyset_readd_and_bounds();
+}

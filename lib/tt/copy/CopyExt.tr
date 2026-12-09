@@ -1,0 +1,181 @@
+// Extra copy helpers for string collections, complementing tt::copy::Copy.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Copy a string list into a new independent ArrayList.
+public fn copyStringList(list: ArrayList<string>): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < list.size()) {
+        result.add(list.get(i));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Copy a string map into a new independent HashMap.
+public fn copyStringMap(map: HashMap<string, string>): HashMap<string, string> {
+    let result: HashMap<string, string> = new HashMap<string, string>();
+    let keys: ArrayList<string> = map.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        result.put(key, map.get(key));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Deep-copy a map of string lists: each nested list is copied too.
+public fn deepCopyListMap(map: HashMap<string, ArrayList<string>>): HashMap<string, ArrayList<string>> {
+    let result: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    let keys: ArrayList<string> = map.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let key: string = keys.get(i);
+        result.put(key, copyStringList(map.get(key)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// Deep-copy a list of string maps: each nested map is copied too.
+public fn deepCopyMapList(list: ArrayList<HashMap<string, string>>): ArrayList<HashMap<string, string>> {
+    let result: ArrayList<HashMap<string, string>> = new ArrayList<HashMap<string, string>>();
+    var i: int = 0;
+    while (i < list.size()) {
+        result.add(copyStringMap(list.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _sameStringList(a: ArrayList<string>, b: ArrayList<string>): bool {
+    if (a.size() != b.size()) { return false; }
+    var i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_copyStringList(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let single: ArrayList<string> = new ArrayList<string>();
+    single.add("a");
+    let multi: ArrayList<string> = new ArrayList<string>();
+    multi.add("a");
+    multi.add("b");
+    multi.add("c");
+    let copySingle: ArrayList<string> = copyStringList(single);
+    let copyMulti: ArrayList<string> = copyStringList(multi);
+    single.add("x");
+    multi.add("x");
+    if (copyStringList(empty).size() == 0
+            && _sameStringList(copySingle, _listOf("a"))
+            && _sameStringList(copyMulti, _listOf3("a", "b", "c"))) {
+        io::println("PASS: copyStringList");
+    } else {
+        io::println("FAIL: copyStringList");
+    }
+}
+
+public fn test_copyStringMap(): void {
+    let empty: HashMap<string, string> = new HashMap<string, string>();
+    let single: HashMap<string, string> = new HashMap<string, string>();
+    single.put("a", "1");
+    let multi: HashMap<string, string> = new HashMap<string, string>();
+    multi.put("a", "1");
+    multi.put("b", "2");
+    let copySingle: HashMap<string, string> = copyStringMap(single);
+    let copyMulti: HashMap<string, string> = copyStringMap(multi);
+    single.put("a", "changed");
+    multi.put("a", "changed");
+    if (copyStringMap(empty).size() == 0
+            && copySingle.get("a") == "1"
+            && copyMulti.size() == 2
+            && copyMulti.get("a") == "1"
+            && copyMulti.get("b") == "2") {
+        io::println("PASS: copyStringMap");
+    } else {
+        io::println("FAIL: copyStringMap");
+    }
+}
+
+public fn test_deepCopyListMap(): void {
+    let empty: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    let single: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    single.put("a", _listOf("x"));
+    let multi: HashMap<string, ArrayList<string>> = new HashMap<string, ArrayList<string>>();
+    multi.put("a", _listOf2("x", "y"));
+    multi.put("b", _listOf("z"));
+    let copySingle: HashMap<string, ArrayList<string>> = deepCopyListMap(single);
+    let copyMulti: HashMap<string, ArrayList<string>> = deepCopyListMap(multi);
+    single.get("a").add("mutated");
+    multi.get("a").add("mutated");
+    if (deepCopyListMap(empty).size() == 0
+            && _sameStringList(copySingle.get("a"), _listOf("x"))
+            && _sameStringList(copyMulti.get("a"), _listOf2("x", "y"))
+            && _sameStringList(copyMulti.get("b"), _listOf("z"))) {
+        io::println("PASS: deepCopyListMap");
+    } else {
+        io::println("FAIL: deepCopyListMap");
+    }
+}
+
+public fn test_deepCopyMapList(): void {
+    let empty: ArrayList<HashMap<string, string>> = new ArrayList<HashMap<string, string>>();
+    let singleMap: HashMap<string, string> = new HashMap<string, string>();
+    singleMap.put("a", "1");
+    let single: ArrayList<HashMap<string, string>> = new ArrayList<HashMap<string, string>>();
+    single.add(singleMap);
+    let multiMap: HashMap<string, string> = new HashMap<string, string>();
+    multiMap.put("b", "2");
+    let multi: ArrayList<HashMap<string, string>> = new ArrayList<HashMap<string, string>>();
+    multi.add(singleMap);
+    multi.add(multiMap);
+    let copySingle: ArrayList<HashMap<string, string>> = deepCopyMapList(single);
+    let copyMulti: ArrayList<HashMap<string, string>> = deepCopyMapList(multi);
+    singleMap.put("a", "changed");
+    if (deepCopyMapList(empty).size() == 0
+            && copySingle.size() == 1 && copySingle.get(0).get("a") == "1"
+            && copyMulti.size() == 2
+            && copyMulti.get(0).get("a") == "1"
+            && copyMulti.get(1).get("b") == "2") {
+        io::println("PASS: deepCopyMapList");
+    } else {
+        io::println("FAIL: deepCopyMapList");
+    }
+}
+
+fn _listOf(a: string): ArrayList<string> {
+    let list: ArrayList<string> = new ArrayList<string>();
+    list.add(a);
+    return list;
+}
+
+fn _listOf2(a: string, b: string): ArrayList<string> {
+    let list: ArrayList<string> = new ArrayList<string>();
+    list.add(a);
+    list.add(b);
+    return list;
+}
+
+fn _listOf3(a: string, b: string, c: string): ArrayList<string> {
+    let list: ArrayList<string> = new ArrayList<string>();
+    list.add(a);
+    list.add(b);
+    list.add(c);
+    return list;
+}
+
+public fn run_all_copyext_tests(): void {
+    io::println("=== copy/CopyExt.tr Tests ===");
+    test_copyStringList();
+    test_copyStringMap();
+    test_deepCopyListMap();
+    test_deepCopyMapList();
+}

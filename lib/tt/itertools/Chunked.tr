@@ -1,0 +1,128 @@
+// Chunked: split a list into fixed-size consecutive groups.
+// Pure Titrate: no native calls, only ArrayList operations.
+import tt::util::ArrayList;
+
+// Splits arr into consecutive groups of at most size elements.
+// The final group holds the remainder when the length is not a multiple of size.
+// Returns an empty list when size <= 0.
+public fn chunked<T>(arr: ArrayList<T>, size: int): ArrayList<ArrayList<T>> {
+    let result: ArrayList<ArrayList<T>> = new ArrayList<ArrayList<T>>();
+    if (size <= 0) {
+        return result;
+    }
+    let i: int = 0;
+    while (i < arr.size()) {
+        let chunk: ArrayList<T> = new ArrayList<T>();
+        let j: int = 0;
+        while (j < size && i + j < arr.size()) {
+            chunk.add(arr.get(i + j));
+            j = j + 1;
+        }
+        result.add(chunk);
+        i = i + size;
+    }
+    return result;
+}
+
+fn _chunksEq<T>(a: ArrayList<ArrayList<T>>, b: ArrayList<ArrayList<T>>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        let x: ArrayList<T> = a.get(i);
+        let y: ArrayList<T> = b.get(i);
+        if (x.size() != y.size()) {
+            return false;
+        }
+        let j: int = 0;
+        while (j < x.size()) {
+            if (!(x.get(j) == y.get(j))) {
+                return false;
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _reportChunked(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_chunked_empty(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    let expected: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    _reportChunked("chunked empty", _chunksEq<int>(chunked<int>(arr, 2), expected));
+}
+
+public fn test_chunked_singleton(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(7);
+    let expected: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    let g: ArrayList<int> = new ArrayList<int>();
+    g.add(7);
+    expected.add(g);
+    _reportChunked("chunked singleton", _chunksEq<int>(chunked<int>(arr, 3), expected));
+}
+
+public fn test_chunked_multi_partial(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(1);
+    arr.add(2);
+    arr.add(3);
+    arr.add(4);
+    arr.add(5);
+    let expected: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    let g1: ArrayList<int> = new ArrayList<int>();
+    g1.add(1);
+    g1.add(2);
+    expected.add(g1);
+    let g2: ArrayList<int> = new ArrayList<int>();
+    g2.add(3);
+    g2.add(4);
+    expected.add(g2);
+    let g3: ArrayList<int> = new ArrayList<int>();
+    g3.add(5);
+    expected.add(g3);
+    _reportChunked("chunked multi partial", _chunksEq<int>(chunked<int>(arr, 2), expected));
+}
+
+public fn test_chunked_exact(): void {
+    let arr: ArrayList<string> = new ArrayList<string>();
+    arr.add("a");
+    arr.add("b");
+    arr.add("c");
+    arr.add("d");
+    let expected: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    let g1: ArrayList<string> = new ArrayList<string>();
+    g1.add("a");
+    g1.add("b");
+    expected.add(g1);
+    let g2: ArrayList<string> = new ArrayList<string>();
+    g2.add("c");
+    g2.add("d");
+    expected.add(g2);
+    _reportChunked("chunked exact", _chunksEq<string>(chunked<string>(arr, 2), expected));
+}
+
+public fn test_chunked_bad_size(): void {
+    let arr: ArrayList<int> = new ArrayList<int>();
+    arr.add(1);
+    let result: ArrayList<ArrayList<int>> = chunked<int>(arr, 0);
+    _reportChunked("chunked bad size", result.size() == 0);
+}
+
+public fn run_all_chunked_tests(): void {
+    io::println("=== itertools/Chunked.tr Tests ===");
+    test_chunked_empty();
+    test_chunked_singleton();
+    test_chunked_multi_partial();
+    test_chunked_exact();
+    test_chunked_bad_size();
+}

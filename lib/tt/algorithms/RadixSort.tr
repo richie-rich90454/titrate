@@ -1,0 +1,151 @@
+// RadixSort: LSD radix sort (base 10) over ArrayList<int>.
+// Precondition: all values are non-negative.
+import tt::util::ArrayList;
+
+// LSD radix sort for non-negative integers. Returns a new sorted list.
+// Time: O(d * (n + 10)) with d = number of digits  Space: O(n)
+public fn radixSort(arr: ArrayList<int>): ArrayList<int> {
+    let n: int = arr.size();
+    if (n <= 1) {
+        return arr.clone();
+    }
+    var maxVal: int = 0;
+    let i0: int = 0;
+    while (i0 < n) {
+        if (arr.get(i0) > maxVal) { maxVal = arr.get(i0); }
+        i0 = i0 + 1;
+    }
+    var result: ArrayList<int> = arr.clone();
+    var exp: int = 1;
+    while (maxVal / exp > 0) {
+        result = _radixCountingPass(result, exp);
+        exp = exp * 10;
+    }
+    return result;
+}
+
+// One stable counting pass over the digit selected by exp.
+fn _radixCountingPass(arr: ArrayList<int>, exp: int): ArrayList<int> {
+    let n: int = arr.size();
+    let counts: ArrayList<int> = new ArrayList<int>();
+    let d: int = 0;
+    while (d < 10) {
+        counts.add(0);
+        d = d + 1;
+    }
+    let i: int = 0;
+    while (i < n) {
+        let digit: int = (arr.get(i) / exp) % 10;
+        counts.set(digit, counts.get(digit) + 1);
+        i = i + 1;
+    }
+    let p: int = 1;
+    while (p < 10) {
+        counts.set(p, counts.get(p) + counts.get(p - 1));
+        p = p + 1;
+    }
+    let out: ArrayList<int> = new ArrayList<int>();
+    let z: int = 0;
+    while (z < n) {
+        out.add(0);
+        z = z + 1;
+    }
+    // Backwards placement preserves order within a digit (stable).
+    let j: int = n - 1;
+    while (j >= 0) {
+        let digit2: int = (arr.get(j) / exp) % 10;
+        counts.set(digit2, counts.get(digit2) - 1);
+        out.set(counts.get(digit2), arr.get(j));
+        j = j - 1;
+    }
+    return out;
+}
+
+fn _reportRadixSort(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _eqRadixSort(a: ArrayList<int>, b: ArrayList<int>): bool {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    let i: int = 0;
+    while (i < a.size()) {
+        if (a.get(i) != b.get(i)) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+public fn test_radix_sort_empty(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    let out: ArrayList<int> = radixSort(input);
+    _reportRadixSort("radix sort empty", out.size() == 0);
+}
+
+public fn test_radix_sort_singleton(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(42);
+    let out: ArrayList<int> = radixSort(input);
+    _reportRadixSort("radix sort singleton", out.size() == 1 && out.get(0) == 42);
+}
+
+public fn test_radix_sort_duplicates(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(121);
+    input.add(4);
+    input.add(121);
+    input.add(20);
+    input.add(4);
+    input.add(121);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(4);
+    expected.add(4);
+    expected.add(20);
+    expected.add(121);
+    expected.add(121);
+    expected.add(121);
+    _reportRadixSort("radix sort duplicates", _eqRadixSort(radixSort(input), expected));
+}
+
+public fn test_radix_sort_sorted(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(1);
+    input.add(20);
+    input.add(300);
+    input.add(4000);
+    input.add(50000);
+    let expected: ArrayList<int> = input.clone();
+    _reportRadixSort("radix sort sorted", _eqRadixSort(radixSort(input), expected));
+}
+
+public fn test_radix_sort_reverse(): void {
+    let input: ArrayList<int> = new ArrayList<int>();
+    input.add(987);
+    input.add(654);
+    input.add(321);
+    input.add(98);
+    input.add(7);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(7);
+    expected.add(98);
+    expected.add(321);
+    expected.add(654);
+    expected.add(987);
+    _reportRadixSort("radix sort reverse", _eqRadixSort(radixSort(input), expected));
+}
+
+public fn run_all_radix_sort_tests(): void {
+    io::println("=== algorithms/RadixSort.tr Tests ===");
+    test_radix_sort_empty();
+    test_radix_sort_singleton();
+    test_radix_sort_duplicates();
+    test_radix_sort_sorted();
+    test_radix_sort_reverse();
+}

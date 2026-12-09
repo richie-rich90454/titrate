@@ -1,0 +1,120 @@
+// Deterministic single-threaded worker pool. Tasks are queued as closures that
+// return a string result, and run in FIFO order on the caller.
+import tt::util::ArrayList;
+
+public class WorkerPool {
+    private ArrayList<fn(): string> tasks;
+    private ArrayList<string> finished;
+
+    public fn init() {
+        this.tasks = new ArrayList<fn(): string>();
+        this.finished = new ArrayList<string>();
+    }
+
+    public fn submit(task: fn(): string): void {
+        this.tasks.add(task);
+    }
+
+    // Run and remove the oldest task; false when the queue is empty.
+    public fn runNext(): bool {
+        if (this.tasks.size() == 0) {
+            return false;
+        }
+        let task: fn(): string = this.tasks.get(0);
+        this.tasks.remove(0);
+        this.finished.add(task());
+        return true;
+    }
+
+    // Run every queued task in submission order; return the count run.
+    public fn runAll(): int {
+        var count: int = 0;
+        while (this.runNext()) {
+            count = count + 1;
+        }
+        return count;
+    }
+
+    public fn pendingCount(): int {
+        return this.tasks.size();
+    }
+
+    public fn doneCount(): int {
+        return this.finished.size();
+    }
+
+    // String results in completion order.
+    public fn results(): ArrayList<string> {
+        return this.finished.clone();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_worker_pool_empty(): void {
+    let pool: WorkerPool = new WorkerPool();
+    let ran: int = pool.runAll();
+    let ok: bool = ran == 0 && pool.pendingCount() == 0 && pool.doneCount() == 0;
+    ok = ok && pool.results().size() == 0 && !pool.runNext();
+    if (ok) {
+        io::println("PASS: worker pool empty");
+    } else {
+        io::println("FAIL: worker pool empty");
+    }
+}
+
+public fn test_worker_pool_singleton(): void {
+    let pool: WorkerPool = new WorkerPool();
+    var trace: string = "";
+    pool.submit(fn(): string {
+        trace = trace + "a";
+        return "a";
+    });
+    let pendingBefore: int = pool.pendingCount();
+    let ran: int = pool.runAll();
+    let results: ArrayList<string> = pool.results();
+    let ok: bool = pendingBefore == 1 && ran == 1 && pool.pendingCount() == 0;
+    ok = ok && pool.doneCount() == 1 && trace == "a";
+    ok = ok && results.size() == 1 && results.get(0) == "a";
+    if (ok) {
+        io::println("PASS: worker pool singleton");
+    } else {
+        io::println("FAIL: worker pool singleton");
+    }
+}
+
+public fn test_worker_pool_multi(): void {
+    let pool: WorkerPool = new WorkerPool();
+    var trace: string = "";
+    pool.submit(fn(): string {
+        trace = trace + "a";
+        return "a";
+    });
+    pool.submit(fn(): string {
+        trace = trace + "b";
+        return "b";
+    });
+    pool.submit(fn(): string {
+        trace = trace + "c";
+        return "c";
+    });
+    let first: bool = pool.runNext();
+    let remaining: int = pool.runAll();
+    let results: ArrayList<string> = pool.results();
+    let ok: bool = first && remaining == 2 && trace == "abc";
+    ok = ok && pool.pendingCount() == 0 && pool.doneCount() == 3;
+    ok = ok && results.size() == 3;
+    ok = ok && results.get(0) == "a" && results.get(1) == "b" && results.get(2) == "c";
+    if (ok) {
+        io::println("PASS: worker pool multi");
+    } else {
+        io::println("FAIL: worker pool multi");
+    }
+}
+
+public fn run_all_worker_pool_tests(): void {
+    io::println("=== concurrent/WorkerPool.tr Tests ===");
+    test_worker_pool_empty();
+    test_worker_pool_singleton();
+    test_worker_pool_multi();
+}

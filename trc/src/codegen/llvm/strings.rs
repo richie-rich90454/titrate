@@ -437,7 +437,15 @@ impl<'ctx> LlvmBackend<'ctx> {
             .zip(arg_types.iter())
             .map(|(val, ty)| self.coerce_native_arg_value(*val, ty))
             .collect::<Result<_, _>>()?;
-        check_native_args(native_name, &arg_values, arg_types)?;
+        if let Err(e) = check_native_args(native_name, &arg_values, arg_types) {
+            let fname = self
+                .builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                .map(|f| f.get_name().to_string_lossy().to_string())
+                .unwrap_or_else(|| "<no function>".to_string());
+            return Err(format!("{} in {}", e, fname));
+        }
         let tv_ty = native_bridge::titrate_value_type(self.context);
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
         let usize_type = self.context.i64_type();

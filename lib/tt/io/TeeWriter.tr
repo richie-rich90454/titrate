@@ -1,0 +1,57 @@
+// Writer that mirrors every write into two list sinks.
+import tt::util::ArrayList;
+
+public class TeeWriter {
+    private ArrayList<string> _left;
+    private ArrayList<string> _right;
+
+    public fn init(left: ArrayList<string>, right: ArrayList<string>) {
+        this._left = left;
+        this._right = right;
+    }
+
+    // Forward a write to both sinks.
+    public fn write(s: string): void {
+        this._left.add(s);
+        this._right.add(s);
+    }
+
+    public fn flush(): void { }
+
+    public fn left(): ArrayList<string> {
+        return this._left;
+    }
+
+    public fn right(): ArrayList<string> {
+        return this._right;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_tee_writer(): void {
+    let left: ArrayList<string> = new ArrayList<string>();
+    let right: ArrayList<string> = new ArrayList<string>();
+    let tee: TeeWriter = new TeeWriter(left, right);
+    let emptyOk: bool = left.size() == 0 && right.size() == 0;
+
+    tee.write("a");
+    let singleOk: bool = left.size() == 1 && right.size() == 1
+            && left.get(0) == "a" && right.get(0) == "a";
+
+    tee.write("b");
+    tee.write("c");
+    let multiOk: bool = left.size() == 3 && right.size() == 3
+            && left.get(2) == "c" && right.get(1) == "b";
+
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: tee writer");
+    } else {
+        io::println("FAIL: tee writer");
+    }
+}
+
+public fn run_all_tee_writer_tests(): void {
+    io::println("=== io/TeeWriter.tr Tests ===");
+    test_tee_writer();
+}

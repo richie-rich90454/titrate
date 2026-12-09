@@ -99,14 +99,19 @@ pub extern "C" fn LLVM_InitializeNativeDisassembler() -> i32 {
 /// `LLVMInitializeX86*` functions directly avoids the version-coupled FFI
 /// path and works as long as the X86 target is linked into `LLVM-C.dll`.
 pub fn initialize_x86() {
-    // SAFETY: these are plain initialisation functions with no preconditions
-    // and no meaningful return value. They are idempotent and thread-safe by
-    // LLVM contract. Calling them more than once is a no-op.
-    unsafe {
-        LLVMInitializeX86TargetInfo();
-        LLVMInitializeX86Target();
-        LLVMInitializeX86TargetMC();
-        LLVMInitializeX86AsmPrinter();
-        LLVMInitializeX86AsmParser();
-    }
+    // Concurrent initialisation registers the target twice and makes
+    // TargetRegistry::lookup_target fail with "Cannot choose between targets
+    // x86-64 and x86-64", so run it exactly once per process.
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        // SAFETY: these are plain initialisation functions with no
+        // preconditions and no meaningful return value.
+        unsafe {
+            LLVMInitializeX86TargetInfo();
+            LLVMInitializeX86Target();
+            LLVMInitializeX86TargetMC();
+            LLVMInitializeX86AsmPrinter();
+            LLVMInitializeX86AsmParser();
+        }
+    });
 }

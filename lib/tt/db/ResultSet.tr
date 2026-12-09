@@ -1,0 +1,179 @@
+// ResultSet — an in-memory row/column result set with typed getters and
+// cursor-based iteration. It holds already-fetched values only: it never
+// opens a database connection or calls a native SQL function.
+import tt::util::ArrayList;
+import tt::lang::Variant;
+
+public class ResultSet {
+    private ArrayList<string> columnNames;
+    private ArrayList<ArrayList<Variant>> rows;
+    private int cursor;
+
+    public fn init(columnNames: ArrayList<string>) {
+        this.columnNames = columnNames;
+        this.rows = new ArrayList<ArrayList<Variant>>();
+        this.cursor = -1;
+    }
+
+    public fn columnCount(): int {
+        return this.columnNames.size();
+    }
+
+    public fn columnName(index: int): string {
+        return this.columnNames.get(index);
+    }
+
+    public fn columns(): ArrayList<string> {
+        return this.columnNames;
+    }
+
+    public fn indexOfColumn(name: string): int {
+        var i: int = 0;
+        while (i < this.columnNames.size()) {
+            if (this.columnNames.get(i) == name) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    public fn rowCount(): int {
+        return this.rows.size();
+    }
+
+    public fn addRow(values: ArrayList<Variant>): void {
+        this.rows.add(values);
+    }
+
+    public fn getRow(index: int): ArrayList<Variant> {
+        return this.rows.get(index);
+    }
+
+    // Advance the cursor. Returns false when there are no more rows.
+    public fn next(): bool {
+        if (this.cursor + 1 < this.rows.size()) {
+            this.cursor = this.cursor + 1;
+            return true;
+        }
+        return false;
+    }
+
+    public fn reset(): void {
+        this.cursor = -1;
+    }
+
+    public fn currentRow(): int {
+        return this.cursor;
+    }
+
+    public fn getVariant(col: int): Variant {
+        return this._value(col);
+    }
+
+    public fn isNull(col: int): bool {
+        return this._value(col) == null;
+    }
+
+    public fn getString(col: int): string {
+        return this._value(col) as string;
+    }
+
+    public fn getInt(col: int): int {
+        return this._value(col) as int;
+    }
+
+    public fn getDouble(col: int): double {
+        return this._value(col) as double;
+    }
+
+    public fn getBool(col: int): bool {
+        return this._value(col) as bool;
+    }
+
+    public fn getStringByName(name: string): string {
+        return this.getString(this.indexOfColumn(name));
+    }
+
+    public fn getIntByName(name: string): int {
+        return this.getInt(this.indexOfColumn(name));
+    }
+
+    public fn getDoubleByName(name: string): double {
+        return this.getDouble(this.indexOfColumn(name));
+    }
+
+    public fn getBoolByName(name: string): bool {
+        return this.getBool(this.indexOfColumn(name));
+    }
+
+    private fn _value(col: int): Variant {
+        let row: ArrayList<Variant> = this.rows.get(this.cursor);
+        return row.get(col);
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_result_set_empty(): void {
+    let columns: ArrayList<string> = new ArrayList<string>();
+    columns.add("id");
+    let rs: ResultSet = new ResultSet(columns);
+    if (rs.columnCount() == 1 && rs.rowCount() == 0 && !rs.next()) {
+        io::println("PASS: result set empty");
+    } else {
+        io::println("FAIL: result set empty");
+    }
+}
+
+public fn test_result_set_singleton(): void {
+    let columns: ArrayList<string> = new ArrayList<string>();
+    columns.add("id");
+    columns.add("name");
+    let rs: ResultSet = new ResultSet(columns);
+    let row: ArrayList<Variant> = new ArrayList<Variant>();
+    row.add(42);
+    row.add("Alice");
+    rs.addRow(row);
+    let first: bool = rs.next();
+    let ok: bool = first && rs.getInt(0) == 42 && rs.getString(1) == "Alice";
+    ok = ok && rs.getStringByName("name") == "Alice" && !rs.next();
+    if (ok) {
+        io::println("PASS: result set singleton");
+    } else {
+        io::println("FAIL: result set singleton");
+    }
+}
+
+public fn test_result_set_multi(): void {
+    let columns: ArrayList<string> = new ArrayList<string>();
+    columns.add("id");
+    columns.add("score");
+    let rs: ResultSet = new ResultSet(columns);
+    let r1: ArrayList<Variant> = new ArrayList<Variant>();
+    r1.add(1);
+    r1.add(1.5);
+    rs.addRow(r1);
+    let r2: ArrayList<Variant> = new ArrayList<Variant>();
+    r2.add(2);
+    r2.add(2.5);
+    rs.addRow(r2);
+    var total: double = 0.0;
+    var count: int = 0;
+    while (rs.next()) {
+        count = count + 1;
+        total = total + rs.getDouble(1);
+    }
+    if (count == 2 && total == 4.0 && rs.rowCount() == 2) {
+        io::println("PASS: result set multi");
+    } else {
+        io::println("FAIL: result set multi");
+    }
+}
+
+public fn run_all_result_set_tests(): void {
+    io::println("=== db/ResultSet.tr Tests ===");
+    test_result_set_empty();
+    test_result_set_singleton();
+    test_result_set_multi();
+}

@@ -1,0 +1,134 @@
+// JsonSchemaBuilder assembles JSON Schema objects with method chaining.
+import tt::json::JsonValue;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class JsonSchemaBuilder {
+    private var _schema: HashMap<string, JsonValue>;
+    private var _properties: HashMap<string, JsonValue>;
+    private var _required: ArrayList<JsonValue>;
+    private var _enumValues: ArrayList<JsonValue>;
+
+    public fn init() {
+        this._schema = new HashMap<string, JsonValue>();
+        this._properties = new HashMap<string, JsonValue>();
+        this._required = new ArrayList<JsonValue>();
+        this._enumValues = new ArrayList<JsonValue>();
+    }
+
+    public fn withType(t: string): JsonSchemaBuilder {
+        this._schema.put("type", JsonValue.ofStr(t));
+        return this;
+    }
+
+    public fn withDescription(d: string): JsonSchemaBuilder {
+        this._schema.put("description", JsonValue.ofStr(d));
+        return this;
+    }
+
+    public fn requireKey(k: string): JsonSchemaBuilder {
+        this._required.add(JsonValue.ofStr(k));
+        return this;
+    }
+
+    public fn property(name: string, schema: JsonValue): JsonSchemaBuilder {
+        this._properties.put(name, schema);
+        return this;
+    }
+
+    public fn withMinimum(n: double): JsonSchemaBuilder {
+        this._schema.put("minimum", JsonValue.ofNum(n));
+        return this;
+    }
+
+    public fn withMaximum(n: double): JsonSchemaBuilder {
+        this._schema.put("maximum", JsonValue.ofNum(n));
+        return this;
+    }
+
+    public fn withEnum(v: JsonValue): JsonSchemaBuilder {
+        this._enumValues.add(v);
+        return this;
+    }
+
+    // Materialize the schema object.
+    // shortcut: the built JsonValue shares this builder's internal collections,
+    // so call build() once after chaining; copy them if you need snapshots.
+    public fn build(): JsonValue {
+        if (this._properties.size() > 0) {
+            this._schema.put("properties", JsonValue.ofObject(this._properties));
+        }
+        if (this._required.size() > 0) {
+            this._schema.put("required", JsonValue.ofArray(this._required));
+        }
+        if (this._enumValues.size() > 0) {
+            this._schema.put("enum", JsonValue.ofArray(this._enumValues));
+        }
+        return JsonValue.ofObject(this._schema);
+    }
+}
+
+fn _reportJsonSchemaBuilder(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_json_schema_builder_empty(): void {
+    let built: JsonValue = new JsonSchemaBuilder().build();
+    let ok: bool = built.isObject() && built.size() == 0;
+    _reportJsonSchemaBuilder("json schema builder empty", ok);
+}
+
+public fn test_json_schema_builder_malformed(): void {
+    // Storing a null sub-schema and an empty required key must not crash.
+    let built: JsonValue = new JsonSchemaBuilder()
+        .property("broken", JsonValue.ofNull())
+        .requireKey("")
+        .build();
+    let props: JsonValue = built.get("properties");
+    let req: JsonValue = built.get("required");
+    let ok: bool = props.isObject()
+        && props.hasKey("broken")
+        && props.get("broken").isNull()
+        && req.isArray()
+        && req.size() == 1
+        && req.getAt(0).asString() == "";
+    _reportJsonSchemaBuilder("json schema builder malformed", ok);
+}
+
+public fn test_json_schema_builder_multi(): void {
+    let nameSchema: JsonValue = new JsonSchemaBuilder()
+        .withType("string")
+        .withEnum(JsonValue.ofStr("alice"))
+        .withEnum(JsonValue.ofStr("bob"))
+        .build();
+
+    let built: JsonValue = new JsonSchemaBuilder()
+        .withType("object")
+        .withDescription("person")
+        .requireKey("name")
+        .requireKey("age")
+        .property("name", nameSchema)
+        .withMinimum(0.0)
+        .withMaximum(120.0)
+        .build();
+
+    let ok: bool = built.get("type").asString() == "object"
+        && built.get("description").asString() == "person"
+        && built.get("required").size() == 2
+        && built.get("properties").hasKey("name")
+        && built.get("properties").get("name").get("enum").size() == 2
+        && built.get("minimum").asNumber() == 0.0
+        && built.get("maximum").asNumber() == 120.0;
+    _reportJsonSchemaBuilder("json schema builder multi", ok);
+}
+
+public fn run_all_json_schema_builder_tests(): void {
+    io::println("=== json/JsonSchemaBuilder.tr Tests ===");
+    test_json_schema_builder_empty();
+    test_json_schema_builder_malformed();
+    test_json_schema_builder_multi();
+}

@@ -143,6 +143,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Math_minInt" => Some(math::native_math_min_int),
         "Random_seed" => Some(random::native_random_seed),
         "Random_nextLong" => Some(random::native_random_next_long),
+        "Random_nextDouble" => Some(random::native_random_next_double),
+        "Random_nextInt" => Some(random::native_random_next_int),
         "Json_parse" => Some(json::native_json_parse),
         "Json_stringify" => Some(json::native_json_stringify),
         // JsonValue instance methods (for LLVM backend native bridge)
@@ -267,6 +269,11 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Subprocess_runFull" => Some(subprocess::native_subprocess_run_full),
         "Subprocess_runWithInput" => Some(subprocess::native_subprocess_run_with_input),
         "Subprocess_runWithTimeout" => Some(subprocess::native_subprocess_run_with_timeout),
+        "Subprocess_popenSpawn" => Some(subprocess::native_subprocess_popen_spawn),
+        "Subprocess_popenPid" => Some(subprocess::native_subprocess_popen_pid),
+        "Subprocess_popenRunning" => Some(subprocess::native_subprocess_popen_running),
+        "Subprocess_popenSignal" => Some(subprocess::native_subprocess_popen_signal),
+        "Subprocess_popenWait" => Some(subprocess::native_subprocess_popen_wait),
         "Tempfile_create" => Some(tempfile::native_tempfile_create),
 
         // Thread natives

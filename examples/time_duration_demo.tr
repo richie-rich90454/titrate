@@ -1,0 +1,52 @@
+// Time and duration demo.
+// APIs verified against lib/tt/time:
+//   IsoDate.parseIsoDate(s) / formatIsoDate(date) / compareIsoDate(a, b)
+//   IsoDate.isLeapYear(year) / daysInMonth(year, month)
+//   DurationExt.parseDuration(s) / formatDuration(seconds)
+//   DurationExt methods: plus, minus, compareTo, format
+//   TimezoneOffset.parseOffset(s) / formatOffset(tz) / applyOffset(min, tz) / removeOffset(min, tz)
+
+import tt::time::IsoDate;
+import tt::time::DurationExt;
+import tt::time::TimezoneOffset;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn main(): void {
+    io::println("=== Time & Duration Demo ===");
+
+    let leapDay = IsoDate.parseIsoDate("2024-02-29");
+    check("IsoDate.parseIsoDate", leapDay.valid && leapDay.year == 2024
+        && leapDay.month == 2 && leapDay.day == 29);
+    check("IsoDate.formatIsoDate", IsoDate.formatIsoDate(leapDay) == "2024-02-29");
+    check("IsoDate.isLeapYear", IsoDate.isLeapYear(2024) && !IsoDate.isLeapYear(2023));
+    check("IsoDate.daysInMonth", IsoDate.daysInMonth(2024, 2) == 29);
+    check("IsoDate.compareIsoDate", IsoDate.compareIsoDate(
+        IsoDate.parseIsoDate("2024-01-01"),
+        IsoDate.parseIsoDate("2024-12-31")) < 0);
+    check("IsoDate rejects invalid", !IsoDate.parseIsoDate("2023-02-29").valid);
+
+    let duration = DurationExt.parseDuration("1h30m");
+    check("DurationExt.parseDuration", duration.valid && duration.seconds == 5400);
+    check("DurationExt.format", duration.format() == "1h30m");
+    check("DurationExt.formatDuration", DurationExt.formatDuration(90) == "1m30s");
+
+    let hour = DurationExt.parseDuration("1h");
+    let halfHour = DurationExt.parseDuration("30m");
+    check("DurationExt.plus", hour.plus(halfHour).seconds == 5400);
+    check("DurationExt.minus", hour.minus(halfHour).seconds == 1800);
+    check("DurationExt.compareTo", hour.compareTo(halfHour) > 0);
+
+    let tz = TimezoneOffset.parseOffset("+05:30");
+    check("TimezoneOffset.parseOffset", tz.valid && tz.offsetMinutes == 330);
+    check("TimezoneOffset.formatOffset", TimezoneOffset.formatOffset(tz) == "+05:30");
+    check("TimezoneOffset.applyOffset", TimezoneOffset.applyOffset(1000, tz) == 1330);
+    check("TimezoneOffset.removeOffset", TimezoneOffset.removeOffset(1330, tz) == 1000);
+    check("TimezoneOffset rejects invalid", !TimezoneOffset.parseOffset("+25:00").valid);
+}

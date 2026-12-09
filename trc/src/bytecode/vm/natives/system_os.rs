@@ -206,9 +206,18 @@ pub(crate) fn native_os_kill_signal(args: &[Value]) -> Result<Value, String> {
     let pid = args[0].to_i64().unwrap_or(0);
     let sig = args[1].to_i64().unwrap_or(0);
 
+    // Refuse non-positive pids. On POSIX, kill(0, sig) signals the whole
+    // process group and kill(-1, sig) signals every process the user owns,
+    // which would take down the interpreter (and anything hosting it) by
+    // accident. Callers must pass a concrete process id.
+    if pid <= 0 {
+        return Err(format!("Os_killSignal: invalid pid {}", pid));
+    }
+
     #[cfg(unix)]
     {
-        // SAFETY: libc::kill FFI with integer args from Titrate values.
+        // SAFETY: libc::kill FFI with a validated positive pid and integer
+        // signal from Titrate values.
         let ret = unsafe { libc::kill(pid as libc::pid_t, sig as libc::c_int) };
         if ret == 0 {
             Ok(Value::Null)

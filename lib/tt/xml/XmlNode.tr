@@ -466,3 +466,88 @@ fn _ensureXmlEscapeLoaded(): void {
     }
     _xmlEscapeLoaded = true;
 }
+
+// ==================== tests ====================
+
+fn _reportXmlNode(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_xml_node_empty(): void {
+    let n: XmlNode = new XmlNode("root");
+    _reportXmlNode("xml node empty",
+        n.getTag() == "root" && n.getText() == ""
+        && n.getAttr("missing") == ""
+        && n.getChildren().size() == 0
+        && n.textContent() == "");
+}
+
+public fn test_xml_node_attrs_multi(): void {
+    let n: XmlNode = new XmlNode("n");
+    n.setAttr("a", "1");
+    n.setAttr("b", "2");
+    _reportXmlNode("xml node attrs multi",
+        n.hasAttr("a") && n.getAttr("a") == "1"
+        && n.getAttr("b") == "2" && n.getAttr("c") == "");
+}
+
+public fn test_xml_node_children_multi(): void {
+    let root: XmlNode = new XmlNode("root");
+    root.addChild(new XmlNode("item"));
+    root.addChild(new XmlNode("item"));
+    root.addChild(new XmlNode("other"));
+    _reportXmlNode("xml node children multi",
+        root.getChildren().size() == 3
+        && root.getChildrenByTag("item").size() == 2
+        && root.getChildrenByTag("other").size() == 1);
+}
+
+public fn test_xml_node_remove_replace(): void {
+    let root: XmlNode = new XmlNode("root");
+    let a: XmlNode = new XmlNode("a");
+    let b: XmlNode = new XmlNode("b");
+    let c: XmlNode = new XmlNode("c");
+    root.addChild(a);
+    root.addChild(b);
+    root.removeChild(a);
+    root.replaceChild(b, c);
+    _reportXmlNode("xml node remove replace",
+        root.getChildren().size() == 1
+        && root.getChildren().get(0).getTag() == "c");
+}
+
+public fn test_xml_node_text_content(): void {
+    let root: XmlNode = new XmlNode("root");
+    root.text = "x";
+    let child: XmlNode = new XmlNode("child");
+    child.text = "y";
+    root.addChild(child);
+    _reportXmlNode("xml node text content", root.textContent() == "xy");
+}
+
+public fn test_xml_node_clone(): void {
+    let root: XmlNode = new XmlNode("root");
+    root.setAttr("k", "v");
+    root.addChild(new XmlNode("child"));
+    let shallow: XmlNode = root.cloneNode(false);
+    let deep: XmlNode = root.cloneNode(true);
+    _reportXmlNode("xml node clone",
+        shallow.getChildren().size() == 0
+        && deep.getChildren().size() == 1
+        && deep.getAttr("k") == "v"
+        && deep.getChildren().get(0).getTag() == "child");
+}
+
+public fn run_all_xml_node_tests(): void {
+    io::println("=== xml/XmlNode.tr Tests ===");
+    test_xml_node_empty();
+    test_xml_node_attrs_multi();
+    test_xml_node_children_multi();
+    test_xml_node_remove_replace();
+    test_xml_node_text_content();
+    test_xml_node_clone();
+}

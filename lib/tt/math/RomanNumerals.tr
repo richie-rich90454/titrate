@@ -1,0 +1,110 @@
+// RomanNumerals — conversion between integers (1..3999) and Roman numerals.
+// toRoman emits the standard subtractive form; fromRoman validates characters
+// and rejects non-canonical numerals (e.g. "IIII") by round-tripping.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+public fn toRoman(n: int): string {
+    if (n < 1 || n > 3999) {
+        throw "RomanNumerals.toRoman: value must be in 1..3999";
+    }
+    let vals: ArrayList<int> = new ArrayList<int>();
+    vals.add(1000); vals.add(900); vals.add(500); vals.add(400);
+    vals.add(100); vals.add(90); vals.add(50); vals.add(40);
+    vals.add(10); vals.add(9); vals.add(5); vals.add(4); vals.add(1);
+    let syms: ArrayList<string> = new ArrayList<string>();
+    syms.add("M"); syms.add("CM"); syms.add("D"); syms.add("CD");
+    syms.add("C"); syms.add("XC"); syms.add("L"); syms.add("XL");
+    syms.add("X"); syms.add("IX"); syms.add("V"); syms.add("IV"); syms.add("I");
+    var out: string = "";
+    var rem: int = n;
+    var i: int = 0;
+    while (i < vals.size()) {
+        while (rem >= vals.get(i)) {
+            out = out + syms.get(i);
+            rem = rem - vals.get(i);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+public fn fromRoman(s: string): int {
+    let up: string = String.toUpperCase(String.trim(s));
+    if (String.length(up) == 0) {
+        throw "RomanNumerals.fromRoman: empty input";
+    }
+    var total: int = 0;
+    var prev: int = 0;
+    var i: int = String.length(up) - 1;
+    while (i >= 0) {
+        let v: int = _romanValue(String.charAt(up, i));
+        if (v == 0) {
+            throw "RomanNumerals.fromRoman: invalid character";
+        }
+        if (v < prev) {
+            total = total - v;
+        } else {
+            total = total + v;
+            prev = v;
+        }
+        i = i - 1;
+    }
+    if (total < 1 || total > 3999 || toRoman(total) != up) {
+        throw "RomanNumerals.fromRoman: not a canonical numeral";
+    }
+    return total;
+}
+
+fn _romanValue(c: string): int {
+    if (c == "I") { return 1; }
+    if (c == "V") { return 5; }
+    if (c == "X") { return 10; }
+    if (c == "L") { return 50; }
+    if (c == "C") { return 100; }
+    if (c == "D") { return 500; }
+    if (c == "M") { return 1000; }
+    return 0;
+}
+
+// ==================== tests ====================
+
+public fn test_roman_roundtrip(): void {
+    let samples: ArrayList<int> = new ArrayList<int>();
+    samples.add(1); samples.add(4); samples.add(9); samples.add(40);
+    samples.add(90); samples.add(400); samples.add(1994); samples.add(3999);
+    var ok: bool = true;
+    var i: int = 0;
+    while (i < samples.size()) {
+        let n: int = samples.get(i);
+        if (fromRoman(toRoman(n)) != n) {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    if (ok && toRoman(1994) == "MCMXCIV" && toRoman(4) == "IV" && fromRoman("mmxxvi") == 2026) {
+        io::println("PASS: roman roundtrip");
+    } else {
+        io::println("FAIL: roman roundtrip");
+    }
+}
+
+public fn test_roman_malformed(): void {
+    var failures: int = 0;
+    try { fromRoman("IIII"); failures = failures + 1; } catch (e: string) { }
+    try { fromRoman("ABC"); failures = failures + 1; } catch (e: string) { }
+    try { fromRoman(""); failures = failures + 1; } catch (e: string) { }
+    try { fromRoman("MMMM"); failures = failures + 1; } catch (e: string) { }
+    try { toRoman(0); failures = failures + 1; } catch (e: string) { }
+    if (failures == 0) {
+        io::println("PASS: roman malformed");
+    } else {
+        io::println("FAIL: roman malformed");
+    }
+}
+
+public fn run_all_roman_tests(): void {
+    io::println("=== math/RomanNumerals.tr Tests ===");
+    test_roman_roundtrip();
+    test_roman_malformed();
+}

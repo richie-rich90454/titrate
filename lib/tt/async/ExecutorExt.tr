@@ -1,0 +1,129 @@
+// Deterministic FIFO executor: queues closures and runs them in submission order.
+import tt::util::ArrayList;
+
+public class ExecutorExt {
+    private ArrayList<fn(): void> queue;
+    private bool shutdown_;
+    private int executed;
+
+    public fn init() {
+        this.queue = new ArrayList<fn(): void>();
+        this.shutdown_ = false;
+        this.executed = 0;
+    }
+
+    public fn submit(task: fn(): void): bool {
+        if (this.shutdown_) {
+            return false;
+        }
+        this.queue.add(task);
+        return true;
+    }
+
+    public fn submitAll(tasks: ArrayList<fn(): void>): int {
+        var accepted: int = 0;
+        var i: int = 0;
+        while (i < tasks.size()) {
+            if (this.submit(tasks.get(i))) {
+                accepted = accepted + 1;
+            }
+            i = i + 1;
+        }
+        return accepted;
+    }
+
+    // Drain the queue in FIFO order and run every closure. Returns how many ran.
+    public fn execute(): int {
+        var ran: int = 0;
+        while (!this.queue.isEmpty()) {
+            let task: fn(): void = this.queue.remove(0);
+            task();
+            ran = ran + 1;
+        }
+        this.executed = this.executed + ran;
+        return ran;
+    }
+
+    public fn runNext(): bool {
+        if (this.queue.isEmpty()) {
+            return false;
+        }
+        let task: fn(): void = this.queue.remove(0);
+        task();
+        this.executed = this.executed + 1;
+        return true;
+    }
+
+    public fn pending(): int {
+        return this.queue.size();
+    }
+
+    public fn getExecutedCount(): int {
+        return this.executed;
+    }
+
+    public fn shutdown(): void {
+        this.shutdown_ = true;
+    }
+
+    public fn isShutdown(): bool {
+        return this.shutdown_;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_executor_ext_empty(): void {
+    let ex: ExecutorExt = new ExecutorExt();
+    if (ex.execute() != 0 || ex.pending() != 0 || ex.runNext() || ex.getExecutedCount() != 0) {
+        io::println("FAIL: executor ext empty");
+    } else {
+        io::println("PASS: executor ext empty");
+    }
+}
+
+public fn test_executor_ext_singleton(): void {
+    var trace: string = "";
+    let ex: ExecutorExt = new ExecutorExt();
+    let accepted: bool = ex.submit(fn(): void {
+        trace = trace + "a";
+    });
+    let ran: int = ex.execute();
+    if (!accepted || ran != 1 || trace != "a" || ex.getExecutedCount() != 1 || ex.pending() != 0) {
+        io::println("FAIL: executor ext singleton");
+    } else {
+        io::println("PASS: executor ext singleton");
+    }
+}
+
+public fn test_executor_ext_multi(): void {
+    var trace: string = "";
+    let ex: ExecutorExt = new ExecutorExt();
+    ex.submit(fn(): void {
+        trace = trace + "a";
+    });
+    ex.submit(fn(): void {
+        trace = trace + "b";
+    });
+    ex.submit(fn(): void {
+        trace = trace + "c";
+    });
+    let first: bool = ex.runNext();
+    let ran: int = ex.execute();
+    ex.shutdown();
+    let rejected: bool = ex.submit(fn(): void {
+        trace = trace + "z";
+    });
+    if (!first || ran != 2 || trace != "abc" || rejected || !ex.isShutdown() || ex.getExecutedCount() != 3) {
+        io::println("FAIL: executor ext multi");
+    } else {
+        io::println("PASS: executor ext multi");
+    }
+}
+
+public fn run_all_executor_ext_tests(): void {
+    io::println("=== async/ExecutorExt.tr Tests ===");
+    test_executor_ext_empty();
+    test_executor_ext_singleton();
+    test_executor_ext_multi();
+}

@@ -4,6 +4,7 @@
 import tt::image::Transform;
 import tt::image::Image;
 import tt::util::ArrayList;
+import tt::math::Math;
 import tt::math::MathTrig;
 
 fn absDiff(a: double, b: double): double {
@@ -79,7 +80,7 @@ public fn test_rotation(): void {
 }
 
 public fn test_rotation_90(): void {
-    let m: Mat3 = rotation(MathTrig.PI() / 2.0);
+    let m: Mat3 = rotation(Math.PI() / 2.0);
     // cos(90) ~ 0, sin(90) ~ 1
     if (absDiff(m.m00, 0.0) > 1e-9 || absDiff(m.m11, 0.0) > 1e-9) {
         io::println("FAIL: rotation 90 diagonal");

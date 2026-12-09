@@ -1,0 +1,115 @@
+// LatencyHistogram.tr — Fixed-width latency buckets with percentile and mean
+import tt::util::ArrayList;
+
+public class LatencyHistogram {
+    public double bucketWidth;
+    public ArrayList<int> counts;
+    public int total;
+    public double sum;
+
+    public fn init(width: double) {
+        this.bucketWidth = width > 0.0 ? width : 1.0;
+        this.counts = new ArrayList<int>();
+        this.total = 0;
+        this.sum = 0.0;
+    }
+
+    public fn record(latency: double): void {
+        let value: double = latency < 0.0 ? 0.0 : latency;
+        let idx: int = (value / this.bucketWidth) as int;
+        while (this.counts.size() <= idx) {
+            this.counts.add(0);
+        }
+        this.counts.set(idx, this.counts.get(idx) + 1);
+        this.total = this.total + 1;
+        this.sum = this.sum + value;
+    }
+
+    public fn count(): int {
+        return this.total;
+    }
+
+    public fn numBuckets(): int {
+        return this.counts.size();
+    }
+
+    public fn bucketCount(index: int): int {
+        if (index < 0 || index >= this.counts.size()) { return 0; }
+        return this.counts.get(index);
+    }
+
+    // O(1): running sum is kept on record.
+    public fn mean(): double {
+        if (this.total == 0) { return 0.0; }
+        return this.sum / (this.total as double);
+    }
+
+    // O(buckets): walk cumulative counts to the bucket holding the rank.
+    public fn percentile(p: double): double {
+        if (this.total == 0) { return 0.0; }
+        let clamped: double = p < 0.0 ? 0.0 : (p > 100.0 ? 100.0 : p);
+        let target: double = clamped / 100.0 * ((this.total - 1) as double);
+        var cumulative: int = 0;
+        var i: int = 0;
+        while (i < this.counts.size()) {
+            cumulative = cumulative + this.counts.get(i);
+            if ((cumulative as double) > target) {
+                return ((i as double) + 0.5) * this.bucketWidth;
+            }
+            i = i + 1;
+        }
+        return (((this.counts.size() - 1) as double) + 0.5) * this.bucketWidth;
+    }
+}
+
+fn _close(a: double, b: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) < 1e-9;
+}
+
+// ==================== tests ====================
+
+public fn test_latency_histogram(): void {
+    let empty: LatencyHistogram = new LatencyHistogram(10.0);
+
+    let single: LatencyHistogram = new LatencyHistogram(10.0);
+    single.record(5.0);
+
+    let multi: LatencyHistogram = new LatencyHistogram(10.0);
+    multi.record(1.0);
+    multi.record(2.0);
+    multi.record(9.0);
+    multi.record(11.0);
+    multi.record(25.0);
+
+    let emptyOk: bool = empty.count() == 0
+        && empty.numBuckets() == 0
+        && empty.bucketCount(0) == 0
+        && empty.mean() == 0.0
+        && empty.percentile(50.0) == 0.0;
+    let singleOk: bool = single.count() == 1
+        && single.bucketCount(0) == 1
+        && _close(single.mean(), 5.0)
+        && _close(single.percentile(50.0), 5.0);
+    // 1, 2 and 9 fall in bucket 0; 11 in bucket 1; 25 in bucket 2.
+    let multiOk: bool = multi.count() == 5
+        && multi.numBuckets() == 3
+        && multi.bucketCount(0) == 3
+        && multi.bucketCount(1) == 1
+        && multi.bucketCount(2) == 1
+        && multi.bucketCount(9) == 0
+        && _close(multi.mean(), 9.6)
+        && _close(multi.percentile(50.0), 5.0)
+        && _close(multi.percentile(90.0), 15.0)
+        && _close(multi.percentile(100.0), 25.0);
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: LatencyHistogram");
+    } else {
+        io::println("FAIL: LatencyHistogram");
+    }
+}
+
+public fn run_all_latency_histogram_tests(): void {
+    io::println("=== hft/LatencyHistogram.tr Tests ===");
+    test_latency_histogram();
+}

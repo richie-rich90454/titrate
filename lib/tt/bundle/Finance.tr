@@ -1,0 +1,23 @@
+// Facade: one import for the finance and trading domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::finance::Amortization;
+import tt::finance::DrawdownStats;
+import tt::finance::RateCurveBootstrapping;
+
+// The modules this bundle covers, by dotted path.
+public fn financeModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::finance::Amortization");
+    names.add("tt::finance::DrawdownStats");
+    names.add("tt::finance::RateCurveBootstrapping");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_finance_bundle_tests(): void {
+    io::println("=== bundle/Finance.tr Tests ===");
+    Amortization.run_all_amortization_tests();
+    DrawdownStats.run_all_drawdown_tests();
+    RateCurveBootstrapping.run_all_rate_curve_tests();
+}

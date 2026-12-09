@@ -1,0 +1,111 @@
+// Encoding round-trip demo for the pure-Titrate codecs.
+//
+// APIs used (verified against lib/tt/encoding):
+//   Base32  .encode(s) .decode(s) .encodeBytes(list) .decodeToBytes(s) .isValid(s)
+//   Base58  .encode(s) .decode(s) .encodeBytes(list) .decodeToBytes(s) .isValid(s)
+//   Rle     .encode(list) .decode(s) .isValid(s)
+//   Varint  .encode(n) .decode(s) .encodeList(list) .decodeList(s) .isValid(s)
+
+import tt::encoding::Base32;
+import tt::encoding::Base58;
+import tt::encoding::Rle;
+import tt::encoding::Varint;
+import tt::util::ArrayList;
+
+fn demoBase32(): void {
+    let text: string = "Hello, Titrate!";
+    let encoded: string = Base32.encode(text);
+    let decoded: string = Base32.decode(encoded);
+
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(1);
+    bytes.add(255);
+    bytes.add(128);
+    let back: ArrayList<int> = Base32.decodeToBytes(Base32.encodeBytes(bytes));
+
+    if (decoded == text
+            && Base32.isValid(encoded)
+            && back.size() == 4
+            && back.get(0) == 0 && back.get(1) == 1
+            && back.get(2) == 255 && back.get(3) == 128) {
+        io::println("PASS: Base32 round trip");
+    } else {
+        io::println("FAIL: Base32 round trip");
+    }
+}
+
+fn demoBase58(): void {
+    let text: string = "Hello, World!";
+    let encoded: string = Base58.encode(text);
+    let decoded: string = Base58.decode(encoded);
+
+    // Leading zero bytes must survive as leading '1' characters.
+    let bytes: ArrayList<int> = new ArrayList<int>();
+    bytes.add(0);
+    bytes.add(0);
+    bytes.add(1);
+    bytes.add(255);
+    let back: ArrayList<int> = Base58.decodeToBytes(Base58.encodeBytes(bytes));
+
+    if (decoded == text
+            && Base58.isValid(encoded)
+            && back.size() == 4
+            && back.get(0) == 0 && back.get(1) == 0
+            && back.get(2) == 1 && back.get(3) == 255) {
+        io::println("PASS: Base58 round trip");
+    } else {
+        io::println("FAIL: Base58 round trip");
+    }
+}
+
+fn demoRle(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(9);
+    values.add(9);
+    values.add(9);
+    values.add(4);
+    values.add(200);
+    values.add(200);
+
+    let encoded: string = Rle.encode(values);
+    let decoded: ArrayList<int> = Rle.decode(encoded);
+    if (Rle.isValid(encoded)
+            && decoded.size() == 6
+            && decoded.get(0) == 9 && decoded.get(2) == 9
+            && decoded.get(3) == 4
+            && decoded.get(4) == 200 && decoded.get(5) == 200) {
+        io::println("PASS: Rle round trip");
+    } else {
+        io::println("FAIL: Rle round trip");
+    }
+}
+
+fn demoVarint(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(0);
+    values.add(127);
+    values.add(128);
+    values.add(300);
+    values.add(2147483647);
+
+    let encoded: string = Varint.encodeList(values);
+    let decoded: ArrayList<int> = Varint.decodeList(encoded);
+    if (Varint.isValid(encoded)
+            && Varint.decode(Varint.encode(300)) == 300
+            && decoded.size() == 5
+            && decoded.get(0) == 0 && decoded.get(1) == 127 && decoded.get(2) == 128
+            && decoded.get(3) == 300 && decoded.get(4) == 2147483647) {
+        io::println("PASS: Varint round trip");
+    } else {
+        io::println("FAIL: Varint round trip");
+    }
+}
+
+public fn main(): void {
+    io::println("=== Encoding Round-Trip Demo ===");
+    demoBase32();
+    demoBase58();
+    demoRle();
+    demoVarint();
+}

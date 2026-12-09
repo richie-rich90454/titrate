@@ -291,9 +291,11 @@ public class WStringConvert {
     public CodecvtUtf8 _utf8;
     public CodecvtUtf16 _utf16;
     public CodecvtUtf8Utf16 _utf8utf16;
+    private int _lastConverted;
 
     public fn init(facetTag: string) {
         this._facetTag = facetTag;
+        this._lastConverted = 0;
         if (facetTag == "utf8") {
             this._utf8 = new CodecvtUtf8();
         } else if (facetTag == "utf16") {
@@ -309,6 +311,7 @@ public class WStringConvert {
 
     // Convert a narrow byte string to a wide string.
     public fn fromBytes(bytes: string): string {
+        this._lastConverted = String.length(bytes);
         if (this._facetTag == "utf8") {
             return this._utf8.fromBytes(bytes);
         } else if (this._facetTag == "utf16") {
@@ -329,11 +332,10 @@ public class WStringConvert {
         }
     }
 
-    // Number of characters converted in the last from_bytes call.
-    // Because Titrate has no internal state tracking on the facets, this
-    // returns the length of the input string. Provided for API parity.
+    // Number of characters converted in the last fromBytes call (the input
+    // length), or 0 before any conversion.
     public fn converted(): int {
-        return 0;
+        return this._lastConverted;
     }
 }
 
@@ -402,4 +404,96 @@ public fn wbufferConvertUtf16(buf: StringBuilder, littleEndian: bool): WBufferCo
 // Factory: construct a WBufferConvert backed by CodecvtUtf8Utf16.
 public fn wbufferConvertUtf8Utf16(buf: StringBuilder): WBufferConvert {
     return new WBufferConvert(buf, "utf8utf16");
+}
+
+// ==================== tests ====================
+
+public fn test_codecvt_empty(): void {
+    let u8: CodecvtUtf8 = new CodecvtUtf8();
+    let u16: CodecvtUtf16 = new CodecvtUtf16();
+    let u8u16: CodecvtUtf8Utf16 = new CodecvtUtf8Utf16();
+    let conv: WStringConvert = wstringConvertUtf8();
+    if (u8.fromBytes("") == "" && u8.toBytes("") == ""
+            && u16.fromBytes("") == "" && u16.toBytes("") == ""
+            && u8u16.fromBytes("") == "" && u8u16.toBytes("") == ""
+            && conv.fromBytes("") == "" && conv.toBytes("") == ""
+            && conv.converted() == 0) {
+        io::println("PASS: codecvt empty");
+    } else {
+        io::println("FAIL: codecvt empty");
+    }
+}
+
+public fn test_codecvt_utf8(): void {
+    let u8: CodecvtUtf8 = new CodecvtUtf8();
+    let wide: string = "h" + String.fromCharCode(233) + "llo";
+    let bytes: string = u8.toBytes(wide);
+    let header: CodecvtUtf8 = new CodecvtUtf8();
+    header.generateHeader = true;
+    let withBom: string = header.toBytes("A");
+    let consume: CodecvtUtf8 = new CodecvtUtf8();
+    consume.consumeHeader = true;
+    let baseOk: bool = u8.fromBytes(bytes) == wide
+        && u8.toBytes("A") == "A" && String.length(bytes) == 6;
+    let bomOk: bool = String.length(withBom) == 4
+        && (String.charAt(withBom, 0) as int) == 0xEF
+        && (String.charAt(withBom, 1) as int) == 0xBB
+        && (String.charAt(withBom, 2) as int) == 0xBF
+        && consume.fromBytes(withBom) == "A";
+    if (baseOk && bomOk) {
+        io::println("PASS: codecvt utf8");
+    } else {
+        io::println("FAIL: codecvt utf8");
+    }
+}
+
+public fn test_codecvt_utf16(): void {
+    let be: CodecvtUtf16 = new CodecvtUtf16();
+    let beBytes: string = be.toBytes("AB");
+    let beOk: bool = String.length(beBytes) == 4
+        && (String.charAt(beBytes, 0) as int) == 0
+        && (String.charAt(beBytes, 1) as int) == 65
+        && (String.charAt(beBytes, 2) as int) == 0
+        && (String.charAt(beBytes, 3) as int) == 66
+        && be.fromBytes(beBytes) == "AB";
+    let le: CodecvtUtf16 = new CodecvtUtf16();
+    le.littleEndian = true;
+    let leBytes: string = le.toBytes("A");
+    let leOk: bool = String.length(leBytes) == 2
+        && (String.charAt(leBytes, 0) as int) == 65
+        && (String.charAt(leBytes, 1) as int) == 0
+        && le.fromBytes(leBytes) == "A";
+    if (beOk && leOk) {
+        io::println("PASS: codecvt utf16");
+    } else {
+        io::println("FAIL: codecvt utf16");
+    }
+}
+
+public fn test_codecvt_wrappers(): void {
+    let conv: WStringConvert = wstringConvertUtf8();
+    let text: string = "hi";
+    let round: string = conv.fromBytes(conv.toBytes(text));
+    let countOk: bool = conv.converted() == 2;
+    let sb: StringBuilder = new StringBuilder();
+    let wbc: WBufferConvert = wbufferConvertUtf8(sb);
+    let written: int = wbc.sputn(text);
+    let bufOk: bool = written == 2 && wbc.rdbuf() == text;
+    let u16conv: WStringConvert = wstringConvertUtf16(false);
+    let u16ok: bool = u16conv.fromBytes(u16conv.toBytes("A")) == "A";
+    let u8u16conv: WStringConvert = wstringConvertUtf8Utf16();
+    let u8u16ok: bool = u8u16conv.fromBytes(u8u16conv.toBytes("A")) == "A";
+    if (round == text && countOk && bufOk && u16ok && u8u16ok) {
+        io::println("PASS: codecvt wrappers");
+    } else {
+        io::println("FAIL: codecvt wrappers");
+    }
+}
+
+public fn run_all_codecvt_tests(): void {
+    io::println("=== encoding/Codecvt.tr Tests ===");
+    test_codecvt_empty();
+    test_codecvt_utf8();
+    test_codecvt_utf16();
+    test_codecvt_wrappers();
 }

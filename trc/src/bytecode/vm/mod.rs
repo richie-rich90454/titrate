@@ -536,6 +536,13 @@ impl Vm {
         // Appended to avoid shifting existing native indices: call_native_by_name
         // and STATIC_CALL both resolve this through native_names.
         vm.register_native("File_exists", natives::file::native_file_exists);
+        vm.register_native("Subprocess_popenSpawn", natives::subprocess::native_subprocess_popen_spawn);
+        vm.register_native("Subprocess_popenPid", natives::subprocess::native_subprocess_popen_pid);
+        vm.register_native("Subprocess_popenRunning", natives::subprocess::native_subprocess_popen_running);
+        vm.register_native("Subprocess_popenSignal", natives::subprocess::native_subprocess_popen_signal);
+        vm.register_native("Subprocess_popenWait", natives::subprocess::native_subprocess_popen_wait);
+        vm.register_native("Random_nextDouble", natives::random::native_random_next_double);
+        vm.register_native("Random_nextInt", natives::random::native_random_next_int);
 
         vm
     }

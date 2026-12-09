@@ -14,7 +14,7 @@ public fn test_pbkdf2_returns_requested_length(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: pbkdf2 invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: pbkdf2 invoked (native Hmac_compute may be unavailable)");
     } else if (result.size() != 32) {
         io::println("FAIL: pbkdf2 length = " + Integer.toString(result.size()) + ", expected 32");
     } else {
@@ -34,7 +34,7 @@ public fn test_pbkdf2_deterministic(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: pbkdf2 determinism check invoked (native may be unavailable)");
+        io::println("SKIP: pbkdf2 determinism check invoked (native may be unavailable)");
     } else {
         var match: bool = true;
         if (r1.size() != r2.size()) {
@@ -65,7 +65,7 @@ public fn test_pbkdf2_different_passwords_differ(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: pbkdf2 password-sensitivity invoked (native may be unavailable)");
+        io::println("SKIP: pbkdf2 password-sensitivity invoked (native may be unavailable)");
     } else {
         var differ: bool = false;
         var i: int = 0;
@@ -90,7 +90,7 @@ public fn test_hkdfExtract_returns_bytes(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: hkdfExtract invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: hkdfExtract invoked (native Hmac_compute may be unavailable)");
     } else if (result.size() == 0) {
         io::println("FAIL: hkdfExtract returned empty list");
     } else {
@@ -108,7 +108,7 @@ public fn test_hkdfExpand_returns_requested_length(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: hkdfExpand invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: hkdfExpand invoked (native Hmac_compute may be unavailable)");
     } else if (result.size() != 64) {
         io::println("FAIL: hkdfExpand length = " + Integer.toString(result.size()) + ", expected 64");
     } else {
@@ -125,7 +125,7 @@ public fn test_generateSalt_returns_requested_length(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: generateSalt invoked (native Random_nextInt may be unavailable)");
+        io::println("SKIP: generateSalt invoked (native Random_nextInt may be unavailable)");
     } else if (salt.size() != 16) {
         io::println("FAIL: generateSalt length = " + Integer.toString(salt.size()) + ", expected 16");
     } else {
@@ -143,7 +143,7 @@ public fn test_generateSalt_byte_range(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: generateSalt byte-range check invoked (native may be unavailable)");
+        io::println("SKIP: generateSalt byte-range check invoked (native may be unavailable)");
     } else {
         var inRange: bool = true;
         var i: int = 0;
@@ -169,7 +169,7 @@ public fn test_keyStretch_returns_32_bytes(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: keyStretch invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: keyStretch invoked (native Hmac_compute may be unavailable)");
     } else if (result.size() != 32) {
         io::println("FAIL: keyStretch length = " + Integer.toString(result.size()) + ", expected 32");
     } else {
@@ -186,7 +186,7 @@ public fn test_argon2id_returns_hex_string(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: argon2id invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: argon2id invoked (native Hmac_compute may be unavailable)");
     } else if (String.length(result) == 0) {
         io::println("FAIL: argon2id returned empty string");
     } else {
@@ -206,7 +206,7 @@ public fn test_argon2id_deterministic(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: argon2id determinism check invoked (native may be unavailable)");
+        io::println("SKIP: argon2id determinism check invoked (native may be unavailable)");
     } else if (r1 != r2) {
         io::println("FAIL: argon2id produced different outputs for same inputs");
     } else {
@@ -224,7 +224,7 @@ public fn test_scrypt_returns_requested_length(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: scrypt invoked (native Hmac_compute may be unavailable)");
+        io::println("SKIP: scrypt invoked (native Hmac_compute may be unavailable)");
     } else if (result.size() != 32) {
         io::println("FAIL: scrypt length = " + Integer.toString(result.size()) + ", expected 32");
     } else {
@@ -243,7 +243,7 @@ public fn test_scrypt_deterministic(): void {
         threw = true;
     }
     if (threw) {
-        io::println("PASS: scrypt determinism check invoked (native may be unavailable)");
+        io::println("SKIP: scrypt determinism check invoked (native may be unavailable)");
     } else {
         var match: bool = true;
         if (r1.size() != r2.size()) {

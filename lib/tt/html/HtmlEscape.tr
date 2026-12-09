@@ -1,0 +1,114 @@
+// HtmlEscape escapes and unescapes the five core HTML entities.
+// & < > " '  <->  &amp; &lt; &gt; &quot; &#x27;
+// Pure Titrate: no native calls.
+
+public class HtmlEscape {
+    // Escape &, <, >, " and ' in a single pass.
+    public fn escape(s: string): string {
+        let result: string = "";
+        let i: int = 0;
+        while (i < String.length(s)) {
+            let c: string = String.charAt(s, i);
+            if (c == "&") {
+                result = result + "&amp;";
+            } else if (c == "<") {
+                result = result + "&lt;";
+            } else if (c == ">") {
+                result = result + "&gt;";
+            } else if (c == "\"") {
+                result = result + "&quot;";
+            } else if (c == "'") {
+                result = result + "&#x27;";
+            } else {
+                result = result + c;
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Decode the five named entities plus the numeric single-quote forms
+    // &#39; and &#x27;. Unknown entities are left untouched. Single pass,
+    // so "&amp;lt;" becomes "&lt;" rather than "<".
+    public fn unescape(s: string): string {
+        let result: string = "";
+        let i: int = 0;
+        while (i < String.length(s)) {
+            if (String.charAt(s, i) == "&") {
+                let semi: int = String.indexOf(s, ";", i + 1);
+                if (semi > i) {
+                    let entity: string = String.substring(s, i, semi + 1);
+                    let decoded: string = _htmlDecodeEntity(entity);
+                    if (String.length(decoded) > 0) {
+                        result = result + decoded;
+                        i = semi + 1;
+                        continue;
+                    }
+                }
+            }
+            result = result + String.charAt(s, i);
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+fn _htmlDecodeEntity(entity: string): string {
+    if (entity == "&amp;") { return "&"; }
+    if (entity == "&lt;") { return "<"; }
+    if (entity == "&gt;") { return ">"; }
+    if (entity == "&quot;") { return "\""; }
+    if (entity == "&apos;") { return "'"; }
+    if (entity == "&#39;" || entity == "&#x27;") { return "'"; }
+    return "";
+}
+
+fn _reportHtmlEscape(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_html_escape_empty(): void {
+    let h: HtmlEscape = new HtmlEscape();
+    _reportHtmlEscape("html escape empty", h.escape("") == "" && h.unescape("") == "");
+}
+
+public fn test_html_escape_five(): void {
+    let h: HtmlEscape = new HtmlEscape();
+    let escaped: string = h.escape("<a href=\"x\">'&'</a>");
+    let ok: bool = escaped == "&lt;a href=&quot;x&quot;&gt;&#x27;&amp;&#x27;&lt;/a&gt;";
+    _reportHtmlEscape("html escape five", ok);
+}
+
+public fn test_html_unescape_five(): void {
+    let h: HtmlEscape = new HtmlEscape();
+    let ok: bool = h.unescape("&amp;&lt;&gt;&quot;&apos;") == "&<>\"'"
+        && h.unescape("&#39;&#x27;") == "''";
+    _reportHtmlEscape("html unescape five", ok);
+}
+
+public fn test_html_escape_roundtrip(): void {
+    let h: HtmlEscape = new HtmlEscape();
+    let original: string = "<b>\"Tom & Jerry's\"</b>";
+    _reportHtmlEscape("html escape roundtrip", h.unescape(h.escape(original)) == original);
+}
+
+public fn test_html_escape_plain_and_malformed(): void {
+    let h: HtmlEscape = new HtmlEscape();
+    let ok: bool = h.escape("hello world") == "hello world"
+        && h.unescape("&bogus; &amp") == "&bogus; &amp"
+        && h.unescape("&amp;lt;") == "&lt;";
+    _reportHtmlEscape("html escape plain and malformed", ok);
+}
+
+public fn run_all_html_escape_tests(): void {
+    io::println("=== html/HtmlEscape.tr Tests ===");
+    test_html_escape_empty();
+    test_html_escape_five();
+    test_html_unescape_five();
+    test_html_escape_roundtrip();
+    test_html_escape_plain_and_malformed();
+}

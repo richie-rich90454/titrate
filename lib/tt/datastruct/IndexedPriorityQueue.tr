@@ -1,0 +1,175 @@
+// Min-heap priority queue with key lookup for update and removal.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class IndexedPriorityQueue<K> {
+    private ArrayList<K> heap;
+    private HashMap<K, int> positions;
+    private HashMap<K, int> priorities;
+
+    public fn init() {
+        this.heap = new ArrayList<K>();
+        this.positions = new HashMap<K, int>();
+        this.priorities = new HashMap<K, int>();
+    }
+
+    private fn swap(i: int, j: int): void {
+        let a: K = this.heap.get(i);
+        let b: K = this.heap.get(j);
+        this.heap.set(i, b);
+        this.heap.set(j, a);
+        this.positions.put(a, j);
+        this.positions.put(b, i);
+    }
+
+    private fn siftUp(index: int): void {
+        var i: int = index;
+        while (i > 0) {
+            let parent: int = (i - 1) / 2;
+            if (this.priorities.get(this.heap.get(i)) >= this.priorities.get(this.heap.get(parent))) { break; }
+            this.swap(i, parent);
+            i = parent;
+        }
+    }
+
+    private fn siftDown(index: int): void {
+        var i: int = index;
+        while (true) {
+            let left: int = 2 * i + 1;
+            let right: int = 2 * i + 2;
+            var smallest: int = i;
+            if (left < this.heap.size() && this.priorities.get(this.heap.get(left)) < this.priorities.get(this.heap.get(smallest))) { smallest = left; }
+            if (right < this.heap.size() && this.priorities.get(this.heap.get(right)) < this.priorities.get(this.heap.get(smallest))) { smallest = right; }
+            if (smallest == i) { break; }
+            this.swap(i, smallest);
+            i = smallest;
+        }
+    }
+
+    public fn push(key: K, priority: int): void {
+        if (this.positions.containsKey(key)) {
+            this.update(key, priority);
+            return;
+        }
+        this.heap.add(key);
+        let index: int = this.heap.size() - 1;
+        this.positions.put(key, index);
+        this.priorities.put(key, priority);
+        this.siftUp(index);
+    }
+
+    public fn update(key: K, priority: int): bool {
+        if (!this.positions.containsKey(key)) { return false; }
+        this.priorities.put(key, priority);
+        let index: int = this.positions.get(key);
+        this.siftUp(index);
+        this.siftDown(this.positions.get(key));
+        return true;
+    }
+
+    public fn pop(): K {
+        if (this.heap.size() == 0) { return null; }
+        let top: K = this.heap.get(0);
+        let lastIndex: int = this.heap.size() - 1;
+        let lastKey: K = this.heap.get(lastIndex);
+        this.heap.set(0, lastKey);
+        this.heap.remove(lastIndex);
+        this.positions.remove(top);
+        this.priorities.remove(top);
+        if (this.heap.size() > 0) {
+            this.positions.put(lastKey, 0);
+            this.siftDown(0);
+        }
+        return top;
+    }
+
+    public fn peek(): K {
+        if (this.heap.size() == 0) { return null; }
+        return this.heap.get(0);
+    }
+
+    public fn remove(key: K): bool {
+        if (!this.positions.containsKey(key)) { return false; }
+        let index: int = this.positions.get(key);
+        let lastIndex: int = this.heap.size() - 1;
+        if (index != lastIndex) {
+            let lastKey: K = this.heap.get(lastIndex);
+            this.heap.set(index, lastKey);
+            this.positions.put(lastKey, index);
+        }
+        this.heap.remove(lastIndex);
+        this.positions.remove(key);
+        this.priorities.remove(key);
+        if (index < this.heap.size()) {
+            this.siftUp(index);
+            this.siftDown(index);
+        }
+        return true;
+    }
+
+    public fn contains(key: K): bool {
+        return this.positions.containsKey(key);
+    }
+
+    public fn size(): int {
+        return this.heap.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.heap.size() == 0;
+    }
+
+    public fn clear(): void {
+        this.heap.clear();
+        this.positions.clear();
+        this.priorities.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_indexed_priority_queue(): void {
+    let empty: IndexedPriorityQueue<string> = new IndexedPriorityQueue<string>();
+    let emptyOk: bool = empty.size() == 0 && empty.isEmpty() && empty.peek() == null
+            && empty.pop() == null && !empty.contains("a")
+            && !empty.remove("a") && !empty.update("a", 1);
+
+    let one: IndexedPriorityQueue<string> = new IndexedPriorityQueue<string>();
+    one.push("a", 5);
+    let singleOk: bool = one.size() == 1 && one.contains("a") && one.peek() == "a"
+            && one.update("a", 1) && one.pop() == "a" && one.size() == 0;
+
+    let dup: IndexedPriorityQueue<string> = new IndexedPriorityQueue<string>();
+    dup.push("a", 3);
+    dup.push("b", 3);
+    dup.push("a", 1);
+    let dupOk: bool = dup.size() == 2 && dup.update("b", 0)
+            && dup.pop() == "b" && dup.pop() == "a" && dup.size() == 0;
+
+    let q: IndexedPriorityQueue<string> = new IndexedPriorityQueue<string>();
+    q.push("x", 5);
+    q.push("y", 2);
+    q.push("z", 8);
+    q.push("w", 2);
+    let removed: bool = q.remove("y");
+    let first: string = q.pop();
+    let second: string = q.pop();
+    let third: string = q.pop();
+    let boundsOk: bool = removed && first == "w" && second == "x" && third == "z"
+            && q.pop() == null && !q.remove("x") && q.size() == 0;
+
+    q.push("m", 4);
+    q.clear();
+    let clearOk: bool = q.isEmpty() && q.size() == 0;
+
+    if (emptyOk && singleOk && dupOk && boundsOk && clearOk) {
+        io::println("PASS: indexed priority queue");
+    } else {
+        io::println("FAIL: indexed priority queue");
+    }
+}
+
+public fn run_all_indexed_priority_queue_tests(): void {
+    io::println("=== datastruct/IndexedPriorityQueue.tr Tests ===");
+    test_indexed_priority_queue();
+}

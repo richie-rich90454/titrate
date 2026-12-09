@@ -1,0 +1,111 @@
+// EnvInfo - a read-only view over an environment snapshot supplied as a
+// HashMap<string, string>. Keys are sorted for stable output; lookups never
+// touch the real process environment.
+
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+
+public class EnvInfo {
+    private HashMap<string, string> vars;
+
+    public fn init(vars: HashMap<string, string>) {
+        this.vars = vars;
+    }
+
+    public fn size(): int {
+        return this.vars.size();
+    }
+
+    public fn has(key: string): bool {
+        return this.vars.containsKey(key);
+    }
+
+    // Value for key, or "" when absent.
+    public fn lookup(key: string): string {
+        if (!this.vars.containsKey(key)) { return ""; }
+        return this.vars.get(key);
+    }
+
+    // Value for key, or fallback when absent.
+    public fn lookupOrDefault(key: string, fallback: string): string {
+        if (!this.vars.containsKey(key)) { return fallback; }
+        return this.vars.get(key);
+    }
+
+    // Keys in sorted order.
+    public fn sortedKeys(): ArrayList<string> {
+        let keys: ArrayList<string> = this.vars.keys();
+        keys.sort();
+        return keys;
+    }
+
+    // "KEY=VALUE" lines in sorted key order.
+    public fn lines(): ArrayList<string> {
+        let keys: ArrayList<string> = this.sortedKeys();
+        let out: ArrayList<string> = new ArrayList<string>();
+        var i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            out.add(key + "=" + this.vars.get(key));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // Newline-joined snapshot, e.g. "HOME=/home\nPATH=/bin".
+    public fn format(): string {
+        return String.join(this.lines(), "\n");
+    }
+}
+
+// ==================== tests ====================
+
+fn test_env_info_empty(): void {
+    let vars: HashMap<string, string> = new HashMap<string, string>();
+    let info: EnvInfo = new EnvInfo(vars);
+    if (info.size() == 0 && !info.has("X") && info.lookup("X") == ""
+            && info.lookupOrDefault("X", "none") == "none"
+            && info.sortedKeys().size() == 0 && info.format() == "") {
+        io::println("PASS: env info empty");
+    } else {
+        io::println("FAIL: env info empty");
+    }
+}
+
+fn test_env_info_singleton(): void {
+    let vars: HashMap<string, string> = new HashMap<string, string>();
+    vars.put("HOME", "/home");
+    let info: EnvInfo = new EnvInfo(vars);
+    if (info.size() == 1 && info.has("HOME") && info.lookup("HOME") == "/home"
+            && info.lookup("MISSING") == "" && info.format() == "HOME=/home") {
+        io::println("PASS: env info singleton");
+    } else {
+        io::println("FAIL: env info singleton");
+    }
+}
+
+fn test_env_info_multi(): void {
+    let vars: HashMap<string, string> = new HashMap<string, string>();
+    vars.put("B", "2");
+    vars.put("A", "1");
+    vars.put("C", "3");
+    let info: EnvInfo = new EnvInfo(vars);
+    let keys: ArrayList<string> = info.sortedKeys();
+    let lines: ArrayList<string> = info.lines();
+    if (keys.size() == 3 && keys.get(0) == "A" && keys.get(1) == "B" && keys.get(2) == "C"
+            && lines.get(0) == "A=1" && lines.get(2) == "C=3"
+            && info.lookupOrDefault("B", "x") == "2"
+            && info.format() == "A=1\nB=2\nC=3") {
+        io::println("PASS: env info multi");
+    } else {
+        io::println("FAIL: env info multi");
+    }
+}
+
+public fn run_all_env_info_tests(): void {
+    io::println("=== sys/EnvInfo.tr Tests ===");
+    test_env_info_empty();
+    test_env_info_singleton();
+    test_env_info_multi();
+}

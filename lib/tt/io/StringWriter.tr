@@ -41,3 +41,25 @@ public class StringWriter implements Writer {
         return String.length(this._buf.build());
     }
 }
+
+// ==================== tests ====================
+
+public fn test_string_writer(): void {
+    let w: StringWriter = new StringWriter();
+    let emptyOk: bool = w.size() == 0 && w.toString() == "";
+    w.write("ab");
+    w.writeLine("cd");
+    let multiOk: bool = w.size() == 5 && w.toString() == "abcd\n";
+    w.clear();
+    let clearedOk: bool = w.size() == 0 && w.toString() == "";
+    if (emptyOk && multiOk && clearedOk) {
+        io::println("PASS: string writer");
+    } else {
+        io::println("FAIL: string writer");
+    }
+}
+
+public fn run_all_string_writer_tests(): void {
+    io::println("=== io/StringWriter.tr Tests ===");
+    test_string_writer();
+}

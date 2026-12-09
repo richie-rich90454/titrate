@@ -1,0 +1,26 @@
+// Facade: one import for the data, text format and serialization domain.
+// Nothing is removed or moved; every module below keeps its own path and tests.
+import tt::util::ArrayList;
+import tt::regex::RegexEscape;
+import tt::regex::GlobToRegex;
+import tt::html::HtmlEscape;
+import tt::xml::XmlValidator;
+
+// The modules this bundle covers, by dotted path.
+public fn dataFormatsModules(): ArrayList<string> {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("tt::regex::RegexEscape");
+    names.add("tt::regex::GlobToRegex");
+    names.add("tt::html::HtmlEscape");
+    names.add("tt::xml::XmlValidator");
+    return names;
+}
+
+// Runs the self-tests of every module in this bundle.
+public fn run_all_data_formats_bundle_tests(): void {
+    io::println("=== bundle/DataFormats.tr Tests ===");
+    RegexEscape.run_all_regex_escape_tests();
+    GlobToRegex.run_all_glob_to_regex_tests();
+    HtmlEscape.run_all_html_escape_tests();
+    XmlValidator.run_all_xml_validator_tests();
+}

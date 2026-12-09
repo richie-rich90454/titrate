@@ -1,0 +1,122 @@
+// IsoDate is a plain-integer calendar date with ISO-8601 parse/format/validate/compare.
+// No OS clock or native calls are used.
+import tt::lang::String;
+import tt::lang::Integer;
+import tt::io::IO;
+
+public class IsoDate {
+    public int year;
+    public int month;
+    public int day;
+    public bool valid;
+
+    public fn init(year: int, month: int, day: int, valid: bool) {
+        this.year = year;
+        this.month = month;
+        this.day = day;
+        this.valid = valid;
+    }
+}
+
+public fn isLeapYear(year: int): bool {
+    if (year % 400 == 0) { return true; }
+    if (year % 100 == 0) { return false; }
+    return year % 4 == 0;
+}
+
+public fn daysInMonth(year: int, month: int): int {
+    if (month == 2) {
+        if (isLeapYear(year)) { return 29; }
+        return 28;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) { return 30; }
+    if (month >= 1 && month <= 12) { return 31; }
+    return 0;
+}
+
+public fn isValidIsoDate(date: IsoDate): bool {
+    if (date.month < 1 || date.month > 12) { return false; }
+    if (date.day < 1 || date.day > daysInMonth(date.year, date.month)) { return false; }
+    return true;
+}
+
+// Parse "YYYY-MM-DD" (an optional "T..." time suffix is ignored for the date part).
+// Returns an invalid IsoDate for empty or malformed input.
+public fn parseIsoDate(s: string): IsoDate {
+    var text: string = String.trim(s);
+    let tIdx: int = String.indexOf(text, "T");
+    if (tIdx >= 0) {
+        text = String.substring(text, 0, tIdx);
+    }
+    if (String.length(text) != 10) {
+        return new IsoDate(0, 0, 0, false);
+    }
+    if (String.charAt(text, 4) != "-" || String.charAt(text, 7) != "-") {
+        return new IsoDate(0, 0, 0, false);
+    }
+    let yearPart: string = String.substring(text, 0, 4);
+    let monthPart: string = String.substring(text, 5, 7);
+    let dayPart: string = String.substring(text, 8, 10);
+    if (!String.isDigit(yearPart) || !String.isDigit(monthPart) || !String.isDigit(dayPart)) {
+        return new IsoDate(0, 0, 0, false);
+    }
+    let date: IsoDate = new IsoDate(Integer.parseInt(yearPart), Integer.parseInt(monthPart), Integer.parseInt(dayPart), true);
+    if (!isValidIsoDate(date)) {
+        date.valid = false;
+    }
+    return date;
+}
+
+// Format a date as "YYYY-MM-DD" with zero padding.
+public fn formatIsoDate(date: IsoDate): string {
+    return String.padLeft(Integer.toString(date.year), 4, "0") + "-" + String.padLeft(Integer.toString(date.month), 2, "0") + "-" + String.padLeft(Integer.toString(date.day), 2, "0");
+}
+
+// Compare two dates by calendar order: -1 if a < b, 1 if a > b, 0 if equal.
+public fn compareIsoDate(a: IsoDate, b: IsoDate): int {
+    if (a.year != b.year) {
+        if (a.year < b.year) { return -1; }
+        return 1;
+    }
+    if (a.month != b.month) {
+        if (a.month < b.month) { return -1; }
+        return 1;
+    }
+    if (a.day != b.day) {
+        if (a.day < b.day) { return -1; }
+        return 1;
+    }
+    return 0;
+}
+
+public fn test_iso_date(): void {
+    let ok: bool = true;
+    let leap: IsoDate = parseIsoDate("2024-02-29");
+    ok = ok && leap.valid;
+    ok = ok && formatIsoDate(leap) == "2024-02-29";
+    ok = ok && parseIsoDate("2000-02-29").valid;
+    ok = ok && !parseIsoDate("1900-02-29").valid;
+    ok = ok && !parseIsoDate("2023-02-29").valid;
+    ok = ok && parseIsoDate("2024-12-31T23:59:59Z").valid;
+    // empty
+    ok = ok && !parseIsoDate("").valid;
+    // malformed
+    ok = ok && !parseIsoDate("not-a-date").valid;
+    ok = ok && !parseIsoDate("2024-13-01").valid;
+    ok = ok && !parseIsoDate("2024-01-32").valid;
+    ok = ok && !parseIsoDate("2024-1-01").valid;
+    // compare
+    ok = ok && compareIsoDate(parseIsoDate("2024-01-01"), parseIsoDate("2024-12-31")) < 0;
+    ok = ok && compareIsoDate(parseIsoDate("2024-06-01"), parseIsoDate("2024-06-01")) == 0;
+    ok = ok && compareIsoDate(parseIsoDate("2025-01-01"), parseIsoDate("2024-12-31")) > 0;
+    if (ok) {
+        io::println("PASS: iso date");
+    } else {
+        io::println("FAIL: iso date");
+    }
+}
+
+public fn run_all_iso_date_tests(): void {
+    io::println("=== time/IsoDate.tr Tests ===");
+    test_iso_date();
+}

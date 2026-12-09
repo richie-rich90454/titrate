@@ -1,0 +1,169 @@
+// PrettyTable renders rows as an aligned ASCII table. Each column is as wide
+// as its widest cell (header included), and cells are left-aligned.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+public class PrettyTable {
+    public ArrayList<string> headers;
+    public ArrayList<ArrayList<string>> rows;
+
+    public fn init() {
+        this.headers = new ArrayList<string>();
+        this.rows = new ArrayList<ArrayList<string>>();
+    }
+
+    public fn setHeaders(headers: ArrayList<string>): void {
+        this.headers = headers;
+    }
+
+    public fn addRow(row: ArrayList<string>): void {
+        this.rows.add(row);
+    }
+
+    // Render the table. Returns "" when there is nothing to show.
+    public fn render(): string {
+        let colCount: int = _columnCount(this.headers, this.rows);
+        if (colCount == 0) {
+            return "";
+        }
+        let widths: ArrayList<int> = _columnWidths(this.headers, this.rows, colCount);
+        let sep: string = _separator(widths);
+        let lines: ArrayList<string> = new ArrayList<string>();
+        lines.add(sep);
+        if (this.headers.size() > 0) {
+            lines.add(_rowLine(this.headers, widths));
+            lines.add(sep);
+        }
+        var i: int = 0;
+        while (i < this.rows.size()) {
+            lines.add(_rowLine(this.rows.get(i), widths));
+            i = i + 1;
+        }
+        if (this.rows.size() > 0 || this.headers.size() == 0) {
+            lines.add(sep);
+        }
+        return String.join(lines, "\n");
+    }
+}
+
+// --- Internal helpers ---
+
+fn _columnCount(headers: ArrayList<string>, rows: ArrayList<ArrayList<string>>): int {
+    var count: int = headers.size();
+    var i: int = 0;
+    while (i < rows.size()) {
+        let size: int = rows.get(i).size();
+        if (size > count) {
+            count = size;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn _columnWidths(headers: ArrayList<string>, rows: ArrayList<ArrayList<string>>, colCount: int): ArrayList<int> {
+    let widths: ArrayList<int> = new ArrayList<int>();
+    var c: int = 0;
+    while (c < colCount) {
+        widths.add(0);
+        c = c + 1;
+    }
+    c = 0;
+    while (c < headers.size()) {
+        let w: int = String.length(headers.get(c));
+        if (w > widths.get(c)) {
+            widths.set(c, w);
+        }
+        c = c + 1;
+    }
+    var r: int = 0;
+    while (r < rows.size()) {
+        let row: ArrayList<string> = rows.get(r);
+        var j: int = 0;
+        while (j < row.size()) {
+            let w: int = String.length(row.get(j));
+            if (w > widths.get(j)) {
+                widths.set(j, w);
+            }
+            j = j + 1;
+        }
+        r = r + 1;
+    }
+    return widths;
+}
+
+fn _separator(widths: ArrayList<int>): string {
+    var out: string = "+";
+    var c: int = 0;
+    while (c < widths.size()) {
+        out = out + String.repeat("-", widths.get(c) + 2) + "+";
+        c = c + 1;
+    }
+    return out;
+}
+
+fn _rowLine(cells: ArrayList<string>, widths: ArrayList<int>): string {
+    var out: string = "|";
+    var c: int = 0;
+    while (c < widths.size()) {
+        let cell: string = "";
+        if (c < cells.size()) {
+            cell = cells.get(c);
+        }
+        out = out + " " + String.padRight(cell, widths.get(c), " ") + " |";
+        c = c + 1;
+    }
+    return out;
+}
+
+// --- Self tests ---
+
+fn _reportPrettyTable(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_pretty_table_empty(): void {
+    let t: PrettyTable = new PrettyTable();
+    _reportPrettyTable("pretty table empty", t.render() == "");
+}
+
+public fn test_pretty_table_singleton(): void {
+    let t: PrettyTable = new PrettyTable();
+    let headers: ArrayList<string> = new ArrayList<string>();
+    headers.add("Name");
+    t.setHeaders(headers);
+    let row: ArrayList<string> = new ArrayList<string>();
+    row.add("Alice");
+    t.addRow(row);
+    let expected: string = "+-------+\n| Name  |\n+-------+\n| Alice |\n+-------+";
+    _reportPrettyTable("pretty table singleton", t.render() == expected);
+}
+
+public fn test_pretty_table_multi(): void {
+    let t: PrettyTable = new PrettyTable();
+    let headers: ArrayList<string> = new ArrayList<string>();
+    headers.add("City");
+    headers.add("Pop");
+    t.setHeaders(headers);
+    let r1: ArrayList<string> = new ArrayList<string>();
+    r1.add("Oslo");
+    r1.add("700");
+    let r2: ArrayList<string> = new ArrayList<string>();
+    r2.add("Paris");
+    r2.add("2100");
+    t.addRow(r1);
+    t.addRow(r2);
+    let expected: string = "+-------+------+\n| City  | Pop  |\n+-------+------+\n| Oslo  | 700  |\n| Paris | 2100 |\n+-------+------+";
+    _reportPrettyTable("pretty table multi", t.render() == expected);
+}
+
+public fn run_all_pretty_table_tests(): void {
+    io::println("=== pprint/PrettyTable.tr Tests ===");
+    test_pretty_table_empty();
+    test_pretty_table_singleton();
+    test_pretty_table_multi();
+}

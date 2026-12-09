@@ -1,0 +1,157 @@
+// Host:port parsing and formatting with IPv6 bracket support.
+import tt::lang::Integer;
+
+// A parsed host and optional port. `port` is -1 when no port was given.
+public class HostPort {
+    public string host;
+    public int port;
+    public bool valid;
+
+    public fn init(host: string, port: int, valid: bool) {
+        this.host = host;
+        this.port = port;
+        this.valid = valid;
+    }
+
+    public fn hasPort(): bool {
+        return this.port >= 0;
+    }
+
+    public fn toString(): string {
+        let h: string = this.host;
+        if (String.indexOf(h, ":") >= 0) {
+            h = "[" + h + "]";
+        }
+        if (this.port >= 0) {
+            return h + ":" + Integer.toString(this.port);
+        }
+        return h;
+    }
+}
+
+// Parse "host", "host:port", or "[ipv6]:port".
+public fn parseHostPort(input: string): HostPort {
+    if (input == null || String.length(input) == 0) {
+        return new HostPort("", -1, false);
+    }
+    var host: string = "";
+    var portText: string = "";
+    var hasPort: bool = false;
+    if (String.charAt(input, 0) == "[") {
+        let close: int = String.indexOf(input, "]");
+        if (close < 0) {
+            return new HostPort("", -1, false);
+        }
+        host = String.substring(input, 1, close);
+        let rest: string = String.substring(input, close + 1, String.length(input));
+        if (String.length(rest) > 0) {
+            if (String.charAt(rest, 0) != ":") {
+                return new HostPort("", -1, false);
+            }
+            portText = String.substring(rest, 1, String.length(rest));
+            hasPort = true;
+        }
+    } else {
+        let colon: int = String.lastIndexOf(input, ":");
+        if (colon >= 0) {
+            // More than one colon means an unbracketed IPv6 literal, reject it.
+            if (String.indexOf(input, ":") != colon) {
+                return new HostPort("", -1, false);
+            }
+            host = String.substring(input, 0, colon);
+            portText = String.substring(input, colon + 1, String.length(input));
+            hasPort = true;
+        } else {
+            host = input;
+        }
+    }
+    if (String.length(host) == 0) {
+        return new HostPort("", -1, false);
+    }
+    if (!hasPort) {
+        return new HostPort(host, -1, true);
+    }
+    let port: int = _parsePort(portText);
+    if (port < 0) {
+        return new HostPort("", -1, false);
+    }
+    return new HostPort(host, port, true);
+}
+
+// Format a host and port, bracketing IPv6 hosts and skipping a negative port.
+public fn formatHostPort(host: string, port: int): string {
+    let hp: HostPort = new HostPort(host, port, true);
+    return hp.toString();
+}
+
+fn _parsePort(s: string): int {
+    if (String.length(s) == 0) {
+        return -1;
+    }
+    var value: int = 0;
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") {
+            return -1;
+        }
+        value = value * 10 + ((c as int) - 48);
+        if (value > 65535) {
+            return -1;
+        }
+        i = i + 1;
+    }
+    return value;
+}
+
+// ==================== Tests ====================
+
+public fn test_hostport_valid(): void {
+    let hp: HostPort = parseHostPort("example.com:8080");
+    let v6: HostPort = parseHostPort("[::1]:443");
+    let bare: HostPort = parseHostPort("localhost");
+    let ok: bool = hp.valid && hp.host == "example.com" && hp.port == 8080
+        && v6.valid && v6.host == "::1" && v6.port == 443
+        && bare.valid && bare.host == "localhost" && bare.port == -1;
+    if (!ok) {
+        io::println("FAIL: hostport valid");
+    } else {
+        io::println("PASS: hostport valid");
+    }
+}
+
+public fn test_hostport_empty_malformed(): void {
+    let empty: HostPort = parseHostPort("");
+    let nilInput: HostPort = parseHostPort(null);
+    let bigPort: HostPort = parseHostPort("host:99999");
+    let nonNumeric: HostPort = parseHostPort("host:abc");
+    let noHost: HostPort = parseHostPort(":80");
+    let rawV6: HostPort = parseHostPort("::1:80");
+    let openBracket: HostPort = parseHostPort("[::1");
+    let trailingColon: HostPort = parseHostPort("host:");
+    let ok: bool = !empty.valid && !nilInput.valid && !bigPort.valid && !nonNumeric.valid
+        && !noHost.valid && !rawV6.valid && !openBracket.valid && !trailingColon.valid;
+    if (!ok) {
+        io::println("FAIL: hostport empty/malformed");
+    } else {
+        io::println("PASS: hostport empty/malformed");
+    }
+}
+
+public fn test_hostport_format(): void {
+    let a: string = formatHostPort("example.com", 8080);
+    let b: string = formatHostPort("::1", 443);
+    let c: string = formatHostPort("localhost", -1);
+    let ok: bool = a == "example.com:8080" && b == "[::1]:443" && c == "localhost";
+    if (!ok) {
+        io::println("FAIL: hostport format");
+    } else {
+        io::println("PASS: hostport format");
+    }
+}
+
+public fn run_all_hostport_tests(): void {
+    test_hostport_valid();
+    test_hostport_empty_malformed();
+    test_hostport_format();
+}

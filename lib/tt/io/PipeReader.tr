@@ -1,0 +1,64 @@
+// Buffered reader over a supplied string buffer.
+import tt::lang::String;
+
+public class PipeReader {
+    private string _buffer;
+    private int _pos;
+
+    public fn init(buffer: string) {
+        this._buffer = buffer;
+        this._pos = 0;
+    }
+
+    // Read one character, or "" at end of buffer.
+    public fn read(): string {
+        if (this._pos >= String.length(this._buffer)) {
+            return "";
+        }
+        let ch: string = String.charAt(this._buffer, this._pos);
+        this._pos = this._pos + 1;
+        return ch;
+    }
+
+    // Read everything that remains.
+    public fn readAll(): string {
+        if (this._pos >= String.length(this._buffer)) {
+            return "";
+        }
+        let rest: string = String.substring(this._buffer, this._pos, String.length(this._buffer));
+        this._pos = String.length(this._buffer);
+        return rest;
+    }
+
+    // Characters still available.
+    public fn available(): int {
+        return String.length(this._buffer) - this._pos;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_pipe_reader(): void {
+    let empty: PipeReader = new PipeReader("");
+    let emptyOk: bool = empty.available() == 0 && empty.read() == "" && empty.readAll() == "";
+
+    let single: PipeReader = new PipeReader("x");
+    let singleOk: bool = single.available() == 1 && single.read() == "x"
+            && single.available() == 0 && single.read() == "";
+
+    let multi: PipeReader = new PipeReader("abc");
+    let first: string = multi.read();
+    let rest: string = multi.readAll();
+    let multiOk: bool = first == "a" && rest == "bc" && multi.available() == 0;
+
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: pipe reader");
+    } else {
+        io::println("FAIL: pipe reader");
+    }
+}
+
+public fn run_all_pipe_reader_tests(): void {
+    io::println("=== io/PipeReader.tr Tests ===");
+    test_pipe_reader();
+}

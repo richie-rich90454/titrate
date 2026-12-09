@@ -1,0 +1,117 @@
+// IdentitySet<E> keys members by an explicit identity function rather than by
+// structural equality. Two values that map to the same identity key are treated
+// as the same member; the first inserted value is the one retained.
+import tt::util::HashMap;
+import tt::util::ArrayList;
+
+public class IdentitySet<E> {
+    private fn(item: E): string keyOf;
+    private HashMap<string, E> entries;
+
+    public fn init(keyOf: fn(E): string) {
+        this.keyOf = keyOf;
+        this.entries = new HashMap<string, E>();
+    }
+
+    public fn add(item: E): bool {
+        let key: string = this.keyOf(item);
+        if (this.entries.containsKey(key)) { return false; }
+        this.entries.put(key, item);
+        return true;
+    }
+
+    public fn contains(item: E): bool {
+        return this.entries.containsKey(this.keyOf(item));
+    }
+
+    public fn get(item: E): E {
+        let key: string = this.keyOf(item);
+        if (!this.entries.containsKey(key)) { return null; }
+        return this.entries.get(key);
+    }
+
+    public fn remove(item: E): bool {
+        let key: string = this.keyOf(item);
+        if (!this.entries.containsKey(key)) { return false; }
+        this.entries.remove(key);
+        return true;
+    }
+
+    public fn size(): int { return this.entries.size(); }
+    public fn isEmpty(): bool { return this.entries.size() == 0; }
+    public fn keys(): ArrayList<string> { return this.entries.keys(); }
+    public fn clear(): void { this.entries.clear(); }
+}
+
+// ==================== tests ====================
+
+public fn test_identityset_empty_and_singleton(): void {
+    let id: fn(string): string = fn(s: string): string { return s; };
+    let set: IdentitySet<string> = new IdentitySet<string>(id);
+    let emptyState: bool = set.isEmpty() && set.size() == 0
+            && !set.contains("a") && set.get("a") == null;
+    let added: bool = set.add("a");
+    if (emptyState && added && set.contains("a") && set.get("a") == "a"
+            && set.size() == 1 && !set.isEmpty()) {
+        io::println("PASS: identityset empty and singleton");
+    } else {
+        io::println("FAIL: identityset empty and singleton");
+    }
+}
+
+public fn test_identityset_duplicates_by_key(): void {
+    let parity: fn(int): string = fn(n: int): string {
+        return n % 2 == 0 ? "even" : "odd";
+    };
+    let set: IdentitySet<int> = new IdentitySet<int>(parity);
+    let first: bool = set.add(2);
+    let dup: bool = set.add(4);
+    let other: bool = set.add(3);
+    if (first && !dup && other && set.size() == 2 && set.contains(4)
+            && set.get(4) == 2 && set.get(3) == 3 && set.keys().size() == 2) {
+        io::println("PASS: identityset duplicates by key");
+    } else {
+        io::println("FAIL: identityset duplicates by key");
+    }
+}
+
+public fn test_identityset_bounds_and_remove(): void {
+    let id: fn(int): string = fn(n: int): string {
+        return n > 0 ? "positive" : "nonpositive";
+    };
+    let set: IdentitySet<int> = new IdentitySet<int>(id);
+    let absentGet: int = set.get(7);
+    let absentRemove: bool = set.remove(7);
+    set.add(5);
+    // 9 and 5 share the identity "positive", so removing 9 removes the entry.
+    let removed: bool = set.remove(9);
+    let again: bool = set.remove(5);
+    if (absentGet == null && !absentRemove && removed && !again
+            && set.isEmpty() && !set.contains(5)) {
+        io::println("PASS: identityset bounds and remove");
+    } else {
+        io::println("FAIL: identityset bounds and remove");
+    }
+}
+
+public fn test_identityset_clear(): void {
+    let id: fn(string): string = fn(s: string): string { return s; };
+    let set: IdentitySet<string> = new IdentitySet<string>(id);
+    set.add("x");
+    set.add("y");
+    set.clear();
+    if (set.isEmpty() && set.size() == 0 && set.keys().size() == 0
+            && !set.contains("x")) {
+        io::println("PASS: identityset clear");
+    } else {
+        io::println("FAIL: identityset clear");
+    }
+}
+
+public fn run_all_identityset_tests(): void {
+    io::println("=== datastruct/IdentitySet.tr Tests ===");
+    test_identityset_empty_and_singleton();
+    test_identityset_duplicates_by_key();
+    test_identityset_bounds_and_remove();
+    test_identityset_clear();
+}

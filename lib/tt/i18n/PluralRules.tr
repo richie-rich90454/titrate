@@ -1,0 +1,96 @@
+// PluralRules selects CLDR plural categories for a locale. English cardinal
+// rules use two categories: "one" for exactly 1 and "other" for everything
+// else (including 0).
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class PluralRules {
+    public string locale;
+
+    public fn init(locale: string) {
+        this.locale = locale;
+    }
+
+    // CLDR plural categories used by English cardinal rules.
+    public fn categories(): ArrayList<string> {
+        let cats: ArrayList<string> = new ArrayList<string>();
+        cats.add("one");
+        cats.add("other");
+        return cats;
+    }
+
+    // Select the plural category for count n.
+    public fn select(n: int): string {
+        if (n == 1) {
+            return "one";
+        }
+        return "other";
+    }
+
+    // Choose between a singular and a plural form.
+    public fn pluralize(n: int, one: string, other: string): string {
+        if (this.select(n) == "one") {
+            return one;
+        }
+        return other;
+    }
+
+    // Choose a form from a category -> form map, falling back to "other".
+    public fn pluralizeFrom(n: int, forms: HashMap<string, string>): string {
+        let category: string = this.select(n);
+        if (forms.containsKey(category)) {
+            return forms.get(category);
+        }
+        if (forms.containsKey("other")) {
+            return forms.get("other");
+        }
+        return "";
+    }
+}
+
+// --- Self tests ---
+
+fn _reportPluralRules(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_plural_rules_empty(): void {
+    // Zero is the edge case: English maps it to "other", not "one".
+    let rules: PluralRules = new PluralRules("en");
+    let ok: bool = rules.select(0) == "other"
+        && rules.pluralize(0, "item", "items") == "items";
+    _reportPluralRules("plural rules zero", ok);
+}
+
+public fn test_plural_rules_singleton(): void {
+    let rules: PluralRules = new PluralRules("en");
+    let ok: bool = rules.select(1) == "one"
+        && rules.pluralize(1, "item", "items") == "item"
+        && rules.select(-1) == "other";
+    _reportPluralRules("plural rules one", ok);
+}
+
+public fn test_plural_rules_multi(): void {
+    let rules: PluralRules = new PluralRules("en");
+    let forms: HashMap<string, string> = new HashMap<string, string>();
+    forms.put("one", "{} file");
+    forms.put("other", "{} files");
+    let ok: bool = rules.select(2) == "other"
+        && rules.select(11) == "other"
+        && rules.select(100) == "other"
+        && rules.pluralizeFrom(1, forms) == "{} file"
+        && rules.pluralizeFrom(5, forms) == "{} files"
+        && rules.categories().size() == 2;
+    _reportPluralRules("plural rules multi", ok);
+}
+
+public fn run_all_plural_rules_tests(): void {
+    io::println("=== i18n/PluralRules.tr Tests ===");
+    test_plural_rules_empty();
+    test_plural_rules_singleton();
+    test_plural_rules_multi();
+}

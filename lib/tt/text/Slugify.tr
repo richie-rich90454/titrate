@@ -1,0 +1,43 @@
+// Slugify turns arbitrary text into a lowercase, hyphen-separated URL slug.
+import tt::lang::String;
+
+// O(n) scan: keeps ASCII alphanumerics, collapses the rest into single hyphens.
+public fn slugify(text: string): string {
+    let lower: string = String.toLowerCase(text);
+    var result: string = "";
+    var pendingDash: bool = false;
+    var i: int = 0;
+    while (i < String.length(lower)) {
+        let ch: string = String.charAt(lower, i);
+        let keep: bool = (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9");
+        if (keep) {
+            if (pendingDash && String.length(result) > 0) { result = result + "-"; }
+            pendingDash = false;
+            result = result + ch;
+        } else {
+            pendingDash = true;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_slugify(): void {
+    let emptyOk: bool = slugify("") == "";
+    let singleOk: bool = slugify("Hello") == "hello";
+    let multiOk: bool = slugify("Hello, World!") == "hello-world";
+    let trimOk: bool = slugify("  --A  B-- ") == "a-b";
+    let digitsOk: bool = slugify("Version 2.0") == "version-2-0";
+    if (emptyOk && singleOk && multiOk && trimOk && digitsOk) {
+        io::println("PASS: slugify");
+    } else {
+        io::println("FAIL: slugify");
+    }
+}
+
+public fn run_all_slugify_tests(): void {
+    io::println("=== text/Slugify.tr Tests ===");
+    test_slugify();
+}

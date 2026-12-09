@@ -1,0 +1,199 @@
+// Fluent URI assembly for scheme, host, port, path, query, and fragment.
+import tt::lang::Integer;
+
+public class UriBuilder {
+    public string scheme;
+    public string host;
+    public int port;
+    public string path;
+    public string query;
+    public string fragment;
+
+    public fn init(scheme: string) {
+        this.scheme = scheme;
+        this.host = "";
+        this.port = -1;
+        this.path = "";
+        this.query = "";
+        this.fragment = "";
+    }
+
+    public fn setHost(host: string): UriBuilder {
+        this.host = host;
+        return this;
+    }
+
+    public fn setPort(port: int): UriBuilder {
+        this.port = port;
+        return this;
+    }
+
+    public fn setPath(path: string): UriBuilder {
+        this.path = path;
+        return this;
+    }
+
+    public fn setQuery(query: string): UriBuilder {
+        this.query = query;
+        return this;
+    }
+
+    public fn setFragment(fragment: string): UriBuilder {
+        this.fragment = fragment;
+        return this;
+    }
+
+    public fn isValid(): bool {
+        if (this.port < -1 || this.port > 65535) {
+            return false;
+        }
+        if (String.length(this.scheme) > 0 && !_isScheme(this.scheme)) {
+            return false;
+        }
+        return true;
+    }
+
+    public fn build(): string {
+        if (!this.isValid()) {
+            return "";
+        }
+        var result: string = "";
+        if (String.length(this.scheme) > 0) {
+            result = result + this.scheme + "://";
+        }
+        result = result + _formatHost(this.host);
+        if (this.port >= 0) {
+            result = result + ":" + Integer.toString(this.port);
+        }
+        if (String.length(this.path) > 0) {
+            if (String.charAt(this.path, 0) != "/") {
+                result = result + "/";
+            }
+            result = result + this.path;
+        }
+        if (String.length(this.query) > 0) {
+            let q: string = this.query;
+            if (String.charAt(q, 0) == "?") {
+                q = String.substring(q, 1, String.length(q));
+            }
+            result = result + "?" + q;
+        }
+        if (String.length(this.fragment) > 0) {
+            let f: string = this.fragment;
+            if (String.charAt(f, 0) == "#") {
+                f = String.substring(f, 1, String.length(f));
+            }
+            result = result + "#" + f;
+        }
+        return result;
+    }
+
+    public fn toString(): string {
+        return this.build();
+    }
+}
+
+// Assemble a URI from its parts in one call.
+public fn buildUri(scheme: string, host: string, port: int, path: string, query: string): string {
+    let b: UriBuilder = new UriBuilder(scheme);
+    b.setHost(host);
+    b.setPort(port);
+    b.setPath(path);
+    b.setQuery(query);
+    return b.build();
+}
+
+fn _formatHost(host: string): string {
+    if (String.indexOf(host, ":") >= 0 && !String.startsWith(host, "[")) {
+        return "[" + host + "]";
+    }
+    return host;
+}
+
+fn _isScheme(s: string): bool {
+    if (String.length(s) == 0) {
+        return false;
+    }
+    let first: string = String.charAt(s, 0);
+    if (!((first >= "a" && first <= "z") || (first >= "A" && first <= "Z"))) {
+        return false;
+    }
+    var i: int = 1;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        let ok: bool = (c >= "a" && c <= "z") || (c >= "A" && c <= "Z")
+            || (c >= "0" && c <= "9") || c == "+" || c == "-" || c == ".";
+        if (!ok) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// ==================== Tests ====================
+
+public fn test_uribuilder_valid(): void {
+    let b: UriBuilder = new UriBuilder("https");
+    b.setHost("example.com");
+    b.setPort(8443);
+    b.setPath("a/b");
+    b.setQuery("q=1");
+    b.setFragment("top");
+    let ok: bool = b.build() == "https://example.com:8443/a/b?q=1#top"
+        && buildUri("http", "example.org", 80, "/p", "x=2") == "http://example.org:80/p?x=2";
+    if (!ok) {
+        io::println("FAIL: uribuilder valid");
+    } else {
+        io::println("PASS: uribuilder valid");
+    }
+}
+
+public fn test_uribuilder_ipv6_and_marks(): void {
+    let b: UriBuilder = new UriBuilder("http");
+    b.setHost("::1");
+    b.setPort(8080);
+    b.setPath("/");
+    b.setQuery("?a=1");
+    b.setFragment("#frag");
+    let ok: bool = b.build() == "http://[::1]:8080/?a=1#frag";
+    if (!ok) {
+        io::println("FAIL: uribuilder ipv6/marks");
+    } else {
+        io::println("PASS: uribuilder ipv6/marks");
+    }
+}
+
+public fn test_uribuilder_empty(): void {
+    let empty: string = new UriBuilder("").build();
+    let b: UriBuilder = new UriBuilder("");
+    b.setPath("x");
+    let ok: bool = empty == "" && b.build() == "/x";
+    if (!ok) {
+        io::println("FAIL: uribuilder empty");
+    } else {
+        io::println("PASS: uribuilder empty");
+    }
+}
+
+public fn test_uribuilder_malformed(): void {
+    let badScheme: UriBuilder = new UriBuilder("1http");
+    let bigPort: UriBuilder = new UriBuilder("http");
+    bigPort.setPort(70000);
+    let negPort: UriBuilder = new UriBuilder("http");
+    negPort.setPort(-5);
+    let ok: bool = !badScheme.isValid() && badScheme.build() == ""
+        && !bigPort.isValid() && !negPort.isValid();
+    if (!ok) {
+        io::println("FAIL: uribuilder malformed");
+    } else {
+        io::println("PASS: uribuilder malformed");
+    }
+}
+
+public fn run_all_uribuilder_tests(): void {
+    test_uribuilder_valid();
+    test_uribuilder_ipv6_and_marks();
+    test_uribuilder_empty();
+    test_uribuilder_malformed();
+}

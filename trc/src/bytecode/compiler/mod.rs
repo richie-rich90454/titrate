@@ -481,6 +481,13 @@ impl Compiler {
             if let Some(ref prog) = prog_opt {
                 // Register imported symbols so the module's code can reference
                 // types and functions from its dependencies (e.g. Pair, ArrayList).
+                // Rebuild the import symbol table from this module's own
+                // imports only; otherwise imports registered for earlier
+                // modules leak in and a same-named symbol from another module
+                // can win. Set the module first so registrations that consult
+                // it see this module, not a stale one.
+                self.current_module = module_name.clone();
+                self.symbol_table.clear();
                 self.register_imported_symbols(prog)?;
                 // Compile the module's declarations.
                 self.compile_module_program(prog, &module_name)?;
@@ -490,6 +497,10 @@ impl Compiler {
 
         // Step 5: Now compile the root program.
         self.current_module = "<main>".to_string();
+        // The per-module passes left their imports in the symbol table;
+        // restore exactly the root program's own imports.
+        self.symbol_table.clear();
+        self.register_imported_symbols(program)?;
         // First pass: register all classes, enums, interfaces, and functions.
         for decl in &program.declarations {
             match decl {

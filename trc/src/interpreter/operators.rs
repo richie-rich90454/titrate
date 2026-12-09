@@ -7,6 +7,7 @@ impl Interpreter {
     pub(super) fn arith_binop(
         &self,
         int_op: fn(i64, i64) -> i64,
+        wide_op: fn(i128, i128) -> i128,
         float_op: fn(f64, f64) -> f64,
         left: &Value,
         right: &Value,
@@ -16,13 +17,9 @@ impl Interpreter {
             (Value::Short(a), Value::Short(b)) => Ok(Value::Short(int_op(*a as i64, *b as i64) as i16)),
             (Value::Int(a), Value::Int(b)) => Ok(Value::Int(int_op(*a as i64, *b as i64) as i32)),
             (Value::Long(a), Value::Long(b)) => Ok(Value::Long(int_op(*a, *b))),
-            (Value::Vast(a), Value::Vast(b)) => {
-                let result = int_op(*a as i64, *b as i64);
-                Ok(Value::Vast(result as i128))
-            }
+            (Value::Vast(a), Value::Vast(b)) => Ok(Value::Vast(wide_op(*a, *b))),
             (Value::Uvast(a), Value::Uvast(b)) => {
-                let result = int_op(*a as i64, *b as i64);
-                Ok(Value::Uvast(result as u128))
+                Ok(Value::Uvast(wide_op(*a as i128, *b as i128) as u128))
             }
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(float_op(*a as f64, *b as f64) as f32)),
             (Value::Double(a), Value::Double(b)) => Ok(Value::Double(float_op(*a, *b))),
@@ -46,19 +43,19 @@ impl Interpreter {
         match (left, right) {
             (Value::Byte(a), Value::Byte(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Byte(*a / *b))
+                Ok(Value::Byte(a.wrapping_div(*b)))
             }
             (Value::Short(a), Value::Short(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Short(*a / *b))
+                Ok(Value::Short(a.wrapping_div(*b)))
             }
             (Value::Int(a), Value::Int(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Int(*a / *b))
+                Ok(Value::Int(a.wrapping_div(*b)))
             }
             (Value::Long(a), Value::Long(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(*a / *b))
+                Ok(Value::Long(a.wrapping_div(*b)))
             }
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(*a / *b)),
             (Value::Double(a), Value::Double(b)) => Ok(Value::Double(*a / *b)),
@@ -66,11 +63,11 @@ impl Interpreter {
             (Value::Quad(a), Value::Quad(b)) => Ok(Value::Quad(*a / *b)),
             (Value::Int(a), Value::Long(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(*a as i64 / *b))
+                Ok(Value::Long((*a as i64).wrapping_div(*b)))
             }
             (Value::Long(a), Value::Int(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(*a / *b as i64))
+                Ok(Value::Long(a.wrapping_div(*b as i64)))
             }
             _ => Err(format!("Cannot divide {:?} by {:?}", left, right)),
         }
@@ -80,19 +77,19 @@ impl Interpreter {
         match (left, right) {
             (Value::Byte(a), Value::Byte(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Byte(*a % *b))
+                Ok(Value::Byte(a.wrapping_rem(*b)))
             }
             (Value::Short(a), Value::Short(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Short(*a % *b))
+                Ok(Value::Short(a.wrapping_rem(*b)))
             }
             (Value::Int(a), Value::Int(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Int(*a % *b))
+                Ok(Value::Int(a.wrapping_rem(*b)))
             }
             (Value::Long(a), Value::Long(b)) => {
                 if *b == 0 { return Err("Division by zero".to_string()); }
-                Ok(Value::Long(*a % *b))
+                Ok(Value::Long(a.wrapping_rem(*b)))
             }
             (Value::Float(a), Value::Float(b)) => Ok(Value::Float(*a % *b)),
             (Value::Double(a), Value::Double(b)) => Ok(Value::Double(*a % *b)),
@@ -181,27 +178,27 @@ impl Interpreter {
         let shift = rv as u32;
         match left {
             Value::Byte(v) => {
-                let result = ((*v as u8) >> shift) as i8;
+                let result = (*v as u8).wrapping_shr(shift) as i8;
                 Ok(Value::Byte(result))
             }
             Value::Short(v) => {
-                let result = ((*v as u16) >> shift) as i16;
+                let result = (*v as u16).wrapping_shr(shift) as i16;
                 Ok(Value::Short(result))
             }
             Value::Int(v) => {
-                let result = ((*v as u32) >> shift) as i32;
+                let result = (*v as u32).wrapping_shr(shift) as i32;
                 Ok(Value::Int(result))
             }
             Value::Long(v) => {
-                let result = ((*v as u64) >> shift) as i64;
+                let result = (*v as u64).wrapping_shr(shift) as i64;
                 Ok(Value::Long(result))
             }
             Value::Vast(v) => {
-                let result = ((*v as u128) >> shift) as i128;
+                let result = (*v as u128).wrapping_shr(shift) as i128;
                 Ok(Value::Vast(result))
             }
             Value::Uvast(v) => {
-                let result = (*v) >> shift;
+                let result = (*v).wrapping_shr(shift);
                 Ok(Value::Uvast(result))
             }
             _ => Err(format!("Cannot unsigned shift {:?}", left)),

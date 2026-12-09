@@ -1,0 +1,116 @@
+// ColorGradient — piecewise-linear RGBA color ramp over sorted stops.
+import tt::util::ArrayList;
+import tt::graphics::Color;
+import tt::math::Math;
+
+public class ColorGradient {
+    public ArrayList<double> stops;
+    public ArrayList<int> colors;
+
+    public fn init() {
+        this.stops = new ArrayList<double>();
+        this.colors = new ArrayList<int>();
+    }
+
+    // Insert a stop in sorted order; an equal position replaces the color.
+    public fn addStop(position: double, color: int): void {
+        let p: double = Math.clamp(position, 0.0, 1.0);
+        var i: int = 0;
+        while (i < this.stops.size() && this.stops.get(i) < p) {
+            i = i + 1;
+        }
+        if (i < this.stops.size() && this.stops.get(i) == p) {
+            this.colors.set(i, color);
+        } else {
+            this.stops.add(i, p);
+            this.colors.add(i, color);
+        }
+    }
+
+    public fn size(): int {
+        return this.colors.size();
+    }
+
+    // Sample the ramp at t in [0, 1]; an empty ramp returns transparent black.
+    public fn sample(t: double): int {
+        let n: int = this.colors.size();
+        if (n == 0) { return 0; }
+        let p: double = Math.clamp(t, 0.0, 1.0);
+        if (p <= this.stops.get(0)) { return this.colors.get(0); }
+        if (p >= this.stops.get(n - 1)) { return this.colors.get(n - 1); }
+        var i: int = 0;
+        while (i < n - 1 && this.stops.get(i + 1) < p) {
+            i = i + 1;
+        }
+        let span: double = this.stops.get(i + 1) - this.stops.get(i);
+        let local: double = span > 0.0 ? (p - this.stops.get(i)) / span : 0.0;
+        return this.mix(this.colors.get(i), this.colors.get(i + 1), local);
+    }
+
+    // Interpolate each 8-bit channel independently.
+    private fn mix(a: int, b: int, t: double): int {
+        return Color.rgba(
+            lerpChannel(Color.red(a), Color.red(b), t),
+            lerpChannel(Color.green(a), Color.green(b), t),
+            lerpChannel(Color.blue(a), Color.blue(b), t),
+            lerpChannel(Color.alpha(a), Color.alpha(b), t));
+    }
+}
+
+fn lerpChannel(a: int, b: int, t: double): int {
+    return Math.round(a as double + (b - a) as double * t) as int;
+}
+
+public fn test_color_gradient(): void {
+    let g: ColorGradient = new ColorGradient();
+    g.addStop(0.0, Color.rgba(0, 0, 0, 255));
+    g.addStop(1.0, Color.rgba(200, 200, 200, 255));
+    let mid: int = g.sample(0.5);
+    if (Color.red(mid) == 100 && Color.green(mid) == 100 && Color.alpha(mid) == 255) {
+        io::println("PASS: ColorGradient midpoint");
+    } else {
+        io::println("FAIL: ColorGradient midpoint");
+    }
+}
+
+public fn run_all_color_gradient_tests(): void {
+    io::println("=== ColorGradient.tr Tests ===");
+    test_color_gradient();
+
+    let empty: ColorGradient = new ColorGradient();
+    if (empty.size() == 0 && empty.sample(0.5) == 0) {
+        io::println("PASS: ColorGradient empty ramp");
+    } else {
+        io::println("FAIL: ColorGradient empty ramp");
+    }
+
+    let single: ColorGradient = new ColorGradient();
+    let only: int = Color.rgba(10, 20, 30, 40);
+    single.addStop(0.5, only);
+    if (single.sample(0.0) == only && single.sample(1.0) == only) {
+        io::println("PASS: ColorGradient singleton ramp");
+    } else {
+        io::println("FAIL: ColorGradient singleton ramp");
+    }
+
+    let multi: ColorGradient = new ColorGradient();
+    multi.addStop(0.0, Color.rgba(0, 0, 0, 255));
+    multi.addStop(0.5, Color.rgba(100, 0, 0, 255));
+    multi.addStop(1.0, Color.rgba(200, 0, 0, 255));
+    if (multi.size() == 3 && Color.red(multi.sample(0.25)) == 50
+            && Color.red(multi.sample(0.75)) == 150) {
+        io::println("PASS: ColorGradient multi-segment ramp");
+    } else {
+        io::println("FAIL: ColorGradient multi-segment ramp");
+    }
+
+    let clamped: ColorGradient = new ColorGradient();
+    clamped.addStop(-1.0, Color.rgba(1, 2, 3, 4));
+    clamped.addStop(2.0, Color.rgba(5, 6, 7, 8));
+    if (clamped.size() == 2 && clamped.sample(0.0) == Color.rgba(1, 2, 3, 4)
+            && clamped.sample(1.0) == Color.rgba(5, 6, 7, 8)) {
+        io::println("PASS: ColorGradient clamps stop positions");
+    } else {
+        io::println("FAIL: ColorGradient clamps stop positions");
+    }
+}

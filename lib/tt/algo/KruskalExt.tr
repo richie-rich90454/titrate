@@ -1,0 +1,219 @@
+// Kruskal minimum spanning forest over an adjacency map with a weight callback.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::util::Pair;
+import tt::util::UnionFind;
+
+// Minimum spanning forest for an undirected weighted graph. Returns the
+// selected edges as pairs of original vertex ids.
+// O(E log E) time (edge sort), O(V + E) space.
+public fn kruskalForest(adj: HashMap<int, ArrayList<int>>, weight: fn(int, int): double): ArrayList<Pair<int, int>> {
+    let result: ArrayList<Pair<int, int>> = new ArrayList<Pair<int, int>>();
+    let vertices: ArrayList<int> = _verticesOf(adj);
+    let index: HashMap<int, int> = new HashMap<int, int>();
+    var i: int = 0;
+    while (i < vertices.size()) {
+        index.put(vertices.get(i), i);
+        i = i + 1;
+    }
+    let uf: UnionFind = new UnionFind(vertices.size());
+    let edges: ArrayList<Pair<double, Pair<int, int>>> = new ArrayList<Pair<double, Pair<int, int>>>();
+    let keys: ArrayList<int> = adj.keys();
+    i = 0;
+    while (i < keys.size()) {
+        let u: int = keys.get(i);
+        let nbrs: ArrayList<int> = _neighbors(adj, u);
+        var j: int = 0;
+        while (j < nbrs.size()) {
+            let v: int = nbrs.get(j);
+            if (u != v) {
+                edges.add(new Pair<double, Pair<int, int>>(weight(u, v), new Pair<int, int>(u, v)));
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    // Selection sort by weight.
+    i = 0;
+    while (i < edges.size()) {
+        var minIdx: int = i;
+        var j: int = i + 1;
+        while (j < edges.size()) {
+            if (edges.get(j).first < edges.get(minIdx).first) {
+                minIdx = j;
+            }
+            j = j + 1;
+        }
+        if (minIdx != i) {
+            let tmp: Pair<double, Pair<int, int>> = edges.get(i);
+            edges.set(i, edges.get(minIdx));
+            edges.set(minIdx, tmp);
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < edges.size()) {
+        let edge: Pair<int, int> = edges.get(i).second;
+        let eu: int = edge.first;
+        let ev: int = edge.second;
+        let iu: int = index.get(eu);
+        let iv: int = index.get(ev);
+        if (!uf.connected(iu, iv)) {
+            uf.union(iu, iv);
+            result.add(new Pair<int, int>(eu, ev));
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _neighbors(adj: HashMap<int, ArrayList<int>>, v: int): ArrayList<int> {
+    if (adj.containsKey(v)) {
+        return adj.get(v);
+    }
+    return new ArrayList<int>();
+}
+
+fn _verticesOf(adj: HashMap<int, ArrayList<int>>): ArrayList<int> {
+    let seen: HashMap<int, bool> = new HashMap<int, bool>();
+    let result: ArrayList<int> = new ArrayList<int>();
+    let keys: ArrayList<int> = adj.keys();
+    var i: int = 0;
+    while (i < keys.size()) {
+        let k: int = keys.get(i);
+        if (!seen.containsKey(k)) {
+            seen.put(k, true);
+            result.add(k);
+        }
+        let nbrs: ArrayList<int> = _neighbors(adj, k);
+        var j: int = 0;
+        while (j < nbrs.size()) {
+            let w: int = nbrs.get(j);
+            if (!seen.containsKey(w)) {
+                seen.put(w, true);
+                result.add(w);
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+fn _addEdge(adj: HashMap<int, ArrayList<int>>, u: int, v: int): void {
+    let lst: ArrayList<int> = adj.getOrDefault(u, new ArrayList<int>());
+    lst.add(v);
+    adj.put(u, lst);
+}
+
+fn _forestWeight(forest: ArrayList<Pair<int, int>>, weight: fn(int, int): double): double {
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < forest.size()) {
+        total = total + weight(forest.get(i).first, forest.get(i).second);
+        i = i + 1;
+    }
+    return total;
+}
+
+fn _approx(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) {
+        d = -d;
+    }
+    return d < 0.000001;
+}
+
+public fn test_kruskal_empty(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let forest: ArrayList<Pair<int, int>> = kruskalForest(g, w);
+    if (forest.size() == 0) {
+        io::println("PASS: kruskal empty");
+    } else {
+        io::println("FAIL: kruskal empty");
+    }
+}
+
+public fn test_kruskal_singleton(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    g.put(4, new ArrayList<int>());
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        return 1.0;
+    };
+    let forest: ArrayList<Pair<int, int>> = kruskalForest(g, w);
+    if (forest.size() == 0) {
+        io::println("PASS: kruskal singleton");
+    } else {
+        io::println("FAIL: kruskal singleton");
+    }
+}
+
+public fn test_kruskal_multi(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 0);
+    _addEdge(g, 1, 2);
+    _addEdge(g, 2, 1);
+    _addEdge(g, 0, 2);
+    _addEdge(g, 2, 0);
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        let a: int = u < v ? u : v;
+        let b: int = u < v ? v : u;
+        if (a == 0 && b == 1) {
+            return 1.0;
+        }
+        if (a == 1 && b == 2) {
+            return 2.0;
+        }
+        if (a == 0 && b == 2) {
+            return 3.0;
+        }
+        return 100.0;
+    };
+    let forest: ArrayList<Pair<int, int>> = kruskalForest(g, w);
+    let ok: bool = forest.size() == 2 && _approx(_forestWeight(forest, w), 3.0);
+    if (ok) {
+        io::println("PASS: kruskal multi");
+    } else {
+        io::println("FAIL: kruskal multi");
+    }
+}
+
+public fn test_kruskal_disconnected(): void {
+    let g: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+    _addEdge(g, 0, 1);
+    _addEdge(g, 1, 0);
+    _addEdge(g, 2, 3);
+    _addEdge(g, 3, 2);
+    let w: fn(int, int): double = fn(u: int, v: int): double {
+        let a: int = u < v ? u : v;
+        let b: int = u < v ? v : u;
+        if (a == 0 && b == 1) {
+            return 5.0;
+        }
+        if (a == 2 && b == 3) {
+            return 7.0;
+        }
+        return 100.0;
+    };
+    let forest: ArrayList<Pair<int, int>> = kruskalForest(g, w);
+    let ok: bool = forest.size() == 2 && _approx(_forestWeight(forest, w), 12.0);
+    if (ok) {
+        io::println("PASS: kruskal disconnected");
+    } else {
+        io::println("FAIL: kruskal disconnected");
+    }
+}
+
+public fn run_all_kruskal_ext_tests(): void {
+    io::println("=== algo/KruskalExt.tr Tests ===");
+    test_kruskal_empty();
+    test_kruskal_singleton();
+    test_kruskal_multi();
+    test_kruskal_disconnected();
+}

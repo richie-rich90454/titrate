@@ -1,0 +1,74 @@
+// CountDownLatch with deterministic single-threaded semantics.
+// shortcut: await() never blocks; upgrade to a ConditionVariable-backed latch
+// if real cross-thread waiting is ever required.
+public class CountDownLatch {
+    private int count;
+
+    public fn init(count: int) {
+        this.count = count < 0 ? 0 : count;
+    }
+
+    // Decrement once (never below zero). Returns true when the latch is open.
+    public fn countDown(): bool {
+        if (this.count > 0) {
+            this.count = this.count - 1;
+        }
+        return this.count == 0;
+    }
+
+    // Non-blocking await: reports whether the latch is open.
+    public fn await(): bool {
+        return this.count == 0;
+    }
+
+    public fn getCount(): int {
+        return this.count;
+    }
+
+    public fn isReleased(): bool {
+        return this.count == 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_count_down_latch_empty(): void {
+    let latch: CountDownLatch = new CountDownLatch(0);
+    if (!latch.await() || !latch.isReleased() || latch.getCount() != 0 || !latch.countDown()) {
+        io::println("FAIL: count down latch empty");
+    } else {
+        io::println("PASS: count down latch empty");
+    }
+}
+
+public fn test_count_down_latch_singleton(): void {
+    let latch: CountDownLatch = new CountDownLatch(1);
+    let before: bool = latch.await();
+    let first: bool = latch.countDown();
+    let after: bool = latch.await();
+    if (before || !first || !after || latch.getCount() != 0) {
+        io::println("FAIL: count down latch singleton");
+    } else {
+        io::println("PASS: count down latch singleton");
+    }
+}
+
+public fn test_count_down_latch_multi(): void {
+    let latch: CountDownLatch = new CountDownLatch(3);
+    let a: bool = latch.countDown();
+    let b: bool = latch.countDown();
+    let c: bool = latch.countDown();
+    let d: bool = latch.countDown();
+    if (a || b || !c || !d || !latch.isReleased()) {
+        io::println("FAIL: count down latch multi");
+    } else {
+        io::println("PASS: count down latch multi");
+    }
+}
+
+public fn run_all_count_down_latch_tests(): void {
+    io::println("=== concurrent/CountDownLatch.tr Tests ===");
+    test_count_down_latch_empty();
+    test_count_down_latch_singleton();
+    test_count_down_latch_multi();
+}

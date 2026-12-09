@@ -1,0 +1,175 @@
+// FeatureScaling.tr — min-max and z-score feature scalers with fit/transform state.
+import tt::util::ArrayList;
+import tt::math::MathAdvanced;
+
+public class MinMaxScaler {
+    public double minVal;
+    public double maxVal;
+    public bool fitted;
+
+    public fn init() {
+        this.minVal = 0.0;
+        this.maxVal = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(data: ArrayList<double>): void {
+        if (data.size() == 0) {
+            this.fitted = false;
+            return;
+        }
+        this.minVal = data.get(0);
+        this.maxVal = data.get(0);
+        var i: int = 1;
+        while (i < data.size()) {
+            let v: double = data.get(i);
+            if (v < this.minVal) { this.minVal = v; }
+            if (v > this.maxVal) { this.maxVal = v; }
+            i = i + 1;
+        }
+        this.fitted = true;
+    }
+
+    public fn transform(data: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        let span: double = this.maxVal - this.minVal;
+        var i: int = 0;
+        while (i < data.size()) {
+            if (!this.fitted || span == 0.0) {
+                out.add(0.0);
+            } else {
+                out.add((data.get(i) - this.minVal) / span);
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn fitTransform(data: ArrayList<double>): ArrayList<double> {
+        this.fit(data);
+        return this.transform(data);
+    }
+}
+
+public class ZScoreScaler {
+    public double mean;
+    public double std;
+    public bool fitted;
+
+    public fn init() {
+        this.mean = 0.0;
+        this.std = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(data: ArrayList<double>): void {
+        let n: int = data.size();
+        if (n == 0) {
+            this.fitted = false;
+            return;
+        }
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < n) {
+            total = total + data.get(i);
+            i = i + 1;
+        }
+        this.mean = total / n as double;
+        var sq: double = 0.0;
+        i = 0;
+        while (i < n) {
+            let d: double = data.get(i) - this.mean;
+            sq = sq + d * d;
+            i = i + 1;
+        }
+        this.std = MathAdvanced.sqrt(sq / n as double);
+        this.fitted = true;
+    }
+
+    public fn transform(data: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < data.size()) {
+            if (!this.fitted || this.std == 0.0) {
+                out.add(0.0);
+            } else {
+                out.add((data.get(i) - this.mean) / this.std);
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn fitTransform(data: ArrayList<double>): ArrayList<double> {
+        this.fit(data);
+        return this.transform(data);
+    }
+}
+
+fn _fexApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn _fexList(a: double, b: double, c: double): ArrayList<double> {
+    let out: ArrayList<double> = new ArrayList<double>();
+    out.add(a);
+    out.add(b);
+    out.add(c);
+    return out;
+}
+
+fn test_featurescaling_empty(): void {
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let mm: MinMaxScaler = new MinMaxScaler();
+    mm.fit(empty);
+    let zs: ZScoreScaler = new ZScoreScaler();
+    zs.fit(empty);
+    if (!mm.fitted && !zs.fitted && mm.transform(empty).size() == 0 && zs.transform(empty).size() == 0) {
+        io::println("PASS: featurescaling empty");
+    } else {
+        io::println("FAIL: featurescaling empty");
+    }
+}
+
+fn test_featurescaling_singleton(): void {
+    let one: ArrayList<double> = new ArrayList<double>();
+    one.add(5.0);
+    let mm: MinMaxScaler = new MinMaxScaler();
+    let zs: ZScoreScaler = new ZScoreScaler();
+    mm.fit(one);
+    zs.fit(one);
+    if (mm.fitted && zs.fitted
+            && _fexApprox(mm.transform(one).get(0), 0.0)
+            && _fexApprox(zs.transform(one).get(0), 0.0)) {
+        io::println("PASS: featurescaling singleton");
+    } else {
+        io::println("FAIL: featurescaling singleton");
+    }
+}
+
+fn test_featurescaling_multi(): void {
+    let data: ArrayList<double> = _fexList(1.0, 2.0, 3.0);
+    let mm: MinMaxScaler = new MinMaxScaler();
+    let mmOut: ArrayList<double> = mm.fitTransform(data);
+    let zs: ZScoreScaler = new ZScoreScaler();
+    let zsOut: ArrayList<double> = zs.fitTransform(data);
+    let expectedStd: double = MathAdvanced.sqrt(2.0 / 3.0);
+    if (_fexApprox(mmOut.get(0), 0.0) && _fexApprox(mmOut.get(1), 0.5) && _fexApprox(mmOut.get(2), 1.0)
+            && _fexApprox(zs.mean, 2.0) && _fexApprox(zs.std, expectedStd)
+            && _fexApprox(zsOut.get(0), -1.0 / expectedStd)
+            && _fexApprox(zsOut.get(1), 0.0)
+            && _fexApprox(zsOut.get(2), 1.0 / expectedStd)) {
+        io::println("PASS: featurescaling multi");
+    } else {
+        io::println("FAIL: featurescaling multi");
+    }
+}
+
+public fn run_all_featurescaling_tests(): void {
+    io::println("=== ml/FeatureScaling.tr Tests ===");
+    test_featurescaling_empty();
+    test_featurescaling_singleton();
+    test_featurescaling_multi();
+}

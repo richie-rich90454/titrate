@@ -95,3 +95,48 @@ public fn toPlanckUnits(value: double, unit: string): double {
     }
     return 0.0;
 }
+
+// ==================== tests ====================
+
+fn currencyApprox(a: double, b: double): bool {
+    return a > b - 1e-9 && a < b + 1e-9;
+}
+
+public fn test_special_units(): void {
+    let zero: CurrencyUnit = new CurrencyUnit(0.0, "USD");
+    let convertedZero: CurrencyUnit = zero.convertTo("EUR", 1.1);
+    let emptyOk: bool = convertedZero.amount == 0.0 && convertedZero.currency == "EUR";
+
+    let usd: CurrencyUnit = new CurrencyUnit(100.0, "USD");
+    let eur: CurrencyUnit = usd.convertTo("EUR", 0.9);
+    let sum: CurrencyUnit = usd.add(new CurrencyUnit(50.0, "EUR"), 1.1);
+    let diff: CurrencyUnit = usd.subtract(new CurrencyUnit(50.0, "EUR"), 1.1);
+    let multiOk: bool = currencyApprox(eur.amount, 90.0)
+            && eur.currency == "EUR"
+            && currencyApprox(sum.amount, 155.0)
+            && sum.currency == "USD"
+            && currencyApprox(diff.amount, 45.0);
+
+    let astroOk: bool = astronomicalUnit() == 149597870.7
+            && auToKm(1.0) == 149597870.7
+            && kmToAu(149597870.7) == 1.0
+            && lightYearToKm(0.0) == 0.0
+            && parsecToKm(0.0) == 0.0;
+    let parsecRoundTrip: double = kmToParsec(parsecToKm(2.0));
+    let roundTripOk: bool = parsecRoundTrip > 1.999999 && parsecRoundTrip < 2.000001;
+    let planckLength: double = 1.616255e-35;
+    let planckOk: bool = toPlanckUnits(0.0, "length") == 0.0
+            && toPlanckUnits(planckLength, "length") == 1.0
+            && toPlanckUnits(1.0, "unknown") == 0.0;
+
+    if (emptyOk && multiOk && astroOk && roundTripOk && planckOk) {
+        io::println("PASS: special_units");
+    } else {
+        io::println("FAIL: special_units");
+    }
+}
+
+public fn run_all_special_units_tests(): void {
+    io::println("=== units/SpecialUnits.tr Tests ===");
+    test_special_units();
+}

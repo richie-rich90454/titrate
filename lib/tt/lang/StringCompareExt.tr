@@ -1,0 +1,101 @@
+import tt::lang::String;
+
+fn isDigitChar(c: string): bool {
+    return c >= "0" && c <= "9";
+}
+
+// Natural, numeric-aware comparison: "file2" sorts before "file10".
+// Returns -1, 0 or 1. Leading zeros are ignored ("a01" equals "a1").
+public fn naturalCompare(a: string, b: string): int {
+    let la: int = String.length(a);
+    let lb: int = String.length(b);
+    var i: int = 0;
+    var j: int = 0;
+    while (i < la && j < lb) {
+        let ca: string = String.charAt(a, i);
+        let cb: string = String.charAt(b, j);
+        if (isDigitChar(ca) && isDigitChar(cb)) {
+            var ia: int = i;
+            while (ia < la && isDigitChar(String.charAt(a, ia))) {
+                ia = ia + 1;
+            }
+            var jb: int = j;
+            while (jb < lb && isDigitChar(String.charAt(b, jb))) {
+                jb = jb + 1;
+            }
+            var sa: int = i;
+            while (sa < ia - 1 && String.charAt(a, sa) == "0") {
+                sa = sa + 1;
+            }
+            var sb: int = j;
+            while (sb < jb - 1 && String.charAt(b, sb) == "0") {
+                sb = sb + 1;
+            }
+            let na: int = ia - sa;
+            let nb: int = jb - sb;
+            if (na != nb) {
+                if (na < nb) { return -1; }
+                return 1;
+            }
+            var k: int = 0;
+            while (k < na) {
+                let da: string = String.charAt(a, sa + k);
+                let db: string = String.charAt(b, sb + k);
+                if (da != db) {
+                    if (da < db) { return -1; }
+                    return 1;
+                }
+                k = k + 1;
+            }
+            i = ia;
+            j = jb;
+        } else {
+            if (ca != cb) {
+                if (ca < cb) { return -1; }
+                return 1;
+            }
+            i = i + 1;
+            j = j + 1;
+        }
+    }
+    if (i < la) { return 1; }
+    if (j < lb) { return -1; }
+    return 0;
+}
+
+// Convenience wrapper: true when naturalCompare reports equality.
+public fn naturalEquals(a: string, b: string): bool {
+    return naturalCompare(a, b) == 0;
+}
+
+// --- Self tests ---
+
+public fn test_natural_compare_basic(): void {
+    let emptyLess: bool = naturalCompare("", "a") < 0;
+    let emptyGreater: bool = naturalCompare("a", "") > 0;
+    let equalOk: bool = naturalCompare("abc", "abc") == 0;
+    let singleOk: bool = naturalCompare("a", "b") < 0;
+    if (emptyLess && emptyGreater && equalOk && singleOk) {
+        io::println("PASS: natural compare basic");
+    } else {
+        io::println("FAIL: natural compare basic");
+    }
+}
+
+public fn test_natural_compare_numeric(): void {
+    let numericOk: bool = naturalCompare("file2", "file10") < 0
+        && naturalCompare("file10", "file2") > 0;
+    let multiOk: bool = naturalCompare("img12.png", "img2.png") > 0;
+    let zerosOk: bool = naturalEquals("a01", "a1");
+    if (numericOk && multiOk && zerosOk) {
+        io::println("PASS: natural compare numeric");
+    } else {
+        io::println("FAIL: natural compare numeric");
+    }
+}
+
+public fn run_all_string_compare_tests(): void {
+    io::println("=== lang/StringCompareExt.tr Tests ===");
+    test_natural_compare_basic();
+    test_natural_compare_numeric();
+}

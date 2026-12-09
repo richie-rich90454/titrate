@@ -1,0 +1,188 @@
+// Polynomial — dense real-coefficient polynomials stored low degree first.
+// coefficients[i] is the coefficient of x^i.
+
+import tt::util::ArrayList;
+
+public class Polynomial {
+    public ArrayList<double> coefficients;
+
+    public fn init(coefficients: ArrayList<double>) {
+        this.coefficients = coefficients;
+    }
+
+    public fn degree(): int {
+        var d: int = this.coefficients.size() - 1;
+        while (d >= 0 && this.coefficients.get(d) == 0.0) {
+            d = d - 1;
+        }
+        return d;
+    }
+
+    // O(max(n, m)) coefficient-wise addition.
+    public fn add(other: Polynomial): Polynomial {
+        var n: int = this.coefficients.size();
+        if (other.coefficients.size() > n) { n = other.coefficients.size(); }
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < n) {
+            var v: double = 0.0;
+            if (i < this.coefficients.size()) { v = v + this.coefficients.get(i); }
+            if (i < other.coefficients.size()) { v = v + other.coefficients.get(i); }
+            result.add(v);
+            i = i + 1;
+        }
+        return new Polynomial(result);
+    }
+
+    // O(n*m) convolution of coefficients.
+    public fn multiply(other: Polynomial): Polynomial {
+        let result: ArrayList<double> = new ArrayList<double>();
+        let n: int = this.coefficients.size();
+        let m: int = other.coefficients.size();
+        if (n == 0 || m == 0) { return new Polynomial(result); }
+        var k: int = 0;
+        while (k < n + m - 1) {
+            result.add(0.0);
+            k = k + 1;
+        }
+        var i: int = 0;
+        while (i < n) {
+            var j: int = 0;
+            while (j < m) {
+                result.set(i + j, result.get(i + j) + this.coefficients.get(i) * other.coefficients.get(j));
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        return new Polynomial(result);
+    }
+
+    // O(n) Horner evaluation.
+    public fn evaluate(x: double): double {
+        var result: double = 0.0;
+        var i: int = this.coefficients.size() - 1;
+        while (i >= 0) {
+            result = result * x + this.coefficients.get(i);
+            i = i - 1;
+        }
+        return result;
+    }
+
+    // O(n) formal derivative.
+    public fn derivative(): Polynomial {
+        let result: ArrayList<double> = new ArrayList<double>();
+        var i: int = 1;
+        while (i < this.coefficients.size()) {
+            result.add(this.coefficients.get(i) * (i as double));
+            i = i + 1;
+        }
+        return new Polynomial(result);
+    }
+}
+
+fn polyApprox(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn polyCoeffsApprox(p: Polynomial, expected: ArrayList<double>): bool {
+    let c: ArrayList<double> = p.coefficients;
+    if (c.size() != expected.size()) { return false; }
+    var i: int = 0;
+    while (i < c.size()) {
+        if (!polyApprox(c.get(i), expected.get(i))) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn polyFrom(values: ArrayList<double>): Polynomial {
+    return new Polynomial(values);
+}
+
+fn testPolynomialEmpty(): void {
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let p: Polynomial = polyFrom(empty);
+    if (p.degree() == -1 && polyApprox(p.evaluate(3.0), 0.0) && p.derivative().coefficients.size() == 0) {
+        io::println("PASS: polynomial empty");
+    } else {
+        io::println("FAIL: polynomial empty");
+    }
+}
+
+fn testPolynomialConstant(): void {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(7.0);
+    let p: Polynomial = polyFrom(values);
+    if (p.degree() == 0 && polyApprox(p.evaluate(2.0), 7.0) && p.derivative().coefficients.size() == 0) {
+        io::println("PASS: polynomial constant");
+    } else {
+        io::println("FAIL: polynomial constant");
+    }
+}
+
+fn testPolynomialAdd(): void {
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(1.0); a.add(2.0);
+    let b: ArrayList<double> = new ArrayList<double>();
+    b.add(3.0); b.add(4.0); b.add(5.0);
+    let expected: ArrayList<double> = new ArrayList<double>();
+    expected.add(4.0); expected.add(6.0); expected.add(5.0);
+    let sum: Polynomial = polyFrom(a).add(polyFrom(b));
+    if (polyCoeffsApprox(sum, expected)) {
+        io::println("PASS: polynomial add");
+    } else {
+        io::println("FAIL: polynomial add");
+    }
+}
+
+fn testPolynomialMultiply(): void {
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(1.0); a.add(1.0);
+    let b: ArrayList<double> = new ArrayList<double>();
+    b.add(1.0); b.add(-1.0);
+    let expected: ArrayList<double> = new ArrayList<double>();
+    expected.add(1.0); expected.add(0.0); expected.add(-1.0);
+    let product: Polynomial = polyFrom(a).multiply(polyFrom(b));
+    let emptyProduct: Polynomial = polyFrom(new ArrayList<double>()).multiply(polyFrom(a));
+    if (polyCoeffsApprox(product, expected) && emptyProduct.coefficients.size() == 0) {
+        io::println("PASS: polynomial multiply");
+    } else {
+        io::println("FAIL: polynomial multiply");
+    }
+}
+
+fn testPolynomialEvaluate(): void {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(2.0); values.add(3.0); values.add(4.0);
+    let p: Polynomial = polyFrom(values);
+    if (polyApprox(p.evaluate(2.0), 24.0) && polyApprox(p.evaluate(0.0), 2.0)) {
+        io::println("PASS: polynomial evaluate");
+    } else {
+        io::println("FAIL: polynomial evaluate");
+    }
+}
+
+fn testPolynomialDerivative(): void {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.0); values.add(2.0); values.add(3.0);
+    let expected: ArrayList<double> = new ArrayList<double>();
+    expected.add(2.0); expected.add(6.0);
+    let d: Polynomial = polyFrom(values).derivative();
+    if (polyCoeffsApprox(d, expected) && d.degree() == 1) {
+        io::println("PASS: polynomial derivative");
+    } else {
+        io::println("FAIL: polynomial derivative");
+    }
+}
+
+public fn run_all_polynomial_tests(): void {
+    io::println("=== datascience/Polynomial.tr Tests ===");
+    testPolynomialEmpty();
+    testPolynomialConstant();
+    testPolynomialAdd();
+    testPolynomialMultiply();
+    testPolynomialEvaluate();
+    testPolynomialDerivative();
+}

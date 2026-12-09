@@ -251,3 +251,44 @@ public class ConnectionPool {
         return count;
     }
 }
+
+// ==================== tests ====================
+
+public fn test_http_cache(): void {
+    let cache: HttpCache = new HttpCache(2);
+    let emptyOk: bool = cache.get("http://x") == null;
+    cache.put("http://x", "r1", 60);
+    let oneOk: bool = cache.get("http://x") == "r1";
+    cache.put("http://y", "r2", 60);
+    let twoOk: bool = cache.get("http://y") == "r2";
+    cache.put("http://z", "r3", 60);
+    let evictOk: bool = cache.entries.size() == 2;
+    cache.invalidate("http://z");
+    let invalidateOk: bool = cache.get("http://z") == null;
+    if (emptyOk && oneOk && twoOk && evictOk && invalidateOk) {
+        io::println("PASS: http cache");
+    } else {
+        io::println("FAIL: http cache");
+    }
+}
+
+public fn test_cookie_jar(): void {
+    let jar: CookieJar = new CookieJar();
+    let emptyOk: bool = jar.cookies.size() == 0 && jar.get("http://example.com/").size() == 0;
+    jar.add("http://example.com/a", "sid", "abc", "example.com", "/", false, false);
+    jar.add("http://other.com/", "x", "1", "other.com", "/", false, false);
+    let multiOk: bool = jar.cookies.size() == 2 && jar.get("http://example.com/a").size() == 1;
+    jar.clear();
+    let clearOk: bool = jar.cookies.size() == 0;
+    if (emptyOk && multiOk && clearOk) {
+        io::println("PASS: cookie jar");
+    } else {
+        io::println("FAIL: cookie jar");
+    }
+}
+
+public fn run_all_http_util_tests(): void {
+    io::println("=== net/HttpUtil.tr Tests ===");
+    test_http_cache();
+    test_cookie_jar();
+}

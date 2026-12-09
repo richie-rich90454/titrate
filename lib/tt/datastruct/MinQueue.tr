@@ -1,0 +1,121 @@
+// MinQueue: a small priority queue that always yields the minimum element.
+import tt::util::ArrayList;
+
+public class MinQueue<T> {
+    private ArrayList<T> items;
+    private fn(a: T, b: T): int comparator;
+
+    public fn init(comparator: fn(T, T): int) {
+        this.items = new ArrayList<T>();
+        this.comparator = comparator;
+    }
+
+    public fn push(value: T): void {
+        this.items.add(value);
+    }
+
+    private fn minIndex(): int {
+        if (this.items.size() == 0) { return -1; }
+        var best: int = 0;
+        var i: int = 1;
+        while (i < this.items.size()) {
+            if (this.comparator(this.items.get(i), this.items.get(best)) < 0) {
+                best = i;
+            }
+            i = i + 1;
+        }
+        return best;
+    }
+
+    public fn peek(): T {
+        let idx: int = this.minIndex();
+        if (idx < 0) { return null; }
+        return this.items.get(idx);
+    }
+
+    public fn pop(): T {
+        let idx: int = this.minIndex();
+        if (idx < 0) { return null; }
+        return this.items.remove(idx);
+    }
+
+    public fn size(): int {
+        return this.items.size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.items.size() == 0;
+    }
+
+    public fn clear(): void {
+        this.items.clear();
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_minqueue_empty_and_singleton(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let q: MinQueue<int> = new MinQueue<int>(cmp);
+    let emptyOk: bool = q.isEmpty() && q.size() == 0 && q.peek() == null
+            && q.pop() == null;
+    q.push(7);
+    if (emptyOk && q.size() == 1 && !q.isEmpty() && q.peek() == 7
+            && q.pop() == 7 && q.isEmpty()) {
+        io::println("PASS: minqueue empty and singleton");
+    } else {
+        io::println("FAIL: minqueue empty and singleton");
+    }
+}
+
+public fn test_minqueue_duplicates(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let q: MinQueue<int> = new MinQueue<int>(cmp);
+    q.push(2);
+    q.push(2);
+    q.push(2);
+    let a: int = q.pop();
+    let b: int = q.pop();
+    let c: int = q.pop();
+    if (a == 2 && b == 2 && c == 2 && q.isEmpty()) {
+        io::println("PASS: minqueue duplicates");
+    } else {
+        io::println("FAIL: minqueue duplicates");
+    }
+}
+
+public fn test_minqueue_order_and_bounds(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let q: MinQueue<int> = new MinQueue<int>(cmp);
+    q.push(5);
+    q.push(1);
+    q.push(3);
+    let first: int = q.pop();
+    let second: int = q.pop();
+    let third: int = q.pop();
+    let fourth: int = q.pop();
+    if (first == 1 && second == 3 && third == 5 && fourth == null) {
+        io::println("PASS: minqueue order and bounds");
+    } else {
+        io::println("FAIL: minqueue order and bounds");
+    }
+}
+
+public fn run_all_minqueue_tests(): void {
+    io::println("=== datastruct/MinQueue.tr Tests ===");
+    test_minqueue_empty_and_singleton();
+    test_minqueue_duplicates();
+    test_minqueue_order_and_bounds();
+}

@@ -188,3 +188,45 @@ public class OrderedDict<K, V> {
         return (key, value);
     }
 }
+
+// ==================== tests ====================
+
+public fn test_ordereddict_empty(): void {
+    let d: OrderedDict<string, int> = new OrderedDict<string, int>();
+    if (d.isEmpty() && d.size() == 0 && !d.containsKey("a") && d.getOrDefault("a", 9) == 9) {
+        io::println("PASS: ordereddict empty");
+    } else {
+        io::println("FAIL: ordereddict empty");
+    }
+}
+
+public fn test_ordereddict_multi(): void {
+    let d: OrderedDict<string, int> = new OrderedDict<string, int>();
+    d.put("a", 1);
+    d.put("b", 2);
+    d.put("c", 3);
+    d.put("a", 10);
+    let keys: ArrayList<string> = d.keys();
+    let vals: ArrayList<int> = d.values();
+    let ok: bool = d.size() == 3 && keys.size() == 3 && keys.get(0) == "a" && keys.get(2) == "c";
+    ok = ok && d.get("a") == 10 && vals.get(0) == 10;
+    d.moveToEnd("a");
+    let keys2: ArrayList<string> = d.keys();
+    ok = ok && keys2.get(2) == "a";
+    let added: int = d.putIfAbsent("d", 4);
+    ok = ok && added == 4 && d.size() == 4;
+    d.remove("b");
+    ok = ok && d.size() == 3 && !d.containsKey("b");
+    d.clear();
+    if (ok && d.isEmpty()) {
+        io::println("PASS: ordereddict multi");
+    } else {
+        io::println("FAIL: ordereddict multi");
+    }
+}
+
+public fn run_all_ordereddict_tests(): void {
+    io::println("=== util/OrderedDict.tr Tests ===");
+    test_ordereddict_empty();
+    test_ordereddict_multi();
+}
