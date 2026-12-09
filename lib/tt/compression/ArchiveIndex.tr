@@ -1,0 +1,146 @@
+// ArchiveIndex maps archive entry names to their byte offset and size.
+// Pure Titrate: no VM native calls.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// ArchiveIndexEntry is one indexed archive member.
+public class ArchiveIndexEntry {
+    public string name;
+    public long offset;
+    public long size;
+
+    public fn init(n: string, o: long, s: long) {
+        this.name = n;
+        this.offset = o;
+        this.size = s;
+    }
+
+    // Offset one past the last byte of this entry.
+    public fn end(): long {
+        return this.offset + this.size;
+    }
+}
+
+// ArchiveIndex is a name -> entry index with lookup and sorted listing.
+public class ArchiveIndex {
+    private HashMap<string, ArchiveIndexEntry> entries;
+
+    public fn init() {
+        this.entries = new HashMap<string, ArchiveIndexEntry>();
+    }
+
+    // Add or replace an entry. Rejects empty names and negative ranges.
+    public fn add(name: string, offset: long, size: long): bool {
+        if (String.length(name) == 0) {
+            return false;
+        }
+        if (offset < 0 || size < 0) {
+            return false;
+        }
+        this.entries.put(name, new ArchiveIndexEntry(name, offset, size));
+        return true;
+    }
+
+    public fn contains(name: string): bool {
+        return this.entries.containsKey(name);
+    }
+
+    // Entry for name, or null when absent.
+    public fn lookup(name: string): ArchiveIndexEntry {
+        if (!this.entries.containsKey(name)) {
+            return null;
+        }
+        return this.entries.get(name);
+    }
+
+    public fn count(): int {
+        return this.entries.size();
+    }
+
+    public fn remove(name: string): bool {
+        if (!this.entries.containsKey(name)) {
+            return false;
+        }
+        this.entries.remove(name);
+        return true;
+    }
+
+    public fn clear(): void {
+        this.entries.clear();
+    }
+
+    // Entry names in lexicographic order.
+    public fn sortedNames(): ArrayList<string> {
+        let names: ArrayList<string> = this.entries.keys();
+        names.sort();
+        return names;
+    }
+
+    // Entries ordered by name.
+    public fn sortedEntries(): ArrayList<ArchiveIndexEntry> {
+        let names: ArrayList<string> = this.sortedNames();
+        let result: ArrayList<ArchiveIndexEntry> = new ArrayList<ArchiveIndexEntry>();
+        var i: int = 0;
+        while (i < names.size()) {
+            result.add(this.entries.get(names.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// --- Self tests ---
+
+public fn test_archive_index(): void {
+    var ok: bool = true;
+    let idx: ArchiveIndex = new ArchiveIndex();
+
+    // empty
+    ok = ok && idx.count() == 0;
+    ok = ok && idx.lookup("missing") == null;
+    ok = ok && !idx.contains("missing");
+    ok = ok && idx.sortedNames().size() == 0;
+    ok = ok && idx.sortedEntries().size() == 0;
+
+    // malformed
+    ok = ok && !idx.add("", 0 as long, 0 as long);
+    ok = ok && !idx.add("neg", -1 as long, 5 as long);
+    ok = ok && !idx.add("negSize", 0 as long, -2 as long);
+    ok = ok && idx.count() == 0;
+    ok = ok && !idx.remove("missing");
+
+    // multi
+    ok = ok && idx.add("b.txt", 512 as long, 100 as long);
+    ok = ok && idx.add("a.txt", 1024 as long, 200 as long);
+    ok = ok && idx.add("c.txt", 2048 as long, 300 as long);
+    ok = ok && idx.count() == 3;
+
+    let entry: ArchiveIndexEntry = idx.lookup("a.txt");
+    ok = ok && entry != null && entry.offset == 1024 as long && entry.size == 200 as long;
+    ok = ok && entry.end() == 1224 as long;
+
+    let names: ArrayList<string> = idx.sortedNames();
+    ok = ok && names.size() == 3;
+    ok = ok && names.get(0) == "a.txt" && names.get(1) == "b.txt" && names.get(2) == "c.txt";
+
+    let sorted: ArrayList<ArchiveIndexEntry> = idx.sortedEntries();
+    ok = ok && sorted.size() == 3;
+    ok = ok && sorted.get(0).name == "a.txt" && sorted.get(2).name == "c.txt";
+
+    ok = ok && idx.remove("b.txt");
+    ok = ok && !idx.contains("b.txt") && idx.count() == 2;
+
+    idx.clear();
+    ok = ok && idx.count() == 0 && idx.lookup("a.txt") == null;
+
+    if (ok) {
+        io::println("PASS: archive index");
+    } else {
+        io::println("FAIL: archive index");
+    }
+}
+
+public fn run_all_archive_index_tests(): void {
+    io::println("=== compression/ArchiveIndex.tr Tests ===");
+    test_archive_index();
+}

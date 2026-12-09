@@ -1,0 +1,86 @@
+// Reader that never yields more than a fixed number of characters.
+import tt::lang::String;
+
+public class LimitedReader {
+    private string _buffer;
+    private int _pos;
+    private int _limit;
+    private int _read;
+
+    public fn init(buffer: string, limit: int) {
+        this._buffer = buffer;
+        this._pos = 0;
+        this._limit = limit;
+        this._read = 0;
+    }
+
+    // Read one character, or "" once the limit or buffer end is reached.
+    public fn read(): string {
+        if (this._read >= this._limit || this._pos >= String.length(this._buffer)) {
+            return "";
+        }
+        let ch: string = String.charAt(this._buffer, this._pos);
+        this._pos = this._pos + 1;
+        this._read = this._read + 1;
+        return ch;
+    }
+
+    // Read as much as remains, capped by the limit.
+    public fn readAll(): string {
+        let room: int = this._limit - this._read;
+        if (room <= 0 || this._pos >= String.length(this._buffer)) {
+            return "";
+        }
+        var end: int = this._pos + room;
+        if (end > String.length(this._buffer)) {
+            end = String.length(this._buffer);
+        }
+        let chunk: string = String.substring(this._buffer, this._pos, end);
+        let got: int = String.length(chunk);
+        this._pos = this._pos + got;
+        this._read = this._read + got;
+        return chunk;
+    }
+
+    // Characters still readable under the limit.
+    public fn available(): int {
+        let leftInBuffer: int = String.length(this._buffer) - this._pos;
+        let leftInLimit: int = this._limit - this._read;
+        if (leftInBuffer < leftInLimit) {
+            return leftInBuffer;
+        }
+        return leftInLimit;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_limited_reader(): void {
+    let empty: LimitedReader = new LimitedReader("", 5);
+    let emptyOk: bool = empty.available() == 0 && empty.read() == "" && empty.readAll() == "";
+
+    let single: LimitedReader = new LimitedReader("x", 5);
+    let singleOk: bool = single.available() == 1 && single.read() == "x"
+            && single.available() == 0;
+
+    let multi: LimitedReader = new LimitedReader("abcdef", 4);
+    let chunk: string = multi.readAll();
+    let multiOk: bool = chunk == "abcd" && multi.available() == 0 && multi.read() == "";
+
+    let capped: LimitedReader = new LimitedReader("abcdef", 2);
+    let a: string = capped.read();
+    let b: string = capped.read();
+    let limitOk: bool = a == "a" && b == "b" && capped.read() == ""
+            && capped.readAll() == "" && capped.available() == 0;
+
+    if (emptyOk && singleOk && multiOk && limitOk) {
+        io::println("PASS: limited reader");
+    } else {
+        io::println("FAIL: limited reader");
+    }
+}
+
+public fn run_all_limited_reader_tests(): void {
+    io::println("=== io/LimitedReader.tr Tests ===");
+    test_limited_reader();
+}

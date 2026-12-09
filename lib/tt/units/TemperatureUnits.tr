@@ -1,0 +1,52 @@
+// TemperatureUnits.tr - pure temperature conversions (base unit: Celsius).
+// Offsets matter: these are affine conversions, not plain scaling.
+import tt::math::Math;
+
+public const KELVIN_OFFSET: double = 273.15;
+public const FAHRENHEIT_FREEZING_POINT: double = 32.0;
+
+public fn celsiusToFahrenheit(c: double): double { return c * 9.0 / 5.0 + FAHRENHEIT_FREEZING_POINT; }
+public fn fahrenheitToCelsius(f: double): double { return (f - FAHRENHEIT_FREEZING_POINT) * 5.0 / 9.0; }
+
+public fn celsiusToKelvin(c: double): double { return c + KELVIN_OFFSET; }
+public fn kelvinToCelsius(k: double): double { return k - KELVIN_OFFSET; }
+
+public fn fahrenheitToKelvin(f: double): double { return fahrenheitToCelsius(f) + KELVIN_OFFSET; }
+public fn kelvinToFahrenheit(k: double): double { return celsiusToFahrenheit(k - KELVIN_OFFSET); }
+
+// ==================== tests ====================
+
+fn _temperatureApprox(a: double, b: double, tol: double): bool {
+    return Math.abs(a - b) <= tol;
+}
+
+public fn test_temperature_units(): void {
+    let zeroOk: bool = _temperatureApprox(celsiusToKelvin(0.0), 273.15, 1e-9)
+            && _temperatureApprox(celsiusToFahrenheit(0.0), 32.0, 1e-9);
+
+    let singleOk: bool = _temperatureApprox(fahrenheitToCelsius(32.0), 0.0, 1e-9)
+            && _temperatureApprox(kelvinToCelsius(273.15), 0.0, 1e-9)
+            && _temperatureApprox(fahrenheitToKelvin(32.0), 273.15, 1e-9);
+
+    let multiOk: bool = _temperatureApprox(celsiusToFahrenheit(100.0), 212.0, 1e-9)
+            && _temperatureApprox(celsiusToKelvin(100.0), 373.15, 1e-9)
+            && _temperatureApprox(fahrenheitToCelsius(212.0), 100.0, 1e-9)
+            && _temperatureApprox(kelvinToFahrenheit(373.15), 212.0, 1e-9)
+            && _temperatureApprox(kelvinToCelsius(0.0), -273.15, 1e-9);
+
+    let roundTripOk: bool = _temperatureApprox(fahrenheitToCelsius(celsiusToFahrenheit(37.5)), 37.5, 1e-9)
+            && _temperatureApprox(kelvinToCelsius(celsiusToKelvin(-40.0)), -40.0, 1e-9)
+            && _temperatureApprox(kelvinToFahrenheit(fahrenheitToKelvin(98.6)), 98.6, 1e-9)
+            && _temperatureApprox(celsiusToKelvin(kelvinToCelsius(300.0)), 300.0, 1e-9);
+
+    if (zeroOk && singleOk && multiOk && roundTripOk) {
+        io::println("PASS: temperature_units");
+    } else {
+        io::println("FAIL: temperature_units");
+    }
+}
+
+public fn run_all_temperature_tests(): void {
+    io::println("=== units/TemperatureUnits.tr Tests ===");
+    test_temperature_units();
+}

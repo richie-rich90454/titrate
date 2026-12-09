@@ -1,0 +1,266 @@
+// ImapSearch.tr -- IMAP SEARCH query builder and a parser for simple FETCH
+// response lines. Pure Titrate, no sockets.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+
+// Fluent-free builder for a SEARCH command. Criteria accumulate in order.
+public class ImapSearch {
+    private ArrayList<string> _criteria;
+
+    public fn init() {
+        this._criteria = new ArrayList<string>();
+    }
+
+    public fn all(): void { this._criteria.add("ALL"); }
+    public fn unseen(): void { this._criteria.add("UNSEEN"); }
+    public fn seen(): void { this._criteria.add("SEEN"); }
+    public fn flagged(): void { this._criteria.add("FLAGGED"); }
+    public fn answered(): void { this._criteria.add("ANSWERED"); }
+    public fn deleted(): void { this._criteria.add("DELETED"); }
+
+    public fn from(address: string): void { this._criteria.add("FROM " + quote(address)); }
+    public fn to(address: string): void { this._criteria.add("TO " + quote(address)); }
+    public fn subject(text: string): void { this._criteria.add("SUBJECT " + quote(text)); }
+    public fn body(text: string): void { this._criteria.add("BODY " + quote(text)); }
+    public fn text(text: string): void { this._criteria.add("TEXT " + quote(text)); }
+    public fn since(date: string): void { this._criteria.add("SINCE " + quote(date)); }
+    public fn before(date: string): void { this._criteria.add("BEFORE " + quote(date)); }
+    public fn uid(uid: int): void { this._criteria.add("UID " + Integer.toString(uid)); }
+
+    public fn criteria(): ArrayList<string> { return this._criteria; }
+    public fn size(): int { return this._criteria.size(); }
+    public fn isEmpty(): bool { return this._criteria.isEmpty(); }
+
+    // Build the SEARCH command. An empty builder searches ALL.
+    public fn build(): string {
+        if (this._criteria.size() == 0) {
+            return "SEARCH ALL";
+        }
+        return "SEARCH " + String.join(this._criteria, " ");
+    }
+}
+
+// Quote a SEARCH argument when it is empty or contains spaces or IMAP
+// specials. Backslashes and double quotes are escaped inside the quotes.
+public fn quote(value: string): string {
+    let needs: bool = String.length(value) == 0;
+    let i: int = 0;
+    while (i < String.length(value)) {
+        let c: string = String.charAt(value, i);
+        if (c == " " || c == "\t" || c == "\"" || c == "\\"
+                || c == "(" || c == ")" || c == "{") {
+            needs = true;
+        }
+        i = i + 1;
+    }
+    if (!needs) {
+        return value;
+    }
+    let escaped: string = String.replace(value, "\\", "\\\\");
+    escaped = String.replace(escaped, "\"", "\\\"");
+    return "\"" + escaped + "\"";
+}
+
+// A parsed simple FETCH response: sequence number plus optional UID, flags,
+// and RFC822.SIZE.
+public class ImapFetch {
+    public int sequence;
+    public int uid;
+    public int size;
+    public ArrayList<string> flags;
+
+    public fn init() {
+        this.sequence = 0;
+        this.uid = 0;
+        this.size = 0;
+        this.flags = new ArrayList<string>();
+    }
+
+    public fn hasFlag(flag: string): bool {
+        return this.flags.contains(flag);
+    }
+
+    public fn toString(): string {
+        return "FETCH seq=" + Integer.toString(this.sequence)
+            + " uid=" + Integer.toString(this.uid)
+            + " size=" + Integer.toString(this.size)
+            + " flags=" + this.flags.toString();
+    }
+}
+
+// Parse a simple FETCH line such as:
+//   * 1 FETCH (UID 123 FLAGS (\Seen) RFC822.SIZE 456)
+// Returns null when the line is not a FETCH response.
+public fn parseFetchLine(line: string): ImapFetch {
+    if (!String.startsWith(line, "* ")) { return null; }
+    let marker: int = String.indexOf(line, " FETCH");
+    if (marker < 0) { return null; }
+    let seqText: string = String.substring(line, 2, marker);
+    if (!_isDigits(seqText)) { return null; }
+    let result: ImapFetch = new ImapFetch();
+    result.sequence = Integer.parseInt(seqText);
+
+    let uidIdx: int = String.indexOf(line, "UID ");
+    if (uidIdx >= 0) { result.uid = _readNumber(line, uidIdx + 4); }
+
+    let sizeIdx: int = String.indexOf(line, "RFC822.SIZE ");
+    if (sizeIdx >= 0) { result.size = _readNumber(line, sizeIdx + 12); }
+
+    let flagsIdx: int = String.indexOf(line, "FLAGS (");
+    if (flagsIdx >= 0) {
+        let start: int = flagsIdx + 7;
+        let close: int = String.indexOf(String.substring(line, start, String.length(line)), ")");
+        if (close >= 0) {
+            let inner: string = String.substring(line, start, start + close);
+            let parts: ArrayList<string> = String.split(inner, " ");
+            let i: int = 0;
+            while (i < parts.size()) {
+                let flag: string = String.trim(parts.get(i));
+                if (String.length(flag) > 0) { result.flags.add(flag); }
+                i = i + 1;
+            }
+        }
+    }
+    return result;
+}
+
+fn _isDigits(s: string): bool {
+    if (String.length(s) == 0) { return false; }
+    let i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Read a run of digits starting at start; returns 0 when none are present.
+fn _readNumber(s: string, start: int): int {
+    let end: int = start;
+    while (end < String.length(s)) {
+        let c: string = String.charAt(s, end);
+        if (c < "0" || c > "9") { break; }
+        end = end + 1;
+    }
+    if (end == start) { return 0; }
+    return Integer.parseInt(String.substring(s, start, end));
+}
+
+// ---- Self tests ----
+
+public fn test_imap_search_basic(): void {
+    let q: ImapSearch = new ImapSearch();
+    q.from("alice@example.com");
+    q.subject("quarterly report");
+    q.unseen();
+    let expected: string = "SEARCH FROM alice@example.com SUBJECT \"quarterly report\" UNSEEN";
+    if (q.build() == expected && q.size() == 3) {
+        io::println("PASS: imap search basic");
+    } else {
+        io::println("FAIL: imap search basic");
+    }
+}
+
+public fn test_imap_search_empty(): void {
+    let q: ImapSearch = new ImapSearch();
+    let ok: bool = q.isEmpty() && q.size() == 0 && q.build() == "SEARCH ALL";
+    if (ok) {
+        io::println("PASS: imap search empty");
+    } else {
+        io::println("FAIL: imap search empty");
+    }
+}
+
+public fn test_imap_search_quote(): void {
+    let q: ImapSearch = new ImapSearch();
+    q.subject("say \"hi\"");
+    let expected: string = "SEARCH SUBJECT \"say \\\"hi\\\"\"";
+    let ok: bool = q.build() == expected
+        && quote("plain") == "plain"
+        && quote("") == "\"\"";
+    if (ok) {
+        io::println("PASS: imap search quote");
+    } else {
+        io::println("FAIL: imap search quote");
+    }
+}
+
+public fn test_imap_fetch_basic(): void {
+    let f: ImapFetch = parseFetchLine("* 1 FETCH (UID 123 FLAGS (\\Seen \\Answered) RFC822.SIZE 456)");
+    let ok: bool = f != null
+        && f.sequence == 1
+        && f.uid == 123
+        && f.size == 456
+        && f.flags.size() == 2
+        && f.hasFlag("\\Seen")
+        && f.hasFlag("\\Answered");
+    if (ok) {
+        io::println("PASS: imap fetch basic");
+    } else {
+        io::println("FAIL: imap fetch basic");
+    }
+}
+
+public fn test_imap_fetch_empty(): void {
+    let f: ImapFetch = parseFetchLine("* 2 FETCH ()");
+    let ok: bool = f != null
+        && f.sequence == 2
+        && f.uid == 0
+        && f.size == 0
+        && f.flags.size() == 0;
+    if (ok) {
+        io::println("PASS: imap fetch empty");
+    } else {
+        io::println("FAIL: imap fetch empty");
+    }
+}
+
+public fn test_imap_fetch_malformed(): void {
+    let a: ImapFetch = parseFetchLine("");
+    let b: ImapFetch = parseFetchLine("* x FETCH (UID 1)");
+    let c: ImapFetch = parseFetchLine("* 1 OK done");
+    let ok: bool = a == null && b == null && c == null;
+    if (ok) {
+        io::println("PASS: imap fetch malformed");
+    } else {
+        io::println("FAIL: imap fetch malformed");
+    }
+}
+
+public fn test_imap_fetch_multi(): void {
+    let lines: ArrayList<string> = new ArrayList<string>();
+    lines.add("* 3 FETCH (UID 300 FLAGS () RFC822.SIZE 10)");
+    lines.add("* 4 FETCH (UID 400 FLAGS (\\Deleted) RFC822.SIZE 20)");
+    lines.add("garbage");
+    let parsed: ArrayList<ImapFetch> = new ArrayList<ImapFetch>();
+    let i: int = 0;
+    while (i < lines.size()) {
+        let f: ImapFetch = parseFetchLine(lines.get(i));
+        if (f != null) { parsed.add(f); }
+        i = i + 1;
+    }
+    let ok: bool = parsed.size() == 2
+        && parsed.get(0).sequence == 3
+        && parsed.get(0).uid == 300
+        && parsed.get(0).flags.size() == 0
+        && parsed.get(1).sequence == 4
+        && parsed.get(1).hasFlag("\\Deleted")
+        && parsed.get(1).size == 20;
+    if (ok) {
+        io::println("PASS: imap fetch multi");
+    } else {
+        io::println("FAIL: imap fetch multi");
+    }
+}
+
+public fn run_all_imap_search_tests(): void {
+    io::println("=== mail/ImapSearch.tr Tests ===");
+    test_imap_search_basic();
+    test_imap_search_empty();
+    test_imap_search_quote();
+    test_imap_fetch_basic();
+    test_imap_fetch_empty();
+    test_imap_fetch_malformed();
+    test_imap_fetch_multi();
+}

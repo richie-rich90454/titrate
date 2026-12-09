@@ -1,0 +1,199 @@
+// SmtpMessage.tr -- an SMTP message: ordered headers, a text body, wire
+// rendering, and RFC 5321 DATA dot-stuffing. Pure Titrate, no sockets.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+public class SmtpMessage {
+    private HashMap<string, string> _headers;
+    private ArrayList<string> _order;
+    private string _body;
+
+    public fn init() {
+        this._headers = new HashMap<string, string>();
+        this._order = new ArrayList<string>();
+        this._body = "";
+    }
+
+    // Set a header, replacing any existing one with the same name
+    // (case-insensitive) or appending a new one. Insertion order is kept.
+    public fn setHeader(name: string, value: string): void {
+        let key: string = this._findKey(name);
+        if (String.length(key) > 0) {
+            this._headers.put(key, value);
+        } else {
+            this._headers.put(name, value);
+            this._order.add(name);
+        }
+    }
+
+    public fn getHeader(name: string): string {
+        let key: string = this._findKey(name);
+        if (String.length(key) > 0) {
+            return this._headers.get(key);
+        }
+        return "";
+    }
+
+    public fn hasHeader(name: string): bool {
+        return String.length(this._findKey(name)) > 0;
+    }
+
+    // Header names in insertion order.
+    public fn getHeaderNames(): ArrayList<string> {
+        return this._order;
+    }
+
+    public fn setBody(body: string): void {
+        this._body = body;
+    }
+
+    public fn appendBody(text: string): void {
+        this._body = this._body + text;
+    }
+
+    public fn getBody(): string {
+        return this._body;
+    }
+
+    // Render headers followed by a blank line and the text body, using CRLF
+    // line endings as required by RFC 5321.
+    public fn render(): string {
+        let out: string = "";
+        let i: int = 0;
+        while (i < this._order.size()) {
+            let name: string = this._order.get(i);
+            out = out + name + ": " + this._headers.get(name) + "\r\n";
+            i = i + 1;
+        }
+        out = out + "\r\n" + this._body;
+        return out;
+    }
+
+    // The full DATA payload: the stuffed body terminated by <CRLF>.<CRLF>.
+    public fn toData(): string {
+        let stuffed: string = dotStuff(this._body);
+        if (String.length(stuffed) == 0) {
+            return ".\r\n";
+        }
+        return stuffed + "\r\n.\r\n";
+    }
+
+    public fn toString(): string {
+        return this.render();
+    }
+
+    private fn _findKey(name: string): string {
+        let wanted: string = String.toLowerCase(name);
+        let i: int = 0;
+        while (i < this._order.size()) {
+            let key: string = this._order.get(i);
+            if (String.toLowerCase(key) == wanted) {
+                return key;
+            }
+            i = i + 1;
+        }
+        return "";
+    }
+}
+
+// Apply RFC 5321 dot-stuffing: any body line beginning with "." gets one
+// extra leading ".". Lines are rejoined with CRLF.
+public fn dotStuff(body: string): string {
+    let lines: ArrayList<string> = String.lines(body);
+    let out: ArrayList<string> = new ArrayList<string>();
+    let i: int = 0;
+    while (i < lines.size()) {
+        let line: string = lines.get(i);
+        if (String.startsWith(line, ".")) {
+            out.add("." + line);
+        } else {
+            out.add(line);
+        }
+        i = i + 1;
+    }
+    return String.join(out, "\r\n");
+}
+
+// ---- Self tests ----
+
+public fn test_smtp_render(): void {
+    let m: SmtpMessage = new SmtpMessage();
+    m.setHeader("From", "a@example.com");
+    m.setHeader("Subject", "hi");
+    m.setBody("hello");
+    let expected: string = "From: a@example.com\r\nSubject: hi\r\n\r\nhello";
+    if (m.render() == expected && m.toString() == expected) {
+        io::println("PASS: smtp render");
+    } else {
+        io::println("FAIL: smtp render");
+    }
+}
+
+public fn test_smtp_dot_stuffing(): void {
+    let m: SmtpMessage = new SmtpMessage();
+    m.setBody(".hidden\nplain\n.\n...end");
+    let expected: string = "..hidden\r\nplain\r\n..\r\n....end\r\n.\r\n";
+    if (m.toData() == expected && dotStuff(".x") == "..x") {
+        io::println("PASS: smtp dot stuffing");
+    } else {
+        io::println("FAIL: smtp dot stuffing");
+    }
+}
+
+public fn test_smtp_empty(): void {
+    let m: SmtpMessage = new SmtpMessage();
+    let ok: bool = m.render() == "\r\n"
+        && m.toData() == ".\r\n"
+        && m.getHeaderNames().size() == 0
+        && m.getBody() == ""
+        && !m.hasHeader("Subject");
+    if (ok) {
+        io::println("PASS: smtp empty");
+    } else {
+        io::println("FAIL: smtp empty");
+    }
+}
+
+public fn test_smtp_malformed(): void {
+    let m: SmtpMessage = new SmtpMessage();
+    m.setHeader("X-Empty", "");
+    m.setHeader("Subject", "a");
+    m.setHeader("subject", "b");
+    let ok: bool = m.hasHeader("x-empty")
+        && m.getHeader("X-Empty") == ""
+        && m.getHeader("SUBJECT") == "b"
+        && m.getHeaderNames().size() == 2
+        && m.getHeader("Missing") == "";
+    if (ok) {
+        io::println("PASS: smtp malformed");
+    } else {
+        io::println("FAIL: smtp malformed");
+    }
+}
+
+public fn test_smtp_multi(): void {
+    let m: SmtpMessage = new SmtpMessage();
+    m.appendBody("line1\n");
+    m.appendBody("line2");
+    m.setHeader("A", "1");
+    m.setHeader("B", "2");
+    let ok: bool = m.getBody() == "line1\nline2"
+        && m.toData() == "line1\r\nline2\r\n.\r\n"
+        && m.getHeaderNames().size() == 2
+        && dotStuff("") == ""
+        && dotStuff("a\r\nb") == "a\r\nb";
+    if (ok) {
+        io::println("PASS: smtp multi");
+    } else {
+        io::println("FAIL: smtp multi");
+    }
+}
+
+public fn run_all_smtp_message_tests(): void {
+    io::println("=== mail/SmtpMessage.tr Tests ===");
+    test_smtp_render();
+    test_smtp_dot_stuffing();
+    test_smtp_empty();
+    test_smtp_malformed();
+    test_smtp_multi();
+}

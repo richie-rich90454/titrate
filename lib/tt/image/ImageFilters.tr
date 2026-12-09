@@ -1,0 +1,192 @@
+// ImageFilters — pure RGBA pixel filters over a flat ArrayList<int> buffer.
+import tt::util::ArrayList;
+import tt::graphics::Color;
+import tt::math::Math;
+
+public class ImageFilters {
+    // O(n): luma-weighted grayscale, alpha preserved.
+    public fn grayscale(pixels: ArrayList<int>): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < pixels.size()) {
+            let c: int = pixels.get(i);
+            let y: int = this.luma(c);
+            out.add(Color.rgba(y, y, y, Color.alpha(c)));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n): invert RGB channels, alpha preserved.
+    public fn invert(pixels: ArrayList<int>): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < pixels.size()) {
+            let c: int = pixels.get(i);
+            out.add(Color.rgba(255 - Color.red(c), 255 - Color.green(c), 255 - Color.blue(c), Color.alpha(c)));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // O(n * (2r+1)^2): square-window box blur with border clamping.
+    public fn boxBlur(pixels: ArrayList<int>, width: int, height: int, radius: int): ArrayList<int> {
+        let n: int = pixels.size();
+        let out: ArrayList<int> = new ArrayList<int>();
+        if (radius <= 0 || width <= 0 || height <= 0 || n != width * height) {
+            return this.copy(pixels);
+        }
+        var y: int = 0;
+        while (y < height) {
+            var x: int = 0;
+            while (x < width) {
+                var sr: int = 0;
+                var sg: int = 0;
+                var sb: int = 0;
+                var sa: int = 0;
+                var count: int = 0;
+                var dy: int = -radius;
+                while (dy <= radius) {
+                    let yy: int = this.clampIndex(y + dy, height);
+                    var dx: int = -radius;
+                    while (dx <= radius) {
+                        let xx: int = this.clampIndex(x + dx, width);
+                        let c: int = pixels.get(yy * width + xx);
+                        sr = sr + Color.red(c);
+                        sg = sg + Color.green(c);
+                        sb = sb + Color.blue(c);
+                        sa = sa + Color.alpha(c);
+                        count = count + 1;
+                        dx = dx + 1;
+                    }
+                    dy = dy + 1;
+                }
+                out.add(Color.rgba(sr / count, sg / count, sb / count, sa / count));
+                x = x + 1;
+            }
+            y = y + 1;
+        }
+        return out;
+    }
+
+    // O(n): luminance gradient threshold, edges white and flat areas black.
+    public fn edgeThreshold(pixels: ArrayList<int>, width: int, height: int, threshold: double): ArrayList<int> {
+        let n: int = pixels.size();
+        let out: ArrayList<int> = new ArrayList<int>();
+        if (width <= 0 || height <= 0 || n != width * height) {
+            return this.copy(pixels);
+        }
+        var y: int = 0;
+        while (y < height) {
+            var x: int = 0;
+            while (x < width) {
+                let c: int = pixels.get(y * width + x);
+                let left: int = this.luma(pixels.get(y * width + this.clampIndex(x - 1, width)));
+                let right: int = this.luma(pixels.get(y * width + this.clampIndex(x + 1, width)));
+                let up: int = this.luma(pixels.get(this.clampIndex(y - 1, height) * width + x));
+                let down: int = this.luma(pixels.get(this.clampIndex(y + 1, height) * width + x));
+                let gx: int = right - left;
+                let gy: int = down - up;
+                let mag: double = Math.hypot(gx as double, gy as double);
+                if (mag >= threshold) {
+                    out.add(Color.rgba(255, 255, 255, Color.alpha(c)));
+                } else {
+                    out.add(Color.rgba(0, 0, 0, Color.alpha(c)));
+                }
+                x = x + 1;
+            }
+            y = y + 1;
+        }
+        return out;
+    }
+
+    // O(1): BT.601 luma of a packed pixel, clamped to 0..255.
+    private fn luma(c: int): int {
+        let y: int = Math.round(0.299 * Color.red(c) as double
+            + 0.587 * Color.green(c) as double
+            + 0.114 * Color.blue(c) as double) as int;
+        if (y < 0) { return 0; }
+        if (y > 255) { return 255; }
+        return y;
+    }
+
+    // O(1): clamp an axis coordinate into range.
+    private fn clampIndex(v: int, n: int): int {
+        if (v < 0) { return 0; }
+        if (v >= n) { return n - 1; }
+        return v;
+    }
+
+    // O(n): shallow copy used for invalid dimensions or no-op radius.
+    private fn copy(pixels: ArrayList<int>): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < pixels.size()) {
+            out.add(pixels.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+}
+
+public fn test_image_filters(): void {
+    let filters: ImageFilters = new ImageFilters();
+    let pixels: ArrayList<int> = new ArrayList<int>();
+    pixels.add(Color.rgb(255, 0, 0));
+    let gray: ArrayList<int> = filters.grayscale(pixels);
+    let inv: ArrayList<int> = filters.invert(pixels);
+    if (Color.red(gray.get(0)) == 76 && Color.green(gray.get(0)) == 76
+            && Color.red(inv.get(0)) == 0 && Color.green(inv.get(0)) == 255) {
+        io::println("PASS: ImageFilters grayscale/invert");
+    } else {
+        io::println("FAIL: ImageFilters grayscale/invert");
+    }
+}
+
+public fn run_all_image_filters_tests(): void {
+    io::println("=== ImageFilters.tr Tests ===");
+    test_image_filters();
+
+    let filters: ImageFilters = new ImageFilters();
+    let empty: ArrayList<int> = new ArrayList<int>();
+    if (filters.grayscale(empty).size() == 0 && filters.invert(empty).size() == 0
+            && filters.boxBlur(empty, 0, 0, 1).size() == 0
+            && filters.edgeThreshold(empty, 0, 0, 10.0).size() == 0) {
+        io::println("PASS: ImageFilters empty");
+    } else {
+        io::println("FAIL: ImageFilters empty");
+    }
+
+    let single: ArrayList<int> = new ArrayList<int>();
+    single.add(Color.rgb(100, 150, 200));
+    let blurred: ArrayList<int> = filters.boxBlur(single, 1, 1, 2);
+    if (blurred.size() == 1 && blurred.get(0) == single.get(0)) {
+        io::println("PASS: ImageFilters singleton");
+    } else {
+        io::println("FAIL: ImageFilters singleton");
+    }
+
+    let multi: ArrayList<int> = new ArrayList<int>();
+    multi.add(Color.rgb(0, 0, 0));
+    multi.add(Color.rgb(0, 0, 0));
+    multi.add(Color.rgb(90, 90, 90));
+    let blurredMulti: ArrayList<int> = filters.boxBlur(multi, 3, 1, 1);
+    if (blurredMulti.size() == 3 && Color.red(blurredMulti.get(0)) == 0
+            && Color.red(blurredMulti.get(1)) == 30 && Color.red(blurredMulti.get(2)) == 60) {
+        io::println("PASS: ImageFilters box blur");
+    } else {
+        io::println("FAIL: ImageFilters box blur");
+    }
+
+    let flat: ArrayList<int> = new ArrayList<int>();
+    flat.add(Color.rgb(10, 10, 10));
+    flat.add(Color.rgb(10, 10, 10));
+    flat.add(Color.rgb(10, 10, 10));
+    flat.add(Color.rgb(10, 10, 10));
+    let edges: ArrayList<int> = filters.edgeThreshold(flat, 2, 2, 5.0);
+    if (edges.size() == 4 && Color.red(edges.get(0)) == 0 && Color.red(edges.get(3)) == 0) {
+        io::println("PASS: ImageFilters edge threshold");
+    } else {
+        io::println("FAIL: ImageFilters edge threshold");
+    }
+}

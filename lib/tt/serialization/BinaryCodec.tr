@@ -1,0 +1,185 @@
+// BinaryCodec.tr — tagged binary encoding for int, long, string and bool.
+// Frame layout: one tag byte, then the payload:
+//   1 = int    (4 bytes, big-endian, two's complement)
+//   2 = long   (8 bytes, big-endian, two's complement)
+//   3 = string (4-byte big-endian length, then one byte per code point)
+//   4 = bool   (1 byte: 0 = false, non-zero = true)
+// Strings are carried as code points 0..255, matching the other binary codecs
+// in this library; characters outside Latin-1 are truncated.
+import tt::util::ArrayList;
+import tt::lang::String;
+
+fn _require(bytes: ArrayList<int>, needed: int, what: string): void {
+    if (bytes.size() < needed) {
+        throw "BinaryCodec: truncated " + what;
+    }
+}
+
+// O(1) time and space: a fixed five-byte frame.
+public fn encodeInt(value: int): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(1);
+    out.add((value >> 24) & 0xFF);
+    out.add((value >> 16) & 0xFF);
+    out.add((value >> 8) & 0xFF);
+    out.add(value & 0xFF);
+    return out;
+}
+
+// O(1) time and space: a fixed nine-byte frame.
+public fn encodeLong(value: long): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(2);
+    out.add(((value >> 56) as int) & 0xFF);
+    out.add(((value >> 48) as int) & 0xFF);
+    out.add(((value >> 40) as int) & 0xFF);
+    out.add(((value >> 32) as int) & 0xFF);
+    out.add(((value >> 24) as int) & 0xFF);
+    out.add(((value >> 16) as int) & 0xFF);
+    out.add(((value >> 8) as int) & 0xFF);
+    out.add((value as int) & 0xFF);
+    return out;
+}
+
+// O(n) time and space in the string length.
+public fn encodeString(value: string): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    let len: int = String.length(value);
+    out.add(3);
+    out.add((len >> 24) & 0xFF);
+    out.add((len >> 16) & 0xFF);
+    out.add((len >> 8) & 0xFF);
+    out.add(len & 0xFF);
+    var i: int = 0;
+    while (i < len) {
+        out.add((String.charAt(value, i) as int) & 0xFF);
+        i = i + 1;
+    }
+    return out;
+}
+
+// O(1) time and space: a fixed two-byte frame.
+public fn encodeBool(value: bool): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(4);
+    out.add(value ? 1 : 0);
+    return out;
+}
+
+// O(n) time in the byte count, O(n) space for decoded strings.
+public fn decode(bytes: ArrayList<int>): Variant {
+    if (bytes == null || bytes.size() == 0) {
+        throw "BinaryCodec: empty input";
+    }
+    let tag: int = bytes.get(0);
+    if (tag == 1) {
+        _require(bytes, 5, "int");
+        var raw: long = ((bytes.get(1) as long) << 24)
+            | ((bytes.get(2) as long) << 16)
+            | ((bytes.get(3) as long) << 8)
+            | (bytes.get(4) as long);
+        if (raw >= 2147483648L) {
+            raw = raw - 4294967296L;
+        }
+        return raw as int;
+    }
+    if (tag == 2) {
+        _require(bytes, 9, "long");
+        var raw: long = ((bytes.get(1) as long) << 56)
+            | ((bytes.get(2) as long) << 48)
+            | ((bytes.get(3) as long) << 40)
+            | ((bytes.get(4) as long) << 32)
+            | ((bytes.get(5) as long) << 24)
+            | ((bytes.get(6) as long) << 16)
+            | ((bytes.get(7) as long) << 8)
+            | (bytes.get(8) as long);
+        return raw;
+    }
+    if (tag == 3) {
+        _require(bytes, 5, "string length");
+        let len: int = bytes.get(1) * 16777216
+            + bytes.get(2) * 65536
+            + bytes.get(3) * 256
+            + bytes.get(4);
+        if (len < 0 || 5 + len > bytes.size()) {
+            throw "BinaryCodec: truncated string";
+        }
+        var result: string = "";
+        var i: int = 0;
+        while (i < len) {
+            result = result + String.fromCharCode(bytes.get(5 + i));
+            i = i + 1;
+        }
+        return result;
+    }
+    if (tag == 4) {
+        _require(bytes, 2, "bool");
+        return bytes.get(1) != 0;
+    }
+    throw "BinaryCodec: unknown tag " + (tag as string);
+}
+
+// ==================== tests ====================
+
+public fn test_binary_codec_empty(): void {
+    var threw: bool = false;
+    try {
+        decode(new ArrayList<int>());
+    } catch (e: string) {
+        threw = true;
+    }
+    if (threw) {
+        io::println("PASS: binary codec empty");
+    } else {
+        io::println("FAIL: binary codec empty");
+    }
+}
+
+public fn test_binary_codec_singleton(): void {
+    let i: int = decode(encodeInt(42)) as int;
+    let n: int = decode(encodeInt(-12345)) as int;
+    let b: bool = decode(encodeBool(true)) as bool;
+    if (i == 42 && n == -12345 && b) {
+        io::println("PASS: binary codec singleton");
+    } else {
+        io::println("FAIL: binary codec singleton");
+    }
+}
+
+public fn test_binary_codec_multi(): void {
+    let s: string = decode(encodeString("hello")) as string;
+    let l: long = decode(encodeLong(1234567890123L)) as long;
+    let neg: long = decode(encodeLong(-1234567890123L)) as long;
+    let f: bool = decode(encodeBool(false)) as bool;
+    if (s == "hello" && l == 1234567890123L && neg == -1234567890123L && !f) {
+        io::println("PASS: binary codec multi");
+    } else {
+        io::println("FAIL: binary codec multi");
+    }
+}
+
+public fn test_binary_codec_malformed(): void {
+    let truncated: ArrayList<int> = encodeInt(7);
+    truncated.remove(truncated.size() - 1);
+    let badString: ArrayList<int> = encodeString("abc");
+    badString.remove(badString.size() - 1);
+    let unknown: ArrayList<int> = new ArrayList<int>();
+    unknown.add(99);
+    var count: int = 0;
+    try { decode(truncated); } catch (e: string) { count = count + 1; }
+    try { decode(badString); } catch (e: string) { count = count + 1; }
+    try { decode(unknown); } catch (e: string) { count = count + 1; }
+    if (count == 3) {
+        io::println("PASS: binary codec malformed");
+    } else {
+        io::println("FAIL: binary codec malformed");
+    }
+}
+
+public fn run_all_binary_codec_tests(): void {
+    io::println("=== serialization/BinaryCodec.tr Tests ===");
+    test_binary_codec_empty();
+    test_binary_codec_singleton();
+    test_binary_codec_multi();
+    test_binary_codec_malformed();
+}

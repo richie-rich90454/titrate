@@ -272,7 +272,7 @@ public fn test_path_separators(): void {
     }
 }
 
-public fn run_all_path_utils_tests(): void {
+public fn run_all_os_path_utils_tests(): void {
     io::println("=== os/PathUtils.tr Tests ===");
     test_path_normalize();
     test_path_join();

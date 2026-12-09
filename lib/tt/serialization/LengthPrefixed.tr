@@ -1,0 +1,109 @@
+// LengthPrefixed.tr — framing for a list of strings.
+// Each frame is a 4-byte big-endian length followed by that many characters.
+// Frames are concatenated with no separator, so an empty list frames to "".
+import tt::util::ArrayList;
+import tt::lang::String;
+
+// O(1) time and space: one four-byte prefix.
+fn _u32be(n: int): string {
+    return String.fromCharCode((n >> 24) & 0xFF)
+        + String.fromCharCode((n >> 16) & 0xFF)
+        + String.fromCharCode((n >> 8) & 0xFF)
+        + String.fromCharCode(n & 0xFF);
+}
+
+// O(1) time and space: reads one four-byte prefix at pos.
+fn _readU32(data: string, pos: int): int {
+    if (pos + 4 > String.length(data)) {
+        throw "LengthPrefixed: truncated length prefix";
+    }
+    return ((String.charAt(data, pos) as int) << 24)
+        | ((String.charAt(data, pos + 1) as int) << 16)
+        | ((String.charAt(data, pos + 2) as int) << 8)
+        | (String.charAt(data, pos + 3) as int);
+}
+
+// O(total characters) time and space.
+public fn frame(messages: ArrayList<string>): string {
+    var out: string = "";
+    var i: int = 0;
+    while (i < messages.size()) {
+        let payload: string = messages.get(i);
+        out = out + _u32be(String.length(payload)) + payload;
+        i = i + 1;
+    }
+    return out;
+}
+
+// O(total characters) time and space. Throws on a truncated prefix or payload.
+public fn split(data: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    let total: int = String.length(data);
+    var pos: int = 0;
+    while (pos < total) {
+        let len: int = _readU32(data, pos);
+        pos = pos + 4;
+        if (len < 0 || pos + len > total) {
+            throw "LengthPrefixed: truncated frame payload";
+        }
+        result.add(String.substring(data, pos, pos + len));
+        pos = pos + len;
+    }
+    return result;
+}
+
+// ==================== tests ====================
+
+public fn test_length_prefixed_empty(): void {
+    let none: ArrayList<string> = new ArrayList<string>();
+    if (frame(none) == "" && split("").size() == 0) {
+        io::println("PASS: length prefixed empty");
+    } else {
+        io::println("FAIL: length prefixed empty");
+    }
+}
+
+public fn test_length_prefixed_singleton(): void {
+    let one: ArrayList<string> = new ArrayList<string>();
+    one.add("hello");
+    let back: ArrayList<string> = split(frame(one));
+    if (back.size() == 1 && back.get(0) == "hello") {
+        io::println("PASS: length prefixed singleton");
+    } else {
+        io::println("FAIL: length prefixed singleton");
+    }
+}
+
+public fn test_length_prefixed_multi(): void {
+    let many: ArrayList<string> = new ArrayList<string>();
+    many.add("a");
+    many.add("bb");
+    many.add("");
+    many.add("ccc");
+    let back: ArrayList<string> = split(frame(many));
+    if (back.size() == 4 && back.get(0) == "a" && back.get(1) == "bb"
+            && back.get(2) == "" && back.get(3) == "ccc") {
+        io::println("PASS: length prefixed multi");
+    } else {
+        io::println("FAIL: length prefixed multi");
+    }
+}
+
+public fn test_length_prefixed_malformed(): void {
+    var count: int = 0;
+    try { split("abc"); } catch (e: string) { count = count + 1; }
+    try { split(_u32be(10) + "ab"); } catch (e: string) { count = count + 1; }
+    if (count == 2) {
+        io::println("PASS: length prefixed malformed");
+    } else {
+        io::println("FAIL: length prefixed malformed");
+    }
+}
+
+public fn run_all_length_prefixed_tests(): void {
+    io::println("=== serialization/LengthPrefixed.tr Tests ===");
+    test_length_prefixed_empty();
+    test_length_prefixed_singleton();
+    test_length_prefixed_multi();
+    test_length_prefixed_malformed();
+}

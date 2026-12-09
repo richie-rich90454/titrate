@@ -1,0 +1,136 @@
+// Socket-address parsing and formatting helpers layered on HostPort.
+// Pure string code: no sockets, no native calls.
+import tt::lang::Integer;
+import tt::net::HostPort;
+
+// True when the host contains a colon and therefore looks like IPv6.
+public fn isIpv6Host(host: string): bool {
+    if (host == null) { return false; }
+    return String.indexOf(host, ":") >= 0;
+}
+
+// Remove one pair of surrounding square brackets, if present.
+public fn unbracketHost(host: string): string {
+    if (host == null) { return ""; }
+    let n: int = String.length(host);
+    if (n >= 2 && String.charAt(host, 0) == "[" && String.charAt(host, n - 1) == "]") {
+        return String.substring(host, 1, n - 1);
+    }
+    return host;
+}
+
+// Bracket an IPv6 host, leaving IPv4/hostnames and already-bracketed input alone.
+public fn bracketHost(host: string): string {
+    if (host == null) { return ""; }
+    let bare: string = unbracketHost(host);
+    if (!isIpv6Host(bare)) { return bare; }
+    return "[" + bare + "]";
+}
+
+// Parse a decimal port in [0, 65535]; -1 means invalid.
+public fn parsePortText(text: string): int {
+    if (text == null || String.length(text) == 0) { return -1; }
+    var value: int = 0;
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let c: string = String.charAt(text, i);
+        if (c < "0" || c > "9") { return -1; }
+        value = value * 10 + ((c as int) - 48);
+        if (value > 65535) { return -1; }
+        i = i + 1;
+    }
+    return value;
+}
+
+// Format host and port; a negative port omits the port, IPv6 hosts get brackets.
+public fn formatSocketAddress(host: string, port: int): string {
+    let h: string = bracketHost(host);
+    if (port < 0) { return h; }
+    return h + ":" + Integer.toString(port);
+}
+
+// Parse and apply a default when the input omits the port.
+public fn parseSocketAddressWithDefault(input: string, defaultPort: int): HostPort {
+    let hp: HostPort = parseHostPort(input);
+    if (!hp.valid) { return new HostPort("", -1, false); }
+    if (hp.port < 0) { return new HostPort(hp.host, defaultPort, true); }
+    return hp;
+}
+
+// Canonical host:port form, or "" when the input cannot be parsed.
+public fn normalizeSocketAddress(input: string): string {
+    let hp: HostPort = parseHostPort(input);
+    if (!hp.valid) { return ""; }
+    return formatSocketAddress(hp.host, hp.port);
+}
+
+// Host part of a socket address, or "" when invalid.
+public fn socketAddressHost(input: string): string {
+    let hp: HostPort = parseHostPort(input);
+    if (!hp.valid) { return ""; }
+    return hp.host;
+}
+
+// Port part of a socket address, falling back to defaultPort when absent/invalid.
+public fn socketAddressPort(input: string, defaultPort: int): int {
+    let hp: HostPort = parseSocketAddressWithDefault(input, defaultPort);
+    if (!hp.valid) { return defaultPort; }
+    return hp.port;
+}
+
+// ==================== Tests ====================
+
+public fn test_socketaddressext_format(): void {
+    let ok: bool = bracketHost("::1") == "[::1]"
+        && bracketHost("[::1]") == "[::1]"
+        && bracketHost("example.com") == "example.com"
+        && unbracketHost("[::1]") == "::1"
+        && unbracketHost("::1") == "::1"
+        && isIpv6Host("fe80::1") && !isIpv6Host("127.0.0.1")
+        && formatSocketAddress("::1", 443) == "[::1]:443"
+        && formatSocketAddress("example.com", -1) == "example.com";
+    if (!ok) {
+        io::println("FAIL: socket address ext format");
+    } else {
+        io::println("PASS: socket address ext format");
+    }
+}
+
+public fn test_socketaddressext_parse(): void {
+    let ok: bool = parsePortText("8080") == 8080
+        && parsePortText("0") == 0
+        && parsePortText("65535") == 65535
+        && normalizeSocketAddress("example.com:80") == "example.com:80"
+        && normalizeSocketAddress("[::1]:443") == "[::1]:443"
+        && socketAddressHost("[::1]:443") == "::1"
+        && socketAddressPort("example.com", 80) == 80
+        && socketAddressPort("example.com:8080", 80) == 8080
+        && parseSocketAddressWithDefault("localhost", 3000).port == 3000
+        && parseSocketAddressWithDefault("localhost:5000", 3000).port == 5000;
+    if (!ok) {
+        io::println("FAIL: socket address ext parse");
+    } else {
+        io::println("PASS: socket address ext parse");
+    }
+}
+
+public fn test_socketaddressext_empty_malformed(): void {
+    let ok: bool = parsePortText("") == -1 && parsePortText("abc") == -1
+        && parsePortText("65536") == -1 && parsePortText("-1") == -1
+        && normalizeSocketAddress("") == "" && normalizeSocketAddress("host:99999") == ""
+        && socketAddressHost("") == "" && socketAddressPort("bad:port", 42) == 42
+        && !parseSocketAddressWithDefault("", 80).valid
+        && unbracketHost("") == "" && bracketHost("") == "";
+    if (!ok) {
+        io::println("FAIL: socket address ext empty/malformed");
+    } else {
+        io::println("PASS: socket address ext empty/malformed");
+    }
+}
+
+public fn run_all_socketaddressext_tests(): void {
+    io::println("=== net/SocketAddressExt.tr Tests ===");
+    test_socketaddressext_format();
+    test_socketaddressext_parse();
+    test_socketaddressext_empty_malformed();
+}

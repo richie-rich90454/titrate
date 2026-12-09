@@ -1,0 +1,193 @@
+// Zone-style DNS record parsing into name/type/value (plus optional TTL).
+// Pure string code: no sockets, no native calls.
+import tt::lang::Integer;
+import tt::util::ArrayList;
+
+// One resource record parsed from a zone-style line.
+public class ZoneRecord {
+    public string name;
+    public string recordType;
+    public string value;
+    public int ttl;
+    public bool valid;
+
+    public fn init(name: string, recordType: string, value: string, ttl: int, valid: bool) {
+        this.name = name;
+        this.recordType = recordType;
+        this.value = value;
+        this.ttl = ttl;
+        this.valid = valid;
+    }
+
+    public fn toString(): string {
+        if (!this.valid) { return ""; }
+        var result: string = this.name;
+        if (this.ttl > 0) {
+            result = result + " " + Integer.toString(this.ttl);
+        }
+        return result + " " + this.recordType + " " + this.value;
+    }
+}
+
+fn _invalidRecord(): ZoneRecord {
+    return new ZoneRecord("", "", "", 0, false);
+}
+
+// Parse one line: [name] [ttl] [class] type value...
+// Invalid lines (blank, comment-only, missing type or value) yield valid == false.
+public fn parseZoneLine(line: string): ZoneRecord {
+    if (line == null) { return _invalidRecord(); }
+    let tokens: ArrayList<string> = _tokens(_stripComment(line));
+    if (tokens.size() < 3) { return _invalidRecord(); }
+    let name: string = tokens.get(0);
+    var i: int = 1;
+    var ttl: int = 0;
+    if (i < tokens.size() && _isDigits(tokens.get(i))) {
+        ttl = _parseInt(tokens.get(i));
+        i = i + 1;
+    }
+    if (i < tokens.size() && _isClass(tokens.get(i))) {
+        i = i + 1;
+    }
+    if (i + 1 >= tokens.size()) { return _invalidRecord(); }
+    let recordType: string = String.toUpperCase(tokens.get(i));
+    i = i + 1;
+    var value: string = "";
+    while (i < tokens.size()) {
+        if (String.length(value) > 0) { value = value + " "; }
+        value = value + tokens.get(i);
+        i = i + 1;
+    }
+    if (String.length(name) == 0 || String.length(recordType) == 0
+            || String.length(value) == 0) {
+        return _invalidRecord();
+    }
+    return new ZoneRecord(name, recordType, value, ttl, true);
+}
+
+// Parse a whole zone text, keeping only valid records.
+public fn parseZone(text: string): ArrayList<ZoneRecord> {
+    let records: ArrayList<ZoneRecord> = new ArrayList<ZoneRecord>();
+    if (text == null) { return records; }
+    let lines: ArrayList<string> = String.split(text, "\n");
+    var i: int = 0;
+    while (i < lines.size()) {
+        let record: ZoneRecord = parseZoneLine(lines.get(i));
+        if (record.valid) { records.add(record); }
+        i = i + 1;
+    }
+    return records;
+}
+
+// Re-render a record, or "" when it is not valid.
+public fn formatZoneRecord(record: ZoneRecord): string {
+    if (record == null || !record.valid) { return ""; }
+    return record.toString();
+}
+
+fn _stripComment(line: string): string {
+    let semi: int = String.indexOf(line, ";");
+    if (semi >= 0) { return String.substring(line, 0, semi); }
+    return line;
+}
+
+fn _tokens(text: string): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    let normalized: string = String.replace(text, "\t", " ");
+    let trimmed: string = String.trim(normalized);
+    if (String.length(trimmed) == 0) { return result; }
+    let raw: ArrayList<string> = String.split(trimmed, " ");
+    var i: int = 0;
+    while (i < raw.size()) {
+        let token: string = String.trim(raw.get(i));
+        if (String.length(token) > 0) { result.add(token); }
+        i = i + 1;
+    }
+    return result;
+}
+
+fn _isDigits(s: string): bool {
+    if (String.length(s) == 0) { return false; }
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _parseInt(s: string): int {
+    var value: int = 0;
+    var i: int = 0;
+    while (i < String.length(s)) {
+        value = value * 10 + ((String.charAt(s, i) as int) - 48);
+        i = i + 1;
+    }
+    return value;
+}
+
+fn _isClass(s: string): bool {
+    let upper: string = String.toUpperCase(s);
+    return upper == "IN" || upper == "CH" || upper == "HS" || upper == "CS";
+}
+
+// ==================== Tests ====================
+
+public fn test_dnsrecord_parse_line(): void {
+    let a: ZoneRecord = parseZoneLine("example.com. 3600 IN A 192.0.2.1");
+    let mx: ZoneRecord = parseZoneLine("example.com MX 10 mail.example.com");
+    let txt: ZoneRecord = parseZoneLine("example.com TXT \"hello world\"");
+    let ok: bool = a.valid && a.name == "example.com." && a.recordType == "A"
+        && a.value == "192.0.2.1" && a.ttl == 3600
+        && mx.valid && mx.recordType == "MX" && mx.value == "10 mail.example.com"
+        && mx.ttl == 0
+        && txt.valid && txt.value == "\"hello world\"";
+    if (!ok) {
+        io::println("FAIL: dnsrecord parse line");
+    } else {
+        io::println("PASS: dnsrecord parse line");
+    }
+}
+
+public fn test_dnsrecord_parse_zone(): void {
+    let text: string = "; comment\n"
+        + "example.com. 300 IN A 192.0.2.1\n"
+        + "\n"
+        + "www.example.com. CNAME example.com. ; trailing\n";
+    let records: ArrayList<ZoneRecord> = parseZone(text);
+    let ok: bool = records.size() == 2
+        && records.get(0).recordType == "A" && records.get(0).ttl == 300
+        && records.get(1).name == "www.example.com."
+        && records.get(1).recordType == "CNAME"
+        && records.get(1).value == "example.com."
+        && formatZoneRecord(records.get(0)) == "example.com. 300 A 192.0.2.1";
+    if (!ok) {
+        io::println("FAIL: dnsrecord parse zone");
+    } else {
+        io::println("PASS: dnsrecord parse zone");
+    }
+}
+
+public fn test_dnsrecord_empty_malformed(): void {
+    let empty: ZoneRecord = parseZoneLine("");
+    let nilLine: ZoneRecord = parseZoneLine(null);
+    let noValue: ZoneRecord = parseZoneLine("example.com A");
+    let ttlOnly: ZoneRecord = parseZoneLine("example.com 3600");
+    let comment: ZoneRecord = parseZoneLine("; only comment");
+    let ok: bool = !empty.valid && !nilLine.valid && !noValue.valid && !ttlOnly.valid
+        && !comment.valid && parseZone("").size() == 0 && parseZone(null).size() == 0
+        && formatZoneRecord(empty) == "";
+    if (!ok) {
+        io::println("FAIL: dnsrecord empty/malformed");
+    } else {
+        io::println("PASS: dnsrecord empty/malformed");
+    }
+}
+
+public fn run_all_dnsrecord_tests(): void {
+    io::println("=== net/DnsRecord.tr Tests ===");
+    test_dnsrecord_parse_line();
+    test_dnsrecord_parse_zone();
+    test_dnsrecord_empty_malformed();
+}
