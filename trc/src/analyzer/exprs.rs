@@ -387,6 +387,10 @@ impl Analyzer {
                         }
                     }
                     Some(Symbol::Class(_)) => {}
+                    Some(Symbol::Variable { .. }) if scope.borrow().lookup_type(type_name).is_some() => {
+                        // A real class with this name is visible behind the
+                        // namespace variable (e.g. imported Hex vs builtin Hex).
+                    }
                     Some(Symbol::Variable { .. }) => {
                         // Native wrapper types like Regex, Thread, etc. are
                         // registered as Variable symbols but can be used with `new`.
