@@ -7,7 +7,7 @@ import tt::lang::Integer;
 import tt::lang::Double;
 
 public fn test_normalSample_returns_finite(): void {
-    let v: double = normalSample(0.0, 1.0);
+    let v: double = ContinuousDist.normalSample(0.0, 1.0);
     if (!Double.isFinite(v)) {
         io::println("FAIL: normalSample returned non-finite");
     } else {
@@ -17,7 +17,7 @@ public fn test_normalSample_returns_finite(): void {
 
 public fn test_normalSample_with_mean_stdev(): void {
     // mean=10, stdev=2 -> v should be finite and not always equal to mean
-    let v: double = normalSample(10.0, 2.0);
+    let v: double = ContinuousDist.normalSample(10.0, 2.0);
     if (v != v) {
         io::println("FAIL: normalSample with mean/stdev returned NaN");
     } else {
@@ -26,7 +26,7 @@ public fn test_normalSample_with_mean_stdev(): void {
 }
 
 public fn test_exponentialSample_positive(): void {
-    let v: double = exponentialSample(1.5);
+    let v: double = ContinuousDist.exponentialSample(1.5);
     if (v < 0.0) {
         io::println("FAIL: exponentialSample returned negative");
     } else {
@@ -35,7 +35,7 @@ public fn test_exponentialSample_positive(): void {
 }
 
 public fn test_lognormalSample_positive(): void {
-    let v: double = lognormalSample(0.0, 1.0);
+    let v: double = ContinuousDist.lognormalSample(0.0, 1.0);
     if (v <= 0.0) {
         io::println("FAIL: lognormalSample returned non-positive");
     } else {
@@ -44,7 +44,7 @@ public fn test_lognormalSample_positive(): void {
 }
 
 public fn test_weibullSample_positive(): void {
-    let v: double = weibullSample(1.5, 2.0);
+    let v: double = ContinuousDist.weibullSample(1.5, 2.0);
     if (v < 0.0) {
         io::println("FAIL: weibullSample returned negative");
     } else {
@@ -53,7 +53,7 @@ public fn test_weibullSample_positive(): void {
 }
 
 public fn test_gammaSample_positive(): void {
-    let v: double = gammaSample(2.0, 1.0);
+    let v: double = ContinuousDist.gammaSample(2.0, 1.0);
     if (v < 0.0) {
         io::println("FAIL: gammaSample returned negative");
     } else {
@@ -63,7 +63,7 @@ public fn test_gammaSample_positive(): void {
 
 public fn test_gammaSample_shape_less_than_one(): void {
     // Cover the shape < 1 branch
-    let v: double = gammaSample(0.5, 1.0);
+    let v: double = ContinuousDist.gammaSample(0.5, 1.0);
     if (v < 0.0) {
         io::println("FAIL: gammaSample shape<1 returned negative");
     } else {
@@ -72,7 +72,7 @@ public fn test_gammaSample_shape_less_than_one(): void {
 }
 
 public fn test_chiSquaredSample_positive(): void {
-    let v: double = chiSquaredSample(5);
+    let v: double = ContinuousDist.chiSquaredSample(5);
     if (v < 0.0) {
         io::println("FAIL: chiSquaredSample returned negative");
     } else {
@@ -81,7 +81,7 @@ public fn test_chiSquaredSample_positive(): void {
 }
 
 public fn test_tSample_finite(): void {
-    let v: double = tSample(10);
+    let v: double = ContinuousDist.tSample(10);
     if (v != v) {
         io::println("FAIL: tSample returned NaN");
     } else {
@@ -90,7 +90,7 @@ public fn test_tSample_finite(): void {
 }
 
 public fn test_fSample_positive(): void {
-    let v: double = fSample(5, 7);
+    let v: double = ContinuousDist.fSample(5, 7);
     if (v < 0.0) {
         io::println("FAIL: fSample returned negative");
     } else {
@@ -99,7 +99,7 @@ public fn test_fSample_positive(): void {
 }
 
 public fn test_betaSample_in_unit_interval(): void {
-    let v: double = betaSample(2.0, 3.0);
+    let v: double = ContinuousDist.betaSample(2.0, 3.0);
     if (v < 0.0 || v > 1.0) {
         io::println("FAIL: betaSample out of [0,1] = " + Double.toString(v));
     } else {
@@ -110,7 +110,7 @@ public fn test_betaSample_in_unit_interval(): void {
 public fn test_dirichletSample_sums_to_one(): void {
     let alpha: ArrayList<double> = new ArrayList<double>();
     alpha.add(1.0); alpha.add(2.0); alpha.add(3.0);
-    let result: ArrayList<double> = dirichletSample(alpha);
+    let result: ArrayList<double> = ContinuousDist.dirichletSample(alpha);
     if (result.size() != 3) {
         io::println("FAIL: dirichletSample size = " + Integer.toString(result.size()));
     } else {

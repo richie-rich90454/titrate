@@ -279,8 +279,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         // functions registered in `generic_fn_decls` (e.g. Assert.assertEqual).
         // The hint makes bare-name resolution pick the overload declared in
         // `class_name`.
-        if self.functions.contains_key(method)
-            || self.function_decls.contains_key(method)
+        // Arity-aware: a bare-name entry may be a different overload (e.g. a
+        // 2-arg normalSample), which would fail the later signature shaping.
+        let bare_argc = args.len();
+        if self.resolve_user_fn(method, bare_argc).is_some()
+            || self
+                .fn_decl_overloads
+                .contains_key(&(method.to_string(), bare_argc))
             || self.generic_fn_decls.contains_key(method)
         {
             let saved = self.call_module_hint.replace(class_name.to_string());
