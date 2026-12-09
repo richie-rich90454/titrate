@@ -1,0 +1,101 @@
+// TokenizerExt.tr — Whitespace and punctuation tokenizers with optional lowercasing
+import tt::util::ArrayList;
+import tt::lang::String;
+
+fn _isWhitespace(ch: string): bool {
+    return ch == " " || ch == "\t" || ch == "\n" || ch == "\r";
+}
+
+fn _isPunctuation(ch: string): bool {
+    return String.contains(".,!?;:()[]{}'\"-_/\\@#$%&*+=<>|~^", ch);
+}
+
+fn _normalize(token: string, lowercase: bool): string {
+    if (lowercase) { return String.toLowerCase(token); }
+    return token;
+}
+
+// Split text on whitespace only.
+public fn tokenizeWhitespace(text: string, lowercase: bool): ArrayList<string> {
+    let tokens: ArrayList<string> = new ArrayList<string>();
+    let current: string = "";
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let ch: string = String.charAt(text, i);
+        if (_isWhitespace(ch)) {
+            if (String.length(current) > 0) {
+                tokens.add(_normalize(current, lowercase));
+                current = "";
+            }
+        } else {
+            current = current + ch;
+        }
+        i = i + 1;
+    }
+    if (String.length(current) > 0) {
+        tokens.add(_normalize(current, lowercase));
+    }
+    return tokens;
+}
+
+// Split text on whitespace and punctuation; punctuation is discarded.
+public fn tokenizePunctuation(text: string, lowercase: bool): ArrayList<string> {
+    let tokens: ArrayList<string> = new ArrayList<string>();
+    let current: string = "";
+    var i: int = 0;
+    while (i < String.length(text)) {
+        let ch: string = String.charAt(text, i);
+        if (_isWhitespace(ch) || _isPunctuation(ch)) {
+            if (String.length(current) > 0) {
+                tokens.add(_normalize(current, lowercase));
+                current = "";
+            }
+        } else {
+            current = current + ch;
+        }
+        i = i + 1;
+    }
+    if (String.length(current) > 0) {
+        tokens.add(_normalize(current, lowercase));
+    }
+    return tokens;
+}
+
+public fn test_tokenizeWhitespace(): void {
+    let empty: ArrayList<string> = tokenizeWhitespace("", false);
+    let singleton: ArrayList<string> = tokenizeWhitespace("Hello", false);
+    let multi: ArrayList<string> = tokenizeWhitespace("  Hello   World\tAgain ", false);
+    let lowered: ArrayList<string> = tokenizeWhitespace("Hello World", true);
+    let ok: bool = empty.size() == 0;
+    ok = ok && singleton.size() == 1 && singleton.get(0) == "Hello";
+    ok = ok && multi.size() == 3 && multi.get(0) == "Hello" && multi.get(1) == "World" && multi.get(2) == "Again";
+    ok = ok && lowered.size() == 2 && lowered.get(0) == "hello" && lowered.get(1) == "world";
+    if (ok) {
+        io::println("PASS: tokenizeWhitespace");
+    } else {
+        io::println("FAIL: tokenizeWhitespace");
+    }
+}
+
+public fn test_tokenizePunctuation(): void {
+    let empty: ArrayList<string> = tokenizePunctuation("", false);
+    let singleton: ArrayList<string> = tokenizePunctuation("Hello!", false);
+    let multi: ArrayList<string> = tokenizePunctuation("Hello, world! It's fine.", false);
+    let lowered: ArrayList<string> = tokenizePunctuation("Hello, World.", true);
+    let ok: bool = empty.size() == 0;
+    ok = ok && singleton.size() == 1 && singleton.get(0) == "Hello";
+    ok = ok && multi.size() == 5;
+    ok = ok && multi.get(0) == "Hello" && multi.get(1) == "world" && multi.get(2) == "It" && multi.get(3) == "s" && multi.get(4) == "fine";
+    ok = ok && lowered.size() == 2 && lowered.get(0) == "hello" && lowered.get(1) == "world";
+    if (ok) {
+        io::println("PASS: tokenizePunctuation");
+    } else {
+        io::println("FAIL: tokenizePunctuation");
+    }
+}
+
+public fn run_all_tokenizer_ext_tests(): void {
+    io::println("=== nlp/TokenizerExt.tr Tests ===");
+    test_tokenizeWhitespace();
+    test_tokenizePunctuation();
+}

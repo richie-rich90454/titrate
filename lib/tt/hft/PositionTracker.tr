@@ -1,0 +1,83 @@
+// PositionTracker.tr — Average cost basis with realized and unrealized PnL
+
+public class PositionTracker {
+    public double quantity;
+    public double averageCost;
+    public double realizedPnL;
+
+    public fn init() {
+        this.quantity = 0.0;
+        this.averageCost = 0.0;
+        this.realizedPnL = 0.0;
+    }
+
+    // O(1): weighted-average cost update.
+    public fn buy(qty: double, price: double): void {
+        if (qty <= 0.0) { return; }
+        let newQty: double = this.quantity + qty;
+        this.averageCost = (this.averageCost * this.quantity + price * qty) / newQty;
+        this.quantity = newQty;
+    }
+
+    // O(1): realizes PnL against average cost, caps at current quantity.
+    public fn sell(qty: double, price: double): void {
+        if (qty <= 0.0 || this.quantity <= 0.0) { return; }
+        let sold: double = qty < this.quantity ? qty : this.quantity;
+        this.realizedPnL = this.realizedPnL + (price - this.averageCost) * sold;
+        this.quantity = this.quantity - sold;
+        if (this.quantity == 0.0) { this.averageCost = 0.0; }
+    }
+
+    public fn unrealizedPnL(markPrice: double): double {
+        return (markPrice - this.averageCost) * this.quantity;
+    }
+
+    public fn totalPnL(markPrice: double): double {
+        return this.realizedPnL + this.unrealizedPnL(markPrice);
+    }
+}
+
+fn _close(a: double, b: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) < 1e-9;
+}
+
+// ==================== tests ====================
+
+public fn test_position_tracker(): void {
+    let empty: PositionTracker = new PositionTracker();
+
+    let single: PositionTracker = new PositionTracker();
+    single.buy(10.0, 100.0);
+
+    let multi: PositionTracker = new PositionTracker();
+    multi.buy(10.0, 100.0);
+    multi.buy(10.0, 120.0);
+    multi.sell(5.0, 130.0);
+
+    let emptyOk: bool = empty.quantity == 0.0
+        && empty.averageCost == 0.0
+        && empty.realizedPnL == 0.0
+        && empty.unrealizedPnL(100.0) == 0.0
+        && empty.totalPnL(100.0) == 0.0;
+    let singleOk: bool = single.quantity == 10.0
+        && single.averageCost == 100.0
+        && single.realizedPnL == 0.0
+        && _close(single.unrealizedPnL(110.0), 100.0)
+        && _close(single.totalPnL(110.0), 100.0);
+    let multiOk: bool = _close(multi.quantity, 15.0)
+        && _close(multi.averageCost, 110.0)
+        && _close(multi.realizedPnL, 100.0)
+        && _close(multi.unrealizedPnL(125.0), 225.0)
+        && _close(multi.totalPnL(125.0), 325.0);
+    if (emptyOk && singleOk && multiOk) {
+        io::println("PASS: PositionTracker");
+    } else {
+        io::println("FAIL: PositionTracker");
+    }
+}
+
+public fn run_all_position_tracker_tests(): void {
+    io::println("=== hft/PositionTracker.tr Tests ===");
+    test_position_tracker();
+}

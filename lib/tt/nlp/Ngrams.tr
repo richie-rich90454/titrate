@@ -1,0 +1,92 @@
+// Ngrams.tr — n-gram generation and counting from a token list
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+
+// Generate space-joined n-grams. Empty when n <= 0 or n > tokens.size().
+public fn generateNgrams(tokens: ArrayList<string>, n: int): ArrayList<string> {
+    let result: ArrayList<string> = new ArrayList<string>();
+    if (n <= 0 || n > tokens.size()) { return result; }
+    var start: int = 0;
+    while (start + n <= tokens.size()) {
+        var gram: string = "";
+        var i: int = 0;
+        while (i < n) {
+            if (i > 0) { gram = gram + " "; }
+            gram = gram + tokens.get(start + i);
+            i = i + 1;
+        }
+        result.add(gram);
+        start = start + 1;
+    }
+    return result;
+}
+
+// Count occurrences of each space-joined n-gram.
+public fn ngramCounts(tokens: ArrayList<string>, n: int): HashMap<string, int> {
+    let counts: HashMap<string, int> = new HashMap<string, int>();
+    let grams: ArrayList<string> = generateNgrams(tokens, n);
+    var i: int = 0;
+    while (i < grams.size()) {
+        let gram: string = grams.get(i);
+        if (counts.containsKey(gram)) {
+            counts.put(gram, counts.get(gram) + 1);
+        } else {
+            counts.put(gram, 1);
+        }
+        i = i + 1;
+    }
+    return counts;
+}
+
+public fn test_generateNgrams(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let single: ArrayList<string> = new ArrayList<string>();
+    single.add("a");
+    let multi: ArrayList<string> = new ArrayList<string>();
+    multi.add("a");
+    multi.add("b");
+    multi.add("a");
+    let g0: ArrayList<string> = generateNgrams(empty, 1);
+    let g1: ArrayList<string> = generateNgrams(single, 1);
+    let g2: ArrayList<string> = generateNgrams(single, 2);
+    let g3: ArrayList<string> = generateNgrams(multi, 2);
+    let ok: bool = g0.size() == 0;
+    ok = ok && g1.size() == 1 && g1.get(0) == "a";
+    ok = ok && g2.size() == 0;
+    ok = ok && g3.size() == 2 && g3.get(0) == "a b" && g3.get(1) == "b a";
+    if (ok) {
+        io::println("PASS: generateNgrams");
+    } else {
+        io::println("FAIL: generateNgrams");
+    }
+}
+
+public fn test_ngramCounts(): void {
+    let empty: ArrayList<string> = new ArrayList<string>();
+    let single: ArrayList<string> = new ArrayList<string>();
+    single.add("a");
+    let multi: ArrayList<string> = new ArrayList<string>();
+    multi.add("a");
+    multi.add("b");
+    multi.add("a");
+    let c0: HashMap<string, int> = ngramCounts(empty, 1);
+    let c1: HashMap<string, int> = ngramCounts(single, 1);
+    let c2: HashMap<string, int> = ngramCounts(multi, 1);
+    let c3: HashMap<string, int> = ngramCounts(multi, 2);
+    let ok: bool = c0.size() == 0;
+    ok = ok && c1.size() == 1 && c1.get("a") == 1;
+    ok = ok && c2.size() == 2 && c2.get("a") == 2 && c2.get("b") == 1;
+    ok = ok && c3.size() == 2 && c3.get("a b") == 1 && c3.get("b a") == 1;
+    if (ok) {
+        io::println("PASS: ngramCounts");
+    } else {
+        io::println("FAIL: ngramCounts");
+    }
+}
+
+public fn run_all_ngrams_tests(): void {
+    io::println("=== nlp/Ngrams.tr Tests ===");
+    test_generateNgrams();
+    test_ngramCounts();
+}
