@@ -1226,11 +1226,33 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// WebAssembly type a Titrate primitive name lowers to, if any.
+    fn primitive_wty(name: &str) -> Option<WTy> {
+        match name {
+            "bool" => Some(WTy::Bool),
+            "char" => Some(WTy::Char),
+            "string" | "String" => Some(WTy::Str),
+            "double" | "float" | "half" | "quad" => Some(WTy::F64),
+            "int" | "long" | "byte" | "short" | "vast" | "uvast" | "size" | "u8" | "u16"
+            | "u32" | "u64" => Some(WTy::I64),
+            _ => None,
+        }
+    }
+
     fn emit_is(&mut self, value: &TirExpr, typ: &TirType) -> Result<WTy, String> {
         use Instruction::*;
         let from = self.emit_expr(value)?;
         if let TirType::Named { name, .. } = typ {
             let class = self.name(*name)?.to_string();
+            // Primitive checks are decided statically, like the VM's tag
+            // check (e.g. `1 is int`, `"abc" is string`).
+            if let Some(prim) = Self::primitive_wty(&class) {
+                if from != WTy::Void {
+                    self.push(Drop);
+                }
+                self.i32c(if from == prim { 1 } else { 0 });
+                return Ok(WTy::Bool);
+            }
             if from != WTy::Handle {
                 self.push(Drop);
                 self.i32c(0);

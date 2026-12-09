@@ -126,8 +126,10 @@ public fn dualPow(base: DualNumber, exp: DualNumber): DualNumber {
 
 // ==================== Finite-difference helpers ====================
 
-// Default step size for central differences
-const _EPS: double = 1e-8;
+// Default step size for central differences. 1e-5 balances truncation error
+// (O(h^2)) against floating-point cancellation (O(eps/h)); 1e-8 is dominated
+// by cancellation and loses ~8 digits.
+const _EPS: double = 1e-5;
 
 // Compute gradient of scalar function f at point using central finite differences.
 // Returns an ArrayList<double> of partial derivatives.
@@ -344,4 +346,74 @@ public fn hessianDual(f: fn(ArrayList<DualNumber>): DualNumber, x: ArrayList<dou
     }
 
     return hess;
+}
+
+// ==================== tests ====================
+
+fn _reportAutodiff(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn _closeAutodiff(a: double, b: double): bool {
+    return Math.abs(a - b) < 1e-9;
+}
+
+public fn test_autodiff_dual_arithmetic(): void {
+    let a: DualNumber = new DualNumber(3.0, 1.0);
+    let b: DualNumber = new DualNumber(2.0, 0.0);
+    let sum: DualNumber = a.add(b);
+    let diff: DualNumber = a.sub(b);
+    let prod: DualNumber = a.mul(b);
+    let quot: DualNumber = a.div(b);
+    let neg: DualNumber = a.neg();
+    _reportAutodiff("autodiff dual arithmetic",
+        sum.val == 5.0 && sum.deriv == 1.0
+        && diff.val == 1.0 && diff.deriv == 1.0
+        && prod.val == 6.0 && prod.deriv == 2.0
+        && quot.val == 1.5 && quot.deriv == 0.5
+        && neg.val == -3.0 && neg.deriv == -1.0);
+}
+
+public fn test_autodiff_dual_pow(): void {
+    let base: DualNumber = new DualNumber(2.0, 1.0);
+    let p: DualNumber = base.pow(3.0);
+    _reportAutodiff("autodiff dual pow", p.val == 8.0 && p.deriv == 12.0);
+}
+
+public fn test_autodiff_dual_functions(): void {
+    let s: DualNumber = dualSin(new DualNumber(0.0, 1.0));
+    let c: DualNumber = dualCos(new DualNumber(0.0, 1.0));
+    let e: DualNumber = dualExp(new DualNumber(0.0, 1.0));
+    let l: DualNumber = dualLn(new DualNumber(1.0, 1.0));
+    let r: DualNumber = dualSqrt(new DualNumber(4.0, 1.0));
+    _reportAutodiff("autodiff dual functions",
+        _closeAutodiff(s.val, 0.0) && _closeAutodiff(s.deriv, 1.0)
+        && _closeAutodiff(c.val, 1.0) && _closeAutodiff(c.deriv, 0.0)
+        && _closeAutodiff(e.val, 1.0) && _closeAutodiff(e.deriv, 1.0)
+        && _closeAutodiff(l.val, 0.0) && _closeAutodiff(l.deriv, 1.0)
+        && _closeAutodiff(r.val, 2.0) && _closeAutodiff(r.deriv, 0.25));
+}
+
+public fn test_autodiff_gradient(): void {
+    let point: ArrayList<double> = new ArrayList<double>();
+    point.add(2.0);
+    point.add(3.0);
+    let f: fn(ArrayList<double>): double = fn(p: ArrayList<double>): double => p.get(0) * p.get(0) + p.get(1) * p.get(1);
+    let grad: ArrayList<double> = gradient(f, point);
+    _reportAutodiff("autodiff gradient",
+        grad.size() == 2
+        && _closeAutodiff(grad.get(0), 4.0)
+        && _closeAutodiff(grad.get(1), 6.0));
+}
+
+public fn run_all_autodiff_tests(): void {
+    io::println("=== math/Autodiff.tr Tests ===");
+    test_autodiff_dual_arithmetic();
+    test_autodiff_dual_pow();
+    test_autodiff_dual_functions();
+    test_autodiff_gradient();
 }

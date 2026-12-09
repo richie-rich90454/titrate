@@ -309,3 +309,69 @@ fn repeatStr(s: string, n: int): string {
     }
     return result;
 }
+
+// ==================== tests ====================
+
+fn _reportXmlBuilder(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_xml_builder_empty(): void {
+    let b: XmlBuilder = new XmlBuilder();
+    _reportXmlBuilder("xml builder empty", b.toString() == "");
+}
+
+public fn test_xml_builder_minified_multi(): void {
+    let b: XmlBuilder = new XmlBuilder();
+    b.root("a");
+    b.elem("b");
+    b.text("x");
+    b.end();
+    b.elem("c");
+    b.text("y");
+    b.end();
+    b.end();
+    _reportXmlBuilder("xml builder minified multi",
+        b.minified().toString() == "<a><b>x</b><c>y</c></a>");
+}
+
+public fn test_xml_builder_attr(): void {
+    let b: XmlBuilder = new XmlBuilder();
+    b.root("a");
+    b.attr("id", "1");
+    _reportXmlBuilder("xml builder attr", b.minified().toString() == "<a id=\"1\" />");
+}
+
+public fn test_xml_builder_declaration(): void {
+    let b: XmlBuilder = new XmlBuilder();
+    b.declaration("1.0", "UTF-8");
+    b.root("a");
+    _reportXmlBuilder("xml builder declaration",
+        b.minified().toString() == "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a />");
+}
+
+public fn test_xml_builder_nested_pretty(): void {
+    let b: XmlBuilder = new XmlBuilder();
+    b.root("a");
+    b.elem("b");
+    b.end();
+    b.end();
+    let out: string = b.toString();
+    _reportXmlBuilder("xml builder nested pretty",
+        String.contains(out, "<a>")
+        && String.contains(out, "  <b />")
+        && String.contains(out, "</a>"));
+}
+
+public fn run_all_xml_builder_tests(): void {
+    io::println("=== xml/XmlBuilder.tr Tests ===");
+    test_xml_builder_empty();
+    test_xml_builder_minified_multi();
+    test_xml_builder_attr();
+    test_xml_builder_declaration();
+    test_xml_builder_nested_pretty();
+}

@@ -1,0 +1,52 @@
+// Bundle facades: one import per domain.
+//
+// Verified APIs (lib/tt/bundle):
+//   Collections.collectionsModules() -> ArrayList<string>
+//   Collections.run_all_collections_bundle_tests() -> void
+//   Core.coreModules() -> ArrayList<string>
+//   Core.run_all_core_bundle_tests() -> void
+
+import tt::bundle::Collections;
+import tt::bundle::Core;
+import tt::util::ArrayList;
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn contains(names: ArrayList<string>, target: string): bool {
+    var i: int = 0;
+    while (i < names.size()) {
+        if (names.get(i) == target) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+public fn main(): void {
+    io::println("=== Bundle Demo ===");
+
+    let coll: ArrayList<string> = Collections.collectionsModules();
+    report("collections bundle lists OrderedSet", contains(coll, "tt::datastruct::OrderedSet"));
+    report("collections bundle lists MinHeap", contains(coll, "tt::datastruct::MinHeap"));
+    report("collections bundle lists SlidingWindow", contains(coll, "tt::datastruct::SlidingWindow"));
+    report("collections bundle has three modules", coll.size() == 3);
+
+    let core: ArrayList<string> = Core.coreModules();
+    report("core bundle lists String", contains(core, "tt::lang::String"));
+    report("core bundle lists WordWrap", contains(core, "tt::text::WordWrap"));
+    report("core bundle lists EitherExt", contains(core, "tt::foundation::EitherExt"));
+    report("core bundle lists TimerExt", contains(core, "tt::profile::TimerExt"));
+    report("core bundle has four modules", core.size() == 4);
+
+    // The bundle self-test suites are also reachable through the facade:
+    //   Collections.run_all_collections_bundle_tests();
+    //   Core.run_all_core_bundle_tests();
+    // They are omitted here to keep this demo's output focused.
+}

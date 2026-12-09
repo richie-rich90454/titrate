@@ -895,3 +895,89 @@ fn _listContains(list: ArrayList<string>, val: string): bool {
     }
     return false;
 }
+
+// ==================== tests ====================
+
+fn _reportJsonValue(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_json_value_null_empty(): void {
+    let v: JsonValue = JsonValue.ofNull();
+    _reportJsonValue("json value null empty",
+        v.isNull() && v.size() == 0 && v.toString() == "null");
+}
+
+public fn test_json_value_primitives(): void {
+    let b: JsonValue = JsonValue.ofBool(true);
+    let n: JsonValue = JsonValue.ofNum(3.5);
+    let s: JsonValue = JsonValue.ofStr("hi");
+    _reportJsonValue("json value primitives",
+        b.isBool() && b.asBool()
+        && n.isNumber() && n.asNumber() == 3.5
+        && s.isString() && s.asString() == "hi");
+}
+
+public fn test_json_value_array_multi(): void {
+    let arr: ArrayList<JsonValue> = new ArrayList<JsonValue>();
+    arr.add(JsonValue.ofNum(1.0));
+    arr.add(JsonValue.ofNum(2.0));
+    arr.add(JsonValue.ofNum(3.0));
+    let v: JsonValue = JsonValue.ofArray(arr);
+    _reportJsonValue("json value array multi",
+        v.isArray() && v.size() == 3
+        && v.getAt(1).asNumber() == 2.0
+        && v.getAt(99).isNull()
+        && v.deepCopy().equals(v));
+}
+
+public fn test_json_value_object_multi(): void {
+    let obj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    obj.put("a", JsonValue.ofNum(1.0));
+    obj.put("b", JsonValue.ofNum(2.0));
+    let v: JsonValue = JsonValue.ofObject(obj);
+    _reportJsonValue("json value object multi",
+        v.isObject() && v.size() == 2
+        && v.hasKey("a") && v.get("a").asNumber() == 1.0
+        && v.keys().size() == 2 && !v.hasKey("z"));
+}
+
+public fn test_json_value_merge_and_diff(): void {
+    let leftObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    leftObj.put("x", JsonValue.ofNum(1.0));
+    let left: JsonValue = JsonValue.ofObject(leftObj);
+    let rightObj: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    rightObj.put("y", JsonValue.ofNum(2.0));
+    left.merge(JsonValue.ofObject(rightObj));
+    let diff: ArrayList<string> = JsonValue.ofNum(1.0).diff(JsonValue.ofNum(2.0));
+    _reportJsonValue("json value merge and diff",
+        left.size() == 2 && left.get("y").asNumber() == 2.0
+        && diff.size() == 1 && diff.get(0) == "");
+}
+
+public fn test_json_value_flatten_unflatten(): void {
+    let inner: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    inner.put("c", JsonValue.ofNum(3.0));
+    let outer: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
+    outer.put("a", JsonValue.ofObject(inner));
+    outer.put("b", JsonValue.ofNum(2.0));
+    let v: JsonValue = JsonValue.ofObject(outer);
+    let flat: JsonValue = v.flatten();
+    let restored: JsonValue = flat.unflatten();
+    _reportJsonValue("json value flatten unflatten",
+        flat.hasKey("a.c") && restored.equals(v));
+}
+
+public fn run_all_json_value_tests(): void {
+    io::println("=== json/JsonValue.tr Tests ===");
+    test_json_value_null_empty();
+    test_json_value_primitives();
+    test_json_value_array_multi();
+    test_json_value_object_multi();
+    test_json_value_merge_and_diff();
+    test_json_value_flatten_unflatten();
+}

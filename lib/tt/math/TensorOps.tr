@@ -391,3 +391,91 @@ public fn tensorSliceByIndices(tensor: ArrayList<double>, shape: ArrayList<int>,
     }
     return result;
 }
+
+// ==================== tests ====================
+
+fn _reportTensorOps(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_tensor_ops_empty(): void {
+    let e: ArrayList<double> = new ArrayList<double>();
+    let e2: ArrayList<double> = new ArrayList<double>();
+    let sum: ArrayList<double> = tensorAdd(e, e2);
+    let scaled: ArrayList<double> = tensorScale(e, 2.0);
+    _reportTensorOps("tensor ops empty",
+        tensorNorm(e) == 0.0 && sum.size() == 0 && scaled.size() == 0);
+}
+
+public fn test_tensor_ops_add_sub(): void {
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(1.0); a.add(2.0); a.add(3.0);
+    let b: ArrayList<double> = new ArrayList<double>();
+    b.add(4.0); b.add(5.0); b.add(6.0);
+    let sum: ArrayList<double> = tensorAdd(a, b);
+    let diff: ArrayList<double> = tensorSub(a, b);
+    _reportTensorOps("tensor ops add sub",
+        sum.size() == 3 && sum.get(0) == 5.0 && sum.get(2) == 9.0
+        && diff.get(0) == -3.0 && diff.get(2) == -3.0);
+}
+
+public fn test_tensor_ops_scale_norm(): void {
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(3.0); a.add(4.0);
+    let scaled: ArrayList<double> = tensorScale(a, 2.0);
+    _reportTensorOps("tensor ops scale norm",
+        tensorNorm(a) == 5.0 && scaled.get(0) == 6.0 && scaled.get(1) == 8.0);
+}
+
+public fn test_tensor_ops_trace_transpose(): void {
+    let t: ArrayList<double> = new ArrayList<double>();
+    t.add(1.0); t.add(2.0); t.add(3.0); t.add(4.0);
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(2); shape.add(2);
+    let tr: ArrayList<double> = tensorTranspose(t, shape);
+    _reportTensorOps("tensor ops trace transpose",
+        tensorTrace(t, shape) == 5.0
+        && tr.get(0) == 1.0 && tr.get(1) == 3.0
+        && tr.get(2) == 2.0 && tr.get(3) == 4.0);
+}
+
+public fn test_tensor_ops_product(): void {
+    let a: ArrayList<double> = new ArrayList<double>();
+    a.add(1.0); a.add(2.0);
+    let b: ArrayList<double> = new ArrayList<double>();
+    b.add(3.0); b.add(4.0);
+    let shapeA: ArrayList<int> = new ArrayList<int>();
+    shapeA.add(2);
+    let shapeB: ArrayList<int> = new ArrayList<int>();
+    shapeB.add(2);
+    let p: ArrayList<double> = tensorProduct(a, shapeA, b, shapeB);
+    _reportTensorOps("tensor ops product",
+        p.size() == 4 && p.get(0) == 3.0 && p.get(1) == 4.0
+        && p.get(2) == 6.0 && p.get(3) == 8.0);
+}
+
+public fn test_tensor_ops_slice(): void {
+    let t: ArrayList<double> = new ArrayList<double>();
+    t.add(1.0); t.add(2.0); t.add(3.0);
+    t.add(4.0); t.add(5.0); t.add(6.0);
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(2); shape.add(3);
+    let row: ArrayList<double> = tensorSlice(t, shape, 0, 1);
+    _reportTensorOps("tensor ops slice",
+        row.size() == 3 && row.get(0) == 4.0
+        && row.get(1) == 5.0 && row.get(2) == 6.0);
+}
+
+public fn run_all_tensor_ops_tests(): void {
+    io::println("=== math/TensorOps.tr Tests ===");
+    test_tensor_ops_empty();
+    test_tensor_ops_add_sub();
+    test_tensor_ops_scale_norm();
+    test_tensor_ops_trace_transpose();
+    test_tensor_ops_product();
+    test_tensor_ops_slice();
+}

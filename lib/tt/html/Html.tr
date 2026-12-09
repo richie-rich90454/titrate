@@ -549,3 +549,46 @@ public class HtmlParser {
         return String.substring(s, start, end);
     }
 }
+
+// ==================== tests ====================
+
+fn _reportHtml(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_html_escape_empty(): void {
+    let h: Html = new Html();
+    _reportHtml("html escape empty", h.escape("", true) == "" && h.escape("", false) == "");
+}
+
+public fn test_html_escape_no_quote(): void {
+    let h: Html = new Html();
+    _reportHtml("html escape no quote",
+        h.escape("<&>", false) == "&lt;&amp;&gt;"
+        && h.escape("'\"", false) == "'\"");
+}
+
+public fn test_html_escape_quote(): void {
+    let h: Html = new Html();
+    _reportHtml("html escape quote",
+        h.escape("<&>'\"", true) == "&lt;&amp;&gt;&#x27;&quot;");
+}
+
+public fn test_html_escape_multi(): void {
+    let h: Html = new Html();
+    _reportHtml("html escape multi",
+        h.escape("a<b>c&d", true) == "a&lt;b&gt;c&amp;d"
+        && h.escape("plain text", true) == "plain text");
+}
+
+public fn run_all_html_tests(): void {
+    io::println("=== html/Html.tr Tests ===");
+    test_html_escape_empty();
+    test_html_escape_no_quote();
+    test_html_escape_quote();
+    test_html_escape_multi();
+}
