@@ -1,0 +1,158 @@
+// Fixed-capacity circular buffer with logical-index access.
+// Once full, push overwrites the oldest item; indices are logical (0 = oldest).
+import tt::util::ArrayList;
+
+public class RingBufferExt<T> {
+    private ArrayList<T> buf;
+    private int head;
+    private int count;
+    private int capacity;
+
+    public fn init(capacity: int) {
+        var c: int = capacity;
+        if (c < 0) { c = 0; }
+        this.capacity = c;
+        this.buf = new ArrayList<T>();
+        var i: int = 0;
+        while (i < c) {
+            this.buf.add(null);
+            i = i + 1;
+        }
+        this.head = 0;
+        this.count = 0;
+    }
+
+    public fn push(value: T): void {
+        if (this.capacity == 0) { return; }
+        if (this.count < this.capacity) {
+            this.buf.set((this.head + this.count) % this.capacity, value);
+            this.count = this.count + 1;
+        } else {
+            this.buf.set(this.head, value);
+            this.head = (this.head + 1) % this.capacity;
+        }
+    }
+
+    public fn pop(): T {
+        if (this.count == 0) { return null; }
+        let value: T = this.buf.get(this.head);
+        this.buf.set(this.head, null);
+        this.head = (this.head + 1) % this.capacity;
+        this.count = this.count - 1;
+        return value;
+    }
+
+    public fn peek(): T {
+        if (this.count == 0) { return null; }
+        return this.buf.get(this.head);
+    }
+
+    // Logical index: 0 is the oldest item, count-1 the newest.
+    public fn get(index: int): T {
+        if (index < 0 || index >= this.count) { return null; }
+        return this.buf.get((this.head + index) % this.capacity);
+    }
+
+    public fn indexOf(value: T): int {
+        var i: int = 0;
+        while (i < this.count) {
+            if (this.buf.get((this.head + i) % this.capacity) == value) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    public fn size(): int { return this.count; }
+    public fn isEmpty(): bool { return this.count == 0; }
+    public fn isFull(): bool { return this.count == this.capacity; }
+    public fn capacity(): int { return this.capacity; }
+
+    public fn toArray(): ArrayList<T> {
+        let result: ArrayList<T> = new ArrayList<T>();
+        var i: int = 0;
+        while (i < this.count) {
+            result.add(this.buf.get((this.head + i) % this.capacity));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn clear(): void {
+        var i: int = 0;
+        while (i < this.capacity) {
+            this.buf.set(i, null);
+            i = i + 1;
+        }
+        this.head = 0;
+        this.count = 0;
+    }
+}
+
+// ==================== tests ====================
+
+public fn test_rbe_empty(): void {
+    let b: RingBufferExt<int> = new RingBufferExt<int>(3);
+    if (b.size() == 0 && b.isEmpty() && !b.isFull()
+            && b.peek() == null && b.get(0) == null && b.pop() == null
+            && b.indexOf(1) == -1 && b.toArray().size() == 0) {
+        io::println("PASS: ringbufferext empty");
+    } else {
+        io::println("FAIL: ringbufferext empty");
+    }
+}
+
+public fn test_rbe_singleton(): void {
+    let b: RingBufferExt<string> = new RingBufferExt<string>(2);
+    b.push("only");
+    if (b.size() == 1 && !b.isEmpty() && !b.isFull()
+            && b.peek() == "only" && b.get(0) == "only"
+            && b.indexOf("only") == 0 && b.indexOf("missing") == -1
+            && b.pop() == "only" && b.isEmpty()) {
+        io::println("PASS: ringbufferext singleton");
+    } else {
+        io::println("FAIL: ringbufferext singleton");
+    }
+}
+
+public fn test_rbe_wrap(): void {
+    let b: RingBufferExt<int> = new RingBufferExt<int>(3);
+    b.push(1);
+    b.push(2);
+    b.push(3);
+    b.push(4);
+    // 1 was overwritten; logical order is 2, 3, 4.
+    if (b.isFull() && b.size() == 3 && b.peek() == 2
+            && b.get(0) == 2 && b.get(1) == 3 && b.get(2) == 4
+            && b.indexOf(4) == 2) {
+        io::println("PASS: ringbufferext wrap");
+    } else {
+        io::println("FAIL: ringbufferext wrap");
+    }
+}
+
+public fn test_rbe_bounds(): void {
+    let b: RingBufferExt<int> = new RingBufferExt<int>(2);
+    b.push(10);
+    b.push(20);
+    let low: int = b.get(-1);
+    let high: int = b.get(2);
+    b.clear();
+    let zero: RingBufferExt<int> = new RingBufferExt<int>(0);
+    zero.push(99);
+    if (low == null && high == null && b.isEmpty() && b.size() == 0
+            && zero.size() == 0 && zero.capacity() == 0 && zero.pop() == null) {
+        io::println("PASS: ringbufferext bounds");
+    } else {
+        io::println("FAIL: ringbufferext bounds");
+    }
+}
+
+public fn run_all_ring_buffer_ext_tests(): void {
+    io::println("=== datastruct/RingBufferExt.tr Tests ===");
+    test_rbe_empty();
+    test_rbe_singleton();
+    test_rbe_wrap();
+    test_rbe_bounds();
+}
