@@ -1,4 +1,25 @@
-// Closures, tuples, results, and errors
+//! Closures, tuples, results, and errors.
+//!
+//! Part of the LLVM backend: this file lowers the value-level constructs that
+//! do not map to a single machine operation. Its role in the pipeline is to
+//! turn AST nodes (`Expr::Closure`, tuple literals/destructuring, `ok`/`err`,
+//! `?`, `throw`, `try`/`catch`, `owned`/`region`/`unsafe`/`with`) into IR.
+//!
+//! Core invariants:
+//! - A closure value is a two-word aggregate `{ fn_ptr, capture_ptr }`: the
+//!   trampoline address cast to `i8*`, and either null (no captures) or a
+//!   malloc'd buffer of `i8*` slots, one per captured variable.
+//! - Capture slots hold pointers to heap cells, not values. The cell is
+//!   allocated in the entry block (so it dominates every use) but seeded at
+//!   the closure site (so it reads an initialised value). The enclosing
+//!   frame's local is repointed at the same cell, so the closure and the outer
+//!   code share mutations — VM reference semantics.
+//! - `Result<T, E>` is `{ i32 tag, i8* payload }`, tag 0 = Ok, 1 = Err, with the
+//!   payload heap-allocated at its real type.
+//! - Exceptions cross function boundaries through two globals,
+//!   `__titrate_exception` (payload pointer) and `__titrate_thrown` (flag): a
+//!   callee sets them and returns; the caller's `try` checks them after every
+//!   statement. A catch block in another function is never branched to.
 
 use super::types as llvm_types;
 use super::{CatchContext, LlvmBackend, LocalVar};
@@ -83,6 +104,11 @@ fn scan_capture_expr(
     }
 }
 
+/// Statement-level companion to [`scan_capture_expr`]: walk every expression
+/// reachable from `stmt` (including nested blocks and closures) and append the
+/// enclosing locals it references. `locals` is the set of names bound in the
+/// enclosing function, `params` are the closure's own parameters (excluded, so
+/// they are not mistaken for captures), and `out` accumulates unique names.
 fn scan_capture_stmt(
     stmt: &Stmt,
     locals: &std::collections::HashSet<&str>,
@@ -440,6 +466,12 @@ impl<'ctx> LlvmBackend<'ctx> {
     ///   - field 1: capture data pointer (null for non-capturing closures)
     ///
     /// The trampoline signature is `fn(capture_data: i8*, params...) -> ret`.
+    ///
+    /// `captured_vars` is the analyzer's capture list; it is merged with a
+    /// body scan because the analyzer can miss transitive captures. The
+    /// capture buffer is a flat array of `i8*` slots (8 bytes each) holding
+    /// pointers to shared heap cells, so the closure outlives the defining
+    /// frame and mutations stay visible on both sides.
     pub(super) fn compile_closure(
         &mut self,
         params: &[(String, Type)],
@@ -480,6 +512,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             let llvm_ty = self.user_param_llvm_type(ty)?;
             param_tys.push(llvm_ty.into());
         }
+        // A closure literal with no return annotation parses as `void`. If we
+        // built a void trampoline the caller would read garbage from a
+        // function that never returns a value, so recover the real type.
         let effective_ret = if llvm_types::is_void(return_type) {
             self.infer_closure_return_type(params, body, expr)
                 .unwrap_or_else(|| return_type.clone())
@@ -1078,6 +1113,12 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// `__titrate_exception`. The try body is compiled normally; if an
     /// exception is thrown (via `throw` or `?`), control jumps to the
     /// catch block. Otherwise, the catch block is skipped.
+    ///
+    /// `catch_var_type` is optional (the parser may elide the annotation);
+    /// when absent the bound variable is an `i8*` payload pointer. The
+    /// invariant is that every emitted block ends in exactly one terminator:
+    /// the try body is checked statement-by-statement against the throw flag,
+    /// and the catch handler clears the flag before compiling its body.
     pub(super) fn compile_try_catch(
         &mut self,
         try_block: &[Stmt],

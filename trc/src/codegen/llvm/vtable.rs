@@ -4,14 +4,22 @@
 //!   { vtable_ptr: i8*, field0, field1, ... }
 //!
 //! Vtable layout:
-//!   A global constant array of `i8*` function pointers, one per method,
-//!   sorted alphabetically. The vtable pointer itself is used as a type
+//!   A global constant array of `i8*` function pointers, one entry per method.
+//!   Class vtables are positional and prefix-stable: ancestors' slots come
+//!   first, so a derived class's layout extends its parent's and every
+//!   dispatch site agrees on an index without re-sorting. Interface vtables
+//!   are sorted by method name (see `create_interface_vtable`), and interface
+//!   dispatch mirrors that sort. The vtable pointer itself is used as a type
 //!   tag for `is` checks (comparing vtable addresses).
 //!
+//! Interface values are fat pointers `{ i8* object, i8* vtable }`: the object
+//! pointer and the interface vtable are stored as a two-field struct so a
+//! single pointer can carry both a receiver and its dynamic dispatch table.
+//!
 //! `new ClassName(args)`:
-//!   Calls `titrate_malloc` with the struct size, then calls the
-//!   constructor. The constructor is a regular function that takes
-//!   `this` as its first parameter.
+//!   Calls `titrate_malloc` with the struct size, zero-inits it, stores the
+//!   vtable pointer, then calls the constructor. The constructor is a regular
+//!   function that takes `this` as its first parameter.
 //!
 //! Field access: `obj.field` via GEP on the class struct.
 //!
@@ -193,6 +201,8 @@ fn missing_method_stub<'ctx>(
     builder
         .build_call(abort, &[], "missing.method.abort")
         .expect("emit missing-method abort");
+    // Unreachable after abort keeps the stub well-formed for the verifier
+    // even though abort never returns.
     builder
         .build_unreachable()
         .expect("terminate missing-method stub");
@@ -230,6 +240,8 @@ fn set_vtable_global<'ctx>(
 /// Create the vtable global constant for a class.
 ///
 /// The vtable is an array of `i8*` function pointers in the caller's order.
+/// Callers pass a prefix-stable, ancestors-first method list, so a derived
+/// class's indices match its parent's for inherited methods.
 pub fn create_vtable_global<'ctx>(
     context: &'ctx Context,
     module: &inkwell::module::Module<'ctx>,
@@ -303,7 +315,10 @@ pub fn method_vtable_index(method_names: &[String], method_name: &str) -> Option
 
 /// Emit a `new ClassName(...)` allocation.
 ///
-/// Returns the `i8*` pointer to the allocated instance.
+/// Returns the `i8*` pointer to the allocated instance. The instance is
+/// malloc'd, zero-initialised (so untouched fields are defined), has its
+/// vtable pointer stored in slot 0, and is then passed to `constructor_fn` as
+/// `this` along with `args` if a constructor exists.
 pub fn emit_new_allocation<'ctx>(
     context: &'ctx Context,
     builder: &inkwell::builder::Builder<'ctx>,
@@ -508,6 +523,10 @@ pub fn emit_field_slot_ptr<'ctx>(
 }
 
 /// Emit a field store on a class instance.
+///
+/// `instance_ptr` is the `i8*` instance; the field index comes from
+/// [`field_index`] (vtable pointer is slot 0), and `value` must already match
+/// the field's LLVM type.
 pub fn emit_field_store<'ctx>(
     context: &'ctx Context,
     builder: &inkwell::builder::Builder<'ctx>,
@@ -994,6 +1013,11 @@ fn shape_call_args<'ctx>(
 }
 
 /// Emit a direct method call on a class instance.
+///
+/// `instance_ptr` becomes the implicit `this` first argument. Every argument
+/// is coerced to the callee's declared LLVM parameter type before emission so
+/// the call cannot trip LLVM's bad-signature assertion; a void callee yields a
+/// zero `i32` placeholder so callers always get a value.
 pub fn emit_direct_call<'ctx>(
     context: &'ctx Context,
     builder: &inkwell::builder::Builder<'ctx>,
@@ -1239,7 +1263,9 @@ pub fn emit_interface_fat_ptr<'ctx>(
         .map_err(|e| format!("build_bit_cast iface.vt failed: {:?}", e))?
         .into_pointer_value();
 
-    // Allocate space for the fat pointer and store the two fields.
+    // Allocate space for the fat pointer and store the two fields. This is a
+    // short-lived stack temporary: the aggregate is loaded back out and the
+    // alloca dies with the enclosing frame.
     let alloca = builder
         .build_alloca(fat_ptr_type, "iface.fat")
         .map_err(|e| format!("build_alloca iface.fat failed: {:?}", e))?;
@@ -1306,6 +1332,12 @@ pub fn emit_interface_is_check<'ctx>(
 }
 
 /// Emit an interface method call through a fat pointer.
+///
+/// The fat pointer `{ object, vtable }` supplies both the receiver and the
+/// dispatch table. The slot index is derived from the interface's method names
+/// sorted the same way [`create_interface_vtable`] sorts them; using
+/// declaration order here would dispatch to the wrong entry. Null object,
+/// vtable, or function pointers are guarded before the indirect call.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_interface_method_call<'ctx>(
     context: &'ctx Context,

@@ -1,4 +1,23 @@
-// Function-call dispatch
+//! Function-call dispatch.
+//!
+//! Part of the LLVM backend: this file decides, for a call expression, which
+//! callee (user function, generic specialization, native bridge, closure,
+//! super method, enum constructor or vtable method) to emit and then emits the
+//! call with correctly shaped arguments.
+//!
+//! Core invariants:
+//! - Resolution is ordered and each earlier path wins deliberately: special
+//!   namespaces (`io::`), native-backed bare names, `super`, enum constructors,
+//!   `ok`/`err`, explicit generic type args, implicit-`this` methods, direct
+//!   functions, module-qualified targets, member dispatch, then native fallback.
+//! - Every argument is coerced to the callee's exact declared LLVM parameter
+//!   type before emission (`coerce_user_call_arg` / `check_call_args`), because
+//!   LLVM aborts the compiler on a signature mismatch.
+//! - Container parameters are passed by slot pointer (reference semantics), not
+//!   by value; the coercion path preserves that.
+//! - Self tail calls are lowered to a loop only when every argument can be
+//!   rebound into the private parameter slots; otherwise the call stays plain
+//!   (correctness preserved, stack flatness lost).
 
 use super::enum_codegen::emit_enum_construct;
 use super::native_bridge;
@@ -20,6 +39,8 @@ struct CallTarget {
 }
 
 impl CallTarget {
+    /// Join the module qualifiers and the final name with `sep`, e.g.
+    /// `tt::util::pick`.
     fn qualified(&self, sep: &str) -> String {
         let mut parts = self.modules.clone();
         parts.push(self.name.clone());
@@ -48,12 +69,15 @@ impl CallTarget {
     }
 }
 
+/// Append `value` to `out` only if not already present (order-preserving).
 fn push_unique(out: &mut Vec<String>, value: String) {
     if !out.contains(&value) {
         out.push(value);
     }
 }
 
+/// Uppercase the first character, leaving the rest unchanged. Used to derive
+/// `Module_method` native spellings from lowercase module qualifiers.
 fn capitalize(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
@@ -92,6 +116,11 @@ fn flatten_call_target(callee: &Expr) -> Option<CallTarget> {
     }
 }
 
+/// Build the diagnostic for a call whose target could not be resolved.
+///
+/// Names the flattened target, every symbol spelling that was tried, and any
+/// explicit type arguments, so the failure points at the actual call site
+/// instead of a generic "unknown function".
 fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
     let mut message = match flatten_call_target(callee) {
         Some(target) if !target.modules.is_empty() => format!(
@@ -109,9 +138,13 @@ fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
     message
 }
 
+/// Outcome of resolving a module-qualified call target.
 enum ModuleTargetResolution<'ctx> {
+    /// A generic function: instantiate `name` from `module` before calling.
     Generic { module: String, name: String },
+    /// An already-declared LLVM function.
     Function(FunctionValue<'ctx>),
+    /// A native bridge symbol, marshalled by the native bridge.
     Native(String),
 }
 
@@ -130,6 +163,11 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// Verify a direct call's arguments against the callee's declared LLVM
+    /// parameter types before emission. LLVM aborts the compiler ("Calling a
+    /// function with a bad signature!") when a value's type differs from the
+    /// declared parameter type; this reports a descriptive error instead.
+    /// Vararg callees are only arity-checked on their fixed prefix.
     fn check_call_args(
         f: inkwell::values::FunctionValue<'ctx>,
         args: &[BasicMetadataValueEnum<'ctx>],

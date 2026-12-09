@@ -1,5 +1,18 @@
 // Comparison and logic opcodes
 
+//! Comparison (`EQ_*`, `NE_*`, `LT_*`, `LE_*`, `GT_*`, `GE_*`), boolean logic
+//! (`AND`, `OR`, `NOT`) and string concatenation opcodes.
+//!
+//! Invariants:
+//! - Binary comparison opcodes pop the right operand first, then the left, and
+//!   push exactly one `Bool`.
+//! - Operands are read with `pop_unwrapped`, which dereferences captured
+//!   `Cell`s so comparisons see the value, not the shared cell wrapper.
+//! - Widening variants (`*_I64`, `*_F64`) accept mixed numeric types by
+//!   coercing; a value that cannot be coerced yields a type-mismatch error.
+//! - Cross-type equality is total: mismatched kinds compare unequal rather than
+//!   erroring, except where a numeric coercion is attempted.
+
 use super::super::opcodes::OpCode;
 use super::super::value::{Value, values_eq};
 use std::rc::Rc;
@@ -7,9 +20,17 @@ use std::rc::Rc;
 use super::Vm;
 
 impl Vm {
+    /// Execute a single comparison, logic or string-concat opcode.
+    ///
+    /// Each arm fully consumes its operands and leaves exactly one value, so
+    /// the stack height is unchanged net of the operands (`STR_CONCAT*` and the
+    /// logic ops included). Errors are returned as `String` for the run loop to
+    /// surface; no arm mutates the stack and then errors on the same path.
     pub(super) fn step_cmp_logic(&mut self, op: OpCode) -> Result<(), String> {
         match op {
             OpCode::EQ_I32 => {
+                // pop_unwrapped auto-dereferences a captured Cell so we compare
+                // the inner value; the right operand is on top of the stack.
                 let b = self.pop_unwrapped();
                 let a = self.pop_unwrapped();
                 match (&a, &b) {
@@ -40,6 +61,8 @@ impl Vm {
                     (Value::Null, Value::Null) => self.push(Value::Bool(true)),
                     (Value::Null, _) | (_, Value::Null) => self.push(Value::Bool(false)),
                     (Value::ClassInstance { fields: f1, .. }, Value::ClassInstance { fields: f2, .. }) => {
+                        // Class instances are mutable and compare by identity
+                        // of their shared field map, not structurally.
                         self.push(Value::Bool(Rc::ptr_eq(f1, f2)))
                     }
                     (Value::EnumInstance { enum_name: en1, variant: v1, fields: f1 },
@@ -68,7 +91,10 @@ impl Vm {
                     }
                     (Value::Char(_), _) | (_, Value::Char(_)) => self.push(Value::Bool(false)),
                     // Functions and closures compare by their underlying
-                    // function index, matching Value's own equality.
+                    // function index, matching Value's own equality. Two
+                    // closures over the same function are equal even if they
+                    // captured different upvalues, so this is identity of code,
+                    // not of captured environment.
                     (Value::Function(x), Value::Function(y)) => self.push(Value::Bool(x == y)),
                     (Value::Closure { func_idx: x, .. }, Value::Closure { func_idx: y, .. }) => {
                         self.push(Value::Bool(x == y))

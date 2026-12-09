@@ -13,6 +13,15 @@
 //! `import tt::lang::String;` resolves to `lib/tt/lang/String.tr`. The
 //! semantic analyzer is skipped (mirroring `mega_test_02.rs` / `mega_test_03.rs`)
 //! because the compiler's own module system handles imported symbols.
+//!
+//! Run the bytecode corpus with `cargo test -p trc --test stdlib_runtest`, and
+//! the native parity report with `... -- --ignored` (it is non-gating because
+//! native backend coverage is still incomplete).
+//!
+//! Environment knobs: `TITRATE_STDLIB_WORKERS` (parallel files, default is
+//! available parallelism capped at 8), `TITRATE_STDLIB_SHARD` (`index/count` or
+//! `skip`), `STDLIB_RUNTEST_ONE` (run one file via `stdlib_runtest_one`),
+//! `STDLIB_NATIVE_DUMP` and `TITRATE_NATIVE_FAILURE_LOG` (native diagnostics).
 
 use std::fs;
 use std::io::Write;
@@ -52,16 +61,22 @@ const FIXTURES_DIR: &str = "../tests/fixtures/stdlib";
 // Regex helpers (compiled once)
 // ---------------------------------------------------------------------------
 
+/// Matches `fn run_all_*_tests(` declarations. The captured group is the
+/// function name, which the synthetic main calls.
 fn run_all_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"fn\s+(run_all_\w+_tests)\s*\(").unwrap())
 }
 
+/// Fallback for files without aggregators: matches `public fn test_*()` with no
+/// parameters, the shape the synthetic main can call safely.
 fn test_fn_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"public\s+fn\s+(test_\w+)\s*\(\s*\)").unwrap())
 }
 
+/// Detects an existing `fn main(`. If present, no synthetic main is injected
+/// and the file's own output contract is used instead.
 fn has_main_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"\bfn\s+main\s*\(").unwrap())
@@ -72,6 +87,9 @@ fn has_main_re() -> &'static Regex {
 // ---------------------------------------------------------------------------
 
 /// Recursively collect every `.tr` file under `dir`, sorted for determinism.
+///
+/// Sorting matters because sharding and worker assignment are index-based:
+/// an unstable order would move files between shards/workers run to run.
 fn discover_test_files(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     walk(dir, &mut out);
@@ -79,6 +97,9 @@ fn discover_test_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Depth-first helper for `discover_test_files`. An unreadable directory is
+/// skipped rather than failing the run: a missing corpus subdir then surfaces
+/// as the file-count assertion instead of an obscure IO error here.
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
@@ -118,6 +139,8 @@ fn build_synthetic_main(source: &str) -> Result<String, String> {
     let mut seen = std::collections::HashSet::new();
     calls.retain(|c| seen.insert(c.clone()));
 
+    // Refuse an empty main: running it would "pass" a file that never ran a
+    // test, hiding a discovery bug behind a green result.
     if calls.is_empty() {
         return Err(
             "no run_all_*_tests() or public test_*() functions found; refusing to inject an empty main"
@@ -156,6 +179,10 @@ fn has_pass_marker(path: &Path, output: &str) -> bool {
 ///
 /// Returns the captured stdout as a single `String` (lines joined by `'\n'`),
 /// or an error message describing where compilation/execution failed.
+///
+/// Each file gets its own VM and its own sandbox copy of the fixtures, which is
+/// what makes running files in parallel safe: tests that create or delete files
+/// cannot corrupt the shared corpus or race another worker.
 fn run_test_file(path: &Path) -> Result<String, String> {
     let source = fs::read_to_string(path).map_err(|e| format!("read error: {}", e))?;
 
@@ -186,7 +213,8 @@ fn run_test_file(path: &Path) -> Result<String, String> {
 
     let mut vm = bytecode::Vm::new();
     vm.set_working_dir(sandbox.clone());
-    // keep module resolution root
+    // root_dir was only needed for compile-time module resolution; execution
+    // happens inside the sandbox working dir.
     let _ = root_dir;
     vm.load_program(compiled);
     let result = vm.run().map_err(|e| format!("vm: {}", e));
@@ -200,6 +228,10 @@ fn run_test_file(path: &Path) -> Result<String, String> {
 /// does not produce a result within `PER_FILE_TIMEOUT_SECS`, it is recorded
 /// as a timeout failure. (The orphaned thread continues until the test process
 /// exits — Rust has no thread cancellation — but it no longer blocks the run.)
+///
+/// The mpsc channel is deliberate: `recv_timeout` gives the deadline, and a
+/// dropped sender (panic before send) surfaces as `Disconnected` rather than a
+/// silent hang.
 fn run_test_file_with_timeout(path: &Path) -> Result<String, String> {
     let (tx, rx) = mpsc::channel::<Result<String, String>>();
     let owned = path.to_path_buf();
@@ -213,6 +245,7 @@ fn run_test_file_with_timeout(path: &Path) -> Result<String, String> {
         .name(owned.file_stem().unwrap_or_default().to_string_lossy().to_string())
         .stack_size(4 * 1024 * 1024);
     builder.spawn(move || {
+        // A panic must become a per-file failure, not an abort of the harness.
         let result = std::panic::catch_unwind(|| run_test_file(&owned));
         let _ = tx.send(match result {
             Ok(r) => r,
@@ -243,6 +276,8 @@ fn run_test_file_with_timeout(path: &Path) -> Result<String, String> {
 // Workspace / binary helpers (for the native test)
 // ---------------------------------------------------------------------------
 
+/// Workspace root, derived from Cargo's manifest dir (`trc/`) by taking its
+/// parent. This is where `lib/`, `target/` and `tests/` live.
 fn workspace_root() -> PathBuf {
     let manifest = std::env::var("CARGO_MANIFEST_DIR")
         .expect("CARGO_MANIFEST_DIR should be set by cargo");
@@ -252,6 +287,9 @@ fn workspace_root() -> PathBuf {
         .expect("trc should be inside the workspace")
 }
 
+/// Locate the built `trc` driver, preferring `debug` over `release` so the
+/// harness uses the same profile as a plain `cargo test`. Returns `None` when
+/// neither binary exists (the native test then fails with a build hint).
 fn trc_binary() -> Option<PathBuf> {
     let root = workspace_root();
     let exe_name = if cfg!(windows) { "trc.exe" } else { "trc" };
@@ -276,6 +314,17 @@ fn stdlib_runtest_all() {
     // maps, C FFI, terminal attributes, threads) are exercised on Windows;
     // on hosted Linux runners they can terminate the runner process itself.
     // The exclusion is explicit and reported in the harness output.
+    //
+    // These are not ordinary assertion failures: they touch process-wide
+    // state, so a bug can abort or deadlock the harness instead of printing a
+    // FAIL line. Grouped by the resource involved:
+    //   mmap / gc                  raw memory maps and heap introspection
+    //   ctypes                     native FFI calls
+    //   termios / pty              terminal attributes and pseudo-terminals
+    //   thread / asyncore          process-wide threads and event loops
+    //   multiprocessing            forked interpreters and their pipes
+    //   faulthandler               signal/fault hooks
+    //   turtledemo                 the graphical demo stack
     if !cfg!(windows) {
         const LINUX_EXCLUDED: &[&str] = &[
             "test_mmap.tr",
@@ -303,6 +352,12 @@ fn stdlib_runtest_all() {
     );
     // CI can split the corpus across processes to bound peak memory. The
     // shard is stable: the same path always lands in the same shard.
+    //
+    // The hash (xor of the path bytes, modulo count) must match
+    // scripts/shard_files.py exactly. If the two disagree, CI would run some
+    // files twice and never run others, while every shard still looks green.
+    // `skip` is for jobs that run the whole suite themselves (e.g. the
+    // native-codegen smoke test) and must not also run a shard.
     if let Ok(shard) = std::env::var("TITRATE_STDLIB_SHARD") {
         if shard == "skip" {
             return;
@@ -310,6 +365,8 @@ fn stdlib_runtest_all() {
         let mut parts = shard.split('/');
         let index: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let count: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+        // Malformed or out-of-range values fall back to running everything
+        // rather than silently dropping the corpus.
         if count > 1 && index < count {
             files.retain(|path| {
                 let xor: usize = path
@@ -323,7 +380,9 @@ fn stdlib_runtest_all() {
 
     // Run test files in parallel to speed up the suite. Each file is independent
     // (own VM instance, own working dir), so N workers is safe. Results are
-    // collected and sorted by path for deterministic reporting.
+    // collected and sorted by path for deterministic reporting. The default is
+    // capped at 8 because each worker owns a VM plus a sandbox copy, so more
+    // workers trade memory for little throughput.
     let num_workers = std::env::var("TITRATE_STDLIB_WORKERS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -345,6 +404,8 @@ fn stdlib_runtest_all() {
             .name(format!("stdlib-worker-{}", w))
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
+                // Static round-robin: every file is claimed exactly once and a
+                // slow file only delays its own worker.
                 let mut idx = w;
                 while idx < files.len() {
                     let file = files[idx].clone();
@@ -463,11 +524,15 @@ fn run_with_timeout(cmd: &mut Command, secs: u64) -> Result<Output, String> {
         .spawn()
         .map_err(|e| format!("spawn: {}", e))?;
     let deadline = Instant::now() + Duration::from_secs(secs);
+    // Poll instead of blocking in `wait()` so the deadline can be enforced; a
+    // blocking wait on a fixture that never exits would hang the harness.
     loop {
         return match child.try_wait() {
             Ok(Some(_)) => child.wait_with_output().map_err(|e| format!("wait: {}", e)),
             Ok(None) => {
                 if Instant::now() >= deadline {
+                    // Kill then reap: skipping `wait` would leave a zombie on
+                    // Unix and keep the pipes open.
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!("timeout after {}s", secs));
@@ -670,6 +735,9 @@ fn stdlib_runtest_native() {
     };
     let mut last_dumped = 0usize;
 
+    // Sequential on purpose: each iteration shells out to the compiler and
+    // links a native binary, so parallel workers would thrash memory and the
+    // LLVM toolchain for little gain.
     for file in &files {
         let stem = file
             .file_stem()
@@ -879,6 +947,9 @@ fn stdlib_runtest_one() {
 // Unit tests for the failure inventory helpers
 // ---------------------------------------------------------------------------
 
+/// Unit tests for `categorize_failure` and `write_failure_log`. They run
+/// without the LLVM toolchain or the `.tr` corpus, so they stay fast and can
+/// pin the category precedence rules.
 #[cfg(test)]
 mod failure_inventory_tests {
     use super::*;
@@ -886,6 +957,8 @@ mod failure_inventory_tests {
 
     static NEXT_LOG_ID: AtomicU64 = AtomicU64::new(0);
 
+    /// Unique scratch path per call (pid + atomic counter) so tests running in
+    /// parallel never write the same log file.
     fn temp_log_path() -> PathBuf {
         let id = NEXT_LOG_ID.fetch_add(1, Ordering::Relaxed);
         Path::new("../target").join(format!(

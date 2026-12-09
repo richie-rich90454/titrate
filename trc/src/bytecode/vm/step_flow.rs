@@ -1,5 +1,22 @@
 // Control flow, objects, and system opcodes
 
+//! Control flow, object, ownership, pattern-matching, closure and exception
+//! opcodes.
+//!
+//! Invariants:
+//! - Operands are read from the current chunk in fixed widths: jumps and
+//!   handler targets are `i32`/`u32`, function/class/string indices are `u16`,
+//!   local slots and small counts are `u8`. The instruction pointer advances
+//!   past every operand before the opcode runs.
+//! - Jumps are relative to the position after the offset was read and are
+//!   rejected if the target is negative.
+//! - `RET`, `CALL_SUPER` and frame-pushing calls keep `frame.base` pointing at
+//!   the callee's slot 0 (`this` for methods/constructors); `RET` truncates the
+//!   stack back to that base before pushing the result.
+//! - Errors are returned as `Err(String)` for the run loop to turn into
+//!   `fatal_error`; an opcode that errors must not leave a half-applied frame
+//!   or stack change.
+
 use super::super::frame::{ExceptionHandler, Frame};
 use super::super::opcodes::{CastTarget, OpCode, TypeTag};
 use super::super::value::Value;
@@ -9,13 +26,18 @@ use std::rc::Rc;
 use super::Vm;
 
 /// Base class name of a possibly module-qualified, possibly specialized name:
-/// "tt.lang.Optional.Optional__int" -> "Optional".
+/// `"tt.lang.Optional.Optional__int"` -> `"Optional"`.
+///
+/// Generic specializations append `__<type>`, so strip that first; then take
+/// the last dot-separated segment to drop the module prefix.
 fn simple_class_name(name: &str) -> &str {
     let base = name.split("__").next().unwrap_or(name);
     base.rsplit('.').next().unwrap_or(base)
 }
 
 impl Vm {
+    /// Move the instruction pointer by a signed offset, rejecting a negative
+    /// target (which would read before the start of the chunk).
     fn apply_relative_jump(&mut self, offset: i32) -> Result<(), String> {
         let ip = self.current_frame().ip as i64;
         let target = ip + offset as i64;
@@ -26,6 +48,12 @@ impl Vm {
         Ok(())
     }
 
+    /// Execute a single control-flow/object/system opcode.
+    ///
+    /// One opcode per call; operand bytes are consumed via `read_*`, so the
+    /// frame's `ip` is only consistent between calls. Pushing a frame (CALL,
+    /// NEW constructor, STATIC_CALL, CALL_SUPER, ...) transfers execution to the
+    /// callee on the next step, with the caller's state preserved on the stack.
     pub(super) fn step_flow(&mut self, op: OpCode) -> Result<(), String> {
         match op {
             OpCode::JMP => {
