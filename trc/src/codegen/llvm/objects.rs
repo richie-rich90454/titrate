@@ -206,8 +206,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             // means an internal error. Report it honestly instead of
             // emitting a null pointer that would fail far from the cause.
             return Err(format!(
-                "codegen: member access on unknown class: {}",
-                class_name
+                "codegen: member access on unknown class: {} (field '{}', expr {:?})",
+                class_name, field, object
             ));
         }
         // If the value is a null pointer (from unknown type), return null.

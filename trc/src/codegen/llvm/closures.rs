@@ -342,12 +342,19 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Compile tuple destructuring: `let (a, b) = tuple_expr`
     pub(super) fn compile_tuple_destructure(&mut self, names: &[String], expr: &Expr) -> Result<(), String> {
+        // Element types come from the tuple's inferred type so later member
+        // access on a destructured binding is not typed "unknown".
+        let elem_types: Vec<Type> = match self.infer_expr_type(expr) {
+            Type::Tuple(ts) => ts,
+            _ => Vec::new(),
+        };
         let tuple_val = self.compile_expr(expr)?;
         let struct_val = match tuple_val {
             BasicValueEnum::StructValue(sv) => sv,
             _ => return Err("tuple destructure: expected struct value".to_string()),
         };
         for (i, name) in names.iter().enumerate() {
+            let elem_type: Option<Type> = elem_types.get(i).cloned();
             let field_val =
                 super::tuple_codegen::emit_tuple_field_access(&self.builder, struct_val.into(), i as u32)?;
             let ty = field_val.get_type();
@@ -363,10 +370,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 LocalVar {
                     ptr: alloca,
                     ty,
-                    full_type: None,
-                    titrate_type: None,
+                    full_type: elem_type.clone(),
+                    titrate_type: elem_type.as_ref().map(|t| t.name().to_string()),
                     shared: false,
-                closure_sig: None,
+                    closure_sig: None,
                 },
             );
         }
