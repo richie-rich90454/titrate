@@ -1,0 +1,137 @@
+// MapViewExt - lazy key/value/entry views over a HashMap-backed map.
+// A view holds the map by reference and materializes a list only when toList
+// is called, so it reflects mutations made to the map after the view is built.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+
+// Read-only view of a map's keys.
+public class KeyView<K, V> {
+    private HashMap<K, V> _map;
+
+    public fn init(map: HashMap<K, V>) {
+        this._map = map;
+    }
+
+    public fn size(): int {
+        return this._map.size();
+    }
+
+    public fn toList(): ArrayList<K> {
+        return this._map.keys();
+    }
+}
+
+// Read-only view of a map's values.
+public class ValueView<K, V> {
+    private HashMap<K, V> _map;
+
+    public fn init(map: HashMap<K, V>) {
+        this._map = map;
+    }
+
+    public fn size(): int {
+        return this._map.size();
+    }
+
+    public fn toList(): ArrayList<V> {
+        return this._map.values();
+    }
+}
+
+// Read-only view of a map's (key, value) entries.
+public class EntryView<K, V> {
+    private HashMap<K, V> _map;
+
+    public fn init(map: HashMap<K, V>) {
+        this._map = map;
+    }
+
+    public fn size(): int {
+        return this._map.size();
+    }
+
+    public fn toList(): ArrayList<(K, V)> {
+        return this._map.entries();
+    }
+}
+
+public fn keyView<K, V>(map: HashMap<K, V>): KeyView<K, V> {
+    return new KeyView<K, V>(map);
+}
+
+public fn valueView<K, V>(map: HashMap<K, V>): ValueView<K, V> {
+    return new ValueView<K, V>(map);
+}
+
+public fn entryView<K, V>(map: HashMap<K, V>): EntryView<K, V> {
+    return new EntryView<K, V>(map);
+}
+
+// ==================== tests ====================
+
+public fn test_mapviewext_empty(): void {
+    let m: HashMap<string, int> = new HashMap<string, int>();
+    let keys: KeyView<string, int> = keyView(m);
+    let values: ValueView<string, int> = valueView(m);
+    let entries: EntryView<string, int> = entryView(m);
+    if (keys.size() == 0 && keys.toList().size() == 0
+            && values.size() == 0 && values.toList().size() == 0
+            && entries.size() == 0 && entries.toList().size() == 0) {
+        io::println("PASS: mapviewext empty");
+    } else {
+        io::println("FAIL: mapviewext empty");
+    }
+}
+
+public fn test_mapviewext_singleton(): void {
+    let m: HashMap<string, int> = new HashMap<string, int>();
+    m.put("only", 7);
+    let keys: KeyView<string, int> = keyView(m);
+    let values: ValueView<string, int> = valueView(m);
+    let entries: EntryView<string, int> = entryView(m);
+    let entryList: ArrayList<(string, int)> = entries.toList();
+    let (k, v) = entryList.get(0);
+    if (keys.size() == 1 && keys.toList().get(0) == "only"
+            && values.toList().get(0) == 7
+            && entries.size() == 1 && k == "only" && v == 7) {
+        io::println("PASS: mapviewext singleton");
+    } else {
+        io::println("FAIL: mapviewext singleton");
+    }
+}
+
+public fn test_mapviewext_multi_lazy(): void {
+    let m: HashMap<string, int> = new HashMap<string, int>();
+    // Build the views before populating: toList must observe the later puts.
+    let keys: KeyView<string, int> = keyView(m);
+    let values: ValueView<string, int> = valueView(m);
+    let entries: EntryView<string, int> = entryView(m);
+    m.put("a", 1);
+    m.put("b", 2);
+    m.put("c", 3);
+    var ok: bool = keys.size() == 3 && keys.toList().size() == 3
+        && values.size() == 3 && values.toList().size() == 3
+        && entries.size() == 3 && entries.toList().size() == 3;
+    ok = ok && keys.toList().contains("b") && values.toList().contains(2);
+    let entryList: ArrayList<(string, int)> = entries.toList();
+    var i: int = 0;
+    while (i < entryList.size()) {
+        let (k, v) = entryList.get(i);
+        if (m.get(k) != v) {
+            ok = false;
+        }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: mapviewext multi lazy");
+    } else {
+        io::println("FAIL: mapviewext multi lazy");
+    }
+}
+
+public fn run_all_mapviewext_tests(): void {
+    io::println("=== util/MapViewExt.tr Tests ===");
+    test_mapviewext_empty();
+    test_mapviewext_singleton();
+    test_mapviewext_multi_lazy();
+}
