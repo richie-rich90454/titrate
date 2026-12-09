@@ -541,6 +541,8 @@ impl Vm {
         vm.register_native("Subprocess_popenRunning", natives::subprocess::native_subprocess_popen_running);
         vm.register_native("Subprocess_popenSignal", natives::subprocess::native_subprocess_popen_signal);
         vm.register_native("Subprocess_popenWait", natives::subprocess::native_subprocess_popen_wait);
+        vm.register_native("Random_nextDouble", natives::random::native_random_next_double);
+        vm.register_native("Random_nextInt", natives::random::native_random_next_int);
 
         vm
     }

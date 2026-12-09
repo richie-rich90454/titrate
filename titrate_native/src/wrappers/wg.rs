@@ -22,6 +22,16 @@ pub unsafe extern "C" fn titrate_StructExt_unpackFrom(args: *const TitrateValue,
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Random_nextDouble(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Random_nextDouble", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Random_nextInt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Random_nextInt", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Subprocess_popenSpawn(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Subprocess_popenSpawn", args, arg_count) }
 }

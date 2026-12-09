@@ -143,6 +143,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Math_minInt" => Some(math::native_math_min_int),
         "Random_seed" => Some(random::native_random_seed),
         "Random_nextLong" => Some(random::native_random_next_long),
+        "Random_nextDouble" => Some(random::native_random_next_double),
+        "Random_nextInt" => Some(random::native_random_next_int),
         "Json_parse" => Some(json::native_json_parse),
         "Json_stringify" => Some(json::native_json_stringify),
         // JsonValue instance methods (for LLVM backend native bridge)

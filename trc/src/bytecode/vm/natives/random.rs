@@ -12,6 +12,18 @@ pub(crate) fn native_random_seed(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Long(epoch_ms))
 }
 
+/// Random_nextDouble() -> Double in [0, 1). Used by crypto/ML modules.
+pub(crate) fn native_random_next_double(args: &[Value]) -> Result<Value, String> {
+    let _ = args;
+    Ok(Value::Double(rand::random::<f64>()))
+}
+
+/// Random_nextInt() -> Int, the full signed 32-bit range.
+pub(crate) fn native_random_next_int(args: &[Value]) -> Result<Value, String> {
+    let _ = args;
+    Ok(Value::Int(rand::random::<i32>()))
+}
+
 pub(crate) fn native_random_next_long(args: &[Value]) -> Result<Value, String> {
     // With 0 arguments: return a random i64 directly using rand crate.
     // With 2 arguments (state0, state1): use Xorshift128+ and return [new_s0, new_s1, result].
