@@ -4,7 +4,7 @@ use super::native_bridge;
 use super::types as llvm_types;
 use super::vtable::{emit_as_cast, emit_field_access, emit_interface_is_check, emit_is_check, emit_new_allocation};
 use super::LlvmBackend;
-use crate::ast::Expr;
+use crate::ast::{Expr, Type};
 use inkwell::AddressSpace;
 use inkwell::values::BasicValueEnum;
 
@@ -197,6 +197,17 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         let obj_val = self.compile_expr(object)?;
+        // Tuple element access (`pair.0`): a tuple lowers to a plain LLVM
+        // struct, so a numeric field is a struct slot, not a class member.
+        if matches!(self.infer_expr_type(object), Type::Tuple(_)) {
+            if let Ok(idx) = field.parse::<u32>() {
+                return super::tuple_codegen::emit_tuple_field_access(
+                    &self.builder,
+                    obj_val,
+                    idx,
+                );
+            }
+        }
         let obj_ptr_opt = if obj_val.is_pointer_value() {
             Some(obj_val.into_pointer_value())
         } else if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
