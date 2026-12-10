@@ -430,19 +430,42 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Like [`Self::deduce_type_args`], but every still-unbound parameter
     /// defaults to the dynamic `Variant` type. Used for generic code compiled
     /// but never executed (its concrete specialization recompiles the body).
+    /// A genuine type conflict still returns `None`: silently picking one side
+    /// would shadow a correctly typed overload.
     pub(super) fn deduce_type_args_with_defaults(
         formals: &[Type],
         actuals: &[Type],
         params: &[String],
-    ) -> Vec<Type> {
+    ) -> Option<Vec<Type>> {
+        // Only a call from generic code (an argument still named `T`/`U`)
+        // needs the default; a concrete argument list that failed to bind is a
+        // real mismatch and must keep falling through to typed resolution.
+        fn unresolved(t: &Type) -> bool {
+            match t {
+                Type::Named { name, params } => {
+                    (name.len() == 1
+                        && name.chars().all(|c| c.is_ascii_uppercase()))
+                        || params.iter().any(unresolved)
+                }
+                Type::Ref(inner) | Type::MutRef(inner) => unresolved(inner),
+                Type::Tuple(items) => items.iter().any(unresolved),
+            }
+        }
+        if !actuals.iter().any(unresolved) {
+            return None;
+        }
         let mut bound = std::collections::HashMap::new();
         for (f, a) in formals.iter().zip(actuals.iter()) {
-            let _ = Self::unify_type_arg(f, a, params, &mut bound);
+            if !Self::unify_type_arg(f, a, params, &mut bound) {
+                return None;
+            }
         }
-        params
-            .iter()
-            .map(|p| bound.get(p).cloned().unwrap_or_else(|| Type::simple("Variant")))
-            .collect()
+        Some(
+            params
+                .iter()
+                .map(|p| bound.get(p).cloned().unwrap_or_else(|| Type::simple("Variant")))
+                .collect(),
+        )
     }
 
     /// Instantiate a generic top-level function with concrete type arguments.

@@ -255,7 +255,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             Some(explicit_type_args.to_vec())
         } else {
             Self::deduce_type_args(&formals, &actuals, &type_param_names)
-                .or_else(|| Some(Self::deduce_type_args_with_defaults(&formals, &actuals, &type_param_names)))
+                .or_else(|| Self::deduce_type_args_with_defaults(&formals, &actuals, &type_param_names))
         };
         // An unresolved type parameter (e.g. `shallowCopyMap(obj)` inside
         // `shallowCopy<T>`, where `obj: T`) is only compiled, never run: the
