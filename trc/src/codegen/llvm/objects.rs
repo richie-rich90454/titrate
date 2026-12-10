@@ -179,6 +179,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         object: &Expr,
         field: &str,
     ) -> Result<BasicValueEnum<'ctx>, String> {
+        // Cross-module constant access (`PlistLib.FMT_XML`): the object is a
+        // module/class qualifier, not a value, so load the module global. Only
+        // when the qualifier is neither a local nor a global itself, so real
+        // field access on variables is unaffected.
+        if let Expr::Identifier(obj_name, _) = object {
+            if !self.locals.contains_key(obj_name.as_str())
+                && !self.globals.contains_key(obj_name.as_str())
+            {
+                if let Some(g) = self.globals.get(field) {
+                    let (ptr, ty) = (g.ptr, g.ty);
+                    return self
+                        .builder
+                        .build_load(ty, ptr, field)
+                        .map_err(|e| format!("build_load module const '{}' failed: {:?}", field, e));
+                }
+            }
+        }
         let obj_val = self.compile_expr(object)?;
         let obj_ptr_opt = if obj_val.is_pointer_value() {
             Some(obj_val.into_pointer_value())

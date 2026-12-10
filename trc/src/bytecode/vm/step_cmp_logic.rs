@@ -96,9 +96,15 @@ impl Vm {
                     // captured different upvalues, so this is identity of code,
                     // not of captured environment.
                     (Value::Function(x), Value::Function(y)) => self.push(Value::Bool(x == y)),
-                    (Value::Closure { func_idx: x, .. }, Value::Closure { func_idx: y, .. }) => {
-                        self.push(Value::Bool(x == y))
-                    }
+                    // Same code and the same captured cells (cell identity).
+                    (
+                        Value::Closure { func_idx: x, upvalues: xu },
+                        Value::Closure { func_idx: y, upvalues: yu },
+                    ) => self.push(Value::Bool(
+                        x == y
+                            && xu.len() == yu.len()
+                            && xu.iter().zip(yu.iter()).all(|(p, q)| Rc::ptr_eq(p, q)),
+                    )),
                     (Value::Function(_), _) | (_, Value::Function(_)) => self.push(Value::Bool(false)),
                     (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => self.push(Value::Bool(false)),
                     _ => {
@@ -224,9 +230,14 @@ impl Vm {
                     (Value::Array { .. }, _) | (_, Value::Array { .. }) => self.push(Value::Bool(true)),
                     (Value::Tuple { .. }, _) | (_, Value::Tuple { .. }) => self.push(Value::Bool(true)),
                     (Value::Function(x), Value::Function(y)) => self.push(Value::Bool(x != y)),
-                    (Value::Closure { func_idx: x, .. }, Value::Closure { func_idx: y, .. }) => {
-                        self.push(Value::Bool(x != y))
-                    }
+                    (
+                        Value::Closure { func_idx: x, upvalues: xu },
+                        Value::Closure { func_idx: y, upvalues: yu },
+                    ) => self.push(Value::Bool(
+                        x != y
+                            || xu.len() != yu.len()
+                            || !xu.iter().zip(yu.iter()).all(|(p, q)| Rc::ptr_eq(p, q)),
+                    )),
                     (Value::Function(_), _) | (_, Value::Function(_)) => self.push(Value::Bool(true)),
                     (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => self.push(Value::Bool(true)),
                     (Value::Char(x), Value::String(y)) => {

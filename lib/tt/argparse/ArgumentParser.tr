@@ -501,7 +501,8 @@ public class Namespace {
 public fn parseKnownArgs(parser: ArgumentParser, args: ArrayList<string>): ArrayList<Variant> {
     let result: ArrayList<Variant> = new ArrayList<Variant>();
     let parsed: HashMap<string, Variant> = parser.parseKnownArgs(args);
-    let ns: Namespace = new Namespace(parsed);
+    let ns: Namespace = new Namespace();
+    ns.attrs = parsed;
     result.add(ns);
     let remaining: Variant = parsed.get("__remaining__");
     if (remaining != null) {

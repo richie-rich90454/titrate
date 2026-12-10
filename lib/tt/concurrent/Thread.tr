@@ -240,7 +240,11 @@ public fn hardwareConcurrency(): int {
 // Returns the JThread's StopToken-style convenience constructor: builds a
 // JThread from a fn(StopToken): void task and starts it immediately.
 public fn jthread(task: fn(StopToken): void): JThread {
-    let t: JThread = new JThread();
+    // JThread has a single constructor that takes a plain task, so start and
+    // join a no-op thread first, then hand the token-aware task to
+    // initWithToken (which replaces the thread and stop source).
+    let t: JThread = new JThread(fn(): void { });
+    t.join();
     t.initWithToken(task);
     return t;
 }

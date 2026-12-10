@@ -114,6 +114,56 @@ fn native_hello_world_compiles_and_runs() {
 }
 
 #[test]
+fn explicit_method_type_args_specialize() {
+    if !native_capability::native_ready(native_capability::LibProfile::Debug) {
+        return;
+    }
+    let _guard = LINK_LOCK.lock().unwrap();
+    let trc = trc_binary().expect("trc binary not found; run `cargo build -p trc` first");
+    let dir = workspace_root().join("target").join("native_hello_type_args");
+    std::fs::create_dir_all(&dir).expect("create scratch dir");
+    // `null` infers as void; without honouring the explicit `<string>` the
+    // method is specialized with T=void and codegen rejects a void parameter.
+    let source = r#"
+public class Box {
+    public fn init() { }
+    public fn echo<T>(value: T): void {
+        io::println("echo");
+    }
+}
+public fn main(): void {
+    let b: Box = new Box();
+    b.echo<string>(null);
+    io::println("ok");
+}
+"#;
+    let src = dir.join("type_args.tr");
+    std::fs::write(&src, source).expect("write source");
+    let compile_output = Command::new(&trc)
+        .arg("--native")
+        .arg(src.to_str().unwrap())
+        .current_dir(&dir)
+        .output()
+        .expect("invoke trc");
+    assert!(
+        compile_output.status.success(),
+        "trc --native failed.\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&compile_output.stdout),
+        String::from_utf8_lossy(&compile_output.stderr),
+    );
+    let exe = if cfg!(windows) {
+        dir.join("type_args_native.exe")
+    } else {
+        dir.join("type_args_native")
+    };
+    let run_output = Command::new(&exe).output().expect("run native binary");
+    let stdout = String::from_utf8_lossy(&run_output.stdout);
+    assert!(run_output.status.success(), "native run failed: {}", stdout);
+    assert!(stdout.contains("echo") && stdout.contains("ok"), "stdout: {}", stdout);
+    let _ = std::fs::remove_file(&exe);
+}
+
+#[test]
 fn native_compile_only_produces_object_file() {
     if !native_capability::native_ready(native_capability::LibProfile::LlvmOnly) {
         return;

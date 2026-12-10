@@ -143,7 +143,16 @@ impl PartialEq for Value {
             (Value::FileHandle(a), Value::FileHandle(b)) => Rc::ptr_eq(a, b),
             (Value::Socket(a), Value::Socket(b)) => Rc::ptr_eq(a, b),
             (Value::Listener(a), Value::Listener(b)) => Rc::ptr_eq(a, b),
-            (Value::Closure { func_idx: a, .. }, Value::Closure { func_idx: b, .. }) => a == b,
+            (
+                Value::Closure { func_idx: a, upvalues: au },
+                Value::Closure { func_idx: b, upvalues: bu },
+            ) => {
+                // Same code and the same captured cells (cell identity, not
+                // contents: two closures over one variable share its cell).
+                a == b
+                    && au.len() == bu.len()
+                    && au.iter().zip(bu.iter()).all(|(x, y)| Rc::ptr_eq(x, y))
+            }
             (Value::Tuple { elements: a }, Value::Tuple { elements: b }) => a == b,
             (Value::Cell(a), Value::Cell(b)) => a.borrow().eq(&b.borrow()),
             (Value::Cell(rc), other) | (other, Value::Cell(rc)) => {
@@ -375,6 +384,25 @@ mod tests {
         assert_ne!(Value::Null, Value::Void);
         assert_ne!(Value::Bool(true), Value::Int(1));
         assert_ne!(Value::Int(1), Value::Float(1.0));
+    }
+
+    #[test]
+    fn test_closure_equality_includes_captures() {
+        let cell = Rc::new(RefCell::new(Value::Int(1)));
+        let other = Rc::new(RefCell::new(Value::Int(1)));
+        let with = |uv: Rc<RefCell<Value>>| Value::Closure {
+            func_idx: 3,
+            upvalues: vec![uv],
+        };
+        // Same code and the same captured cell: equal.
+        assert_eq!(with(cell.clone()), with(cell.clone()));
+        // Same code, distinct cells with equal contents: not equal.
+        assert_ne!(with(cell.clone()), with(other));
+        // Different code: not equal even with the same cell.
+        assert_ne!(
+            with(cell.clone()),
+            Value::Closure { func_idx: 4, upvalues: vec![cell] }
+        );
     }
 
     // -- display_string -------------------------------------------------------

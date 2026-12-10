@@ -149,6 +149,62 @@ fn scan_capture_stmt(
     }
 }
 
+/// True when `expr` mentions `this` (including inside nested closures).
+fn expr_mentions_this(expr: &Expr) -> bool {
+    match expr {
+        Expr::This(_) => true,
+        Expr::Identifier(name, _) if name == "self" => true,
+        Expr::Binary(l, _, r, _)
+        | Expr::Assign(l, r, _)
+        | Expr::Index(l, r, _)
+        | Expr::Range(l, r, _)
+        | Expr::RangeInclusive(l, r, _) => expr_mentions_this(l) || expr_mentions_this(r),
+        Expr::Unary(_, x, _)
+        | Expr::OwnedDeref(x, _)
+        | Expr::ErrorPropagation(x, _)
+        | Expr::Cast(x, _, _)
+        | Expr::Is(x, _, _)
+        | Expr::RefExpr(x, _, _)
+        | Expr::RegionAlloc(_, x, _)
+        | Expr::MemberAccess(x, _, _) => expr_mentions_this(x),
+        Expr::Call(c, args, _, _) => {
+            expr_mentions_this(c) || args.iter().any(expr_mentions_this)
+        }
+        Expr::New(_, args, _) | Expr::Tuple(args, _) | Expr::StaticCall { args, .. } => {
+            args.iter().any(expr_mentions_this)
+        }
+        Expr::Ternary { condition, then_expr, else_expr, .. } => {
+            expr_mentions_this(condition)
+                || expr_mentions_this(then_expr)
+                || expr_mentions_this(else_expr)
+        }
+        Expr::Closure { body, expr, .. } => {
+            body.iter().any(stmt_mentions_this) || expr.as_ref().is_some_and(|e| expr_mentions_this(e))
+        }
+        Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => b.iter().any(stmt_mentions_this),
+        _ => false,
+    }
+}
+
+/// Statement-level companion to [`expr_mentions_this`].
+fn stmt_mentions_this(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(e) | Stmt::Throw(e, _) => expr_mentions_this(e),
+        Stmt::VarDecl(vd) | Stmt::ConstDecl(vd) => vd.init.as_ref().is_some_and(expr_mentions_this),
+        Stmt::Return(Some(e)) => expr_mentions_this(e),
+        Stmt::If(s) => {
+            expr_mentions_this(&s.condition)
+                || s.then_branch.iter().any(stmt_mentions_this)
+                || s.else_branch.as_ref().is_some_and(|b| b.iter().any(stmt_mentions_this))
+        }
+        Stmt::While(s) => {
+            expr_mentions_this(&s.condition) || s.body.iter().any(stmt_mentions_this)
+        }
+        Stmt::Block(b) => b.iter().any(stmt_mentions_this),
+        _ => false,
+    }
+}
+
 impl<'ctx> LlvmBackend<'ctx> {
     /// Compile an `Owned<T>` dereference expression (`*expr`).
     ///
@@ -496,6 +552,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Some(e) = expr {
             scan_capture_expr(e, &locals, &param_names, &mut inferred);
         }
+        // `this`/`self` is not a local, so the capture scan cannot see it.
+        // Capture it explicitly when the body mentions it; otherwise the
+        // trampoline would emit instructions referencing the enclosing
+        // function's `this` argument (invalid IR, "argument in another
+        // function").
+        let captures_this = self.current_this.is_some()
+            && (body.iter().any(stmt_mentions_this)
+                || expr.is_some_and(expr_mentions_this));
+        if captures_this && !inferred.iter().any(|n| n == "this") {
+            inferred.push("this".to_string());
+        }
         let captured_vars: &[String] = &inferred;
 
         // Generate a unique name for the trampoline.
@@ -535,6 +602,31 @@ impl<'ctx> LlvmBackend<'ctx> {
         // must be emitted into the trampoline, and the caller resumes in its
         // own block afterwards).
         let saved_block = self.builder.get_insert_block();
+        let saved_this = self.current_this;
+        // Seed a local slot for `this` so the generic capture machinery below
+        // copies it into the closure environment like any other captured name.
+        if captures_this {
+            if let Some(this_ptr) = self.current_this {
+                let slot = self
+                    .builder
+                    .build_alloca(i8_ptr_ty, "closure.this.slot")
+                    .map_err(|e| format!("build_alloca closure.this failed: {:?}", e))?;
+                self.builder
+                    .build_store(slot, this_ptr)
+                    .map_err(|e| format!("build_store closure.this failed: {:?}", e))?;
+                self.locals.insert(
+                    "this".to_string(),
+                    LocalVar {
+                        ptr: slot,
+                        ty: i8_ptr_ty.into(),
+                        full_type: None,
+                        titrate_type: None,
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+            }
+        }
         let saved_ret_ty = self.current_ret_ty.clone();
         self.current_ret_ty = Some(effective_ret.clone());
         let saved_locals = self.locals.clone();
@@ -549,6 +641,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Create entry block.
         let entry = self.context.append_basic_block(tramp_fn, "entry");
         self.builder.position_at_end(entry);
+        // The trampoline is its own function: the enclosing `this` argument
+        // must not leak into it. It is rebound below only when captured.
+        self.current_this = None;
 
         // Bind the capture_data parameter (i8*).
         let capture_data = tramp_fn
@@ -613,6 +708,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // Rebind `this` from the captured environment when the body used it.
+        if captures_this {
+            if let Some(local) = self.locals.get("this") {
+                let cell = local.ptr;
+                let v = self
+                    .builder
+                    .build_load(i8_ptr_ty, cell, "closure.this.value")
+                    .map_err(|e| format!("load captured this failed: {:?}", e))?;
+                if let BasicValueEnum::PointerValue(p) = v {
+                    self.current_this = Some(p);
+                }
+            }
+        }
+
         // Compile the closure body.
         for s in body {
             self.compile_stmt(s)?;
@@ -646,6 +755,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // both functions.
         self.locals = saved_locals;
         self.current_ret_ty = saved_ret_ty;
+        self.current_this = saved_this;
         self.tco_trampoline = saved_tco;
         self.catch_stack = saved_catch_stack;
         if let Some(block) = saved_block {

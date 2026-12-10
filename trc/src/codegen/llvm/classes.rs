@@ -44,6 +44,68 @@ impl<'ctx> LlvmBackend<'ctx> {
         ))
     }
 
+    /// Full vtable method-name order for a class: root-most ancestor methods
+    /// first, then this class's own. Both the skeleton `ClassInfo` and the
+    /// final vtable use it, so a virtual call made while the class is still
+    /// compiling indexes the same slots as the finished vtable.
+    fn class_vtable_names(&self, class_decl: &ClassDecl) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        let mut chain: Vec<String> = Vec::new();
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cur = class_decl.parent.as_ref().map(|t| t.name().to_string());
+        while let Some(pname) = cur {
+            if visited.contains(&pname) {
+                break;
+            }
+            visited.insert(pname.clone());
+            chain.push(pname.clone());
+            cur = self
+                .class_decls
+                .get(&pname)
+                .and_then(|cd| cd.parent.as_ref().map(|t| t.name().to_string()));
+        }
+        for pname in chain.iter().rev() {
+            let parent_order: Vec<String> = if let Some(pi) = self.class_infos.get(pname) {
+                pi.method_names.clone()
+            } else if let Some(pd) = self.class_decls.get(pname) {
+                pd.members
+                    .iter()
+                    .filter_map(|m| match m {
+                        ClassMember::Method(mm) => Some(mm.name.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            for mname in parent_order {
+                if !all.contains(&mname) {
+                    all.push(mname);
+                }
+            }
+            if let Some(pd) = self.class_decls.get(pname) {
+                for m in &pd.members {
+                    if let ClassMember::Method(mm) = m {
+                        if !all.contains(&mm.name) {
+                            all.push(mm.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for m in &class_decl.members {
+            match m {
+                ClassMember::Method(mm) | ClassMember::Constructor(mm) => {
+                    if !all.contains(&mm.name) {
+                        all.push(mm.name.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        all
+    }
+
     /// Register a class skeleton (struct type and fields) before any method
     /// body is compiled, so `new OtherClass(...)` inside an earlier class's
     /// methods resolves even when that class is declared later.
@@ -54,7 +116,6 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         let mut field_types: HashMap<String, BasicTypeEnum<'ctx>> = HashMap::new();
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
-        let mut method_names: Vec<String> = Vec::new();
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
@@ -65,9 +126,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         field.typ.clone(),
                     );
                 }
-                ClassMember::Method(m) | ClassMember::Constructor(m) => {
-                    method_names.push(m.name.clone());
-                }
+                ClassMember::Method(_) | ClassMember::Constructor(_) => {}
             }
         }
         let struct_type = self.build_class_struct_type_for(class_decl)?;
@@ -83,7 +142,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             name: class_name,
             struct_type,
             fields,
-            method_names,
+            // Full prefix-stable order, not just this class's own methods: a
+            // virtual call made before the class finishes compiling must index
+            // the same slots as the final vtable.
+            method_names: self.class_vtable_names(class_decl),
             constructor: None,
             vtable_global: None,
             parent: class_decl.parent.as_ref().map(|t| t.name().to_string()),
@@ -232,7 +294,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 name: class_name.clone(),
                 struct_type,
                 fields: fields.clone(),
-                method_names: method_names.clone(),
+                method_names: self.class_vtable_names(class_decl),
                 constructor: None,
                 vtable_global: None,
                 parent: class_decl.parent.as_ref().map(|t| t.name().to_string()),
@@ -310,7 +372,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // right slot. Overrides keep the ancestor's slot: `method_functions`
         // already holds this class's implementations, and the loops below
         // only fill names the class itself does not define.
-        let mut all_method_names: Vec<String> = Vec::new();
+        let mut all_method_names: Vec<String> = self.class_vtable_names(class_decl);
         let mut all_method_functions: HashMap<String, FunctionValue<'ctx>> = method_functions;
         let own_names: std::collections::HashSet<String> =
             method_names.iter().cloned().collect();
@@ -594,7 +656,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut param_types: Vec<inkwell::types::BasicMetadataTypeEnum> = Vec::new();
         param_types.push(i8_ptr.into());
         for p in &method_sig.params {
-            let ty = self.user_param_llvm_type(&p.typ)?;
+            let ty = self
+                .user_param_llvm_type(&p.typ)
+                .map_err(|e| format!("param '{}' of '{}': {}", p.name, fn_name, e))?;
             param_types.push(ty.into());
         }
         let return_type = self.sig_ret_llvm_type(method_sig.return_type.as_ref())?;

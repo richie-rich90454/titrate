@@ -129,7 +129,7 @@ fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
             target.candidates().join(", ")
         ),
         Some(target) => format!("codegen: unknown function '{}'", target.name),
-        None => "codegen: unsupported call target expression".to_string(),
+        None => format!("codegen: unsupported call target expression: {:?}", callee),
     };
     if !type_args.is_empty() {
         let names: Vec<String> = type_args.iter().map(|t| t.name().to_string()).collect();
@@ -1153,7 +1153,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
-        if let Some(v) = self.compile_call_member(callee, args)? {
+        if let Some(v) = self.compile_call_member_with_type_args(callee, args, explicit_type_args)? {
             return Ok(v);
         }
 
@@ -1197,7 +1197,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 "codegen: unknown static call '{}.{}'",
                 class_name, method
             )),
-            _ => Err(unresolved_call_error(callee, explicit_type_args)),
+            _ => {
+                if let Some(v) = self.try_compile_dynamic_closure_call(callee, args)? {
+                    return Ok(v);
+                }
+                Err(unresolved_call_error(callee, explicit_type_args))
+            }
         }
     }
 

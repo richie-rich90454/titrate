@@ -63,7 +63,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Literal::Bool(_) => Type::simple("bool"),
                 Literal::Char(_) => Type::simple("char"),
                 Literal::String(_) => Type::simple("string"),
-                Literal::Null => Type::simple("void"),
+                Literal::Null => Type::simple("null"),
             },
             Expr::Identifier(name, _) => {
                 // A Rust-style `self` receiver has the enclosing class type.
@@ -704,6 +704,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_load(g.ty, g.ptr, name)
                 .map_err(|e| format!("build_load global '{}' failed: {:?}", name, e));
+        }
+        // A bare function name used as a value (`bootstrapCI(meanStat, ...)`):
+        // build the closure `{fn_ptr, null capture}` the indirect call path
+        // expects. Only when no local/global shadows the name.
+        if let Some(decl) = self.function_decls.get(name) {
+            let arity = decl.params.len();
+            if let Some(f) = self.resolve_user_fn(name, arity) {
+                let i8_ptr = self.context.ptr_type(AddressSpace::default());
+                let st = self
+                    .context
+                    .struct_type(&[i8_ptr.into(), i8_ptr.into()], false);
+                let fn_i8 = self
+                    .builder
+                    .build_bit_cast(
+                        f.as_global_value().as_pointer_value(),
+                        i8_ptr,
+                        "fnref.cast",
+                    )
+                    .map_err(|e| format!("bit_cast fn reference '{}' failed: {:?}", name, e))?;
+                let with_fn = self
+                    .builder
+                    .build_insert_value(st.get_undef(), fn_i8, 0, "fnref.fn")
+                    .map_err(|e| format!("insert fn reference '{}' failed: {:?}", name, e))?;
+                let full = self
+                    .builder
+                    .build_insert_value(with_fn, i8_ptr.const_null(), 1, "fnref.capture")
+                    .map_err(|e| format!("insert fn capture '{}' failed: {:?}", name, e))?;
+                return match full {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+                    inkwell::values::AggregateValueEnum::ArrayValue(av) => Ok(av.into()),
+                };
+            }
         }
         // Check if this is a known class type name (e.g., JsonValue, Regex).
         // In that case, return a null pointer of the appropriate type.

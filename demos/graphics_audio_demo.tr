@@ -32,6 +32,7 @@ public fn main(): void {
     demoEnvelopeAdsr();
     demoBiquadFilter();
     demoMixer();
+    demoPixelHash();
     io::println("Graphics + Audio Demo complete");
 }
 
@@ -271,4 +272,38 @@ fn demoMixer(): void {
     check("Mixer bounds checks", !mixer.addSample(9, 1.0) && !mixer.setGain(-1, 50));
     mixer.clear();
     check("Mixer clear", mixer.render().size() == 0);
+}
+
+// Fold the whole pixel buffer into one 32-bit value. Kept in `long` so the
+// intermediate products cannot overflow `int`; deterministic (no timing or
+// randomness), so it can serve as a headless render check.
+fn pixelHash(c: Canvas): long {
+    var h: long = 2166136261;
+    var y: int = 0;
+    while (y < c.getHeight()) {
+        var x: int = 0;
+        while (x < c.getWidth()) {
+            let p: long = (c.getPixel(x, y) as long) & 4294967295;
+            h = (h * 16777619 + p) % 4294967296;
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    return h;
+}
+
+fn demoPixelHash(): void {
+    let c: Canvas = new Canvas(8, 8);
+    if (!c.isValid()) {
+        io::println("FAIL: pixel hash allocation");
+        return;
+    }
+    c.clear(0);
+    c.setPixel(1, 2, Color.rgba(10, 20, 30, 255));
+    c.setPixel(6, 5, Color.rgba(200, 100, 50, 128));
+    let h1: long = pixelHash(c);
+    check("Canvas pixel hash deterministic", h1 == pixelHash(c) && h1 != 0);
+    c.setPixel(0, 0, Color.rgba(1, 2, 3, 4));
+    check("Canvas pixel hash sensitive", pixelHash(c) != h1);
+    c.destroy();
 }

@@ -875,6 +875,15 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     pub(super) fn compile_call_member(&mut self, callee: &Expr, args: &[Expr]) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        self.compile_call_member_with_type_args(callee, args, &[])
+    }
+
+    pub(super) fn compile_call_member_with_type_args(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        explicit_type_args: &[Type],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
         if let Expr::Identifier(name, _) = callee {
             if name == "Sys_args" && args.is_empty() {
                 return self.compile_sys_args().map(Some);
@@ -1375,10 +1384,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if !names.is_empty() {
                         if let Some(formals) = self.method_decl_params(class_name, method) {
                             let mut bound = std::collections::HashMap::new();
-                            let mut complete = formals.len() == args.len();
-                            for (formal, arg) in formals.iter().zip(args.iter()) {
-                                let actual = self.infer_expr_type(arg);
-                                complete &= Self::unify_type_arg(formal, &actual, &names, &mut bound);
+                            let explicit = explicit_type_args.len() == names.len();
+                            let mut complete = explicit || formals.len() == args.len();
+                            if explicit {
+                                for (n, t) in names.iter().zip(explicit_type_args.iter()) {
+                                    bound.insert(n.clone(), t.clone());
+                                }
+                            } else {
+                                for (formal, arg) in formals.iter().zip(args.iter()) {
+                                    let actual = self.infer_expr_type(arg);
+                                    complete &= Self::unify_type_arg(formal, &actual, &names, &mut bound);
+                                }
                             }
                             let deduced: Option<Vec<Type>> =
                                 names.iter().map(|n| bound.get(n).cloned()).collect();

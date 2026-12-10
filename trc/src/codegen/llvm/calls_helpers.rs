@@ -579,7 +579,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return Ok(None);
             }
             let base_ty = self.infer_expr_type(obj);
-            (base_val.into_pointer_value(), base_ty.name().to_string())
+            (base_val.into_pointer_value(), self.resolve_class_name(&base_ty.name()))
         };
         let class_info = match self.class_infos.get(&class_name).cloned() {
             Some(info) => info,
@@ -868,6 +868,107 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Call a closure produced by an arbitrary expression (`f().g()`,
+    /// `list[i]()`): evaluate the callee once to a closure value, then
+    /// indirect-call through its fn pointer with the captured environment as
+    /// the first argument. Returns `None` when the callee is not a closure, so
+    /// the caller can report its own unresolved-target error.
+    pub(super) fn try_compile_dynamic_closure_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let callee_ty = self.infer_expr_type(callee);
+        if callee_ty.name() != "fn" {
+            return Ok(None);
+        }
+        let val = self.compile_expr(callee)?;
+        let BasicValueEnum::StructValue(sv) = val else {
+            return Ok(None);
+        };
+        if sv.get_type().count_fields() != 2 {
+            return Ok(None);
+        }
+        let fn_i8 = self
+            .builder
+            .build_extract_value(sv, 0, "dynclos.fn")
+            .map_err(|e| format!("extract dynamic closure.fn failed: {:?}", e))?;
+        // A closure stored in a container arrives as `{i64, ptr}` (the
+        // TitrateValue payload shape): the fn pointer is carried as an i64
+        // bit pattern. A direct closure value is `{ptr, ptr}`.
+        let fn_i8 = if fn_i8.is_int_value() {
+            self.builder
+                .build_int_to_ptr(
+                    fn_i8.into_int_value(),
+                    self.context.ptr_type(AddressSpace::default()),
+                    "dynclos.fn.ptr",
+                )
+                .map_err(|e| format!("inttoptr dynamic closure.fn failed: {:?}", e))?
+        } else {
+            fn_i8.into_pointer_value()
+        };
+        let capture = match self
+            .builder
+            .build_extract_value(sv, 1, "dynclos.capture")
+            .map_err(|e| format!("extract dynamic closure.capture failed: {:?}", e))?
+        {
+            BasicValueEnum::PointerValue(p) => p,
+            _ => self.context.ptr_type(AddressSpace::default()).const_null(),
+        };
+        let params = callee_ty.params();
+        let declared_params: Vec<Type> = params[..params.len().saturating_sub(1)].to_vec();
+        let ret = params.last().cloned();
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let mut param_tys: Vec<inkwell::types::BasicMetadataTypeEnum> = Vec::new();
+        param_tys.push(i8_ptr.into());
+        let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = Vec::new();
+        call_args.push(capture.into());
+        for (i, arg) in args.iter().enumerate() {
+            let coerced = self.coerce_user_call_arg(arg, declared_params.get(i), None)?;
+            param_tys.push(match coerced {
+                inkwell::values::BasicMetadataValueEnum::ArrayValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::IntValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::FloatValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::PointerValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::StructValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::VectorValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::ScalableVectorValue(_) => {
+                    return Err("codegen: scalable vector cannot be a call argument".to_string())
+                }
+                inkwell::values::BasicMetadataValueEnum::MetadataValue(_) => {
+                    return Err("codegen: metadata cannot be a call argument".to_string())
+                }
+            });
+            call_args.push(coerced);
+        }
+        let ret_ty = match &ret {
+            Some(t) if super::fn_sig_has_type_param(t) => Some(self.context.i64_type().into()),
+            Some(t) => self.sig_ret_llvm_type(Some(t))?,
+            None => None,
+        };
+        let fn_ty = match ret_ty {
+            Some(r) => r.fn_type(&param_tys, false),
+            None => self.context.void_type().fn_type(&param_tys, false),
+        };
+        let callee_ptr = self
+            .builder
+            .build_bit_cast(fn_i8, i8_ptr, "dynclos.callee")
+            .map_err(|e| format!("bit_cast dynamic closure callee failed: {:?}", e))?
+            .into_pointer_value();
+        let call = self
+            .builder
+            .build_indirect_call(fn_ty, callee_ptr, &call_args, "dynclos.call")
+            .map_err(|e| format!("build_indirect_call dynamic closure failed: {:?}", e))?;
+        if ret_ty.is_some() {
+            match call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(v) => Ok(Some(v)),
+                _ => Err("dynamic closure did not return a value".to_string()),
+            }
+        } else {
+            Ok(Some(self.context.i32_type().const_int(0, false).into()))
+        }
+    }
+
     /// Declared parameter types of `class_name.method` (walking the parent
     /// chain like virtual dispatch), or `None` when unresolvable. Used to
     /// shape calls whose callee LLVM signature alone cannot distinguish
@@ -1022,7 +1123,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Ok(());
                     }
                     let base_ty = self.infer_expr_type(obj);
-                    (base_val.into_pointer_value(), base_ty.name().to_string())
+                    (base_val.into_pointer_value(), self.resolve_class_name(&base_ty.name()))
                 };
                 if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                     return emit_field_store(

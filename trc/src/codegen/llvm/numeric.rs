@@ -228,31 +228,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_xor(l, r, "bxor")
                 .map_err(|e| format!("build_xor failed: {:?}", e)),
             Operator::BitShl => {
-                if let Some(amount) = r.get_zero_extended_constant() {
-                    if amount >= l.get_type().get_bit_width() as u64 {
-                        return Err(format!(
-                            "codegen: shift amount {} exceeds operand width {} in {:?}",
-                            amount,
-                            l.get_type().get_bit_width(),
-                            op
-                        ));
-                    }
-                }
+                let r = self.mask_shift_amount(r, l.get_type().get_bit_width())?;
                 self.builder
                     .build_left_shift(l, r, "shl")
                     .map_err(|e| format!("build_left_shift failed: {:?}", e))
             }
             Operator::BitShr | Operator::BitUshr => {
-                if let Some(amount) = r.get_zero_extended_constant() {
-                    if amount >= l.get_type().get_bit_width() as u64 {
-                        return Err(format!(
-                            "codegen: shift amount {} exceeds operand width {} in {:?}",
-                            amount,
-                            l.get_type().get_bit_width(),
-                            op
-                        ));
-                    }
-                }
+                let r = self.mask_shift_amount(r, l.get_type().get_bit_width())?;
                 if Self::is_unsigned_type(ty) || *op == Operator::BitUshr {
                     self.builder
                         .build_right_shift(l, r, false, "ushr")
@@ -284,6 +266,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             Operator::Ge => Some(OGE),
             _ => None,
         }
+    }
+
+    /// Mask a shift amount to `width - 1` so LLVM never sees a poison shift.
+    /// Matches the VM's `wrapping_shl`/`wrapping_shr` semantics for amounts at
+    /// or beyond the operand width.
+    fn mask_shift_amount(
+        &self,
+        r: inkwell::values::IntValue<'ctx>,
+        width: u32,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        let mask = r.get_type().const_int((width - 1) as u64, false);
+        self.builder
+            .build_and(r, mask, "shift.mask")
+            .map_err(|e| format!("build_and shift mask failed: {:?}", e))
     }
 
     /// Compile a float binary operation (arithmetic only — comparisons are
@@ -669,16 +665,20 @@ mod tests {
     }
 
     #[test]
-    fn int_binary_rejects_oversized_shift() {
+    fn int_binary_masks_oversized_shift() {
         let context = Context::create();
         let backend = backend_with_block(&context);
         let one = context.i32_type().const_int(1, false);
         let thirty_two = context.i32_type().const_int(32, false);
 
-        let err = backend
+        // LLVM treats a shift by the operand width as poison; the VM's
+        // wrapping_shl masks the amount, so the lowering must too (1 << 32 == 1).
+        let shifted = backend
             .compile_int_binary(&Operator::BitShl, one, thirty_two, &Type::simple("int"))
-            .expect_err("shift at or beyond operand width must be rejected");
-        assert!(err.contains("shift amount"), "{}", err);
+            .expect("shift at the operand width must be masked, not rejected");
+        assert_eq!(shifted.get_type(), context.i32_type());
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after masked shift");
     }
 
     #[test]

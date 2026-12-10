@@ -115,6 +115,32 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Apply `TITRATE_STDLIB_SHARD` (`index/count` or `skip`) to a file list.
+/// Returns false when the shard is `skip` (the caller should not run
+/// anything). Malformed or out-of-range values fall back to running
+/// everything rather than silently dropping the corpus.
+fn apply_shard_filter(files: &mut Vec<PathBuf>) -> bool {
+    let Ok(shard) = std::env::var("TITRATE_STDLIB_SHARD") else {
+        return true;
+    };
+    if shard == "skip" {
+        return false;
+    }
+    let mut parts = shard.split('/');
+    let index: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let count: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
+    if count > 1 && index < count {
+        files.retain(|path| {
+            let xor: usize = path
+                .to_string_lossy()
+                .bytes()
+                .fold(0usize, |acc, b| acc ^ (b as usize));
+            xor % count == index
+        });
+    }
+    true
+}
+
 // ---------------------------------------------------------------------------
 // Synthetic main injection
 // ---------------------------------------------------------------------------
@@ -291,6 +317,14 @@ fn workspace_root() -> PathBuf {
 /// harness uses the same profile as a plain `cargo test`. Returns `None` when
 /// neither binary exists (the native test then fails with a build hint).
 fn trc_binary() -> Option<PathBuf> {
+    // Allow long-running shards to keep using a frozen copy while the working
+    // tree's `trc` is rebuilt for the next fix.
+    if let Some(path) = std::env::var_os("TRC_BINARY_PATH") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
     let root = workspace_root();
     let exe_name = if cfg!(windows) { "trc.exe" } else { "trc" };
     for profile in &["debug", "release"] {
@@ -358,24 +392,8 @@ fn stdlib_runtest_all() {
     // files twice and never run others, while every shard still looks green.
     // `skip` is for jobs that run the whole suite themselves (e.g. the
     // native-codegen smoke test) and must not also run a shard.
-    if let Ok(shard) = std::env::var("TITRATE_STDLIB_SHARD") {
-        if shard == "skip" {
-            return;
-        }
-        let mut parts = shard.split('/');
-        let index: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-        let count: usize = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1);
-        // Malformed or out-of-range values fall back to running everything
-        // rather than silently dropping the corpus.
-        if count > 1 && index < count {
-            files.retain(|path| {
-                let xor: usize = path
-                    .to_string_lossy()
-                    .bytes()
-                    .fold(0usize, |acc, b| acc ^ (b as usize));
-                xor % count == index
-            });
-        }
+    if !apply_shard_filter(&mut files) {
+        return;
     }
 
     // Run test files in parallel to speed up the suite. Each file is independent
@@ -717,8 +735,11 @@ fn stdlib_runtest_native() {
     );
 
     let tests_dir = PathBuf::from(TESTS_DIR);
-    let files = discover_test_files(&tests_dir);
+    let mut files = discover_test_files(&tests_dir);
     assert!(!files.is_empty(), "no test files found");
+    if !apply_shard_filter(&mut files) {
+        return;
+    }
 
     // Scratch sources must live under the workspace so `trc` can resolve
     // `tt::` imports against the root `lib/` directory.

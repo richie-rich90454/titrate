@@ -220,7 +220,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             if let Some(obj_ptr) = obj_ptr {
                 let obj_type = self.infer_expr_type(obj);
-                let class_name = self.resolve_mono_class(&obj_type)?;
+                let resolved = self.resolve_mono_class(&obj_type)?;
+                let class_name = self.resolve_class_name(&resolved);
                 let class_info = self.class_infos.get(&class_name).cloned().ok_or_else(|| {
                     format!("codegen: class '{}' not found for field store", class_name)
                 })?;
