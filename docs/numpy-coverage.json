@@ -1,0 +1,912 @@
+{
+  "generated": "scripts/gen-stdlib-coverage.ps1",
+  "reference_list": {
+    "source": "NumPy top-level API (ROADMAP.md §21)",
+    "file": "docs/numpy-top-level.json",
+    "count": 112
+  },
+  "summary": {
+    "total": 112,
+    "implemented": 107,
+    "partial": 0,
+    "missing": 5
+  },
+  "entries": [
+    {
+      "name": "abs",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.abs",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: abs represented by Titrate declaration Math.abs"
+    },
+    {
+      "name": "add",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayUfuncs.add",
+      "file": "lib/tt/math/ndarray/NDArrayUfuncs.tr",
+      "reason": "alias: add represented by Titrate declaration NDArrayUfuncs.add"
+    },
+    {
+      "name": "all",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.all",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: all represented by Titrate declaration NDArrayReduce.all"
+    },
+    {
+      "name": "any",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.any",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: any represented by Titrate declaration NDArrayReduce.any"
+    },
+    {
+      "name": "arange",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArrayGen.arange",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "alias: arange represented by Titrate declaration NDArrayGen.arange"
+    },
+    {
+      "name": "arccos",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.acos",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: arccos represented by Titrate declaration MathTrig.acos"
+    },
+    {
+      "name": "arcsin",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.asin",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: arcsin represented by Titrate declaration MathTrig.asin"
+    },
+    {
+      "name": "arctan",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.atan",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: arctan represented by Titrate declaration MathTrig.atan"
+    },
+    {
+      "name": "arctan2",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.atan2",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: arctan2 represented by Titrate declaration MathTrig.atan2"
+    },
+    {
+      "name": "argmax",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.argMax",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: argmax represented by Titrate declaration NDArrayReduce.argMax"
+    },
+    {
+      "name": "argmin",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.argMin",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: argmin represented by Titrate declaration NDArrayReduce.argMin"
+    },
+    {
+      "name": "argsort",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "NDArraySort.argsort",
+      "file": "lib/tt/math/ndarray/NDArraySort.tr",
+      "reason": "alias: argsort represented by Titrate declaration NDArraySort.argsort"
+    },
+    {
+      "name": "array",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArray.fromData",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: array represented by Titrate declaration NDArray.fromData"
+    },
+    {
+      "name": "astype",
+      "category": "dtype",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart"
+    },
+    {
+      "name": "cbrt",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.cbrt",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: cbrt represented by Titrate declaration MathAdvanced.cbrt"
+    },
+    {
+      "name": "ceil",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.ceil",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: ceil represented by Titrate declaration Math.ceil"
+    },
+    {
+      "name": "clip",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArraySlice.clip",
+      "file": "lib/tt/math/ndarray/NDArraySlice.tr",
+      "reason": "alias: clip represented by Titrate declaration NDArraySlice.clip"
+    },
+    {
+      "name": "concatenate",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArraySlice.concat",
+      "file": "lib/tt/math/ndarray/NDArraySlice.tr",
+      "reason": "alias: concatenate represented by Titrate declaration NDArraySlice.concat"
+    },
+    {
+      "name": "cos",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.cos",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: cos represented by Titrate declaration MathTrig.cos"
+    },
+    {
+      "name": "cosh",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.cosh",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: cosh represented by Titrate declaration MathTrig.cosh"
+    },
+    {
+      "name": "cross",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixOps.cross",
+      "file": "lib/tt/math/linalg/MatrixOps.tr",
+      "reason": "alias: cross represented by Titrate declaration MatrixOps.cross"
+    },
+    {
+      "name": "cumprod",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.cumprod",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: cumprod represented by Titrate declaration NDArrayReduce.cumprod"
+    },
+    {
+      "name": "cumsum",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.cumsum",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: cumsum represented by Titrate declaration NDArrayReduce.cumsum"
+    },
+    {
+      "name": "det",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixProps.determinant",
+      "file": "lib/tt/math/linalg/MatrixProps.tr",
+      "reason": "alias: det represented by Titrate declaration MatrixProps.determinant"
+    },
+    {
+      "name": "diag",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixOps.diagFromList",
+      "file": "lib/tt/math/linalg/MatrixOps.tr",
+      "reason": "alias: diag represented by Titrate declaration MatrixOps.diagFromList"
+    },
+    {
+      "name": "diff",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.diff",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: diff represented by Titrate declaration NDArrayReduce.diff"
+    },
+    {
+      "name": "divide",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayUfuncs.divide",
+      "file": "lib/tt/math/ndarray/NDArrayUfuncs.tr",
+      "reason": "alias: divide represented by Titrate declaration NDArrayUfuncs.divide"
+    },
+    {
+      "name": "dot",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "NDArrayLinalg.dot",
+      "file": "lib/tt/math/ndarray/NDArrayLinalg.tr",
+      "reason": "alias: dot represented by Titrate declaration NDArrayLinalg.dot"
+    },
+    {
+      "name": "dtype",
+      "category": "dtype",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart"
+    },
+    {
+      "name": "eig",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.eig",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: eig represented by Titrate declaration MatrixDecomp.eig"
+    },
+    {
+      "name": "einsum",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "Einsum.einsum",
+      "file": "lib/tt/math/ndarray/Einsum.tr",
+      "reason": "alias: einsum represented by Titrate declaration Einsum.einsum"
+    },
+    {
+      "name": "empty",
+      "category": "creation",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart"
+    },
+    {
+      "name": "exp",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.exp",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: exp represented by Titrate declaration MathAdvanced.exp"
+    },
+    {
+      "name": "exp2",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.exp2",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: exp2 represented by Titrate declaration Math.exp2"
+    },
+    {
+      "name": "expm1",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.expm1",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: expm1 represented by Titrate declaration MathAdvanced.expm1"
+    },
+    {
+      "name": "eye",
+      "category": "creation",
+      "status": "implemented",
+      "target": "Matrix.identity",
+      "file": "lib/tt/math/linalg/Matrix.tr",
+      "reason": "alias: eye represented by Titrate declaration Matrix.identity"
+    },
+    {
+      "name": "fft",
+      "category": "fft",
+      "status": "implemented",
+      "target": "FFT.fft",
+      "file": "lib/tt/math/fft/FFT.tr",
+      "reason": "alias: fft represented by Titrate declaration FFT.fft"
+    },
+    {
+      "name": "fftfreq",
+      "category": "fft",
+      "status": "implemented",
+      "target": "FFT.fftfreq",
+      "file": "lib/tt/math/fft/FFT.tr",
+      "reason": "alias: fftfreq represented by Titrate declaration FFT.fftfreq"
+    },
+    {
+      "name": "floor",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.floor",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: floor represented by Titrate declaration Math.floor"
+    },
+    {
+      "name": "fmod",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.fmod",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: fmod represented by Titrate declaration Math.fmod"
+    },
+    {
+      "name": "full",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArray.filled",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: full represented by Titrate declaration NDArray.filled"
+    },
+    {
+      "name": "hypot",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.hypot",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: hypot represented by Titrate declaration Math.hypot"
+    },
+    {
+      "name": "identity",
+      "category": "creation",
+      "status": "implemented",
+      "target": "Matrix.identity",
+      "file": "lib/tt/math/linalg/Matrix.tr",
+      "reason": "alias: identity represented by Titrate declaration Matrix.identity"
+    },
+    {
+      "name": "ifft",
+      "category": "fft",
+      "status": "implemented",
+      "target": "FFT.ifft",
+      "file": "lib/tt/math/fft/FFT.tr",
+      "reason": "alias: ifft represented by Titrate declaration FFT.ifft"
+    },
+    {
+      "name": "intersect1d",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "SearchSort.intersect1d",
+      "file": "lib/tt/math/ndarray/SearchSort.tr",
+      "reason": "alias: intersect1d represented by Titrate declaration SearchSort.intersect1d"
+    },
+    {
+      "name": "inv",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.inverse",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: inv represented by Titrate declaration MatrixDecomp.inverse"
+    },
+    {
+      "name": "isclose",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.isclose",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: isclose represented by Titrate declaration Math.isclose"
+    },
+    {
+      "name": "isfinite",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.isfinite",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: isfinite represented by Titrate declaration Math.isfinite"
+    },
+    {
+      "name": "isinf",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.isinf",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: isinf represented by Titrate declaration Math.isinf"
+    },
+    {
+      "name": "isnan",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.isnan",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: isnan represented by Titrate declaration Math.isnan"
+    },
+    {
+      "name": "kron",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.kron",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: kron represented by Titrate declaration MatrixDecomp.kron"
+    },
+    {
+      "name": "linspace",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArrayGen.linspace",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "alias: linspace represented by Titrate declaration NDArrayGen.linspace"
+    },
+    {
+      "name": "load",
+      "category": "io",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart"
+    },
+    {
+      "name": "loadtxt",
+      "category": "io",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart"
+    },
+    {
+      "name": "log",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.ln",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: log represented by Titrate declaration MathAdvanced.ln"
+    },
+    {
+      "name": "log10",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.log10",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: log10 represented by Titrate declaration MathAdvanced.log10"
+    },
+    {
+      "name": "log1p",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.log1p",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: log1p represented by Titrate declaration MathAdvanced.log1p"
+    },
+    {
+      "name": "log2",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.log2",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: log2 represented by Titrate declaration MathAdvanced.log2"
+    },
+    {
+      "name": "logspace",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArrayGen.logspace",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "alias: logspace represented by Titrate declaration NDArrayGen.logspace"
+    },
+    {
+      "name": "matmul",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "NDArrayLinalg.matmul",
+      "file": "lib/tt/math/ndarray/NDArrayLinalg.tr",
+      "reason": "alias: matmul represented by Titrate declaration NDArrayLinalg.matmul"
+    },
+    {
+      "name": "max",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.max",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: max represented by Titrate declaration NDArrayReduce.max"
+    },
+    {
+      "name": "maximum",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndMaximum",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: maximum represented by Titrate declaration NDArrayMath.ndMaximum"
+    },
+    {
+      "name": "mean",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.mean",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: mean represented by Titrate declaration NDArrayReduce.mean"
+    },
+    {
+      "name": "median",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.ndMedian",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: median represented by Titrate declaration NDArrayReduce.ndMedian"
+    },
+    {
+      "name": "meshgrid",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArrayGen.meshgrid",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "alias: meshgrid represented by Titrate declaration NDArrayGen.meshgrid"
+    },
+    {
+      "name": "min",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.min",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: min represented by Titrate declaration NDArrayReduce.min"
+    },
+    {
+      "name": "minimum",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndMinimum",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: minimum represented by Titrate declaration NDArrayMath.ndMinimum"
+    },
+    {
+      "name": "mod",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndMod",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: mod represented by Titrate declaration NDArrayMath.ndMod"
+    },
+    {
+      "name": "multiply",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayUfuncs.multiply",
+      "file": "lib/tt/math/ndarray/NDArrayUfuncs.tr",
+      "reason": "alias: multiply represented by Titrate declaration NDArrayUfuncs.multiply"
+    },
+    {
+      "name": "negative",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndNegative",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: negative represented by Titrate declaration NDArrayMath.ndNegative"
+    },
+    {
+      "name": "nonzero",
+      "category": "indexing",
+      "status": "implemented",
+      "target": "NDArraySort.nonzero",
+      "file": "lib/tt/math/ndarray/NDArraySort.tr",
+      "reason": "alias: nonzero represented by Titrate declaration NDArraySort.nonzero"
+    },
+    {
+      "name": "norm",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "NDArrayMath.norm",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: norm represented by Titrate declaration NDArrayMath.norm"
+    },
+    {
+      "name": "ones",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArray.ones",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: ones represented by Titrate declaration NDArray.ones"
+    },
+    {
+      "name": "pad",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArrayManip.ndPad",
+      "file": "lib/tt/math/ndarray/NDArrayManip.tr",
+      "reason": "alias: pad represented by Titrate declaration NDArrayManip.ndPad"
+    },
+    {
+      "name": "power",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndPower",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: power represented by Titrate declaration NDArrayMath.ndPower"
+    },
+    {
+      "name": "prod",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayStats.prod",
+      "file": "lib/tt/math/ndarray/NDArrayStats.tr",
+      "reason": "alias: prod represented by Titrate declaration NDArrayStats.prod"
+    },
+    {
+      "name": "qr",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.qrDecompose",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: qr represented by Titrate declaration MatrixDecomp.qrDecompose"
+    },
+    {
+      "name": "random",
+      "category": "random",
+      "status": "implemented",
+      "target": "Math.random",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: random represented by Titrate declaration Math.random"
+    },
+    {
+      "name": "randint",
+      "category": "random",
+      "status": "implemented",
+      "target": "RandomExt2.lcgInt",
+      "file": "lib/tt/math/RandomExt2.tr",
+      "reason": "alias: randint represented by Titrate declaration RandomExt2.lcgInt"
+    },
+    {
+      "name": "reciprocal",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndReciprocal",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: reciprocal represented by Titrate declaration NDArrayMath.ndReciprocal"
+    },
+    {
+      "name": "remainder",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.remainder",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: remainder represented by Titrate declaration Math.remainder"
+    },
+    {
+      "name": "repeat",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArrayShape.repeat",
+      "file": "lib/tt/math/ndarray/NDArrayShape.tr",
+      "reason": "alias: repeat represented by Titrate declaration NDArrayShape.repeat"
+    },
+    {
+      "name": "reshape",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArray.reshape",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: reshape represented by Titrate declaration NDArray.reshape"
+    },
+    {
+      "name": "roll",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArrayManip.ndRoll",
+      "file": "lib/tt/math/ndarray/NDArrayManip.tr",
+      "reason": "alias: roll represented by Titrate declaration NDArrayManip.ndRoll"
+    },
+    {
+      "name": "rot90",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "Manipulation.rot90",
+      "file": "lib/tt/math/ndarray/Manipulation.tr",
+      "reason": "alias: rot90 represented by Titrate declaration Manipulation.rot90"
+    },
+    {
+      "name": "round",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.round",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: round represented by Titrate declaration Math.round"
+    },
+    {
+      "name": "searchsorted",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "NDArrayAnalysis.searchsorted",
+      "file": "lib/tt/math/ndarray/NDArrayAnalysis.tr",
+      "reason": "alias: searchsorted represented by Titrate declaration NDArrayAnalysis.searchsorted"
+    },
+    {
+      "name": "setdiff1d",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "SearchSort.setdiff1d",
+      "file": "lib/tt/math/ndarray/SearchSort.tr",
+      "reason": "alias: setdiff1d represented by Titrate declaration SearchSort.setdiff1d"
+    },
+    {
+      "name": "sign",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.sign",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: sign represented by Titrate declaration Math.sign"
+    },
+    {
+      "name": "sin",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.sin",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: sin represented by Titrate declaration MathTrig.sin"
+    },
+    {
+      "name": "sinh",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.sinh",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: sinh represented by Titrate declaration MathTrig.sinh"
+    },
+    {
+      "name": "solve",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.solve",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: solve represented by Titrate declaration MatrixDecomp.solve"
+    },
+    {
+      "name": "sort",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "NDArraySort.sort",
+      "file": "lib/tt/math/ndarray/NDArraySort.tr",
+      "reason": "alias: sort represented by Titrate declaration NDArraySort.sort"
+    },
+    {
+      "name": "sqrt",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathAdvanced.sqrt",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "alias: sqrt represented by Titrate declaration MathAdvanced.sqrt"
+    },
+    {
+      "name": "square",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayMath.ndSquare",
+      "file": "lib/tt/math/ndarray/NDArrayMath.tr",
+      "reason": "alias: square represented by Titrate declaration NDArrayMath.ndSquare"
+    },
+    {
+      "name": "squeeze",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArrayShape.squeeze",
+      "file": "lib/tt/math/ndarray/NDArrayShape.tr",
+      "reason": "alias: squeeze represented by Titrate declaration NDArrayShape.squeeze"
+    },
+    {
+      "name": "stack",
+      "category": "manipulation",
+      "status": "implemented",
+      "target": "NDArraySlice.stack",
+      "file": "lib/tt/math/ndarray/NDArraySlice.tr",
+      "reason": "alias: stack represented by Titrate declaration NDArraySlice.stack"
+    },
+    {
+      "name": "std",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.stddev",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: std represented by Titrate declaration NDArrayReduce.stddev"
+    },
+    {
+      "name": "subtract",
+      "category": "math",
+      "status": "implemented",
+      "target": "NDArrayUfuncs.subtract",
+      "file": "lib/tt/math/ndarray/NDArrayUfuncs.tr",
+      "reason": "alias: subtract represented by Titrate declaration NDArrayUfuncs.subtract"
+    },
+    {
+      "name": "sum",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.sum",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: sum represented by Titrate declaration NDArrayReduce.sum"
+    },
+    {
+      "name": "svd",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "MatrixDecomp.svd",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "alias: svd represented by Titrate declaration MatrixDecomp.svd"
+    },
+    {
+      "name": "take",
+      "category": "indexing",
+      "status": "implemented",
+      "target": "NDArrayIndexing.take",
+      "file": "lib/tt/math/ndarray/NDArrayIndexing.tr",
+      "reason": "alias: take represented by Titrate declaration NDArrayIndexing.take"
+    },
+    {
+      "name": "tan",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.tan",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: tan represented by Titrate declaration MathTrig.tan"
+    },
+    {
+      "name": "tanh",
+      "category": "math",
+      "status": "implemented",
+      "target": "MathTrig.tanh",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "alias: tanh represented by Titrate declaration MathTrig.tanh"
+    },
+    {
+      "name": "trace",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "NDArrayLinalg.trace",
+      "file": "lib/tt/math/ndarray/NDArrayLinalg.tr",
+      "reason": "alias: trace represented by Titrate declaration NDArrayLinalg.trace"
+    },
+    {
+      "name": "transpose",
+      "category": "linalg",
+      "status": "implemented",
+      "target": "NDArray.transpose",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: transpose represented by Titrate declaration NDArray.transpose"
+    },
+    {
+      "name": "trunc",
+      "category": "math",
+      "status": "implemented",
+      "target": "Math.trunc",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "alias: trunc represented by Titrate declaration Math.trunc"
+    },
+    {
+      "name": "union1d",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "SearchSort.union1d",
+      "file": "lib/tt/math/ndarray/SearchSort.tr",
+      "reason": "alias: union1d represented by Titrate declaration SearchSort.union1d"
+    },
+    {
+      "name": "unique",
+      "category": "sorting",
+      "status": "implemented",
+      "target": "NDArraySort.unique",
+      "file": "lib/tt/math/ndarray/NDArraySort.tr",
+      "reason": "alias: unique represented by Titrate declaration NDArraySort.unique"
+    },
+    {
+      "name": "var",
+      "category": "reduction",
+      "status": "implemented",
+      "target": "NDArrayReduce.variance",
+      "file": "lib/tt/math/ndarray/NDArrayReduce.tr",
+      "reason": "alias: var represented by Titrate declaration NDArrayReduce.variance"
+    },
+    {
+      "name": "where",
+      "category": "indexing",
+      "status": "implemented",
+      "target": "NDArrayIndexing.where",
+      "file": "lib/tt/math/ndarray/NDArrayIndexing.tr",
+      "reason": "alias: where represented by Titrate declaration NDArrayIndexing.where"
+    },
+    {
+      "name": "zeros",
+      "category": "creation",
+      "status": "implemented",
+      "target": "NDArray.zeros",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: zeros represented by Titrate declaration NDArray.zeros"
+    }
+  ]
+}
