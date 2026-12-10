@@ -132,6 +132,26 @@ fn on_demand_class_compile_preserves_insert_point() {
     assert!(ir.contains("define void @B_new("), "{}", ir);
 }
 
+/// Same-arity overloads with different parameter types must get distinct
+/// LLVM symbols; reusing the first one makes `this` an i32 and panics.
+#[test]
+fn same_arity_overloads_get_distinct_symbols() {
+    let source = r#"
+        public class O {
+            public fn set(v: int): int { return v; }
+            public fn set(v: string): int { return 0; }
+        }
+
+        public fn main(): void {
+            let o = new O();
+            if (o == null) { io::println("null"); }
+        }
+    "#;
+    let ir = compile_with_class_passes(source).expect("compile");
+    assert!(ir.contains("define i32 @O_set("), "{}", ir);
+    assert!(ir.contains("define i32 @O_set__t"), "{}", ir);
+}
+
 /// A skeleton's method order must already be the final vtable order, or a
 /// virtual call made through a not-yet-compiled class indexes the wrong slot.
 #[test]

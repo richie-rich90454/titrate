@@ -507,9 +507,28 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         let base_fn_name = format!("{}_{}", class_name, method.name);
         let arity = method.params.iter().filter(|p| p.name != "self").count() + 1; // includes `this`
+        // Same name and arity can still be different overloads (e.g. an i32
+        // vs a ptr parameter). Reusing the first one makes `this` an i32 and
+        // panics, so disambiguate by the full LLVM signature.
         let fn_name = match self.module.get_function(&base_fn_name) {
             Some(existing) if existing.get_type().get_param_types().len() != arity => {
                 format!("{}__a{}", base_fn_name, arity)
+            }
+            Some(existing)
+                if existing.get_type().print_to_string().to_string()
+                    != fn_type.print_to_string().to_string() =>
+            {
+                let sig: String = fn_type
+                    .get_param_types()
+                    .iter()
+                    .map(|t| t.print_to_string().to_string())
+                    .collect::<Vec<_>>()
+                    .join("_");
+                let sanitized: String = sig
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                format!("{}__t{}", base_fn_name, sanitized)
             }
             _ => base_fn_name.clone(),
         };
