@@ -24,6 +24,7 @@ pub mod system;
 pub mod system_os;
 pub mod system_containers;
 pub mod net;
+pub mod websocket;
 pub(crate) mod ftp;
 pub(crate) mod graphics_audio;
 pub(crate) mod graphics_audio_ext;
