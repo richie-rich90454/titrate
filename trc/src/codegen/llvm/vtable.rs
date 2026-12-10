@@ -925,10 +925,16 @@ pub(super) fn coerce_call_arg<'ctx>(
             return Ok(reshape_container_or_fat_ptr(builder, v.into_struct_value(), to_st)?.into());
         }
     }
+    let func = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
+        .unwrap_or_default();
     Err(format!(
-        "codegen: cannot coerce call arg of type '{}' to '{}'",
+        "codegen: cannot coerce call arg of type '{}' to '{}' in function {}",
         v.get_type().print_to_string().to_string(),
-        target_ty.print_to_string().to_string()
+        target_ty.print_to_string().to_string(),
+        func
     ))
 }
 
