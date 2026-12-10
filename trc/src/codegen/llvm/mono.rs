@@ -427,6 +427,24 @@ impl<'ctx> LlvmBackend<'ctx> {
         params.iter().map(|p| bound.get(p).cloned()).collect()
     }
 
+    /// Like [`Self::deduce_type_args`], but every still-unbound parameter
+    /// defaults to the dynamic `Variant` type. Used for generic code compiled
+    /// but never executed (its concrete specialization recompiles the body).
+    pub(super) fn deduce_type_args_with_defaults(
+        formals: &[Type],
+        actuals: &[Type],
+        params: &[String],
+    ) -> Vec<Type> {
+        let mut bound = std::collections::HashMap::new();
+        for (f, a) in formals.iter().zip(actuals.iter()) {
+            let _ = Self::unify_type_arg(f, a, params, &mut bound);
+        }
+        params
+            .iter()
+            .map(|p| bound.get(p).cloned().unwrap_or_else(|| Type::simple("Variant")))
+            .collect()
+    }
+
     /// Instantiate a generic top-level function with concrete type arguments.
     /// Returns the mangled name. Results are cached; nesting is bounded.
     pub(super) fn instantiate_llvm_function(
