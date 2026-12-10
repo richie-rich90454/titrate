@@ -403,7 +403,7 @@ mod tests {
     fn fmt_write_integrates_with_core() {
         use core::fmt::Write as _;
         let mut out = serial();
-        write!(out, "{} {}", 7, "ok").unwrap();
+        write!(out, "{} ok", 7).unwrap();
         assert_eq!(out.writer().as_str(), "7 ok");
     }
 

@@ -1419,8 +1419,7 @@ mod tests {
         let mut backend = backend_with_block(&context);
         let err = backend
             .as_container_struct(context.i32_type().const_zero().into(), "index target")
-            .err()
-            .expect("a scalar must not be read as a container");
+            .expect_err("a scalar must not be read as a container");
         assert!(err.contains("expected a container"), "{}", err);
         assert!(err.contains("index target"), "{}", err);
     }
@@ -1456,8 +1455,7 @@ mod tests {
         let index = Expr::Identifier("i".to_string(), Span::unknown());
         let err = backend
             .compile_slot_index(&tuple, &index, "tuple")
-            .err()
-            .expect("dynamic tuple index must be rejected");
+            .expect_err("dynamic tuple index must be rejected");
         assert!(err.contains("non-negative integer literal"), "{}", err);
     }
 }

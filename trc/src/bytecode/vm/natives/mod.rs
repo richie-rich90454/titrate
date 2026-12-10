@@ -384,7 +384,7 @@ mod safety_tests {
             &[s("x"), negative.clone(), Value::Char(' ')]
         )
         .is_err());
-        assert!(super::system_os::native_os_urandom(&[negative.clone()]).is_err());
+        assert!(super::system_os::native_os_urandom(std::slice::from_ref(&negative)).is_err());
         assert!(super::ssl::native_ssl_recv(&[Value::Long(1), negative.clone()]).is_err());
         assert!(super::socket::native_socket_recv(&[Value::Long(1), negative.clone()]).is_err());
         assert!(super::ftp::native_ftp_read_data(&[Value::Long(1), negative.clone()]).is_err());
@@ -484,6 +484,9 @@ mod safety_tests {
 }
 
 /// Reject environment variable names that would make `std::env` panic.
+// The public path/env helpers below intentionally follow the test module; they
+// are part of the native context API, not test-only code.
+#[allow(clippy::items_after_test_module)]
 pub fn validate_env_key(key: &str, op: &str) -> Result<(), String> {
     if key.is_empty() || key.contains('=') || key.contains('\0') {
         return Err(format!("{}: invalid environment variable name", op));

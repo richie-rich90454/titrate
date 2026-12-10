@@ -95,10 +95,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         for m in &class_decl.members {
             match m {
-                ClassMember::Method(mm) | ClassMember::Constructor(mm) => {
-                    if !all.contains(&mm.name) {
-                        all.push(mm.name.clone());
-                    }
+                ClassMember::Method(mm) | ClassMember::Constructor(mm)
+                    if !all.contains(&mm.name) =>
+                {
+                    all.push(mm.name.clone());
                 }
                 _ => {}
             }

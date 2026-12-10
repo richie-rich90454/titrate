@@ -579,7 +579,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return Ok(None);
             }
             let base_ty = self.infer_expr_type(obj);
-            (base_val.into_pointer_value(), self.resolve_class_name(&base_ty.name()))
+            (base_val.into_pointer_value(), self.resolve_class_name(base_ty.name()))
         };
         let class_info = match self.class_infos.get(&class_name).cloned() {
             Some(info) => info,
@@ -1123,7 +1123,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Ok(());
                     }
                     let base_ty = self.infer_expr_type(obj);
-                    (base_val.into_pointer_value(), self.resolve_class_name(&base_ty.name()))
+                    (base_val.into_pointer_value(), self.resolve_class_name(base_ty.name()))
                 };
                 if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                     return emit_field_store(

@@ -968,7 +968,7 @@ mod policy_isolation_tests {
 
         let probe = Value::String(Rc::new("/probe.txt".to_string()));
         assert_eq!(
-            first.call_native_by_name("File_exists", &[probe.clone()]).unwrap(),
+            first.call_native_by_name("File_exists", std::slice::from_ref(&probe)).unwrap(),
             Value::Bool(true)
         );
         assert_eq!(

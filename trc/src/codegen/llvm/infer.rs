@@ -1102,8 +1102,7 @@ mod tests {
         let mut backend = LlvmBackend::new(&context, "index-error-test");
         let err = backend
             .compile_index_expr(&int_arg(), &int_arg())
-            .err()
-            .expect("scalars must not be indexed");
+            .expect_err("scalars must not be indexed");
         assert!(
             err.contains("unsupported index target type 'int'"),
             "{}",
