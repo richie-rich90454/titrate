@@ -577,10 +577,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // to i64 in that case so the full value survives.
                     BasicTypeEnum::IntType(it) => {
                         let bits = it.get_bit_width();
+                        // A positive literal must fit the *signed* range of a
+                        // signed hint: 4000000000 is not a valid i32 even
+                        // though it fits in 32 unsigned bits, and const_int
+                        // would silently truncate it to -294967296.
+                        let unsigned = Self::is_unsigned_type(&ty);
                         let too_wide = if *v < 0 {
                             bits < 64 && *v < -(1i64 << (bits - 1))
-                        } else {
+                        } else if unsigned {
                             bits < 64 && (*v as u64) >= (1u64 << bits)
+                        } else {
+                            bits < 64 && (*v as u64) >= (1u64 << (bits - 1))
                         };
                         let target = if too_wide {
                             self.context.i64_type()
@@ -1035,6 +1042,22 @@ mod tests {
             .compile_literal(&Literal::Int(42), Some(&Type::simple("vast")))
             .expect("vast literals should compile");
         assert_eq!(vast.into_int_value().get_type(), context.i128_type());
+
+        // A positive literal above i32::MAX does not fit a *signed* i32 hint.
+        let over_i32 = backend
+            .compile_literal(&Literal::Int(4_000_000_000), Some(&Type::simple("int")))
+            .expect("a positive literal above i32::MAX must widen");
+        assert_eq!(over_i32.into_int_value().get_type(), context.i64_type());
+        assert_eq!(
+            over_i32.into_int_value().get_zero_extended_constant(),
+            Some(4_000_000_000)
+        );
+
+        // An unsigned hint keeps 32 bits up to u32::MAX.
+        let u32_max = backend
+            .compile_literal(&Literal::Int(4_294_967_295), Some(&Type::simple("u32")))
+            .expect("u32 literals should compile");
+        assert_eq!(u32_max.into_int_value().get_type(), context.i32_type());
     }
 
     #[test]

@@ -418,6 +418,26 @@ pub fn marshal_to_titrate<'ctx>(
         (tag, stored_value)
     };
 
+    // A `long`/`u64` argument can arrive as a narrower LLVM integer when the
+    // call site's static type is the generic parameter (e.g. `ArrayList.add`
+    // erases `T` to `int`). Storing the i32 verbatim zero-fills the payload's
+    // upper word, so a negative value reads back as a huge positive one. Widen
+    // to the 64-bit payload slot with the extension the source type implies:
+    // signed for `long`, unsigned for `u64`/`size`.
+    let stored_value: BasicValueEnum<'ctx> = match (tag, stored_value) {
+        (TV_LONG, BasicValueEnum::IntValue(iv)) if iv.get_type().get_bit_width() < 64 => {
+            let i64_ty = context.i64_type();
+            let widened = if type_name == "u64" || type_name == "size" {
+                builder.build_int_z_extend(iv, i64_ty, "tv.long.zext")
+            } else {
+                builder.build_int_s_extend(iv, i64_ty, "tv.long.sext")
+            }
+            .map_err(|e| format!("extend '{}' to the long payload failed: {:?}", type_name, e))?;
+            widened.into()
+        }
+        (_, v) => v,
+    };
+
     let tag_val = i32_ty.const_int(tag as u64, false);
     let pad_val = i32_ty.const_int(0, false);
 
@@ -698,6 +718,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Fs_freeSpace", "long"),
     ("Sqlite_lastInsertId", "long"),
     ("Sqlite_getInt", "long"),
+    ("Sqlite_getDouble", "double"),
     ("Socket_getLocalPort", "long"),
     ("Socket_getRemotePort", "long"),
     ("UdpSocket_lastSenderPort", "long"),
@@ -914,6 +935,39 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("HashMap_putIfAbsent", "array"),
     ("HashMap_replace", "array"),
     ("HashMap_merge", "array"),
+    // Compression payloads are Latin-1 strings of arbitrary bytes. Without
+    // these entries the fallback `int` shape keeps only the low payload word
+    // and the compressed data is truncated to a bogus short string.
+    ("Zlib_compress", "string"),
+    ("Zlib_decompress", "string"),
+    ("Gzip_compress", "string"),
+    ("Gzip_decompress", "string"),
+    ("Zstd_compress", "string"),
+    ("Zstd_decompress", "string"),
+    ("Zstd_compressWithDict", "string"),
+    ("Zstd_decompressWithDict", "string"),
+    ("Zstd_compressWithParams", "string"),
+    ("Zstd_decompressFrame", "string"),
+    ("Zstd_trainDictionary", "string"),
+    // int_or_long: the Int case is sign-extended in the payload, so a 64-bit
+    // read is correct for both and never truncates a large value.
+    ("Zstd_compressBound", "long"),
+    ("Zstd_getFrameContentSize", "long"),
+    ("Zstd_frameBlockSizeMax", "long"),
+    ("Zstd_frameWindowSize", "long"),
+    ("Zstd_isFrame", "bool"),
+    ("Lz4_compress", "string"),
+    ("Lz4_decompress", "string"),
+    ("Lz4_frameCompress", "string"),
+    ("Lz4_frameDecompress", "string"),
+    ("Lz4_highSpeedCompress", "string"),
+    ("Lz4_highCompressionCompress", "string"),
+    ("Lz4_compressWithAcceleration", "string"),
+    ("Lz4_decompressSafe", "string"),
+    ("Lz4_xxhash64", "long"),
+    ("Lz4_frameContentSize", "long"),
+    ("Lzma_compress", "string"),
+    ("Lzma_decompress", "string"),
     // StructExt pack/unpack (tt::binary::StructExt)
     ("StructExt_pack", "string"),
     ("StructExt_unpack", "array"),
@@ -1189,6 +1243,95 @@ mod tests {
         // `{ i64, ptr }` payload. The old int fallback kept only the length,
         // so codegen rebuilt the slot with a null pointer and crashed.
         assert_eq!(infer_native_return_type("Slice_slice").name(), "array");
+    }
+
+    #[test]
+    fn compression_natives_unmarshal_as_string() {
+        // These natives return Latin-1 strings of arbitrary bytes. The old
+        // `int` fallback kept only the low payload word, so the compressed
+        // data was truncated and every round-trip failed natively.
+        for name in &[
+            "Zlib_compress",
+            "Zlib_decompress",
+            "Gzip_compress",
+            "Gzip_decompress",
+            "Zstd_compress",
+            "Zstd_decompress",
+            "Zstd_decompressFrame",
+            "Lz4_compress",
+            "Lz4_decompress",
+            "Lzma_compress",
+            "Lzma_decompress",
+        ] {
+            assert_eq!(infer_native_return_type(name).name(), "string", "{}", name);
+        }
+        // int_or_long values must be read as 64-bit so a large value is never
+        // truncated; Zstd_isFrame is a one-byte bool payload.
+        for name in &[
+            "Zstd_getFrameContentSize",
+            "Zstd_compressBound",
+            "Zstd_frameWindowSize",
+            "Lz4_xxhash64",
+            "Lz4_frameContentSize",
+        ] {
+            assert_eq!(infer_native_return_type(name).name(), "long", "{}", name);
+        }
+        assert_eq!(infer_native_return_type("Zstd_isFrame").name(), "bool");
+        assert_eq!(infer_native_return_type("Sqlite_getDouble").name(), "double");
+    }
+
+    #[test]
+    fn long_argument_from_i32_sign_extends() {
+        let context = Context::create();
+        let module = context.create_module("long_arg_test");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("long_arg_test_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let _ = marshal_to_titrate(
+            &context,
+            &builder,
+            context.i32_type().const_int((-1i64) as u64, true).into(),
+            &Type::simple("long"),
+        )
+        .expect("long arg should marshal");
+        builder.build_return(None).expect("return");
+        assert!(module.verify().is_ok(), "invalid IR after long marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("i32 6") && ir.contains("store i64 -1"),
+            "negative long must be sign-extended into the payload, got:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn u64_argument_from_i32_zero_extends() {
+        let context = Context::create();
+        let module = context.create_module("u64_arg_test");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("u64_arg_test_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let _ = marshal_to_titrate(
+            &context,
+            &builder,
+            context.i32_type().const_int(u32::MAX as u64, false).into(),
+            &Type::simple("u64"),
+        )
+        .expect("u64 arg should marshal");
+        builder.build_return(None).expect("return");
+        assert!(module.verify().is_ok(), "invalid IR after u64 marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("store i64 4294967295"),
+            "u64 must be zero-extended into the payload, got:\n{}",
+            ir
+        );
     }
 
     #[test]

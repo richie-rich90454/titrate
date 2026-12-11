@@ -193,6 +193,20 @@ impl DecodeBudget {
     }
 }
 
+/// Decode raw ABI string bytes into the VM's `String` representation.
+///
+/// Binary payloads are carried as Latin-1 strings (one char per byte), which
+/// are valid UTF-8 and decode unchanged. Bytes that are not valid UTF-8 can
+/// only come from a raw buffer (packed structs, file data); map each byte to
+/// its Latin-1 char so no byte is silently replaced with U+FFFD, matching the
+/// convention the stdlib modules use for binary data.
+fn utf8_or_latin1(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
+}
+
 /// Deserialize a `Value` from a byte buffer.
 ///
 /// Returns the value and the number of bytes consumed. String data is
@@ -307,7 +321,7 @@ fn deserialize_value_inner(
             }
             // Reject before copying so the budget bounds allocation, not just reads.
             budget.check(len)?;
-            let s = String::from_utf8_lossy(&buf[offset..offset + len]).into_owned();
+            let s = utf8_or_latin1(&buf[offset..offset + len]);
             offset += len;
             Value::String(Rc::new(s))
         }
@@ -976,7 +990,7 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
                 Value::String(Rc::new(String::new()))
             } else {
                 let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len as usize) };
-                let owned = String::from_utf8_lossy(bytes).into_owned();
+                let owned = utf8_or_latin1(bytes);
                 Value::String(Rc::new(owned))
             }
         }
@@ -1318,6 +1332,84 @@ pub unsafe extern "C" fn titrate_audio_output_reason(
 #[cfg(test)]
 mod abi_tests {
     use super::*;
+
+    #[test]
+    fn tv_string_round_trips_all_byte_values() {
+        // Binary payloads travel as Latin-1 strings (one char per byte), so
+        // every byte value including NUL must survive the ABI unchanged.
+        let original: String = (0u32..=255)
+            .map(|b| char::from_u32(b).expect("valid scalar"))
+            .collect();
+        let mut tv = value_to_titrate(&Value::String(Rc::new(original.clone())));
+        assert_eq!(tv.tag, TV_STRING);
+        assert_eq!(unsafe { tv.payload.string.len }, original.len() as i64);
+        match titrate_to_value(&tv) {
+            Value::String(s) => assert_eq!(*s, original),
+            other => panic!("expected string, got {:?}", other),
+        }
+        free_titrate_value(&mut tv);
+    }
+
+    #[test]
+    fn tv_array_round_trips_nested_values() {
+        let arr = Value::Array {
+            elements: vec![
+                Value::String(Rc::new("a\0b\u{00ff}".to_string())),
+                Value::Int(-7),
+                Value::Long(1i64 << 40),
+            ],
+        };
+        let mut tv = value_to_titrate(&arr);
+        assert_eq!(tv.tag, TV_ARRAY);
+        match titrate_to_value(&tv) {
+            Value::Array { elements } => {
+                assert_eq!(elements.len(), 3);
+                assert!(matches!(&elements[0], Value::String(s) if s.as_str() == "a\0b\u{00ff}"));
+                assert!(matches!(elements[1], Value::Int(-7)));
+                assert!(matches!(elements[2], Value::Long(n) if n == 1i64 << 40));
+            }
+            other => panic!("expected array, got {:?}", other),
+        }
+        free_titrate_value(&mut tv);
+    }
+
+    #[test]
+    fn tv_string_with_invalid_utf8_preserves_every_byte() {
+        // A raw buffer (packed struct, file data) is not guaranteed to be
+        // valid UTF-8. Decoding it lossily would replace bytes with U+FFFD;
+        // the Latin-1 fallback keeps one char per byte like the stdlib does.
+        let mut bytes = [0x61u8, 0xFF, 0x00, 0x80];
+        let tv = TitrateValue {
+            tag: TV_STRING,
+            _pad: 0,
+            payload: TitratePayload {
+                string: TitrateString {
+                    len: bytes.len() as i64,
+                    ptr: bytes.as_mut_ptr(),
+                },
+            },
+        };
+        match titrate_to_value(&tv) {
+            Value::String(s) => assert_eq!(s.as_str(), "a\u{ff}\0\u{80}"),
+            other => panic!("expected string, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn deserialize_string_with_invalid_utf8_preserves_every_byte() {
+        let raw = [0x61u8, 0xFF, 0x00, 0x80];
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&TAG_STRING.to_le_bytes());
+        buf.extend_from_slice(&(raw.len() as i64).to_le_bytes());
+        buf.extend_from_slice(&raw);
+        match deserialize_value(&buf) {
+            Ok((Value::String(s), n)) => {
+                assert_eq!(s.as_str(), "a\u{ff}\0\u{80}");
+                assert_eq!(n, buf.len());
+            }
+            other => panic!("expected a string value, got {:?}", other),
+        }
+    }
 
     #[test]
     fn scalar_payload_tail_is_defined() {
