@@ -373,10 +373,16 @@ impl<'ctx> LlvmBackend<'ctx> {
         // names, so resolve the bare source name against compiled names first.
         let class_name = llvm_types::resolve_is_target_name(type_name, self.class_infos.keys())
             .unwrap_or_else(|| self.resolve_class_name(type_name));
-        let class_info =
-            self.class_infos.get(&class_name).cloned().ok_or_else(|| {
-                format!("codegen: type '{}' not found for 'is' check", class_name)
-            })?;
+        let class_info = match self.class_infos.get(&class_name).cloned() {
+            Some(info) => info,
+            None => {
+                // The VM's INSTANCE_OF only compares runtime class names, so
+                // an unknown target is simply false. Compile the operand for
+                // its side effects and return false.
+                self.compile_expr(obj)?;
+                return Ok(self.context.bool_type().const_zero().into());
+            }
+        };
         let obj_val = self.compile_expr(obj)?;
         if !obj_val.is_pointer_value() {
             // A non-pointer value cannot be an instance of a user class.

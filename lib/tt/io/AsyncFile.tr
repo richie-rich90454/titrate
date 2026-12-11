@@ -65,7 +65,7 @@ public class AsyncFileReader {
         if (pos >= this.fileSize) {
             return 1.0;
         }
-        return Double.fromLong(pos) / Double.fromLong(this.fileSize);
+        return (pos as double) / (this.fileSize as double);
     }
 
     public fn getPosition(): long {

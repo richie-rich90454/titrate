@@ -29,10 +29,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 ));
             }
         }
+        let func = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
+            .unwrap_or_default();
         Err(format!(
-            "codegen: {} string operand must be an {{int, ptr}} struct, got {}",
+            "codegen: {} string operand must be an {{int, ptr}} struct, got {} in function {}",
             side,
-            val.get_type().print_to_string()
+            val.get_type().print_to_string(),
+            func
         ))
     }
 

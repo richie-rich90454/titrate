@@ -903,6 +903,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 default_methods.insert(method_sig.name.clone(), fn_val);
             }
         }
+        // An interface inherits its parents' methods into the same vtable: a
+        // call through `List` must find `insert` declared by a parent
+        // interface. Names are sorted when the vtable is created, so the
+        // merge order does not affect slot layout.
+        let mut queue: Vec<String> = iface_decl.parents.iter().map(|t| t.name().to_string()).collect();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        while let Some(parent) = queue.pop() {
+            if !seen.insert(parent.clone()) {
+                continue;
+            }
+            let parent_decl = self
+                .interface_decls
+                .iter()
+                .find(|d| d.name == parent)
+                .cloned();
+            let Some(pd) = parent_decl else { continue };
+            for ms in &pd.methods {
+                if !method_names.iter().any(|m| m == &ms.name) {
+                    method_names.push(ms.name.clone());
+                }
+                self.iface_method_sigs
+                    .entry((iface_name.clone(), ms.name.clone()))
+                    .or_insert(IfaceMethodSig {
+                        params: ms.params.iter().map(|p| p.typ.clone()).collect(),
+                        ret: ms.return_type.clone(),
+                    });
+            }
+            for p in &pd.parents {
+                queue.push(p.name().to_string());
+            }
+        }
 
         let iface_info = InterfaceInfo {
             name: iface_name.clone(),

@@ -1297,10 +1297,30 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let obj_type = self.infer_expr_type(obj);
                 let iface_name = obj_type.name();
                 if let Some(iface_info) = self.interface_infos.get(iface_name).cloned() {
+                    // `toString` is inherited from Object, not declared by
+                    // the interface, so it has no vtable slot. The VM resolves
+                    // it on the runtime class; call the polymorphic native on
+                    // the object pointer instead.
+                    if method == "toString"
+                        && !iface_info.method_names.iter().any(|m| m == "toString")
+                    {
+                        let obj_ptr = self
+                            .builder
+                            .build_extract_value(obj_val.into_struct_value(), 0, "tostring.obj")
+                            .map_err(|e| format!("extract toString object failed: {:?}", e))?;
+                        return self
+                            .compile_native_call_declared(
+                                "toString",
+                                &[obj_ptr],
+                                std::slice::from_ref(&obj_type),
+                                Some(&Type::simple("string")),
+                            )
+                            .map(Some);
+                    }
                     // Shape args and the return type by the declared interface
                     // signature so the indirect call matches every
                     // implementation (container slots, nested fat pointers).
-                    let sig = self
+                    let mut sig = self
                         .iface_method_sigs
                         .get(&(iface_name.to_string(), method.clone()))
                         .cloned()
@@ -1308,6 +1328,35 @@ impl<'ctx> LlvmBackend<'ctx> {
                             params: Vec::new(),
                             ret: None,
                         });
+                    // The vtable is shared across every instantiation, so the
+                    // stored signature still names the interface's type
+                    // parameters. Substitute them from the receiver type
+                    // (`Iterator<int>.next()` returns int, not an opaque ptr).
+                    if let Some(decl) = self
+                        .interface_decls
+                        .iter()
+                        .find(|d| d.name == iface_name)
+                        .cloned()
+                    {
+                        if !decl.type_params.is_empty() {
+                            use crate::bytecode::compiler::Compiler as BcCompiler;
+                            let map: std::collections::HashMap<String, Type> = decl
+                                .type_params
+                                .iter()
+                                .map(|tp| tp.name.clone())
+                                .zip(obj_type.params().iter().cloned())
+                                .collect();
+                            if !map.is_empty() {
+                                sig.params = sig
+                                    .params
+                                    .iter()
+                                    .map(|t| BcCompiler::substitute_type(t, &map))
+                                    .collect();
+                                sig.ret =
+                                    sig.ret.as_ref().map(|t| BcCompiler::substitute_type(t, &map));
+                            }
+                        }
+                    }
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     for (i, arg) in args.iter().enumerate() {
                         arg_vals.push(Self::meta_to_basic(
