@@ -280,7 +280,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         for (i, arg) in args.iter().enumerate() {
             arg_vals.push(self.coerce_user_call_arg(arg, decl_params.get(i), None)?);
         }
-        Self::check_call_args(fn_val, &arg_vals, "direct")?;
+        Self::check_call_args(fn_val, &arg_vals, "direct").map_err(|e| {
+            let func = self
+                .builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
+                .unwrap_or_default();
+            format!("{} (in {})", e, func)
+        })?;
         let call = self
             .builder
             .build_call(fn_val, &arg_vals, "call")
