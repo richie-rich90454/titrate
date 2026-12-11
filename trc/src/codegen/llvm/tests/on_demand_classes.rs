@@ -132,6 +132,26 @@ fn on_demand_class_compile_preserves_insert_point() {
     assert!(ir.contains("define void @B_new("), "{}", ir);
 }
 
+/// The VM tolerates arity mismatches on `new` (missing args are null, extra
+/// ones are dropped); native must do the same instead of failing the call.
+#[test]
+fn constructor_arity_mismatch_is_tolerated() {
+    let source = r#"
+        public class C {
+            public string v;
+            public fn init(v: string) { this.v = v; }
+        }
+
+        public fn main(): void {
+            let a = new C();
+            let b = new C("x", 1);
+            if (a == null || b == null) { io::println("null"); }
+        }
+    "#;
+    let ir = compile_with_class_passes(source).expect("compile");
+    assert!(ir.contains("define void @C_new("), "{}", ir);
+}
+
 /// Same-arity overloads with different parameter types must get distinct
 /// LLVM symbols; reusing the first one makes `this` an i32 and panics.
 #[test]

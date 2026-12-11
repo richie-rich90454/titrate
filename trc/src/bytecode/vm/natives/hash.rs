@@ -241,6 +241,41 @@ pub(crate) fn native_hmac_compare_digest(args: &[Value]) -> Result<Value, String
     Ok(Value::Bool(result == 0))
 }
 
+/// HMAC-SHA256 over (key, message), returned as an ArrayList<int> of bytes.
+pub(crate) fn native_hmac_compute(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Hmac_compute: expected 2 arguments (key, message)".to_string());
+    }
+    let to_bytes = |v: &Value| -> Vec<u8> {
+        match v {
+            Value::String(s) => s.as_bytes().to_vec(),
+            other => other.display_string().into_bytes(),
+        }
+    };
+    let key = to_bytes(&args[0]);
+    let message = to_bytes(&args[1]);
+    const BLOCK: usize = 64;
+    let mut key_block = if key.len() > BLOCK {
+        Sha256::digest(&key).to_vec()
+    } else {
+        key
+    };
+    key_block.resize(BLOCK, 0);
+    let mut inner = Sha256::new();
+    let ipad: Vec<u8> = key_block.iter().map(|b| b ^ 0x36).collect();
+    inner.update(&ipad);
+    inner.update(&message);
+    let inner_digest = inner.finalize();
+    let mut outer = Sha256::new();
+    let opad: Vec<u8> = key_block.iter().map(|b| b ^ 0x5c).collect();
+    outer.update(&opad);
+    outer.update(inner_digest);
+    let digest = outer.finalize();
+    Ok(Value::Array {
+        elements: digest.iter().map(|b| Value::Int(*b as i32)).collect(),
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Incremental Hasher – handle-based registry with enum dispatch
 // ---------------------------------------------------------------------------

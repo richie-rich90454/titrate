@@ -5,7 +5,7 @@ use super::super::super::value::NativeFn;
 use super::{builtins, file, path, directory, system, system_containers, system_os, net, websocket, time, regex, math,
             random, json, string, hash, encoding, subprocess, tempfile,
             thread, mutex, condvar, semaphore, atomic, socket, ssl, sqlite, mmap, zlib, lzma, lz4, zstd, zip,
-            cryptoext, multiprocessing, ctypes, platform, os_unix, slice, ftp, graphics_audio,
+            tar, cryptoext, multiprocessing, ctypes, platform, os_unix, slice, ftp, graphics_audio,
             structext};
 
 pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
@@ -223,6 +223,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Hasher_reset" => Some(hash::native_hasher_reset),
         "Hasher_close" => Some(hash::native_hasher_close),
         "Hmac_compareDigest" => Some(hash::native_hmac_compare_digest),
+        "Hmac_compute" => Some(hash::native_hmac_compute),
         "Base64_encode" => Some(encoding::native_base64_encode),
         "Base64_decode" => Some(encoding::native_base64_decode),
         "Hex_encode" => Some(encoding::native_hex_encode),
@@ -377,6 +378,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
 
         // UDP Socket natives
         "UdpSocket_new" => Some(socket::native_udp_socket_new),
+        "Udp_send" => Some(socket::native_udp_send),
         "UdpSocket_bind" => Some(socket::native_udp_socket_bind),
         "UdpSocket_sendTo" => Some(socket::native_udp_socket_send_to),
         "UdpSocket_recvFrom" => Some(socket::native_udp_socket_recv_from),
@@ -529,6 +531,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "ZipWriter_open" => Some(zip::native_zipwriter_open),
         "ZipWriter_addEntry" => Some(zip::native_zipwriter_add_entry),
         "ZipWriter_close" => Some(zip::native_zipwriter_close),
+        "Tar_parse" => Some(tar::native_tar_parse),
+        "Tar_build" => Some(tar::native_tar_build),
 
         // Additional Os natives
         "Os_cpuCount" => Some(system_os::native_os_cpu_count),

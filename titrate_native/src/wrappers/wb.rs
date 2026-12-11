@@ -127,6 +127,11 @@ pub unsafe extern "C" fn titrate_Hmac_compareDigest(args: *const TitrateValue, a
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Hmac_compute(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Hmac_compute", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Base64_encode(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Base64_encode", args, arg_count) }
 }

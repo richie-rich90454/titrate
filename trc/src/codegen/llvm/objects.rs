@@ -2,10 +2,11 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
-use super::vtable::{emit_as_cast, emit_field_access, emit_interface_is_check, emit_is_check, emit_new_allocation};
+use super::vtable::{basic_metadata_to_basic_type, emit_as_cast, emit_field_access, emit_interface_is_check, emit_is_check, emit_new_allocation};
 use super::LlvmBackend;
 use crate::ast::{Expr, Type};
 use inkwell::AddressSpace;
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
 
 impl<'ctx> LlvmBackend<'ctx> {
@@ -121,7 +122,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let arg_vals = match ctor {
                     Some(ctor_fn) => {
                         let ctor_params = self.method_decl_params(class_name, "init");
-                        self.build_this_call_args(ctor_fn, ctor_params.as_deref(), args)?
+                        let vals =
+                            self.build_this_call_args(ctor_fn, ctor_params.as_deref(), args)?;
+                        // The VM tolerates an arity mismatch on `new`: missing
+                        // arguments arrive as null and extra ones are dropped
+                        // with the callee frame. Mirror that exactly.
+                        let expected = ctor_fn.get_type().get_param_types().len();
+                        let mut vals = vals;
+                        vals.truncate(expected.saturating_sub(1));
+                        while vals.len() + 1 < expected {
+                            let idx = vals.len() + 1;
+                            let zero: BasicValueEnum = match ctor_fn
+                                .get_type()
+                                .get_param_types()
+                                .get(idx)
+                                .copied()
+                                .and_then(basic_metadata_to_basic_type)
+                            {
+                                Some(BasicTypeEnum::IntType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::FloatType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::PointerType(t)) => t.const_null().into(),
+                                Some(BasicTypeEnum::StructType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::ArrayType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::VectorType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::ScalableVectorType(t)) => {
+                                    t.const_zero().into()
+                                }
+                                None => self.context.i32_type().const_zero().into(),
+                            };
+                            vals.push(zero);
+                        }
+                        vals
                     }
                     None => {
                         let mut arg_vals: Vec<BasicValueEnum> = Vec::new();

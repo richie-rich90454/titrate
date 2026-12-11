@@ -152,7 +152,7 @@ fn _simpleHash(s: string): double {
     var h: double = 5381.0;
     var i: int = 0;
     while (i < String.length(s)) {
-        h = ((h << 5) + h + String.charAt(s, i) as int) % 1e15;
+        h = ((h * 32.0) + h + ((String.charAt(s, i) as int) as double)) % 1e15;
         i = i + 1;
     }
     return h;
