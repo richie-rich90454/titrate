@@ -20,6 +20,7 @@
 //!   (correctness preserved, stack flatness lost).
 
 use super::enum_codegen::emit_enum_construct;
+use super::mono::erase_type_params_to_variant;
 use super::native_bridge;
 use super::types as llvm_types;
 use super::vtable::{basic_metadata_to_basic_type, emit_direct_call};
@@ -264,6 +265,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             Some(d) => d,
             None => return Ok(None),
         };
+        // A type argument that is still a generic parameter has no concrete
+        // specialization; the template body runs with it erased to Variant.
+        let deduced: Vec<Type> = deduced.iter().map(erase_type_params_to_variant).collect();
         let mangled = self.instantiate_llvm_function(name, &deduced, args.len())?;
         let fn_val = match self.module.get_function(&mangled) {
             Some(f) => f,
@@ -317,7 +321,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         arg_types: &[Type],
         argc: usize,
     ) -> Option<ModuleTargetResolution<'ctx>> {
-        if self.generic_fn_decls.contains_key(&target.name) {
+        // A module that declares its own concrete function of this name and
+        // call arity owns the call: `Variant.of(tag, value)` must not be
+        // monomorphized as some other module's generic `of<T>(value)` just
+        // because the names match. Generic declarations are keyed by bare name
+        // (they carry no module), so arity is what distinguishes them here.
+        let module_arity_match = {
+            let mut modules = target.modules.clone();
+            if !target.modules.is_empty() {
+                modules.push(target.modules.join("_"));
+            }
+            self.module_fn_typed.keys().any(|(m, n, keys)| {
+                n == &target.name
+                    && keys.len() == argc
+                    && modules.iter().any(|module| m == module)
+            })
+        };
+        if !module_arity_match && self.generic_fn_decls.contains_key(&target.name) {
             let module = target
                 .modules
                 .last()
@@ -819,11 +839,16 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Direct function call: identifier(args). A same-named class method
         // (e.g. `Hash.md5` mangled to `Hash_md5`) can collide with a bare native
         // of the same name; only use the function when the arity matches.
+        // A local binding (e.g. a `fn(E): bool` parameter named `predicate`)
+        // shadows a top-level function of the same name and is invoked below.
         if let Expr::Identifier(name, _) = callee {
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
-            let fn_val = self
-                .resolve_user_fn_typed(name, &arg_types)
-                .or_else(|| self.resolve_user_fn(name, args.len()));
+            let fn_val = if self.locals.contains_key(name.as_str()) {
+                None
+            } else {
+                self.resolve_user_fn_typed(name, &arg_types)
+                    .or_else(|| self.resolve_user_fn(name, args.len()))
+            };
             if let Some(fn_val) = fn_val {
                 let param_types = fn_val.get_type().get_param_types();
                 let decl_params = self
@@ -874,15 +899,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
 
             // Forward reference: function declared after the call site.
-            // Create a declaration from the function_decls registry.
+            // Create a declaration from the function_decls registry. A local
+            // binding shadows the global name, so skip it there too.
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
-            if let Some(fn_decl) = self
-                .fn_decl_typed
-                .get(&(name.clone(), Self::fn_type_key(&arg_types)))
-                .or_else(|| self.fn_decl_overloads.get(&(name.clone(), args.len())))
-                .or_else(|| self.function_decls.get(name))
-                .cloned()
-            {
+            let forward_decl = if self.locals.contains_key(name.as_str()) {
+                None
+            } else {
+                self.fn_decl_typed
+                    .get(&(name.clone(), Self::fn_type_key(&arg_types)))
+                    .or_else(|| self.fn_decl_overloads.get(&(name.clone(), args.len())))
+                    .or_else(|| self.function_decls.get(name))
+                    .cloned()
+            };
+            if let Some(fn_decl) = forward_decl {
                 let fn_val = if let Some(existing) = self.resolve_user_fn(name, args.len()) {
                     existing
                 } else {
@@ -1042,7 +1071,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         // User bindings take precedence over natives with the same name.
         if let Expr::Identifier(name, _) = callee {
             if let Some(local) = self.locals.get(name.as_str()).cloned() {
-                if let Some(sig) = local.closure_sig.clone() {
+                if let Some(mut sig) = local.closure_sig.clone() {
+                    // A cloned interface default carries the interface's type
+                    // parameters in its signature (`fn(E): void`). The real
+                    // ABI is the callback's, so shape still-generic parameter
+                    // types from the call arguments instead of lowering them
+                    // to an opaque pointer and passing a concrete struct.
+                    for (param, arg) in sig.params.iter_mut().zip(args.iter()) {
+                        if fn_sig_has_type_param(param) {
+                            let inferred = self.infer_expr_type(arg);
+                            if !fn_sig_has_type_param(&inferred) {
+                                *param = inferred;
+                            }
+                        }
+                    }
                     return self.compile_closure_call(&local, &sig, args);
                 }
                 // A function-typed parameter (or any binding whose declared
@@ -2145,5 +2187,70 @@ mod call_arity_regression_tests {
         let ir = result.expect("compile");
         assert!(ir.contains("call i32 @load"), "{}", ir);
         assert!(!ir.contains("call { i64, ptr } @load"), "{}", ir);
+    }
+
+    #[test]
+    fn local_closure_param_shadows_same_named_function() {
+        let source = r#"
+            public fn predicate(a: string, b: int): bool { return true; }
+            public class Runner {
+                public fn init() {}
+                public fn run(predicate: fn(int): bool): bool {
+                    return predicate(1);
+                }
+            }
+            public fn main(): void {}
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("closure.call"), "{}", ir);
+        assert!(!ir.contains("call i1 @predicate"), "{}", ir);
+    }
+
+    #[test]
+    fn module_qualified_concrete_overload_beats_generic_same_name() {
+        let root = std::env::temp_dir().join(format!("titrate_generic_hijack_{}", std::process::id()));
+        let mods = root.join("mods");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&mods).expect("create temp modules");
+        std::fs::write(
+            mods.join("variant.tr"),
+            "public fn of(value: int): int { return value; }\n\
+             public fn of(tag: string, value: int): int { return value; }",
+        )
+        .expect("write variant.tr");
+        std::fs::write(
+            mods.join("opt.tr"),
+            "public fn of<T>(value: T): T { return value; }",
+        )
+        .expect("write opt.tr");
+        let source = r#"
+            import mods::variant;
+            import mods::opt;
+            public fn main(): void {
+                let x: int = variant::of("a", 1);
+            }
+        "#;
+        let result = compile_full(source, &root);
+        let _ = std::fs::remove_dir_all(&root);
+        let ir = result.expect("compile");
+        assert!(ir.contains("call i32 @of__a2"), "{}", ir);
+        assert!(!ir.contains("of__string_a2"), "{}", ir);
+    }
+
+    #[test]
+    fn closure_literal_binds_generic_method_type_param() {
+        let source = r#"
+            public class Box<T> {
+                public T value;
+                public fn init() {}
+                public fn apply<R>(f: fn(T): R): R { return f(this.value); }
+            }
+            public fn main(): void {
+                let b: Box<int> = new Box<int>();
+                let s: string = b.apply(fn(x: int): string { return "x"; });
+            }
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("Box__int_apply__string"), "{}", ir);
     }
 }

@@ -118,7 +118,15 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // A module-qualified generic function resolves through the generic
         // declarations before any `Class_method` native name is considered.
-        if self.generic_fn_decls.contains_key(method) {
+        // But a module's own concrete function of the same name and arity owns
+        // the call: `Variant.of(tag, value)` must not be monomorphized as
+        // another module's generic `of<T>(value)`.
+        let module_arity_match = self.module_fn_typed.keys().any(|(m, n, keys)| {
+            n == method
+                && keys.len() == args.len()
+                && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+        });
+        if !module_arity_match && self.generic_fn_decls.contains_key(method) {
             let saved = self.call_module_hint.replace(class_name.to_string());
             let result = self.compile_generic_fn_call(method, args, &[]);
             self.call_module_hint = saved;

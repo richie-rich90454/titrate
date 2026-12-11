@@ -4,6 +4,32 @@ use super::{fn_sig_has_type_param, LlvmBackend};
 use std::collections::HashMap;
 use crate::ast::{ClassDecl, ClassMember, Type};
 
+/// Replace every still-unresolved generic type parameter with the dynamic
+/// `Variant` type. Generic method/function templates that are compiled but not
+/// monomorphized run with their type parameters erased, so `Variant` is the
+/// concrete representation their calls must target.
+pub(super) fn erase_type_params_to_variant(ty: &Type) -> Type {
+    match ty {
+        Type::Named { name, params } => {
+            if params.is_empty()
+                && name.len() == 1
+                && name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            {
+                return Type::simple("Variant");
+            }
+            Type::Named {
+                name: name.clone(),
+                params: params.iter().map(erase_type_params_to_variant).collect(),
+            }
+        }
+        Type::Ref(inner) => Type::Ref(Box::new(erase_type_params_to_variant(inner))),
+        Type::MutRef(inner) => Type::MutRef(Box::new(erase_type_params_to_variant(inner))),
+        Type::Tuple(items) => {
+            Type::Tuple(items.iter().map(erase_type_params_to_variant).collect())
+        }
+    }
+}
+
 impl<'ctx> LlvmBackend<'ctx> {
     // -----------------------------------------------------------------------
     // Monomorphization for generic classes and functions.

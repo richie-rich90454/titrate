@@ -10,6 +10,16 @@ use inkwell::values::{BasicValueEnum, FunctionValue};
 use std::collections::HashMap;
 
 impl<'ctx> LlvmBackend<'ctx> {
+    /// LLVM type of a class field. Interface-typed fields must hold the same
+    /// fat pointer `{ object, vtable }` that locals and returns use; lowering
+    /// them to an opaque pointer would truncate the value and lose its vtable.
+    fn class_field_llvm_type(&self, typ: &Type) -> Result<BasicTypeEnum<'ctx>, String> {
+        if self.is_interface_ty(typ) {
+            return Ok(build_interface_fat_ptr_type(self.context).into());
+        }
+        llvm_types::llvm_type(self.context, typ)
+    }
+
     /// Build the LLVM struct type for a class declaration, recursively
     /// embedding parent fields. Used when the parent class is declared after
     /// the child and its ClassInfo is not yet available.
@@ -18,7 +28,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
         for member in &class_decl.members {
             if let ClassMember::Field(field) = member {
-                let ft = llvm_types::llvm_type(self.context, &field.typ)?;
+                let ft = self.class_field_llvm_type(&field.typ)?;
                 field_types.insert(field.name.clone(), ft);
                 field_decls.push(field.clone());
             }
@@ -119,7 +129,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    field_types.insert(field.name.clone(), llvm_types::llvm_type(self.context, &field.typ)?);
+                    field_types.insert(field.name.clone(), self.class_field_llvm_type(&field.typ)?);
                     field_decls.push(field.clone());
                     self.field_titrate_type_names.insert(
                         format!("{}_{}", class_name, field.name),
@@ -203,7 +213,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    let ft = llvm_types::llvm_type(self.context, &field.typ)?;
+                    let ft = self.class_field_llvm_type(&field.typ)?;
                     field_types.insert(field.name.clone(), ft);
                     field_decls.push(field.clone());
                     // Cache the Titrate type name for this field so that
@@ -272,7 +282,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if let Some(pc) = self.class_decls.get(pname) {
                     for m in &pc.members {
                         if let ClassMember::Field(f) = m {
-                            let ft = llvm_types::llvm_type(self.context, &f.typ)?;
+                            let ft = self.class_field_llvm_type(&f.typ)?;
                             fields.push((f.name.clone(), ft));
                         }
                     }
@@ -1035,5 +1045,33 @@ mod tests {
             }
         }
         assert_eq!(seen, 3, "expected three default method bodies");
+    }
+
+    #[test]
+    fn interface_typed_field_uses_fat_pointer() {
+        let source = r#"
+            interface Sink { fn put(x: int): void; }
+            class Box implements Sink {
+                private Sink inner;
+                public fn init(s: Sink) { this.inner = s; }
+                public fn put(x: int): void { this.inner.put(x); }
+            }
+            public fn main(): void {}
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let program = crate::analyzer::analyze(&ast).unwrap_or(ast);
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "iface_field");
+        backend.declare_natives();
+        let ir = backend
+            .compile_program_to_ir_text(&program, std::path::Path::new("."))
+            .expect("compile");
+        // vtable pointer + interface fat pointer {object, vtable}
+        assert!(
+            ir.contains("getelementptr inbounds nuw { ptr, { ptr, ptr } }"),
+            "{}",
+            ir
+        );
     }
 }

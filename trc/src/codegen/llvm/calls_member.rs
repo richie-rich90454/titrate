@@ -1441,7 +1441,24 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 }
                             } else {
                                 for (formal, arg) in formals.iter().zip(args.iter()) {
-                                    let actual = self.infer_expr_type(arg);
+                                    // A closure literal's inferred type is the
+                                    // bare `fn`, losing its parameter and
+                                    // return types; rebuild the full signature
+                                    // so a generic method (`thenApply<R>`)
+                                    // can bind R from `fn(int): string`.
+                                    let actual = match arg {
+                                        Expr::Closure {
+                                            params, return_type, ..
+                                        } => Type::Named {
+                                            name: "fn".to_string(),
+                                            params: params
+                                                .iter()
+                                                .map(|(_, t)| t.clone())
+                                                .chain(std::iter::once(return_type.clone()))
+                                                .collect(),
+                                        },
+                                        _ => self.infer_expr_type(arg),
+                                    };
                                     complete &= Self::unify_type_arg(formal, &actual, &names, &mut bound);
                                 }
                             }
