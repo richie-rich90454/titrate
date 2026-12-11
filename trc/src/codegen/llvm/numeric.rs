@@ -3,7 +3,7 @@
 use super::LlvmBackend;
 use crate::ast::{Expr, Operator, Type, UnOp};
 use inkwell::AddressSpace;
-use inkwell::types::{BasicTypeEnum, FloatType};
+use inkwell::types::{BasicType, BasicTypeEnum, FloatType};
 use inkwell::values::{BasicValueEnum, IntValue};
 
 /// Float bit widths by LLVM spelling. Unknown types are rejected by coercion
@@ -127,7 +127,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Compile an integer binary operation.
     pub(super) fn compile_int_binary(
-        &self,
+        &mut self,
         op: &Operator,
         l: IntValue<'ctx>,
         r: IntValue<'ctx>,
@@ -158,9 +158,43 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_int_mul(l, r, "mul")
                 .map_err(|e| format!("build_int_mul failed: {:?}", e)),
             Operator::Div | Operator::Mod => {
-                // LLVM asserts when constant-folding a division by zero.
+                // The VM raises a catchable error on division by zero, so the
+                // native backend must throw at runtime instead of failing the
+                // compile (LLVM would constant-fold a zero divisor to poison).
                 if r.get_zero_extended_constant() == Some(0) {
-                    return Err(format!("codegen: integer {:?} with zero divisor", op));
+                    self.emit_divide_by_zero(op)?;
+                    let fn_val = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        .ok_or("codegen: division outside a function")?;
+                    let dead = self.context.append_basic_block(fn_val, "div.dead");
+                    self.builder.position_at_end(dead);
+                    return Ok(l.get_type().const_zero());
+                }
+                if r.get_zero_extended_constant().is_none() {
+                    let fn_val = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        .ok_or("codegen: division outside a function")?;
+                    let is_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            r,
+                            r.get_type().const_zero(),
+                            "div.is.zero",
+                        )
+                        .map_err(|e| format!("build_int_compare div zero failed: {:?}", e))?;
+                    let cont = self.context.append_basic_block(fn_val, "div.cont");
+                    let throwing = self.context.append_basic_block(fn_val, "div.throw");
+                    self.builder
+                        .build_conditional_branch(is_zero, throwing, cont)
+                        .map_err(|e| format!("build_conditional_branch div failed: {:?}", e))?;
+                    self.builder.position_at_end(throwing);
+                    self.emit_divide_by_zero(op)?;
+                    self.builder.position_at_end(cont);
                 }
                 // Signed or unsigned depending on type.
                 if Self::is_unsigned_type(ty) {
@@ -249,6 +283,57 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Err("codegen: short-circuit operators are not integer operations".into())
             }
         }
+    }
+
+    /// Throw the VM's catchable division-by-zero error from generated code.
+    /// Stores a string payload in the shared exception globals and either
+    /// branches to the enclosing catch block or returns from the function.
+    fn emit_divide_by_zero(&mut self, op: &Operator) -> Result<(), String> {
+        let message = if *op == Operator::Div {
+            "Division by zero"
+        } else {
+            "Remainder division by zero"
+        };
+        let payload = self.make_string_global(message);
+        let payload = self.string_value_to_basic(payload)?;
+        let size = payload
+            .get_type()
+            .size_of()
+            .ok_or_else(|| "codegen: cannot size division-by-zero payload".to_string())?;
+        let malloc_fn = self.get_function("titrate_malloc");
+        let raw = self
+            .builder
+            .build_call(malloc_fn, &[size.into()], "divzero.slot")
+            .map_err(|e| format!("division-by-zero malloc failed: {:?}", e))?;
+        let slot = match raw.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+            _ => return Err("division-by-zero malloc returned no value".to_string()),
+        };
+        self.builder
+            .build_store(slot, payload)
+            .map_err(|e| format!("store division-by-zero payload failed: {:?}", e))?;
+        let exception_global = self.get_exception_global();
+        self.builder
+            .build_store(exception_global, slot)
+            .map_err(|e| format!("store division-by-zero exception failed: {:?}", e))?;
+        let flag = self.get_exception_flag();
+        self.builder
+            .build_store(flag, self.context.bool_type().const_all_ones())
+            .map_err(|e| format!("store division-by-zero flag failed: {:?}", e))?;
+        let local_catch = self.catch_stack.last().filter(|ctx| {
+            self.builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                == ctx.catch_block.get_parent()
+        });
+        if let Some(ctx) = local_catch {
+            self.builder
+                .build_unconditional_branch(ctx.catch_block)
+                .map_err(|e| format!("branch to catch failed: {:?}", e))?;
+        } else {
+            self.build_throw_return()?;
+        }
+        Ok(())
     }
 
     /// Map a comparison operator to its LLVM float predicate, or return
@@ -547,6 +632,7 @@ mod tests {
 
     fn backend_with_block<'ctx>(context: &'ctx Context) -> LlvmBackend<'ctx> {
         let backend = LlvmBackend::new(context, "unary-test");
+        backend.declare_natives();
         let f = backend
             .module
             .add_function("unary_test_fn", context.void_type().fn_type(&[], false), None);
@@ -640,7 +726,7 @@ mod tests {
     #[test]
     fn int_binary_rejects_width_mismatch() {
         let context = Context::create();
-        let backend = backend_with_block(&context);
+        let mut backend = backend_with_block(&context);
         let l = context.i32_type().const_int(1, false);
         let r = context.i64_type().const_int(2, false);
 
@@ -652,22 +738,27 @@ mod tests {
     }
 
     #[test]
-    fn int_binary_rejects_zero_divisor() {
+    fn int_binary_throws_on_zero_divisor() {
         let context = Context::create();
-        let backend = backend_with_block(&context);
+        let mut backend = backend_with_block(&context);
         let one = context.i32_type().const_int(1, false);
         let zero = context.i32_type().const_zero();
 
-        let err = backend
+        // LLVM would fold this to poison; the VM raises a catchable error, so
+        // the lowering emits the throw globals instead of a division.
+        backend
             .compile_int_binary(&Operator::Div, one, zero, &Type::simple("int"))
-            .expect_err("constant division by zero must not reach LLVM folding");
-        assert!(err.contains("zero divisor"), "{}", err);
+            .expect("constant division by zero must lower to a throw");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("__titrate_exception"), "{}", ir);
+        assert!(ir.contains("__titrate_thrown"), "{}", ir);
     }
 
     #[test]
     fn int_binary_masks_oversized_shift() {
         let context = Context::create();
-        let backend = backend_with_block(&context);
+        let mut backend = backend_with_block(&context);
         let one = context.i32_type().const_int(1, false);
         let thirty_two = context.i32_type().const_int(32, false);
 

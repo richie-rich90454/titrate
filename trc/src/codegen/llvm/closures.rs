@@ -943,7 +943,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Emit a terminator that returns a zero value of the current function's
     /// return type. Used after a non-local throw: the caller's `try` observes
     /// the flag and redirects control to its catch handler.
-    fn build_throw_return(&mut self) -> Result<(), String> {
+    pub(super) fn build_throw_return(&mut self) -> Result<(), String> {
         // Use the emitted LLVM signature, not the Titrate return type: `main`
         // is declared `void` in Titrate but emits `i32 @main()`.
         let ret_ty = self
