@@ -227,6 +227,11 @@ pub unsafe extern "C" fn titrate_Sqlite_executePrepared(args: *const TitrateValu
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Sqlite_queryPrepared(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Sqlite_queryPrepared", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Sqlite_backup(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Sqlite_backup", args, arg_count) }
 }

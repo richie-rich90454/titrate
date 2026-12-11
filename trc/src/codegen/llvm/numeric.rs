@@ -4,7 +4,7 @@ use super::LlvmBackend;
 use crate::ast::{Expr, Operator, Type, UnOp};
 use inkwell::AddressSpace;
 use inkwell::types::{BasicType, BasicTypeEnum, FloatType};
-use inkwell::values::{BasicValueEnum, IntValue};
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 
 /// Float bit widths by LLVM spelling. Unknown types are rejected by coercion
 /// instead of being guessed, so we never emit an invalid `fpext`/`fptrunc`.
@@ -106,6 +106,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_signed_int_to_float(r, l_ty, "coerce.itof")
                 .map_err(|e| format!("build_signed_int_to_float coerce failed: {:?}", e))?;
             Ok((lv, r2.into()))
+        } else if lv.is_int_value() && rv.is_pointer_value() {
+            // The VM compares a pointer-typed value (an interface method's
+            // generic return, a fat pointer) against a plain number by
+            // reinterpreting the pointer bits as that number. Mirror it.
+            self.coerce_int_and_pointer(lv.into_int_value(), rv.into_pointer_value(), true)
+        } else if lv.is_pointer_value() && rv.is_int_value() {
+            self.coerce_int_and_pointer(rv.into_int_value(), lv.into_pointer_value(), false)
         } else {
             // Returning mismatched operands here makes the panicking
             // `into_int_value`/`into_float_value` accessors downstream blow up
@@ -122,6 +129,44 @@ impl<'ctx> LlvmBackend<'ctx> {
                 rv.get_type().print_to_string().to_string(),
                 func
             ))
+        }
+    }
+
+    /// Coerce an int/pointer pair to a common type, preserving the caller's
+    /// left/right order. The pointer is widened from the int with `inttoptr`
+    /// unless the int is wider than an address, in which case the pointer is
+    /// narrowed into it with `ptrtoint`.
+    fn coerce_int_and_pointer(
+        &self,
+        iv: IntValue<'ctx>,
+        pv: PointerValue<'ctx>,
+        int_is_left: bool,
+    ) -> Result<(BasicValueEnum<'ctx>, BasicValueEnum<'ctx>), String> {
+        let ptr_bits = if cfg!(target_pointer_width = "64") {
+            64
+        } else {
+            32
+        };
+        if iv.get_type().get_bit_width() > ptr_bits {
+            let widened = self
+                .builder
+                .build_ptr_to_int(pv, iv.get_type(), "coerce.ptoi")
+                .map_err(|e| format!("build_ptr_to_int coerce failed: {:?}", e))?;
+            Ok(if int_is_left {
+                (iv.into(), widened.into())
+            } else {
+                (widened.into(), iv.into())
+            })
+        } else {
+            let widened = self
+                .builder
+                .build_int_to_ptr(iv, pv.get_type(), "coerce.itop")
+                .map_err(|e| format!("build_int_to_ptr coerce failed: {:?}", e))?;
+            Ok(if int_is_left {
+                (widened.into(), pv.into())
+            } else {
+                (pv.into(), widened.into())
+            })
         }
     }
 
@@ -691,23 +736,64 @@ mod tests {
         assert!(err.contains("integer"), "{}", err);
     }
 
+    /// Build a backend whose function takes `param_ty` and returns its
+    /// first parameter as a non-constant value, so casts emit real
+    /// instructions instead of folding into unused constant expressions.
+    fn backend_with_param<'ctx>(
+        context: &'ctx Context,
+        param_ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> (LlvmBackend<'ctx>, BasicValueEnum<'ctx>) {
+        let backend = LlvmBackend::new(context, "coerce-param-test");
+        let f = backend.module.add_function(
+            "coerce_param_fn",
+            context.void_type().fn_type(&[param_ty.into()], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let param = f.get_nth_param(0).expect("param");
+        (backend, param)
+    }
+
     #[test]
-    fn coerce_rejects_int_pointer_mismatch() {
+    fn coerce_int_to_pointer_uses_inttoptr() {
+        // A 32-bit int is narrower than an address, so the int side is
+        // widened into the pointer type, mirroring the VM's dynamic compare
+        // of a pointer-typed interface return against a number.
         let context = Context::create();
-        let backend = LlvmBackend::new(&context, "coerce-test");
-        let i = context.i32_type().const_int(1, false);
+        let (backend, i) = backend_with_param(&context, context.i32_type().into());
         let ptr = context.ptr_type(AddressSpace::default()).const_null();
 
-        let err = backend
-            .coerce_binary_operands(i.into(), ptr.into())
-            .expect_err("int/pointer operands must not be coerced silently");
-        assert!(
-            err.contains("cannot coerce"),
-            "unexpected error: {}",
-            err
-        );
-        assert!(err.contains("i32"), "error should name the int type: {}", err);
-        assert!(err.contains("ptr"), "error should name the pointer type: {}", err);
+        let (l, r) = backend
+            .coerce_binary_operands(i, ptr.into())
+            .expect("int/pointer operands must coerce");
+        assert!(l.is_pointer_value() && r.is_pointer_value());
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("inttoptr"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    #[test]
+    fn coerce_wider_int_from_pointer_uses_ptrtoint() {
+        // i128 is wider than any address, so the pointer is narrowed into it.
+        let context = Context::create();
+        let (backend, i) = backend_with_param(&context, context.i128_type().into());
+        // A non-constant pointer so ptrtoint emits an instruction instead of
+        // folding to an unused constant.
+        let ptr = backend
+            .builder
+            .build_alloca(context.i8_type(), "slot")
+            .expect("alloca");
+
+        let (l, r) = backend
+            .coerce_binary_operands(ptr.into(), i)
+            .expect("pointer/wider-int operands must coerce");
+        assert!(l.is_int_value() && r.is_int_value());
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("ptrtoint"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
     #[test]

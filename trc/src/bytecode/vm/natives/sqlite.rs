@@ -338,6 +338,22 @@ pub(crate) fn native_sqlite_close_result(args: &[Value]) -> Result<Value, String
     Ok(Value::Void)
 }
 
+/// Convert Titrate parameter values into rusqlite bindable values.
+fn params_to_sql(params: &[Value]) -> Vec<Box<dyn rusqlite::ToSql>> {
+    params.iter().map(|v| {
+        match v {
+            Value::Int(i) => Box::new(*i as i64) as Box<dyn rusqlite::ToSql>,
+            Value::Long(l) => Box::new(*l) as Box<dyn rusqlite::ToSql>,
+            Value::Double(d) => Box::new(*d) as Box<dyn rusqlite::ToSql>,
+            Value::Float(f) => Box::new(*f as f64) as Box<dyn rusqlite::ToSql>,
+            Value::Bool(b) => Box::new(*b as i64) as Box<dyn rusqlite::ToSql>,
+            Value::String(s) => Box::new(s.as_str().to_string()) as Box<dyn rusqlite::ToSql>,
+            Value::Null => Box::new(rusqlite::types::Null) as Box<dyn rusqlite::ToSql>,
+            _ => Box::new(v.display_string()) as Box<dyn rusqlite::ToSql>,
+        }
+    }).collect()
+}
+
 pub(crate) fn native_sqlite_execute_prepared(args: &[Value]) -> Result<Value, String> {
     if args.len() < 3 {
         return Err("Sqlite_executePrepared: expected 3 arguments (handle, sql, params)".to_string());
@@ -355,19 +371,7 @@ pub(crate) fn native_sqlite_execute_prepared(args: &[Value]) -> Result<Value, St
         let conn = registry.get_mut(&handle)
             .ok_or_else(|| "Sqlite_executePrepared: invalid connection handle".to_string())?;
 
-        let params_vec: Vec<Box<dyn rusqlite::ToSql>> = params.iter().map(|v| {
-            match v {
-                Value::Int(i) => Box::new(*i as i64) as Box<dyn rusqlite::ToSql>,
-                Value::Long(l) => Box::new(*l) as Box<dyn rusqlite::ToSql>,
-                Value::Double(d) => Box::new(*d) as Box<dyn rusqlite::ToSql>,
-                Value::Float(f) => Box::new(*f as f64) as Box<dyn rusqlite::ToSql>,
-                Value::Bool(b) => Box::new(*b as i64) as Box<dyn rusqlite::ToSql>,
-                Value::String(s) => Box::new(s.as_str().to_string()) as Box<dyn rusqlite::ToSql>,
-                Value::Null => Box::new(rusqlite::types::Null) as Box<dyn rusqlite::ToSql>,
-                _ => Box::new(v.display_string()) as Box<dyn rusqlite::ToSql>,
-            }
-        }).collect();
-
+        let params_vec = params_to_sql(&params);
         let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
 
         conn.execute(&sql, param_refs.as_slice())
@@ -375,6 +379,58 @@ pub(crate) fn native_sqlite_execute_prepared(args: &[Value]) -> Result<Value, St
 
         Ok(Value::Void)
     })
+}
+
+/// Run a prepared SELECT against a short-lived in-memory database and return
+/// the rows as an ArrayList<HashMap> (each HashMap is a bridge array of
+/// [column name, value] pairs). The .tr API carries no connection handle.
+pub(crate) fn native_sqlite_query_prepared(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Sqlite_queryPrepared: expected 2 arguments (sql, params)".to_string());
+    }
+    let sql = match &args[0] {
+        Value::String(s) => s.as_str().to_string(),
+        _ => return Err("Sqlite_queryPrepared: expected a string sql argument".to_string()),
+    };
+    let params = extract_array_elements(&args[1]);
+
+    let conn = Connection::open_in_memory()
+        .map_err(|e| format!("Sqlite_queryPrepared: failed to open in-memory db: {}", e))?;
+    let mut stmt = conn.prepare(&sql)
+        .map_err(|e| format!("Sqlite_queryPrepared: failed to prepare statement: {}", e))?;
+    let column_count = stmt.column_count();
+    let column_names: Vec<String> = (0..column_count)
+        .map(|i| stmt.column_name(i).map(|s| s.to_string()).unwrap_or_default())
+        .collect();
+
+    let params_vec = params_to_sql(&params);
+    let param_refs: Vec<&dyn rusqlite::ToSql> = params_vec.iter().map(|p| p.as_ref()).collect();
+
+    let mut rows = stmt
+        .query(param_refs.as_slice())
+        .map_err(|e| format!("Sqlite_queryPrepared: failed to execute query: {}", e))?;
+
+    let mut result_rows = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .map_err(|e| format!("Sqlite_queryPrepared: failed to read row: {}", e))?
+    {
+        let mut pairs = Vec::with_capacity(column_names.len());
+        for (col, name) in column_names.iter().enumerate() {
+            let val = row
+                .get_ref(col)
+                .map_err(|e| format!("Sqlite_queryPrepared: failed to get column {}: {}", col, e))?;
+            pairs.push(Value::Array {
+                elements: vec![
+                    Value::String(Rc::new(name.clone())),
+                    rusqlite_to_value(&val),
+                ],
+            });
+        }
+        result_rows.push(Value::Array { elements: pairs });
+    }
+
+    Ok(Value::Array { elements: result_rows })
 }
 
 pub(crate) fn native_sqlite_backup_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
@@ -409,4 +465,69 @@ pub(crate) fn native_sqlite_backup_ctx(ctx: &NativeContext, args: &[Value]) -> R
 trusted_natives! {
     native_sqlite_open => native_sqlite_open_ctx,
     native_sqlite_backup => native_sqlite_backup_ctx,
+}
+
+#[cfg(test)]
+mod sqlite_native_tests {
+    use super::*;
+
+    fn sql_args(sql: &str, params: Vec<Value>) -> Vec<Value> {
+        vec![
+            Value::String(Rc::new(sql.to_string())),
+            Value::Array { elements: params },
+        ]
+    }
+
+    /// Flatten a returned row into (column, value) pairs.
+    fn row_pairs(v: &Value) -> Vec<(String, Value)> {
+        match v {
+            Value::Array { elements } => elements
+                .iter()
+                .map(|pair| match pair {
+                    Value::Array { elements } => {
+                        let key = match &elements[0] {
+                            Value::String(s) => s.to_string(),
+                            other => panic!("key not a string: {}", other.type_name()),
+                        };
+                        (key, elements[1].clone())
+                    }
+                    other => panic!("pair not an array: {}", other.type_name()),
+                })
+                .collect(),
+            other => panic!("row not an array: {}", other.type_name()),
+        }
+    }
+
+    #[test]
+    fn query_prepared_returns_empty_for_no_rows() {
+        let out = native_sqlite_query_prepared(&sql_args("SELECT 1 WHERE 0", vec![]))
+            .expect("query");
+        assert_eq!(out, Value::Array { elements: Vec::new() });
+    }
+
+    #[test]
+    fn query_prepared_maps_columns_and_params() {
+        let out = native_sqlite_query_prepared(&sql_args(
+            "SELECT ? AS a, ? AS b",
+            vec![
+                Value::Int(7),
+                Value::String(Rc::new("hi".to_string())),
+            ],
+        ))
+        .expect("query");
+        let Value::Array { elements } = &out else { panic!("expected rows") };
+        assert_eq!(elements.len(), 1);
+        let pairs = row_pairs(&elements[0]);
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].0, "a");
+        assert_eq!(pairs[0].1, Value::Long(7));
+        assert_eq!(pairs[1].0, "b");
+        assert_eq!(pairs[1].1, Value::String(Rc::new("hi".to_string())));
+    }
+
+    #[test]
+    fn query_prepared_reports_sql_errors() {
+        assert!(native_sqlite_query_prepared(&sql_args("SELECT FROM", vec![])).is_err());
+        assert!(native_sqlite_query_prepared(&sql_args("SELECT * FROM missing_table", vec![])).is_err());
+    }
 }

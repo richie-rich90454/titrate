@@ -12,6 +12,8 @@
 // UTF-8 corruption (same convention as zlib.rs).
 
 use super::super::super::value::Value;
+use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit as AesKeyInit};
+use aes::{Aes128, Aes192, Aes256};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::ChaCha20Poly1305;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -248,6 +250,68 @@ pub(crate) fn native_cryptoext_bcrypt_crypt(args: &[Value]) -> Result<Value, Str
     let hashed = bcrypt::hash_with_salt(&password, cost, salt_bytes)
         .map_err(|e| format!("{}: {}", NAME, e))?;
     Ok(Value::String(Rc::new(hashed.to_string())))
+}
+
+/// Read an ArrayList<int> argument as raw bytes. Returns None when the value
+/// is not an int array so the AES entry points can fail closed with an empty
+/// result (AES.tr throws when the native returns an empty array).
+fn int_array_bytes(args: &[Value], idx: usize) -> Option<Vec<u8>> {
+    let elements: Vec<Value> = match args.get(idx)? {
+        Value::Array { elements } => elements.clone(),
+        Value::ClassInstance { fields, .. } => match fields.borrow().get("_elements") {
+            Some(Value::Array { elements }) => elements.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let mut out = Vec::with_capacity(elements.len());
+    for e in &elements {
+        out.push((e.to_i64()? & 0xFF) as u8);
+    }
+    Some(out)
+}
+
+fn aes_apply<C>(key: &[u8], block: &[u8], encrypt: bool) -> [u8; 16]
+where
+    C: BlockCipherEncrypt + BlockCipherDecrypt + AesKeyInit,
+{
+    let cipher = C::new_from_slice(key).expect("AES key length validated by caller");
+    let mut b = aes::cipher::Block::<C>::default();
+    b.copy_from_slice(block);
+    if encrypt {
+        cipher.encrypt_block(&mut b);
+    } else {
+        cipher.decrypt_block(&mut b);
+    }
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&b);
+    out
+}
+
+fn aes_block(args: &[Value], encrypt: bool) -> Result<Value, String> {
+    let empty = || Ok(Value::Array { elements: Vec::new() });
+    let (Some(block), Some(key)) = (int_array_bytes(args, 0), int_array_bytes(args, 1)) else {
+        return empty();
+    };
+    if block.len() != 16 || !matches!(key.len(), 16 | 24 | 32) {
+        return empty();
+    }
+    let out = match key.len() {
+        16 => aes_apply::<Aes128>(&key, &block, encrypt),
+        24 => aes_apply::<Aes192>(&key, &block, encrypt),
+        _ => aes_apply::<Aes256>(&key, &block, encrypt),
+    };
+    Ok(Value::Array {
+        elements: out.iter().map(|&b| Value::Int(b as i32)).collect(),
+    })
+}
+
+pub(crate) fn native_aes_encrypt(args: &[Value]) -> Result<Value, String> {
+    aes_block(args, true)
+}
+
+pub(crate) fn native_aes_decrypt(args: &[Value]) -> Result<Value, String> {
+    aes_block(args, false)
 }
 
 #[cfg(test)]
@@ -530,5 +594,55 @@ mod cryptoext_native_tests {
     fn bcrypt_crypt_rejects_bad_salt() {
         assert!(native_cryptoext_bcrypt_crypt(&[latin(b"pw"), latin(b"$2a$10$......................")]).is_err());
         assert!(native_cryptoext_bcrypt_crypt(&[latin(b"pw"), latin(b"$2b$10$short")]).is_err());
+    }
+
+    fn int_array(bytes: &[u8]) -> Value {
+        Value::Array {
+            elements: bytes.iter().map(|&b| Value::Int(b as i32)).collect(),
+        }
+    }
+
+    fn value_bytes(v: &Value) -> Vec<u8> {
+        match v {
+            Value::Array { elements } => elements
+                .iter()
+                .map(|e| e.to_i64().expect("byte") as u8)
+                .collect(),
+            other => panic!("expected array, got {}", other.type_name()),
+        }
+    }
+
+    #[test]
+    fn aes_encrypt_nist_vectors() {
+        let block = hex("00112233445566778899aabbccddeeff");
+        let cases: &[(&str, &str)] = &[
+            ("000102030405060708090a0b0c0d0e0f", "69c4e0d86a7b0430d8cdb78070b4c55a"),
+            ("000102030405060708090a0b0c0d0e0f1011121314151617", "dda97ca4864cdfe06eaf70a0ec0d7191"),
+            ("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "8ea2b7ca516745bfeafc49904b496089"),
+        ];
+        for &(key, expected) in cases {
+            let ct = native_aes_encrypt(&[int_array(&block), int_array(&hex(key))]).expect("enc");
+            assert_eq!(value_bytes(&ct), hex(expected), "key {}", key);
+            let pt = native_aes_decrypt(&[ct, int_array(&hex(key))]).expect("dec");
+            assert_eq!(value_bytes(&pt), block);
+        }
+    }
+
+    #[test]
+    fn aes_invalid_sizes_return_empty() {
+        let block = int_array(&[0u8; 16]);
+        let empty = Value::Array { elements: Vec::new() };
+        // bad key sizes
+        for keylen in [0usize, 15, 17, 31, 33] {
+            let key = int_array(&vec![0u8; keylen]);
+            assert_eq!(native_aes_encrypt(&[block.clone(), key.clone()]).expect("enc"), empty);
+            assert_eq!(native_aes_decrypt(&[block.clone(), key]).expect("dec"), empty);
+        }
+        // bad block sizes
+        for blocklen in [0usize, 15, 17] {
+            let b = int_array(&vec![0u8; blocklen]);
+            let key = int_array(&[0u8; 16]);
+            assert_eq!(native_aes_encrypt(&[b, key]).expect("enc"), empty);
+        }
     }
 }

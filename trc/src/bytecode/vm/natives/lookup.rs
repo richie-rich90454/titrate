@@ -436,6 +436,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Sqlite_columnName" => Some(sqlite::native_sqlite_column_name),
         "Sqlite_closeResult" => Some(sqlite::native_sqlite_close_result),
         "Sqlite_executePrepared" => Some(sqlite::native_sqlite_execute_prepared),
+        "Sqlite_queryPrepared" => Some(sqlite::native_sqlite_query_prepared),
         "Sqlite_backup" => Some(sqlite::native_sqlite_backup),
 
         // Mmap natives (stubs)
@@ -519,6 +520,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "CryptoExt_hkdfExpand" => Some(cryptoext::native_cryptoext_hkdf_expand),
         "CryptoExt_desCrypt" => Some(cryptoext::native_cryptoext_des_crypt),
         "CryptoExt_bcryptCrypt" => Some(cryptoext::native_cryptoext_bcrypt_crypt),
+        "AES_encrypt" => Some(cryptoext::native_aes_encrypt),
+        "AES_decrypt" => Some(cryptoext::native_aes_decrypt),
 
         // Zip archive natives
         "ZipFile_open" => Some(zip::native_zipfile_open),

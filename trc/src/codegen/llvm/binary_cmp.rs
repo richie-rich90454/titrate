@@ -100,6 +100,63 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     pub(super) fn compile_binary_str_cmp(&mut self, op: &Operator, lv: BasicValueEnum<'ctx>, rv: BasicValueEnum<'ctx>, is_str_cmp: bool) -> Result<Option<BasicValueEnum<'ctx>>, String> {
         if is_str_cmp {
+            // A container slot `{int, ptr}` and an interface/closure fat
+            // pointer `{ptr, ptr}` hold the same object word in different
+            // fields: the string-like slot keeps it in field 1, the fat
+            // pointer in field 0. The VM compares the underlying objects
+            // dynamically, so equate those words for equality instead of
+            // rejecting the fat pointer's pointer-typed "length" field as a
+            // malformed string.
+            if matches!(op, Operator::Eq | Operator::Ne) {
+                let is_fat_ptr = |v: &BasicValueEnum<'ctx>| -> bool {
+                    if let BasicValueEnum::StructValue(sv) = v {
+                        let st = sv.get_type();
+                        st.count_fields() == 2
+                            && st
+                                .get_field_type_at_index(0)
+                                .is_some_and(|t| t.is_pointer_type())
+                            && st
+                                .get_field_type_at_index(1)
+                                .is_some_and(|t| t.is_pointer_type())
+                    } else {
+                        false
+                    }
+                };
+                let pair = if lv.is_struct_value() && self.is_string_struct(&lv) && is_fat_ptr(&rv)
+                {
+                    Some((lv, rv))
+                } else if rv.is_struct_value()
+                    && self.is_string_struct(&rv)
+                    && is_fat_ptr(&lv)
+                {
+                    Some((rv, lv))
+                } else {
+                    None
+                };
+                if let Some((str_val, fat_val)) = pair {
+                    let obj = self
+                        .builder
+                        .build_extract_value(str_val.into_struct_value(), 1, "obj.ptr")
+                        .map_err(|e| format!("extract obj.ptr failed: {:?}", e))?
+                        .into_pointer_value();
+                    let fat_obj = self
+                        .builder
+                        .build_extract_value(fat_val.into_struct_value(), 0, "fat.obj")
+                        .map_err(|e| format!("extract fat.obj failed: {:?}", e))?
+                        .into_pointer_value();
+                    let pred = if *op == Operator::Eq {
+                        inkwell::IntPredicate::EQ
+                    } else {
+                        inkwell::IntPredicate::NE
+                    };
+                    return Ok(Some(
+                        self.builder
+                            .build_int_compare(pred, obj, fat_obj, "obj.cmp")
+                            .map_err(|e| format!("icmp obj failed: {:?}", e))?
+                            .into(),
+                    ));
+                }
+            }
             // Only the memcmp path below needs an i64 length. A `{ i32, ptr }`
             // enum payload compared to `null` or an integer uses field 0/1
             // directly, so a narrow int field is valid here.
@@ -751,6 +808,41 @@ mod tests {
             context.ptr_type(AddressSpace::default()).const_null().into(),
         ])
         .into()
+    }
+
+    #[test]
+    fn string_slot_compares_with_interface_fat_pointer() {
+        // ArrayList_get of an interface element arrives as a `{i64, ptr}`
+        // container slot while the compared value is a `{ptr, ptr}` interface
+        // fat pointer. Their object words are field 1 and field 0.
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "binary-cmp-test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let str_ty = context.struct_type(&[context.i64_type().into(), ptr_ty.into()], false);
+        let fat_ty = context.struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        // Parameters keep the structs non-constant so the extracts and the
+        // comparison stay as real instructions in the printed IR.
+        let f = backend.module.add_function(
+            "cmp_args",
+            context
+                .void_type()
+                .fn_type(&[str_ty.into(), fat_ty.into()], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let str_val = f.get_nth_param(0).expect("str param");
+        let fat_val = f.get_nth_param(1).expect("fat param");
+
+        let result = backend
+            .compile_binary_str_cmp(&Operator::Eq, str_val, fat_val, true)
+            .expect("string slot vs fat pointer must compare")
+            .expect("comparison must be lowered");
+        assert!(result.is_int_value());
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("icmp eq"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
     #[test]
