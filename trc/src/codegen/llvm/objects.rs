@@ -25,6 +25,18 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return rest.to_string();
             }
         }
+        // A variable may be annotated with its module's name (`Uuid`) while
+        // the module exports a differently-cased class (`UUID`). Accept a
+        // unique case-insensitive match instead of failing on the layout.
+        let mut matches: Vec<String> = Vec::new();
+        for k in self.class_infos.keys().chain(self.class_decls.keys()) {
+            if k.eq_ignore_ascii_case(rest) && !matches.iter().any(|m| m == k) {
+                matches.push(k.clone());
+            }
+        }
+        if matches.len() == 1 {
+            return matches.remove(0);
+        }
         name.to_string()
     }
 
@@ -729,5 +741,24 @@ mod tests {
         backend
             .compile_is(&null, &crate::ast::Type::simple("Array"))
             .expect("bare generic name must resolve against the mangled class");
+    }
+
+    /// A variable annotated with its module's name (`Uuid`) while the module
+    /// exports a differently-cased class (`UUID`) must still resolve, but only
+    /// when the case-insensitive match is unique.
+    #[test]
+    fn resolve_class_name_matches_module_name_case_insensitively() {
+        let program = parse_program("public class UUID {} public class Widget {}");
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "class_name_case");
+        for decl in &program.declarations {
+            if let Declaration::Class(c) = decl {
+                backend.class_decls.insert(c.name.clone(), c.clone());
+            }
+        }
+        assert_eq!(backend.resolve_class_name("Uuid"), "UUID");
+        assert_eq!(backend.resolve_class_name("uuid::Uuid"), "UUID");
+        assert_eq!(backend.resolve_class_name("UUID"), "UUID");
+        assert_eq!(backend.resolve_class_name("Missing"), "Missing");
     }
 }

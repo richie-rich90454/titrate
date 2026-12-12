@@ -464,8 +464,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         params: &[String],
     ) -> Option<Vec<Type>> {
         // Only a call from generic code (an argument still named `T`/`U`)
-        // needs the default; a concrete argument list that failed to bind is a
-        // real mismatch and must keep falling through to typed resolution.
+        // or a call whose formal/actual outer types cannot unify at all needs
+        // the default; a concrete argument list that failed to bind a
+        // same-shaped parameter is a real mismatch and must keep falling
+        // through to typed resolution.
         fn unresolved(t: &Type) -> bool {
             match t {
                 Type::Named { name, params } => {
@@ -477,7 +479,32 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Type::Tuple(items) => items.iter().any(unresolved),
             }
         }
-        if !actuals.iter().any(unresolved) {
+        // A formal `HashMap<K, V>` matched against an actual `ArrayList<int>`
+        // binds nothing: this happens in a generic function's dead branch
+        // (`if (obj is HashMap)` where the specialization is ArrayList). The
+        // call is compiled but never executed, so default the remaining
+        // parameters to Variant to keep the IR well-formed.
+        fn mentions_param(t: &Type, params: &[String]) -> bool {
+            match t {
+                Type::Named { name, params: ps } => {
+                    params.iter().any(|p| p == name) || ps.iter().any(|p| mentions_param(p, params))
+                }
+                Type::Ref(inner) | Type::MutRef(inner) => mentions_param(inner, params),
+                Type::Tuple(items) => items.iter().any(|i| mentions_param(i, params)),
+            }
+        }
+        fn outer_mismatch(formal: &Type, actual: &Type) -> bool {
+            match (formal, actual) {
+                (Type::Named { name: f, .. }, Type::Named { name: a, .. }) => f != a,
+                _ => false,
+            }
+        }
+        let needs_default = actuals.iter().any(unresolved)
+            || formals
+                .iter()
+                .zip(actuals.iter())
+                .any(|(f, a)| outer_mismatch(f, a) && mentions_param(f, params));
+        if !needs_default {
             return None;
         }
         let mut bound = std::collections::HashMap::new();
@@ -817,6 +844,35 @@ mod tests {
             ir.contains("@Box__int_label"),
             "interface vtable must point at the per-class clone:\n{}",
             ir
+        );
+    }
+
+    /// A generic function's dead branch may call another generic with a
+    /// parameter of the wrong container type (`if (obj is HashMap)` in a
+    /// function specialized to `ArrayList`). Deduction binds nothing; the
+    /// remaining parameters must default to Variant so the code still compiles.
+    #[test]
+    fn deduce_defaults_when_formal_and_actual_container_differ() {
+        let formals = vec![Type::generic(
+            "HashMap",
+            vec![Type::simple("K"), Type::simple("V")],
+        )];
+        let actuals = vec![Type::generic("ArrayList", vec![Type::simple("int")])];
+        let params = vec!["K".to_string(), "V".to_string()];
+        let got = LlvmBackend::deduce_type_args_with_defaults(&formals, &actuals, &params);
+        assert_eq!(
+            got,
+            Some(vec![Type::simple("Variant"), Type::simple("Variant")])
+        );
+        // A concrete mismatch that binds nothing but is not a container
+        // mismatch still stays unresolved.
+        assert_eq!(
+            LlvmBackend::deduce_type_args_with_defaults(
+                &[Type::simple("int")],
+                &[Type::simple("string")],
+                &["T".to_string()],
+            ),
+            None
         );
     }
 }

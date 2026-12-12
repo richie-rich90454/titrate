@@ -1348,7 +1348,7 @@ pub fn emit_interface_is_check<'ctx>(
 pub fn emit_interface_method_call<'ctx>(
     context: &'ctx Context,
     builder: &inkwell::builder::Builder<'ctx>,
-    _fat_ptr_type: inkwell::types::StructType<'ctx>,
+    fat_ptr_type: inkwell::types::StructType<'ctx>,
     fat_ptr_val: BasicValueEnum<'ctx>,
     interface_methods: &[String],
     method_name: &str,
@@ -1357,10 +1357,17 @@ pub fn emit_interface_method_call<'ctx>(
 ) -> Result<BasicValueEnum<'ctx>, String> {
     let i8_ptr = context.ptr_type(AddressSpace::default());
 
-    // Extract the fat pointer fields.
+    // Extract the fat pointer fields. An interface value read out of a
+    // container arrives as the container slot `{ i64, ptr }`; reshape it to the
+    // fat pointer `{ ptr, ptr }` so the object word is read as a pointer.
     let fat_ptr_struct = match fat_ptr_val {
         BasicValueEnum::StructValue(sv) => sv,
         _ => return Err("interface method call: expected struct value".to_string()),
+    };
+    let fat_ptr_struct = if fat_ptr_struct.get_type() == fat_ptr_type {
+        fat_ptr_struct
+    } else {
+        reshape_container_or_fat_ptr(builder, fat_ptr_struct, fat_ptr_type)?
     };
 
     let obj_ptr = builder
@@ -1920,5 +1927,49 @@ mod tests {
             .count();
         assert_eq!(vtables, 1, "a second pass must reuse the vtable global");
         assert!(module.verify().is_ok());
+    }
+
+    /// An interface value read out of a container arrives as `{ i64, ptr }`.
+    /// Interface dispatch must reshape it to `{ ptr, ptr }` before extracting
+    /// the object word instead of panicking on the integer field.
+    #[test]
+    fn interface_call_reshapes_container_slot() {
+        let context = Context::create();
+        let module = context.create_module("iface_reshape_call");
+        let builder = positioned_builder(&context, &module);
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let slot_ty = container_type(&context);
+        let slot = builder.build_alloca(slot_ty, "slot").expect("alloca");
+        builder
+            .build_store(slot, slot_ty.const_zero())
+            .expect("store");
+        let value = builder
+            .build_load(slot_ty, slot, "slot.val")
+            .expect("load");
+        // A non-null vtable so the indirect-call guard stays on the real path.
+        let method_fn = module.add_function(
+            "reshape_filter",
+            context.bool_type().fn_type(&[ptr_ty.into()], false),
+            None,
+        );
+        let vt = module.add_global(ptr_ty.array_type(1), None, "_ivtable_reshape");
+        vt.set_initializer(&ptr_ty.const_array(&[
+            method_fn.as_global_value().as_pointer_value()
+        ]));
+        let out = emit_interface_method_call(
+            &context,
+            &builder,
+            build_interface_fat_ptr_type(&context),
+            value,
+            &["filter".to_string()],
+            "filter",
+            &[],
+            Some(context.bool_type().into()),
+        )
+        .expect("container slot must reshape to a fat pointer");
+        assert!(out.is_int_value());
+        builder.build_return(None).expect("return");
+        let ir = module.print_to_string().to_string();
+        assert!(ir.contains("inttoptr"), "expected an inttoptr reshape:\n{}", ir);
     }
 }

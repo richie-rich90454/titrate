@@ -3,11 +3,11 @@
 use super::native_bridge;
 use super::vtable::{
     build_interface_fat_ptr_type, emit_direct_call, emit_field_access,
-    emit_interface_method_call, emit_virtual_call,
+    emit_interface_method_call, emit_virtual_call, reshape_container_or_fat_ptr,
 };
 use super::{IfaceMethodSig, LlvmBackend};
 use crate::ast::{ClassMember, Expr, Type};
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum};
 
 impl<'ctx> LlvmBackend<'ctx> {
@@ -27,6 +27,267 @@ impl<'ctx> LlvmBackend<'ctx> {
                 _ => false,
             })
         })
+    }
+
+    /// Resolve a `Class_method` symbol to a function whose LLVM arity matches
+    /// the call (`this` + args). Several modules may declare a class with the
+    /// same name, so the bare symbol can be an overload of another arity;
+    /// prefer an arity-matching mangled overload over that bare symbol.
+    fn resolve_method_fn_by_arity(
+        &self,
+        base: &str,
+        argc: usize,
+    ) -> Option<inkwell::values::FunctionValue<'ctx>> {
+        let arity_ok = |f: &inkwell::values::FunctionValue<'ctx>| {
+            f.get_type().get_param_types().len() == argc
+        };
+        if let Some(f) = self.fn_overloads.get(&(base.to_string(), argc)).copied() {
+            if arity_ok(&f) {
+                return Some(f);
+            }
+        }
+        if let Some(f) = self.module.get_function(base) {
+            if arity_ok(&f) {
+                return Some(f);
+            }
+        }
+        self.module.get_functions().find(|f| {
+            f.get_name()
+                .to_str()
+                .ok()
+                .is_some_and(|n| n == base || n.starts_with(&format!("{}__", base)))
+                && arity_ok(f)
+        })
+    }
+
+    /// Rebuild an interface fat pointer `{ obj, vtable }` from just the object
+    /// pointer. A value read out of a container keeps only the object word, so
+    /// the vtable must be recovered by matching the object's class vtable
+    /// against every class compiled for this interface.
+    fn reconstruct_interface_fat_ptr(
+        &mut self,
+        obj_ptr: inkwell::values::PointerValue<'ctx>,
+        iface_name: &str,
+        original_vt: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let fat_ty = build_interface_fat_ptr_type(self.context);
+        let i8_ptr = self.context.ptr_type(Default::default());
+        let class_vt = self
+            .builder
+            .build_load(i8_ptr, obj_ptr, "riface.class.vt")
+            .map_err(|e| format!("riface class vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        let entries: Vec<_> = self
+            .interface_vtables
+            .iter()
+            .filter(|((iface, _), _)| iface == iface_name)
+            .filter_map(|((_, class), ivt)| {
+                self.class_infos
+                    .get(class)
+                    .and_then(|ci| ci.vtable_global)
+                    .map(|cv| (cv.as_pointer_value(), ivt.as_pointer_value()))
+            })
+            .collect();
+        if entries.is_empty() {
+            return super::vtable::emit_interface_fat_ptr(
+                self.context,
+                &self.builder,
+                fat_ty,
+                obj_ptr,
+                original_vt,
+            );
+        }
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "riface reconstruction outside a function".to_string())?;
+        let merge_bb = self.context.append_basic_block(parent, "riface.merge");
+        let mut next_bb = self.context.append_basic_block(parent, "riface.check");
+        self.builder
+            .build_unconditional_branch(next_bb)
+            .map_err(|e| format!("riface entry branch failed: {:?}", e))?;
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        for (idx, (class_vtable, ivt)) in entries.iter().enumerate() {
+            let match_bb = self
+                .context
+                .append_basic_block(parent, &format!("riface.match{}", idx));
+            let skip_bb = self
+                .context
+                .append_basic_block(parent, &format!("riface.skip{}", idx));
+            self.builder.position_at_end(next_bb);
+            let expected = class_vtable.const_cast(i8_ptr);
+            let same = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, class_vt, expected, "riface.vt.eq")
+                .map_err(|e| format!("riface vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(same, match_bb, skip_bb)
+                .map_err(|e| format!("riface branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("riface merge branch failed: {:?}", e))?;
+            incoming.push((ivt.const_cast(i8_ptr).into(), match_bb));
+            next_bb = skip_bb;
+        }
+        self.builder.position_at_end(next_bb);
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("riface fallback branch failed: {:?}", e))?;
+        incoming.push((original_vt.into(), next_bb));
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(i8_ptr, "riface.vt")
+            .map_err(|e| format!("riface phi failed: {:?}", e))?;
+        let refs: Vec<_> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn BasicValue, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        super::vtable::emit_interface_fat_ptr(
+            self.context,
+            &self.builder,
+            fat_ty,
+            obj_ptr,
+            phi.as_basic_value().into_pointer_value(),
+        )
+    }
+
+    /// Dispatch `method` on a concrete object pointer whose static type is an
+    /// interface that does not declare it (e.g. `insert` on a
+    /// `BackInsertIterator` held as `Iterator`). The object's class vtable is
+    /// matched against every compiled class declaring the method, so the call
+    /// reaches the real implementation instead of failing the interface slot
+    /// lookup. Returns a typed zero when no candidate matches.
+    fn dispatch_extra_interface_method(
+        &mut self,
+        obj_ptr: inkwell::values::PointerValue<'ctx>,
+        method: &str,
+        args: &[Expr],
+        declared_ret: Option<&Type>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let candidates: Vec<(String, super::ClassInfo<'ctx>)> = self
+            .class_infos
+            .iter()
+            .filter(|(name, info)| {
+                info.vtable_global.is_some()
+                    && info.method_names.iter().any(|m| m == method)
+                    && self
+                        .method_decl_params(name, method)
+                        .is_some_and(|p| p.len() == args.len())
+            })
+            .map(|(n, i)| (n.clone(), i.clone()))
+            .collect();
+        let declared_ret = declared_ret
+            .cloned()
+            .or_else(|| candidates.iter().find_map(|(n, _)| self.resolve_method_return(n, method)));
+        let phi_ty: BasicTypeEnum<'ctx> = match self.sig_ret_llvm_type(declared_ret.as_ref())? {
+            Some(t) => t,
+            None => self.context.i32_type().into(),
+        };
+        if candidates.is_empty() {
+            for arg in args {
+                self.compile_expr(arg)?;
+            }
+            return Ok(phi_ty.const_zero());
+        }
+        let i8_ptr = self.context.ptr_type(Default::default());
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "interface extra method call outside a function".to_string())?;
+        let merge_bb = self.context.append_basic_block(parent, "xiface.merge");
+        let mut next_bb = self.context.append_basic_block(parent, "xiface.check");
+        let vt_gep = self
+            .builder
+            .build_struct_gep(
+                candidates[0].1.struct_type,
+                obj_ptr,
+                0,
+                "xiface.obj.vt.gep",
+            )
+            .map_err(|e| format!("xiface vtable gep failed: {:?}", e))?;
+        let class_vt = self
+            .builder
+            .build_load(i8_ptr, vt_gep, "xiface.obj.vt")
+            .map_err(|e| format!("xiface vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        self.builder
+            .build_unconditional_branch(next_bb)
+            .map_err(|e| format!("xiface entry branch failed: {:?}", e))?;
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        for (idx, (class_name, info)) in candidates.iter().enumerate() {
+            let match_bb = self
+                .context
+                .append_basic_block(parent, &format!("xiface.match{}", idx));
+            let skip_bb = self
+                .context
+                .append_basic_block(parent, &format!("xiface.skip{}", idx));
+            self.builder.position_at_end(next_bb);
+            let expected = info
+                .vtable_global
+                .expect("candidate vtable checked above")
+                .as_pointer_value()
+                .const_cast(i8_ptr);
+            let same = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, class_vt, expected, "xiface.vt.eq")
+                .map_err(|e| format!("xiface vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(same, match_bb, skip_bb)
+                .map_err(|e| format!("xiface dispatch branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            let params = self.method_decl_params(class_name, method);
+            let mut arg_vals = Vec::with_capacity(args.len());
+            for (i, arg) in args.iter().enumerate() {
+                let shaped =
+                    self.coerce_user_call_arg(arg, params.as_ref().and_then(|p| p.get(i)), None)?;
+                arg_vals.push(Self::meta_to_basic(shaped)?);
+            }
+            let ret_ty = self
+                .resolve_method_return(class_name, method)
+                .and_then(|t| self.sig_ret_llvm_type(Some(&t)).ok().flatten());
+            let value = emit_virtual_call(
+                self.context,
+                &self.builder,
+                info,
+                obj_ptr,
+                method,
+                &arg_vals,
+                ret_ty,
+            )?;
+            let value = super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?;
+            let pred_bb = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "xiface dispatch lost its insert block".to_string())?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("xiface merge branch failed: {:?}", e))?;
+            incoming.push((value, pred_bb));
+            next_bb = skip_bb;
+        }
+        self.builder.position_at_end(next_bb);
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("xiface no-match branch failed: {:?}", e))?;
+        incoming.push((phi_ty.const_zero(), next_bb));
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(phi_ty, "xiface.result")
+            .map_err(|e| format!("xiface phi failed: {:?}", e))?;
+        let refs: Vec<_> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn BasicValue, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        Ok(phi.as_basic_value())
     }
 
     /// True when `class_name` or any ancestor declares an instance method
@@ -1263,7 +1524,23 @@ impl<'ctx> LlvmBackend<'ctx> {
                     arg_types.push(obj_ty);
                     for arg in args {
                         let arg_ty = self.infer_expr_type(arg);
-                        let val = self.compile_expr(arg)?;
+                        let mut val = self.compile_expr(arg)?;
+                        // A container element slot only keeps the object word:
+                        // store an interface value as its object pointer, not
+                        // the `{ obj, vtable }` fat pointer, so the native
+                        // bridge does not tag it as a string and drop it. The
+                        // vtable is rebuilt from the object when read back.
+                        if self.is_interface_ty(&arg_ty) && val.is_struct_value() {
+                            if let BasicValueEnum::StructValue(sv) = val {
+                                if sv.get_type().count_fields() == 2 {
+                                    if let Ok(first) = self.builder.build_extract_value(sv, 0, "iface.arg.obj") {
+                                        if first.is_pointer_value() {
+                                            val = first;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         arg_vals.push(val);
                         arg_types.push(arg_ty);
                     }
@@ -1357,6 +1634,61 @@ impl<'ctx> LlvmBackend<'ctx> {
                             }
                         }
                     }
+                    // A value typed as an interface arrives either as a real
+                    // fat pointer or as a container slot `{ i64, ptr }` whose
+                    // first word is the object pointer (the vtable word is not
+                    // preserved across the native container bridge). Extract
+                    // the object word so the vtable can be rebuilt from it.
+                    let obj_and_vt = match obj_val {
+                        BasicValueEnum::StructValue(sv) => {
+                            let fat = if sv.get_type() == iface_info.fat_ptr_type {
+                                sv
+                            } else {
+                                reshape_container_or_fat_ptr(
+                                    &self.builder,
+                                    sv,
+                                    iface_info.fat_ptr_type,
+                                )?
+                            };
+                            let first = self
+                                .builder
+                                .build_extract_value(fat, 0, "iface.obj.ptr")
+                                .map_err(|e| format!("extract iface object failed: {:?}", e))?;
+                            let second = self
+                                .builder
+                                .build_extract_value(fat, 1, "iface.vt.ptr")
+                                .map_err(|e| format!("extract iface vtable failed: {:?}", e))?;
+                            match (first, second) {
+                                (
+                                    BasicValueEnum::PointerValue(p),
+                                    BasicValueEnum::PointerValue(vt),
+                                ) => Some((p, vt)),
+                                _ => None,
+                            }
+                        }
+                        BasicValueEnum::PointerValue(p) => {
+                            Some((p, self.context.ptr_type(Default::default()).const_null()))
+                        }
+                        _ => None,
+                    };
+                    let obj_ptr = obj_and_vt.map(|(p, _)| p);
+                    // A class held as an interface may expose methods the
+                    // interface itself does not declare (`insert` on an
+                    // insert-iterator typed as `Iterator`). Dispatch those on
+                    // the object's real class vtable instead of the interface
+                    // slot table, which has no entry for them.
+                    if let Some(obj_ptr) = obj_ptr {
+                        if !iface_info.method_names.iter().any(|m| m == method) {
+                            return self
+                                .dispatch_extra_interface_method(
+                                    obj_ptr,
+                                    method,
+                                    args,
+                                    sig.ret.as_ref(),
+                                )
+                                .map(Some);
+                        }
+                    }
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     for (i, arg) in args.iter().enumerate() {
                         arg_vals.push(Self::meta_to_basic(
@@ -1364,11 +1696,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                         )?);
                     }
                     let ret_ty = self.sig_ret_llvm_type(sig.ret.as_ref())?;
+                    let call_fat = match obj_and_vt {
+                        Some((obj_ptr, orig_vt)) => {
+                            self.reconstruct_interface_fat_ptr(obj_ptr, iface_name, orig_vt)?
+                        }
+                        None => obj_val,
+                    };
                     return (emit_interface_method_call(
                         self.context,
                         &self.builder,
                         iface_info.fat_ptr_type,
-                        obj_val,
+                        call_fat,
                         &iface_info.method_names,
                         method,
                         &arg_vals,
@@ -1489,11 +1827,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // First try direct method call (look up the method function by name).
                     let method_fn_name = format!("{}_{}", class_name, method);
                     if !overridden {
-                        let method_fn = self
-                            .fn_overloads
-                            .get(&(method_fn_name.clone(), args.len() + 1))
-                            .copied()
-                            .or_else(|| self.module.get_function(&method_fn_name));
+                        let method_fn =
+                            self.resolve_method_fn_by_arity(&method_fn_name, args.len() + 1);
                         if let Some(method_fn) = method_fn {
                             let method_params = self.method_decl_params(class_name, method);
                             let arg_vals = self.build_this_call_args(
@@ -1521,7 +1856,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 break;
                             }
                             let cand = format!("{}_{}", pname, method);
-                            if let Some(mf) = self.module.get_function(&cand) {
+                            let mf = self.resolve_method_fn_by_arity(&cand, args.len() + 1);
+                            if let Some(mf) = mf {
                                 let mp = self.method_decl_params(&pname, method);
                                 let arg_vals = self.build_this_call_args(
                                     mf,
@@ -1575,9 +1911,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     )).map(Some);
                 }
                 // Fallback: look up the method function directly by convention
-                // ClassName_methodName, even without class_infos.
+                // ClassName_methodName, even without class_infos. Several
+                // modules may declare a class with the same name, so the bare
+                // symbol can be a different overload: bind by arity.
                 let method_fn_name = format!("{}_{}", class_name, method);
-                if let Some(method_fn) = self.module.get_function(&method_fn_name) {
+                if let Some(method_fn) = self.resolve_user_fn(&method_fn_name, args.len() + 1) {
                     let method_params = self.method_decl_params(class_name, method);
                     let arg_vals = self.build_this_call_args(
                         method_fn,
@@ -1677,7 +2015,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if obj_val.is_pointer_value() {
                     let obj_ptr = obj_val.into_pointer_value();
                     let direct_fn_name = format!("{}_{}", type_name, method);
-                    if let Some(method_fn) = self.module.get_function(&direct_fn_name) {
+                    if let Some(method_fn) = self.resolve_user_fn(&direct_fn_name, args.len() + 1) {
                         let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                         for arg in args {
                             arg_vals.push(self.compile_expr(arg)?);
@@ -2480,5 +2818,34 @@ mod tests {
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("store { i64, ptr }"), "no field store: {}", ir);
         assert!(ir.contains("items.store.gep"), "wrong receiver layout: {}", ir);
+    }
+
+    /// Several modules may declare a class with the same name, so the bare
+    /// `Class_method` symbol can be an overload of another arity. Resolution
+    /// must skip it and find the arity-matching mangled overload.
+    #[test]
+    fn resolve_method_fn_by_arity_skips_wrong_arity_bare_symbol() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "method_arity");
+        let ptr_ty = context.ptr_type(Default::default());
+        let i32_ty = context.i32_type();
+        let wrong = backend.module.add_function(
+            "Foo_get",
+            i32_ty.fn_type(&[ptr_ty.into(), i32_ty.into()], false),
+            None,
+        );
+        let right = backend.module.add_function(
+            "Foo_get__a3",
+            i32_ty.fn_type(&[ptr_ty.into(), i32_ty.into(), i32_ty.into()], false),
+            None,
+        );
+        // Poison the arity-keyed map with the wrong-arity function.
+        backend
+            .fn_overloads
+            .insert(("Foo_get".to_string(), 3), wrong);
+        let got = backend
+            .resolve_method_fn_by_arity("Foo_get", 3)
+            .expect("must find the arity-3 overload");
+        assert_eq!(got, right);
     }
 }

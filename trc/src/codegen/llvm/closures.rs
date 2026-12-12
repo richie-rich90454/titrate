@@ -145,6 +145,81 @@ fn scan_capture_stmt(
                 scan_capture_stmt(x, locals, params, out);
             }
         }
+        Stmt::DoWhile(s) => {
+            for x in &s.body {
+                scan_capture_stmt(x, locals, params, out);
+            }
+            scan_capture_expr(&s.condition, locals, params, out);
+        }
+        Stmt::WhileLet(s) => {
+            scan_capture_expr(&s.expr, locals, params, out);
+            let mut body_params = params.to_vec();
+            body_params.push(s.var_name.clone());
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::For(s) => {
+            scan_capture_expr(&s.iterable, locals, params, out);
+            let mut body_params = params.to_vec();
+            body_params.push(s.var.clone());
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::CFor(s) => {
+            if let Some(init) = &s.init {
+                scan_capture_stmt(init, locals, params, out);
+            }
+            if let Some(condition) = &s.condition {
+                scan_capture_expr(condition, locals, params, out);
+            }
+            if let Some(increment) = &s.increment {
+                scan_capture_expr(increment, locals, params, out);
+            }
+            for x in &s.body {
+                scan_capture_stmt(x, locals, params, out);
+            }
+        }
+        Stmt::Switch(s) => {
+            scan_capture_expr(&s.expr, locals, params, out);
+            for case in &s.cases {
+                for x in &case.body {
+                    scan_capture_stmt(x, locals, params, out);
+                }
+            }
+            if let Some(default) = &s.default {
+                for x in default {
+                    scan_capture_stmt(x, locals, params, out);
+                }
+            }
+        }
+        Stmt::With(s) => {
+            scan_capture_expr(&s.resource_expr, locals, params, out);
+            let mut body_params = params.to_vec();
+            if let Some(name) = &s.var_name {
+                body_params.push(name.clone());
+            }
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::TupleDestructure { expr, .. } => scan_capture_expr(expr, locals, params, out),
+        Stmt::TryCatch {
+            try_block,
+            catch_var,
+            catch_block,
+            ..
+        } => {
+            for x in try_block {
+                scan_capture_stmt(x, locals, params, out);
+            }
+            let mut catch_params = params.to_vec();
+            catch_params.push(catch_var.clone());
+            for x in catch_block {
+                scan_capture_stmt(x, locals, &catch_params, out);
+            }
+        }
         _ => {}
     }
 }
@@ -730,7 +805,11 @@ impl<'ctx> LlvmBackend<'ctx> {
         // If there's an expression body (arrow closure), compile and return it.
         if let Some(e) = expr {
             let val = self.compile_expr(e)?;
-            if tramp_fn.get_type().get_return_type().is_some() {
+            if let Some(ret_ty) = tramp_fn.get_type().get_return_type() {
+                // The body value may be wider than the trampoline's declared
+                // return type (e.g. `fn(a: T): T => a * scalar` specialized to
+                // T=int still produces a double). Coerce so `ret` matches.
+                let val = self.cast_value_to_type(val, ret_ty)?;
                 self.builder
                     .build_return(Some(&val))
                     .map_err(|e| format!("closure return build: {:?}", e))?;

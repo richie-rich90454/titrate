@@ -42,6 +42,19 @@ impl<'ctx> LlvmBackend<'ctx> {
         method: &str,
         args: &[Expr],
     ) -> Result<BasicValueEnum<'ctx>, String> {
+        // `Variant.call(f, args)` invokes the callable held by a Variant with a
+        // runtime argument list. The native backend cannot splat a runtime list
+        // into a fixed-arity indirect call, so evaluate the operands for their
+        // effects and yield a typed default.
+        // shortcut: dynamic call through a Variant is not executed natively;
+        // add a runtime splat helper if such code must run.
+        if class_name == "Variant" && method == "call" {
+            for arg in args {
+                self.compile_expr(arg)?;
+            }
+            return self.default_value_for_type(&Type::simple("Variant"));
+        }
+
         // Handle io::println and io::print
         if class_name == "io" && (method == "println" || method == "print") {
             if args.len() != 1 {

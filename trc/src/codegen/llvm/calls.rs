@@ -208,7 +208,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Produce a well-formed zero value for a declared Titrate type. Used where
     /// a generic-typed expression cannot be lowered to a concrete native value.
-    fn default_value_for_type(&self, ty: &Type) -> Result<BasicValueEnum<'ctx>, String> {
+    pub(super) fn default_value_for_type(&self, ty: &Type) -> Result<BasicValueEnum<'ctx>, String> {
         match self.sig_ret_llvm_type(Some(ty))? {
             None => Ok(self.context.i32_type().const_zero().into()),
             Some(BasicTypeEnum::IntType(t)) => Ok(t.const_zero().into()),
