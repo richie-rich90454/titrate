@@ -1,7 +1,27 @@
+import tt::lang::String;
+import tt::lang::Integer;
+
 public fn parse(s: string): uvast {
-    return Long_parseLong(s);
+    var result: uvast = 0 as uvast;
+    let n: int = String.length(s);
+    var i: int = 0;
+    while (i < n) {
+        let ch: string = String.charAt(s, i);
+        result = result * (10 as uvast) + (Integer.parseInt(ch) as uvast);
+        i = i + 1;
+    }
+    return result;
 }
 
 public fn toString(value: uvast): string {
-    return value.toString();
+    if (value == 0) {
+        return "0";
+    }
+    var v: uvast = value;
+    var digits: string = "";
+    while (v > 0) {
+        digits = Integer.toString((v % 10) as int) + digits;
+        v = v / 10;
+    }
+    return digits;
 }
