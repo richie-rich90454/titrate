@@ -726,9 +726,9 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("JsonValue_asNumber", "double"),
     ("Double_parseDouble", "double"),
     ("Double_parse", "double"),
-    // Pinned explicitly: the old Math_ prefix rule also yielded double for
-    // this name, but it was additionally (and ineffectually) listed as int.
-    ("Math_getExponent", "double"),
+    // The native returns Value::Long (a frexp-style exponent), not a double:
+    // reading the payload as f64 turned 3 into ~1.5e-323.
+    ("Math_getExponent", "long"),
     // JsonValue handle
     ("Json_parse", "JsonValue"),
     // string
@@ -1148,6 +1148,13 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn math_get_exponent_unmarshals_as_long() {
+        // The native returns Value::Long; reading the payload as f64 turned 3
+        // into ~1.5e-323.
+        assert_eq!(infer_native_return_type("Math_getExponent").name(), "long");
     }
 
     #[test]
