@@ -314,6 +314,148 @@ pub(crate) fn native_aes_decrypt(args: &[Value]) -> Result<Value, String> {
     aes_block(args, false)
 }
 
+fn aes_encrypt_block(key: &[u8], block: &[u8; 16]) -> Result<[u8; 16], String> {
+    match key.len() {
+        16 => Ok(aes_apply::<Aes128>(key, block, true)),
+        24 => Ok(aes_apply::<Aes192>(key, block, true)),
+        32 => Ok(aes_apply::<Aes256>(key, block, true)),
+        n => Err(format!("AES-GCM: key must be 16, 24 or 32 bytes (got {})", n)),
+    }
+}
+
+/// Multiplication in GF(2^128) as used by GCM: bit 0 of the first operand is
+/// the most significant bit of the polynomial, and the reduction constant is
+/// R = 11100001 || 0^120.
+fn gf128_mul(x: u128, y: u128) -> u128 {
+    let mut z = 0u128;
+    let mut v = y;
+    for i in 0..128 {
+        if (x >> (127 - i)) & 1 == 1 {
+            z ^= v;
+        }
+        if v & 1 == 1 {
+            v = (v >> 1) ^ (0xE1u128 << 120);
+        } else {
+            v >>= 1;
+        }
+    }
+    z
+}
+
+/// GHASH over concatenated sections, each padded to a 16-byte boundary.
+fn ghash(h: u128, sections: &[&[u8]]) -> u128 {
+    let mut y = 0u128;
+    for section in sections {
+        for chunk in section.chunks(16) {
+            let mut block = [0u8; 16];
+            block[..chunk.len()].copy_from_slice(chunk);
+            y ^= u128::from_be_bytes(block);
+            y = gf128_mul(y, h);
+        }
+    }
+    y
+}
+
+fn ghash_lengths(h: u128, mut y: u128, aad_len: usize, data_len: usize) -> u128 {
+    let mut block = [0u8; 16];
+    block[..8].copy_from_slice(&((aad_len as u64) * 8).to_be_bytes());
+    block[8..].copy_from_slice(&((data_len as u64) * 8).to_be_bytes());
+    y ^= u128::from_be_bytes(block);
+    gf128_mul(y, h)
+}
+
+fn gcm_j0(h: u128, iv: &[u8]) -> u128 {
+    if iv.len() == 12 {
+        let mut block = [0u8; 16];
+        block[..12].copy_from_slice(iv);
+        block[15] = 1;
+        u128::from_be_bytes(block)
+    } else {
+        let y = ghash(h, &[iv]);
+        ghash_lengths(h, y, 0, iv.len())
+    }
+}
+
+fn gcm_tag(h: u128, j0: u128, aad: &[u8], data: &[u8], key: &[u8]) -> Result<[u8; 16], String> {
+    let y = ghash(h, &[aad, data]);
+    let y = ghash_lengths(h, y, aad.len(), data.len());
+    let mask = u128::from_be_bytes(aes_encrypt_block(key, &j0.to_be_bytes())?);
+    Ok((y ^ mask).to_be_bytes())
+}
+
+fn gcm_ctr(key: &[u8], j0: u128, input: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut counter = j0;
+    for chunk in input.chunks(16) {
+        counter = (counter & !0xffff_ffffu128) | ((counter as u32).wrapping_add(1) as u128);
+        let keystream = aes_encrypt_block(key, &counter.to_be_bytes())?;
+        for (i, b) in chunk.iter().enumerate() {
+            out.push(b ^ keystream[i]);
+        }
+    }
+    Ok(out)
+}
+
+fn gcm_setup(args: &[Value], name: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let key = int_array_bytes(args, 1)
+        .ok_or_else(|| format!("{}: key must be an ArrayList<int>", name))?;
+    let iv = int_array_bytes(args, 2)
+        .ok_or_else(|| format!("{}: iv must be an ArrayList<int>", name))?;
+    Ok((key, iv))
+}
+
+fn bytes_value(bytes: &[u8]) -> Value {
+    Value::Array {
+        elements: bytes.iter().map(|&b| Value::Int(b as i32)).collect(),
+    }
+}
+
+/// AES-GCM encryption: (plaintext, key, iv) -> ciphertext followed by the
+/// 16-byte authentication tag.
+pub(crate) fn native_aes_gcm_encrypt(args: &[Value]) -> Result<Value, String> {
+    const NAME: &str = "AES_gcm_encrypt";
+    let plaintext = int_array_bytes(args, 0)
+        .ok_or_else(|| format!("{}: plaintext must be an ArrayList<int>", NAME))?;
+    let (key, iv) = gcm_setup(args, NAME)?;
+    if iv.is_empty() {
+        return Err(format!("{}: iv must not be empty", NAME));
+    }
+    let h = u128::from_be_bytes(aes_encrypt_block(&key, &[0u8; 16])?);
+    let j0 = gcm_j0(h, &iv);
+    let ciphertext = gcm_ctr(&key, j0, &plaintext)?;
+    let tag = gcm_tag(h, j0, &[], &ciphertext, &key)?;
+    let mut out = ciphertext;
+    out.extend_from_slice(&tag);
+    Ok(bytes_value(&out))
+}
+
+/// AES-GCM decryption: (ciphertext, key, iv, tag) -> plaintext. Returns an
+/// empty array when the tag does not authenticate the ciphertext.
+pub(crate) fn native_aes_gcm_decrypt(args: &[Value]) -> Result<Value, String> {
+    const NAME: &str = "AES_gcm_decrypt";
+    let ciphertext = int_array_bytes(args, 0)
+        .ok_or_else(|| format!("{}: ciphertext must be an ArrayList<int>", NAME))?;
+    let tag = int_array_bytes(args, 3)
+        .ok_or_else(|| format!("{}: tag must be an ArrayList<int>", NAME))?;
+    let (key, iv) = gcm_setup(args, NAME)?;
+    if iv.is_empty() {
+        return Err(format!("{}: iv must not be empty", NAME));
+    }
+    let h = u128::from_be_bytes(aes_encrypt_block(&key, &[0u8; 16])?);
+    let j0 = gcm_j0(h, &iv);
+    let expected = gcm_tag(h, j0, &[], &ciphertext, &key)?;
+    // Constant-time tag comparison.
+    let mut diff = (tag.len() != 16) as u8;
+    for i in 0..16 {
+        let got = tag.get(i).copied().unwrap_or(0);
+        diff |= got ^ expected[i];
+    }
+    if diff != 0 {
+        return Ok(bytes_value(&[]));
+    }
+    Ok(bytes_value(&gcm_ctr(&key, j0, &ciphertext)?))
+}
+
 #[cfg(test)]
 mod cryptoext_native_tests {
     use super::*;
@@ -560,6 +702,89 @@ mod cryptoext_native_tests {
         let a = native_cryptoext_hkdf_extract(&[latin(b"s"), latin(b"k")]).expect("e");
         let b = native_cryptoext_hkdf_extract(&[latin(b"s"), latin(b"k")]).expect("e");
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn aes_gcm_nist_vectors() {
+        // NIST SP 800-38D test cases: (key, iv, plaintext, ciphertext||tag).
+        let cases: &[(&str, &str, &str, &str)] = &[
+            (
+                "00000000000000000000000000000000",
+                "000000000000000000000000",
+                "",
+                "58e2fccefa7e3061367f1d57a4e7455a",
+            ),
+            (
+                "00000000000000000000000000000000",
+                "000000000000000000000000",
+                "00000000000000000000000000000000",
+                "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf",
+            ),
+            (
+                "feffe9928665731c6d6a8f9467308308",
+                "cafebabefacedbaddecaf888",
+                "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255",
+                "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f59854d5c2af327cd64a62cf35abd2ba6fab4",
+            ),
+            // Non-96-bit IV exercises the GHASH-derived J0 path.
+            (
+                "feffe9928665731c6d6a8f9467308308",
+                "cafebabefacedbad",
+                "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a72",
+                "61353b4c2806934a777ff51fa22a4755699b2a714fcdc6f83766e5f97b6c7423c6d34d73a747d7d12a200a2776ab9ebd",
+            ),
+            (
+                "000102030405060708090a0b0c0d0e0f1011121314151617",
+                "000000000000000000000000",
+                "00112233445566778899aabbccddeeff",
+                "db1230b8f318425b0bdbe89d3b17cb396c864f0e916e6fe66995849303e16991",
+            ),
+            (
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+                "000000000000000000000000",
+                "00112233445566778899aabbccddeeff",
+                "0ead97edf179e5ca8031038ed4f17f66c86f7dfba91470fc990a144a2813ca01",
+            ),
+        ];
+        for &(key, iv, pt, expected) in cases {
+            let out = native_aes_gcm_encrypt(&[
+                int_array(&hex(pt)),
+                int_array(&hex(key)),
+                int_array(&hex(iv)),
+            ])
+            .expect("gcm encrypt");
+            assert_eq!(value_bytes(&out), hex(expected), "key {}", key);
+
+            let expected = hex(expected);
+            let (ct, tag) = expected.split_at(expected.len() - 16);
+            let back = native_aes_gcm_decrypt(&[
+                int_array(ct),
+                int_array(&hex(key)),
+                int_array(&hex(iv)),
+                int_array(tag),
+            ])
+            .expect("gcm decrypt");
+            assert_eq!(value_bytes(&back), hex(pt));
+        }
+    }
+
+    #[test]
+    fn aes_gcm_rejects_tampered_tag() {
+        let key = int_array(&[0u8; 16]);
+        let iv = int_array(&[0u8; 12]);
+        let out = native_aes_gcm_encrypt(&[int_array(b"secret"), key.clone(), iv.clone()])
+            .expect("encrypt");
+        let mut bytes = value_bytes(&out);
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xFF;
+        let tampered = native_aes_gcm_decrypt(&[
+            int_array(&bytes[..bytes.len() - 16]),
+            key,
+            iv,
+            int_array(&bytes[last - 15..]),
+        ])
+        .expect("decrypt");
+        assert_eq!(value_bytes(&tampered), Vec::<u8>::new());
     }
 
     #[test]

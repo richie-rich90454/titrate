@@ -257,10 +257,43 @@ fn _md5Crypt(word: string, salt: string): string {
 
 // DES crypt — traditional 2-character salt, 25-round salted DES.
 fn _desCrypt(word: string, salt: string): string {
+    // Validate here as well as in the native so a malformed salt raises on
+    // every backend instead of silently returning an empty hash.
+    if (String.length(salt) < 2) {
+        throw "crypt: DES salt must be exactly 2 characters";
+    }
+    let c0: string = String.charAt(salt, 0);
+    let c1: string = String.charAt(salt, 1);
+    if (String.indexOf(_SALT_ALPHABET, c0) < 0 || String.indexOf(_SALT_ALPHABET, c1) < 0) {
+        throw "crypt: invalid DES salt character";
+    }
     return CryptoExt_desCrypt(word, salt);
 }
 
+// Alphabet used by the bcrypt base64 encoding.
+const _BCRYPT_ALPHABET: string = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
 // bcrypt crypt — $2b$NN$<22-char salt> format.
 fn _bcryptCrypt(word: string, salt: string): string {
+    if (String.length(salt) < 29 || String.substring(salt, 0, 4) != "$2b$") {
+        throw "crypt: bcrypt salt must be $2b$NN$ followed by 22 base64 characters";
+    }
+    let costStr: string = String.substring(salt, 4, 6);
+    let d0: string = String.charAt(costStr, 0);
+    let d1: string = String.charAt(costStr, 1);
+    if (!(d0 >= "0" && d0 <= "9") || !(d1 >= "0" && d1 <= "9")) {
+        throw "crypt: invalid bcrypt cost";
+    }
+    let cost: int = Integer.parseInt(costStr);
+    if (cost < 4 || cost > 20) {
+        throw "crypt: bcrypt cost must be between 4 and 20";
+    }
+    var i: int = 7;
+    while (i < 29) {
+        if (String.indexOf(_BCRYPT_ALPHABET, String.charAt(salt, i)) < 0) {
+            throw "crypt: invalid bcrypt salt character";
+        }
+        i = i + 1;
+    }
     return CryptoExt_bcryptCrypt(word, salt);
 }

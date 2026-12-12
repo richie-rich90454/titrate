@@ -96,6 +96,10 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Net_getLocalAddress" => Some(net::native_net_get_local_address),
         "Net_getRemoteAddress" => Some(net::native_net_get_remote_address),
         "Net_setTimeout" => Some(net::native_net_set_timeout),
+        "Imap_connect" => Some(net::native_imap_connect),
+        "Imap_readLine" => Some(net::native_imap_read_line),
+        "Imap_write" => Some(net::native_imap_write),
+        "Imap_close" => Some(net::native_imap_close),
         "Http_get" => Some(net::native_http_get),
         "Http_post" => Some(net::native_http_post),
         "Http_put" => Some(net::native_http_put),
@@ -522,6 +526,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "CryptoExt_bcryptCrypt" => Some(cryptoext::native_cryptoext_bcrypt_crypt),
         "AES_encrypt" => Some(cryptoext::native_aes_encrypt),
         "AES_decrypt" => Some(cryptoext::native_aes_decrypt),
+        "AES_gcm_encrypt" => Some(cryptoext::native_aes_gcm_encrypt),
+        "AES_gcm_decrypt" => Some(cryptoext::native_aes_gcm_decrypt),
 
         // Zip archive natives
         "ZipFile_open" => Some(zip::native_zipfile_open),
