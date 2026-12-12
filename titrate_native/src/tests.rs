@@ -368,6 +368,18 @@ use super::*;
     }
 
     #[test]
+    fn native_error_message_materializes_catch_payload() {
+        let id = register_handle(Value::ResultErr(Box::new(Value::String(
+            std::rc::Rc::new("boom".to_string()),
+        ))));
+        let slot = unsafe { titrate_error_message(id) } as *mut TitrateString;
+        assert!(!slot.is_null(), "an error handle must yield a payload slot");
+        let s = unsafe { *slot };
+        let msg = unsafe { std::slice::from_raw_parts(s.ptr, s.len as usize) };
+        assert_eq!(msg, b"boom");
+    }
+
+    #[test]
     fn titrate_value_size_matches_llvm() {
         // LLVM defines TitrateValue as { i32, i32, [16 x i8] } = 24 bytes.
         assert_eq!(

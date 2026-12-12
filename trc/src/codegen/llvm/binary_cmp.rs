@@ -281,27 +281,55 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .builder
                             .build_int_compare(pred, lp, rp, "cmp")
                             .map_err(|e| format!("icmp: {:?}", e))?;
-                        // A null slot degraded to a string renders through the
-                        // dedicated "null" buffer. It must still compare equal
-                        // to `null`; a user-written "null" literal uses a
-                        // different global and is unaffected.
-                        // Only a comparison against the null pointer cares
-                        // about the sentinel; other pointers (class handles)
-                        // must keep their ordinary pointer equality result.
+                        // A `{i64, ptr}` slot is null only when BOTH words are
+                        // zero: a boxed scalar is `{value, 0}` and must not
+                        // compare equal to null just because its shape word is
+                        // null. A null slot degraded to a string renders
+                        // through the dedicated "null" buffer, which still
+                        // counts as null; a user-written "null" literal uses a
+                        // different global and is unaffected. Only a
+                        // comparison against the null pointer cares about the
+                        // sentinel; other pointers (class handles) keep their
+                        // ordinary pointer equality result.
                         if other_val.into_pointer_value().is_null() {
                             let sentinel = self.is_null_string_sentinel(data_ptr)?;
+                            let len = self
+                                .builder
+                                .build_extract_value(sv, 0, "s.len")
+                                .map_err(|e| format!("extract s.len failed: {:?}", e))?
+                                .into_int_value();
+                            let len_zero = self
+                                .builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    len,
+                                    len.get_type().const_zero(),
+                                    "len.zero",
+                                )
+                                .map_err(|e| format!("icmp len failed: {:?}", e))?;
+                            let ptr_eq = self
+                                .builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    lp,
+                                    rp,
+                                    "ptr.eq",
+                                )
+                                .map_err(|e| format!("icmp ptr failed: {:?}", e))?;
+                            let eq = self
+                                .builder
+                                .build_and(len_zero, ptr_eq, "null.words")
+                                .map_err(|e| format!("and null words failed: {:?}", e))?;
+                            let is_null = self
+                                .builder
+                                .build_or(eq, sentinel, "null.is")
+                                .map_err(|e| format!("or null sentinel failed: {:?}", e))?;
                             cmp = if *op == Operator::Eq {
-                                self.builder
-                                    .build_or(cmp, sentinel, "null.eq")
-                                    .map_err(|e| format!("or: {:?}", e))?
+                                is_null
                             } else {
-                                let not_sentinel = self
-                                    .builder
-                                    .build_not(sentinel, "null.not")
-                                    .map_err(|e| format!("not: {:?}", e))?;
                                 self.builder
-                                    .build_and(cmp, not_sentinel, "null.ne")
-                                    .map_err(|e| format!("and: {:?}", e))?
+                                    .build_not(is_null, "null.not")
+                                    .map_err(|e| format!("not: {:?}", e))?
                             };
                         }
                         return Ok(Some(cmp.into()));
@@ -842,6 +870,35 @@ mod tests {
         backend.builder.build_return(None).expect("return");
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("icmp eq"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    /// A boxed scalar slot `{ value, null }` must not compare equal to null:
+    /// only a slot whose BOTH words are zero is null.
+    #[test]
+    fn boxed_scalar_slot_is_not_null() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "binary-cmp-test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let slot_ty = context.struct_type(&[context.i64_type().into(), ptr_ty.into()], false);
+        let f = backend.module.add_function(
+            "cmp_null",
+            context.bool_type().fn_type(&[slot_ty.into()], false),
+            None,
+        );
+        backend.builder.position_at_end(context.append_basic_block(f, "entry"));
+        let slot = f.get_nth_param(0).expect("slot param");
+        // The null literal is a constant null pointer; only then does the
+        // comparison take the null-aware path.
+        let ptr = ptr_ty.const_null();
+        let result = backend
+            .compile_binary_str_cmp(&Operator::Eq, slot, ptr.into(), true)
+            .expect("slot vs pointer must compare")
+            .expect("comparison must be lowered");
+        backend.builder.build_return(Some(&result)).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("len.zero"), "null check must test the length word: {}", ir);
+        assert!(ir.contains("null.words"), "null check must AND both words: {}", ir);
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 

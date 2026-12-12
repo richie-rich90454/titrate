@@ -9,6 +9,10 @@ use inkwell::module::Linkage;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::{BasicValueEnum, FloatValue, FunctionValue, IntValue, PointerValue};
 
+/// Tag of a native error value (`Value::ResultErr`), mirroring
+/// `titrate_native::TV_RESULT_ERR`.
+const TV_RESULT_ERR_TAG: i32 = 16;
+
 /// A function value is a `{fn_ptr, capture}` pair. Member-call lowering often
 /// leaves its static type "unknown", so recognise it by its two-pointer LLVM
 /// shape. Treating it as a generic struct would tag it TV_STRING and the
@@ -183,6 +187,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.module.add_function(
             "titrate_array_get_string",
             array_get_fn,
+            Some(Linkage::External),
+        );
+
+        // u8* titrate_error_message(i64 handle_id): materializes a native
+        // error as the `{len, ptr}` slot a compiled catch handler reads.
+        let error_msg_fn = i8_ptr.fn_type(&[i64_type.into()], false);
+        self.module.add_function(
+            "titrate_error_message",
+            error_msg_fn,
             Some(Linkage::External),
         );
 
@@ -518,8 +531,64 @@ impl<'ctx> LlvmBackend<'ctx> {
                 | "size" | "float" | "double" | "half" | "quad" | "char" | "void" => ty.clone(),
                 _ => Type::simple("string"),
             };
-            let tv =
-                native_bridge::marshal_to_titrate(self.context, &self.builder, *val, &marshal_ty)?;
+            // A Variant slot is `{ payload, shape }` and shares the string
+            // `{len, ptr}` layout. Marshal it as a string only when the shape
+            // word is not the numeric marker; a boxed number must cross as a
+            // scalar or the runtime reads its payload as a length and copies
+            // that many bytes starting at the shape word.
+            // shortcut: float width codes (1..=4) still marshal as strings.
+            let tv = if ty.name() == "Variant"
+                && val.is_struct_value()
+                && val.into_struct_value().get_type().count_fields() == 2
+            {
+                let sv = val.into_struct_value();
+                let payload = self
+                    .builder
+                    .build_extract_value(sv, 0, "variant.payload")
+                    .map_err(|e| format!("variant payload extract failed: {:?}", e))?
+                    .into_int_value();
+                let shape = self
+                    .builder
+                    .build_extract_value(sv, 1, "variant.shape")
+                    .map_err(|e| format!("variant shape extract failed: {:?}", e))?
+                    .into_pointer_value();
+                let i64_ty = self.context.i64_type();
+                let shape_bits = self
+                    .builder
+                    .build_ptr_to_int(shape, i64_ty, "variant.shape.bits")
+                    .map_err(|e| format!("variant shape bits failed: {:?}", e))?;
+                let marker_bits = self
+                    .builder
+                    .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "variant.marker.bits")
+                    .map_err(|e| format!("variant marker bits failed: {:?}", e))?;
+                let is_int = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        shape_bits,
+                        marker_bits,
+                        "variant.is.int",
+                    )
+                    .map_err(|e| format!("variant is-int compare failed: {:?}", e))?;
+                let as_str = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    *val,
+                    &Type::simple("string"),
+                )?;
+                let as_long = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    payload.into(),
+                    &Type::simple("long"),
+                )?;
+                self.builder
+                    .build_select(is_int, as_long, as_str, "variant.tv")
+                    .map_err(|e| format!("variant marshal select failed: {:?}", e))?
+                    .into_struct_value()
+            } else {
+                native_bridge::marshal_to_titrate(self.context, &self.builder, *val, &marshal_ty)?
+            };
             // Index with [0, i]: a single index on an array type would stride by
             // the whole array size (e.g. i=1 -> offset 48 for a 24-byte element),
             // corrupting every arg beyond the first. Two indices select element i.
@@ -598,6 +667,17 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<BasicValueEnum<'ctx>, String> {
         let tv_result = self.compile_native_call_raw(native_name, arg_values, arg_types)?;
         let name_ty = native_bridge::infer_native_return_type(native_name);
+        // A native failure is a TV_RESULT_ERR value, not a normal result. When
+        // a catch handler is in scope, redirect it there instead of silently
+        // unmarshalling the error handle as the declared return type. A call
+        // that really returns `Result` keeps the value: the caller inspects it.
+        let tv_result = if name_ty.name() == "Result"
+            || declared.is_some_and(|t| t.name() == "Result")
+        {
+            tv_result
+        } else {
+            self.raise_native_error(tv_result)?.unwrap_or(tv_result)
+        };
         // Emit the call for side effects, but a void native has no payload to
         // unmarshal. Trusting a non-void declaration here would read garbage.
         if declared.is_some_and(|t| t.name() == "void") || name_ty.name() == "void" {
@@ -610,6 +690,103 @@ impl<'ctx> LlvmBackend<'ctx> {
             &name_ty,
             declared,
         )
+    }
+
+    /// After a native call, redirect a TV_RESULT_ERR value to the nearest
+    /// catch handler. The error handle is materialized as the `{len, ptr}`
+    /// string slot the handler reads. Returns the (phi'd) normal result, or
+    /// `None` when there is no catch handler in this function.
+    fn raise_native_error(
+        &self,
+        tv: inkwell::values::StructValue<'ctx>,
+    ) -> Result<Option<inkwell::values::StructValue<'ctx>>, String> {
+        let Some(catch_block) = self.catch_stack.last().map(|c| c.catch_block) else {
+            return Ok(None);
+        };
+        let i32_ty = self.context.i32_type();
+        let i64_ty = self.context.i64_type();
+        let i1_ty = self.context.bool_type();
+        let tag = self
+            .builder
+            .build_extract_value(tv, 0, "native.tag")
+            .map_err(|e| format!("native tag extract failed: {:?}", e))?
+            .into_int_value();
+        let is_err = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                i32_ty.const_int(TV_RESULT_ERR_TAG as u64, false),
+                "native.is.err",
+            )
+            .map_err(|e| format!("native is-err compare failed: {:?}", e))?;
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block after native call")?;
+        let err_bb = self.context.insert_basic_block_after(current, "native.err");
+        let ok_bb = self.context.insert_basic_block_after(err_bb, "native.ok");
+        let cont_bb = self.context.insert_basic_block_after(ok_bb, "native.cont");
+        self.builder
+            .build_conditional_branch(is_err, err_bb, ok_bb)
+            .map_err(|e| format!("native error branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(ok_bb);
+        self.builder
+            .build_unconditional_branch(cont_bb)
+            .map_err(|e| format!("native ok branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(err_bb);
+        let payload = self
+            .builder
+            .build_extract_value(tv, 2, "native.err.payload")
+            .map_err(|e| format!("native err payload extract failed: {:?}", e))?;
+        let payload_ty = self.context.i8_type().array_type(16);
+        let slot = self.build_entry_alloca(payload_ty.into(), "native.err.slot")?;
+        self.builder
+            .build_store(slot, payload)
+            .map_err(|e| format!("native err payload store failed: {:?}", e))?;
+        let handle_id = self
+            .builder
+            .build_load(i64_ty, slot, "native.err.id")
+            .map_err(|e| format!("native err id load failed: {:?}", e))?
+            .into_int_value();
+        let msg_fn = self
+            .module
+            .get_function("titrate_error_message")
+            .ok_or("codegen: titrate_error_message not declared")?;
+        let msg = match self
+            .builder
+            .build_call(msg_fn, &[handle_id.into()], "native.err.msg")
+            .map_err(|e| format!("native err message call failed: {:?}", e))?
+            .try_as_basic_value()
+        {
+            inkwell::values::ValueKind::Basic(v) => v,
+            inkwell::values::ValueKind::Instruction(_) => {
+                return Err("codegen: titrate_error_message returned void".to_string())
+            }
+        };
+        self.builder
+            .build_store(self.get_exception_global(), msg)
+            .map_err(|e| format!("native err exception store failed: {:?}", e))?;
+        self.builder
+            .build_store(self.get_exception_flag(), i1_ty.const_int(1, false))
+            .map_err(|e| format!("native err flag store failed: {:?}", e))?;
+        self.builder
+            .build_unconditional_branch(catch_block)
+            .map_err(|e| format!("native err catch branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(cont_bb);
+        let phi = self
+            .builder
+            .build_phi(tv.get_type(), "native.result.phi")
+            .map_err(|e| format!("native result phi failed: {:?}", e))?;
+        phi.add_incoming(&[(&tv, ok_bb)]);
+        let phi = match phi.as_basic_value() {
+            BasicValueEnum::StructValue(sv) => sv,
+            _ => return Err("codegen: native result phi is not a struct".to_string()),
+        };
+        Ok(Some(phi))
     }
 
     /// Emit a native call using the name-table return type as its declared
@@ -730,6 +907,33 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_or(boxed, is_quad, "boxed.or.quad")
             .map_err(|e| format!("boxed or quad failed: {:?}", e))?;
+        // The runtime drops the shape word when a boxed scalar crosses the
+        // native bridge: an int arrives as `{ value, null }`. A string with a
+        // non-zero length always has a data pointer, so that shape can only be
+        // a boxed number. Render it as one instead of reading it as text.
+        // shortcut: the numeric width is lost, so it renders as a long.
+        let len_nonzero = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::NE,
+                len,
+                i64_ty.const_zero(),
+                "boxed.len.nonzero",
+            )
+            .map_err(|e| format!("boxed len compare failed: {:?}", e))?;
+        let data_null = eq(bits, 0, "boxed.data.null")?;
+        let null_numeric = self
+            .builder
+            .build_and(len_nonzero, data_null, "boxed.null.numeric")
+            .map_err(|e| format!("boxed null numeric failed: {:?}", e))?;
+        let boxed = self
+            .builder
+            .build_or(boxed, null_numeric, "boxed.or.null")
+            .map_err(|e| format!("boxed or null failed: {:?}", e))?;
+        let int_like = self
+            .builder
+            .build_or(is_int_box, null_numeric, "boxed.int.like")
+            .map_err(|e| format!("boxed int-like failed: {:?}", e))?;
 
         let current = self
             .builder
@@ -842,11 +1046,11 @@ impl<'ctx> LlvmBackend<'ctx> {
             .into_pointer_value();
         let choose = self
             .builder
-            .build_select(is_int_box, int_len, double_len, "boxed.len")
+            .build_select(int_like, int_len, double_len, "boxed.len")
             .map_err(|e| format!("boxed len select failed: {:?}", e))?;
         let choose_ptr = self
             .builder
-            .build_select(is_int_box, int_ptr, double_ptr, "boxed.ptr")
+            .build_select(int_like, int_ptr, double_ptr, "boxed.ptr")
             .map_err(|e| format!("boxed ptr select failed: {:?}", e))?;
         let rendered_end = self
             .builder
@@ -1636,5 +1840,45 @@ mod native_arg_validation_tests {
         // The selected marshal type determines the runtime tag: "long" maps to
         // TV_LONG, whose payload survives the C-ABI round trip verbatim.
         assert!(is_fn_value_arg(&Type::simple("unknown"), val));
+    }
+
+    /// A Variant slot holding a boxed number shares the string `{len, ptr}`
+    /// layout. It must be marshalled as a scalar selected on its shape word,
+    /// never unconditionally as a string (which makes the runtime treat the
+    /// payload as a length and copy that many bytes from the shape word).
+    #[test]
+    fn variant_numeric_slot_marshals_by_shape_not_as_string() {
+        let ctx = Context::create();
+        let backend = LlvmBackend::new(&ctx, "variant-marshal-test");
+        backend.declare_natives();
+        let ptr = ctx.ptr_type(inkwell::AddressSpace::default());
+        let slot_ty = ctx.struct_type(&[ctx.i64_type().into(), ptr.into()], false);
+        let f = backend.module.add_function(
+            "host",
+            ctx.void_type().fn_type(&[slot_ty.into()], false),
+            None,
+        );
+        backend.builder.position_at_end(ctx.append_basic_block(f, "entry"));
+        let array = slot_ty.const_named_struct(&[
+            ctx.i64_type().const_int(1, false).into(),
+            ptr.const_null().into(),
+        ]);
+        let variant = slot_ty.const_named_struct(&[
+            ctx.i64_type().const_int(42, false).into(),
+            backend.numeric_box_marker().into(),
+        ]);
+        backend
+            .compile_native_call_raw(
+                "ArrayList_add",
+                &[array.into(), variant.into()],
+                &[Type::simple("ArrayList"), Type::simple("Variant")],
+            )
+            .expect("Variant argument must marshal");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        // The shape check folds for a constant marker, but the select between
+        // the scalar and string marshals must remain.
+        assert!(ir.contains("variant.tv"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "{}", ir);
     }
 }

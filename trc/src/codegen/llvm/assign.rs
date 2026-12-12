@@ -303,6 +303,27 @@ impl<'ctx> LlvmBackend<'ctx> {
         g.as_pointer_value()
     }
 
+    /// True when every field of `from` has a field-wise cast to `to` that
+    /// `cast_value_to_type` already knows how to perform. Used to allow
+    /// struct-to-struct rebuilding without reinterpreting unrelated layouts.
+    fn struct_fields_castable(
+        &self,
+        from: inkwell::types::StructType<'ctx>,
+        to: inkwell::types::StructType<'ctx>,
+    ) -> bool {
+        (0..to.count_fields()).all(|i| {
+            match (
+                from.get_field_type_at_index(i),
+                to.get_field_type_at_index(i),
+            ) {
+                (Some(f), Some(t)) if f == t => true,
+                (Some(f), Some(t)) if f.is_pointer_type() && t.is_struct_type() => true,
+                (Some(f), Some(t)) if f.is_struct_type() && t.is_struct_type() => true,
+                _ => false,
+            }
+        })
+    }
+
     pub(super) fn cast_value_to_type(
         &self,
         v: BasicValueEnum<'ctx>,
@@ -815,6 +836,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                     let reshaped =
                         reshape_container_or_fat_ptr(&self.builder, sv, to_st)?;
                     return Ok(reshaped.into());
+                }
+            }
+        }
+        // struct -> struct with matching arity but differing field shapes:
+        // rebuild field by field (e.g. a tuple literal `("", null)` whose null
+        // element is a raw pointer returned where the declared tuple holds a
+        // container slot). Only pairs that already cast today are accepted, so
+        // unrelated structs are never silently reinterpreted.
+        if v.is_struct_value() && target_ty.is_struct_type() {
+            if let BasicValueEnum::StructValue(sv) = v {
+                let from_st = sv.get_type();
+                let to_st = target_ty.into_struct_type();
+                if from_st.count_fields() == to_st.count_fields()
+                    && self.struct_fields_castable(from_st, to_st)
+                {
+                    let mut rebuilt = to_st.const_zero();
+                    for idx in 0..to_st.count_fields() {
+                        let field = self
+                            .builder
+                            .build_extract_value(sv, idx, "cast.struct.field")
+                            .map_err(|e| format!("cast struct field extract failed: {:?}", e))?;
+                        let field_ty = to_st
+                            .get_field_type_at_index(idx)
+                            .ok_or_else(|| "codegen: struct field vanished".to_string())?;
+                        let cast = self.cast_value_to_type(field, field_ty)?;
+                        rebuilt = self
+                            .builder
+                            .build_insert_value(rebuilt, cast, idx, "cast.struct.rebuild")
+                            .map_err(|e| format!("cast struct field insert failed: {:?}", e))?
+                            .into_struct_value();
+                    }
+                    return Ok(rebuilt.into());
                 }
             }
         }
@@ -1523,6 +1576,35 @@ mod tests {
             backend.module.verify().is_ok(),
             "invalid IR after container/fat-pointer coercion"
         );
+    }
+
+    #[test]
+    fn tuple_struct_cast_rebuilds_pointer_element_into_container_slot() {
+        // A tuple literal `("", null)` has a raw pointer for the null element,
+        // while the declared tuple return holds a `{i64, ptr}` container slot.
+        // The field-wise rebuild must convert it instead of rejecting the cast.
+        let context = Context::create();
+        let backend = LlvmBackend::new(&context, "assign_test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let str_ty = context.struct_type(&[context.i64_type().into(), ptr_ty.into()], false);
+        let from_ty = context.struct_type(&[str_ty.into(), ptr_ty.into()], false);
+        let to_ty = context.struct_type(&[str_ty.into(), str_ty.into()], false);
+        // A parameter keeps the extracts and inserts as real instructions.
+        let f = backend.module.add_function(
+            "cast_tuple",
+            to_ty.fn_type(&[from_ty.into()], false),
+            None,
+        );
+        backend.builder.position_at_end(context.append_basic_block(f, "entry"));
+        let value = f.get_nth_param(0).expect("tuple param");
+        let casted = backend
+            .cast_value_to_type(value, to_ty.into())
+            .expect("tuple with a null pointer element should cast to a container slot");
+        assert_eq!(casted.get_type(), to_ty.into());
+        backend.builder.build_return(Some(&casted)).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("cast.struct.rebuild"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "{}", ir);
     }
 
     #[test]

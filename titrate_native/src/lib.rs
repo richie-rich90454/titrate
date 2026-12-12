@@ -1075,6 +1075,29 @@ pub fn free_titrate_value(t: &mut TitrateValue) {
     }
 }
 
+/// Materialize the message carried by a native error value for a compiled
+/// `catch` handler. Returns a leaked `{ len, ptr }` string slot (the layout the
+/// catch variable reads) or null when the handle is not an error. The slot and
+/// its bytes are intentionally never freed: the catch handler may use them
+/// after this frame returns.
+#[no_mangle]
+pub unsafe extern "C" fn titrate_error_message(id: i64) -> *mut u8 {
+    let msg = match lookup_handle(id) {
+        Some(Value::ResultErr(inner)) => match *inner {
+            Value::String(ref s) => s.as_str().to_string(),
+            ref other => other.type_name().to_string(),
+        },
+        Some(Value::String(ref s)) => s.as_str().to_string(),
+        _ => "native call failed".to_string(),
+    };
+    let bytes = msg.into_bytes().into_boxed_slice();
+    let len = bytes.len() as i64;
+    let data = bytes.as_ptr() as *mut u8;
+    std::mem::forget(bytes);
+    let slot = Box::new(TitrateString { len, ptr: data });
+    Box::into_raw(slot) as *mut u8
+}
+
 // ---------------------------------------------------------------------------
 // Graphics host primitives (std only)
 // ---------------------------------------------------------------------------
