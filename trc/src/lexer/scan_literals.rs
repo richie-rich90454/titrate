@@ -213,6 +213,7 @@ pub(super) fn scan_string(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, 
                                         matches!(t,
                                             Token::Identifier(_)
                                             | Token::IntLiteral(_)
+                                            | Token::LongLiteral(_)
                                             | Token::FloatLiteral { .. }
                                             | Token::StringLiteral(_)
                                             | Token::RawStringLiteral(_)
@@ -357,14 +358,17 @@ chars: &mut std::iter::Peekable<std::str::Chars<'_>>, _line: &mut usize, column:
                             .or_else(|_| u64::from_str_radix(&hex, 16).map(|v| v as i64))
                             .map_err(|e| format!("Invalid hex literal at {}:{}: {}", start_line, start_col, e))?;
                         // Consume optional 'L' or 'l' suffix (long literal)
-                        if let Some(&suffix) = chars.peek() {
-                            if suffix == 'L' || suffix == 'l' {
-                                chars.next();
-                                *column += 1;
-                            }
+                        let is_long = matches!(chars.peek(), Some(&'L') | Some(&'l'));
+                        if is_long {
+                            chars.next();
+                            *column += 1;
                         }
                         tokens.push(SpannedToken {
-                            token: Token::IntLiteral(val),
+                            token: if is_long {
+                                Token::LongLiteral(val)
+                            } else {
+                                Token::IntLiteral(val)
+                            },
                             line: start_line,
                             column: start_col,
                         });
@@ -532,18 +536,21 @@ chars: &mut std::iter::Peekable<std::str::Chars<'_>>, _line: &mut usize, column:
                     });
                 } else {
                     // Check for 'L' or 'l' suffix (long literal, e.g. 2147483647L)
-                    if let Some(&suffix) = chars.peek() {
-                        if suffix == 'L' || suffix == 'l' {
-                            chars.next();
-                            *column += 1;
-                        }
+                    let is_long = matches!(chars.peek(), Some(&'L') | Some(&'l'));
+                    if is_long {
+                        chars.next();
+                        *column += 1;
                     }
                     let val: i64 = num_str
                         .parse::<i64>()
                         .or_else(|_| num_str.parse::<u64>().map(|v| v as i64))
                         .map_err(|e| format!("Invalid integer literal at {}:{}: {}", start_line, start_col, e))?;
                     tokens.push(SpannedToken {
-                        token: Token::IntLiteral(val),
+                        token: if is_long {
+                            Token::LongLiteral(val)
+                        } else {
+                            Token::IntLiteral(val)
+                        },
                         line: start_line,
                         column: start_col,
                     });

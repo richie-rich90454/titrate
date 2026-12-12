@@ -402,7 +402,7 @@ impl Parser {
                 let span = self.make_span();
                 let name_tok = self.advance();
                 let name = match &name_tok {
-                    lexer::Token::IntLiteral(v) => v.to_string(),
+                    lexer::Token::IntLiteral(v) | lexer::Token::LongLiteral(v) => v.to_string(),
                     _ => token_as_name(&name_tok)
                         .ok_or_else(|| format!("Expected member name, found {}", name_tok))?,
                 };
@@ -586,6 +586,21 @@ impl Parser {
                         Ok(ast::Expr::Literal(ast::Literal::Int(v), span))
                     }
                     _ => Err("Expected int literal".to_string()),
+                }
+            }
+            // Keep the wide type of an `L`-suffixed literal without adding a
+            // new AST variant: a cast to `long` makes later codegen use i64
+            // (a bare `1L << 51` must not shift an i32).
+            lexer::Token::LongLiteral(_) => {
+                let span = self.make_span();
+                let t = self.advance();
+                match t {
+                    lexer::Token::LongLiteral(v) => Ok(ast::Expr::Cast(
+                        Box::new(ast::Expr::Literal(ast::Literal::Int(v), span)),
+                        ast::Type::simple("long"),
+                        span,
+                    )),
+                    _ => Err("Expected long literal".to_string()),
                 }
             }
             lexer::Token::FloatLiteral { .. } => {
