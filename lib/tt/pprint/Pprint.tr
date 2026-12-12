@@ -17,6 +17,7 @@ public fn pformat<T>(obj: T, indent: int): string {
 // Format an object as a pretty string with the given indent and width.
 public fn pformat<T>(obj: T, indent: int, width: int): string {
     if (obj == null) { return "null"; }
+    if (obj is string) { return String.toString(obj as string); }
     if (obj is ArrayList) {
         return formatList(obj as ArrayList<Variant>, indent, width);
     }

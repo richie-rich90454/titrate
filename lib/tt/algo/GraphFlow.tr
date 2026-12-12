@@ -119,15 +119,14 @@ public fn maxFlow(g: Graph, source: int, sink: int): double {
 }
 
 fn _addResidualEdge(residual: ArrayList<ArrayList<int>>, u: int, v: int): void {
-    let adj: ArrayList<int> = residual.get(u);
     var i: int = 0;
-    while (i < adj.size()) {
-        if (adj.get(i) == v) {
+    while (i < residual.get(u).size()) {
+        if (residual.get(u).get(i) == v) {
             return;
         }
         i = i + 1;
     }
-    adj.add(v);
+    residual.get(u).add(v);
 }
 
 public fn bipartiteMatching(g: Graph): ArrayList<Pair<int, int>> {
