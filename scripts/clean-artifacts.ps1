@@ -45,6 +45,21 @@ if ($busy) {
     exit 0
 }
 
+# Serialize runs: the daily light and weekly full clean can catch up at the
+# same instant and delete each other's files mid-walk. A named mutex is
+# released automatically if a run dies, so it cannot go stale.
+$mutex = [System.Threading.Mutex]::new($false, "Global\TitrateCleanArtifacts")
+$acquired = $false
+try {
+    $acquired = $mutex.WaitOne(0)
+} catch [System.Threading.AbandonedMutexException] {
+    $acquired = $true
+}
+if (-not $acquired) {
+    Write-Host "Skipping cleanup: another cleanup run is active"
+    exit 0
+}
+
 $script:freed = 0L
 function Remove-Generated {
     param([string]$Path, [switch]$Recurse)
@@ -76,7 +91,12 @@ if ($Full) {
     if (Test-Path -LiteralPath $target) {
         $size = [long]((Get-ChildItem -LiteralPath $target -Recurse -File -Force -ErrorAction SilentlyContinue |
             Measure-Object Length -Sum).Sum)
-        cargo clean 2>&1 | Out-Host
+        $cleanOutput = cargo clean 2>&1
+        $cleanCode = $LASTEXITCODE
+        $cleanOutput | Out-Host
+        if ($cleanCode -ne 0) {
+            Write-Warning "cargo clean failed (exit $cleanCode); target may still be in use"
+        }
         if (-not (Test-Path -LiteralPath $target)) { $script:freed += $size }
     }
 } elseif (Test-Path -LiteralPath $target) {
@@ -114,4 +134,5 @@ if (Test-Path -LiteralPath $local) {
 }
 
 $mb = [math]::Round($script:freed / 1MB, 1)
+$mutex.ReleaseMutex()
 Write-Host ("Reclaimed {0} MB{1}" -f $mb, $(if ($Full) { " (full clean)" } else { "" }))
