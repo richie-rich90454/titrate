@@ -275,6 +275,11 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Save and clear locals.
         let saved_locals = std::mem::take(&mut self.locals);
+        // Catch handlers belong to the function being compiled. A generic
+        // function instantiated from inside a caller's `try` must not branch
+        // to that caller's catch block: exceptions cross function boundaries
+        // through the throw flag, not a cross-function branch.
+        let saved_catch_stack = std::mem::take(&mut self.catch_stack);
         let saved_ret_ty = self.current_ret_ty.clone();
         let saved_tco = self.tco_trampoline.take();
         self.current_ret_ty = fn_decl.return_type.clone();
@@ -374,6 +379,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Restore locals.
         self.locals = saved_locals;
+        self.catch_stack = saved_catch_stack;
         self.current_ret_ty = saved_ret_ty;
         self.tco_trampoline = saved_tco;
 

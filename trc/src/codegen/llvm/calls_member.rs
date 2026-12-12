@@ -1638,6 +1638,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if native_prefix == "ArrayList" && method == "subList" && args.len() == 2 {
                     return self.compile_sublist(obj, &args[0], &args[1]).map(Some);
                 }
+                // `iterator()` has no native: build the real ArrayListIterator
+                // so hasNext/next dispatch through its methods. Only a pure
+                // receiver is re-compiled inside the synthesized `new`.
+                if native_prefix == "ArrayList" && method == "iterator" && args.is_empty() {
+                    if let Some(elem) = self.array_element_type(obj) {
+                        if self.pure_slot_ptr(obj)?.is_some() {
+                            let it_ty = Type::generic("ArrayListIterator", vec![elem]);
+                            let new_expr = Expr::New(
+                                it_ty,
+                                vec![obj.as_ref().clone()],
+                                crate::ast::Span::unknown(),
+                            );
+                            return self.compile_expr(&new_expr).map(Some);
+                        }
+                    }
+                }
                 if native_bridge::is_native_function(&native_name)
                     && !self.class_declares_method(type_name, method)
                     && self.module.get_function(&native_name).is_none()
@@ -1872,6 +1888,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                 None
             };
             if let Some(obj_ptr) = obj_ptr_opt {
+                // A null receiver must raise a catchable error like the VM,
+                // not dereference address zero.
+                self.guard_null_receiver(obj_ptr, method)?;
                 // Look up the class name from the object's type,
                 // instantiating generic receivers on demand.
                 let obj_type = self.infer_expr_type(obj);

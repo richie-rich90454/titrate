@@ -5,8 +5,8 @@ use super::types as llvm_types;
 use super::LlvmBackend;
 use crate::ast::{ClassMember, Expr, Literal, Operator, Type, UnOp};
 use inkwell::AddressSpace;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Infer the type of an expression. This is a simple local inference
@@ -495,6 +495,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if obj_ty.name() == "string" {
                     return Type::simple("string");
                 }
+                // A dynamic container's element type is not a class field: its
+                // elements are TitrateValues, so the static result is unknown
+                // and the cast/index lowering reads the runtime tag.
+                if super::arrays::is_container_layout_name(obj_ty.name()) {
+                    return Type::simple("unknown");
+                }
                 // A numeric slot of a class instance uses the declared field
                 // type (field 0 in the LLVM struct is the vtable pointer).
                 if let Expr::Literal(Literal::Int(n), _) = index.as_ref() {
@@ -690,8 +696,60 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Build (once) a trampoline that matches the closure calling convention
+    /// `(capture, params...)` and forwards to the plain function `f`. A bare
+    /// function name used as a value is stored as `{trampoline, null}`, so the
+    /// indirect call site's extra capture argument is absorbed here instead of
+    /// being passed as the function's first real parameter.
+    fn ensure_fn_value_thunk(
+        &mut self,
+        f: inkwell::values::FunctionValue<'ctx>,
+    ) -> Result<PointerValue<'ctx>, String> {
+        let real_name = f.get_name().to_string_lossy().into_owned();
+        let thunk_name = format!("{}__fnval", real_name);
+        if let Some(existing) = self.module.get_function(&thunk_name) {
+            return Ok(existing.as_global_value().as_pointer_value());
+        }
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let real_ty = f.get_type();
+        let mut param_tys: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = vec![i8_ptr.into()];
+        param_tys.extend(real_ty.get_param_types());
+        let thunk_ty = match real_ty.get_return_type() {
+            Some(ret) => ret.fn_type(&param_tys, false),
+            None => self.context.void_type().fn_type(&param_tys, false),
+        };
+        let thunk = self.module.add_function(&thunk_name, thunk_ty, None);
+        thunk.set_linkage(inkwell::module::Linkage::Internal);
+
+        let saved = self.builder.get_insert_block();
+        let entry = self.context.append_basic_block(thunk, "entry");
+        self.builder.position_at_end(entry);
+        let args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+            thunk.get_params().into_iter().skip(1).map(|p| p.into()).collect();
+        let call = self
+            .builder
+            .build_call(f, &args, "fnval.call")
+            .map_err(|e| format!("fn value thunk call failed: {:?}", e))?;
+        match call.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => {
+                self.builder
+                    .build_return(Some(&v))
+                    .map_err(|e| format!("fn value thunk return failed: {:?}", e))?;
+            }
+            inkwell::values::ValueKind::Instruction(_) => {
+                self.builder
+                    .build_return(None)
+                    .map_err(|e| format!("fn value thunk void return failed: {:?}", e))?;
+            }
+        }
+        if let Some(block) = saved {
+            self.builder.position_at_end(block);
+        }
+        Ok(thunk.as_global_value().as_pointer_value())
+    }
+
     /// Compile an identifier reference to a loaded value.
-    pub(super) fn compile_identifier_load(&self, name: &str) -> Result<BasicValueEnum<'ctx>, String> {
+    pub(super) fn compile_identifier_load(&mut self, name: &str) -> Result<BasicValueEnum<'ctx>, String> {
         // A Rust-style `self` receiver aliases the implicit `this` pointer.
         if name == "self" {
             if let Some(this_ptr) = self.current_this {
@@ -715,20 +773,16 @@ impl<'ctx> LlvmBackend<'ctx> {
         // A bare function name used as a value (`bootstrapCI(meanStat, ...)`):
         // build the closure `{fn_ptr, null capture}` the indirect call path
         // expects. Only when no local/global shadows the name.
-        if let Some(decl) = self.function_decls.get(name) {
-            let arity = decl.params.len();
+        if let Some(arity) = self.function_decls.get(name).map(|d| d.params.len()) {
             if let Some(f) = self.resolve_user_fn(name, arity) {
+                let thunk_ptr = self.ensure_fn_value_thunk(f)?;
                 let i8_ptr = self.context.ptr_type(AddressSpace::default());
                 let st = self
                     .context
                     .struct_type(&[i8_ptr.into(), i8_ptr.into()], false);
                 let fn_i8 = self
                     .builder
-                    .build_bit_cast(
-                        f.as_global_value().as_pointer_value(),
-                        i8_ptr,
-                        "fnref.cast",
-                    )
+                    .build_bit_cast(thunk_ptr, i8_ptr, "fnref.cast")
                     .map_err(|e| format!("bit_cast fn reference '{}' failed: {:?}", name, e))?;
                 let with_fn = self
                     .builder

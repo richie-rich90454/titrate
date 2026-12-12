@@ -2348,4 +2348,18 @@ mod call_arity_regression_tests {
         let ir = compile_full(source, Path::new(".")).expect("compile");
         assert!(ir.contains("Box__int_apply__string"), "{}", ir);
     }
+
+    /// A bare function name used as a value must be wrapped in a thunk that
+    /// matches the closure ABI `(capture, params...)`; storing the raw function
+    /// pointer passes the capture word as the first real argument.
+    #[test]
+    fn named_function_value_adapts_to_closure_abi() {
+        let source = r#"
+            public fn double_it(x: int): int { return x * 2; }
+            public fn apply(f: fn(int): int, x: int): int { return f(x); }
+            public fn main(): void { let r = apply(double_it, 21); }
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("@double_it__fnval"), "missing thunk:\n{}", ir);
+    }
 }

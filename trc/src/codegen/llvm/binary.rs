@@ -113,8 +113,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Class operator overloading: `a + b` dispatches to `A.operator+`.
+        // A `null` literal never dispatches: the VM resolves operators on the
+        // runtime receiver, and null has none, so `x == null` is a plain null
+        // check (an overload that tests `other == null` would otherwise recurse).
+        let is_null_literal =
+            |e: &Expr| matches!(e, Expr::Literal(crate::ast::Literal::Null, _));
         let class_name = left_ty.name();
-        if self.class_infos.contains_key(class_name) || self.class_decls.contains_key(class_name) {
+        if !is_null_literal(left)
+            && !is_null_literal(right)
+            && (self.class_infos.contains_key(class_name)
+                || self.class_decls.contains_key(class_name))
+        {
             let sym = match op {
                 Operator::Add => "+",
                 Operator::Sub => "-",

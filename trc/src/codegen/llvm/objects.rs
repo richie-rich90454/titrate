@@ -571,8 +571,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
             let obj_ptr = obj_val.into_pointer_value();
             let obj_type = self.infer_expr_type(obj);
-            let class_name = obj_type.name();
-            return self.wrap_object_ptr_in_interface(obj_ptr, type_name, class_name);
+            let class_name = self
+                .mono_mangled_for(&obj_type)
+                .unwrap_or_else(|| obj_type.name().to_string());
+            return self.wrap_object_ptr_in_interface(obj_ptr, type_name, &class_name);
         }
         // A bool stored in a Variant slot is a `{ i64 bits, ptr tag }` box.
         // The generic struct -> int path would decode the tag word as UTF-8

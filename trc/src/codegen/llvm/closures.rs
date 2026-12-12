@@ -1019,6 +1019,72 @@ impl<'ctx> LlvmBackend<'ctx> {
         g.as_pointer_value()
     }
 
+    /// Raise a runtime error with a compile-time message: store the message in
+    /// `__titrate_exception`, set the flag, and branch to a catch handler in
+    /// this function (or return so the caller's `try` sees the flag).
+    pub(super) fn emit_runtime_error(&mut self, message: &str) -> Result<(), String> {
+        use inkwell::module::Linkage;
+        let sv = self.make_string_global(message);
+        let string_ty = super::types::string_type(self.context).into_struct_type();
+        let slot = self.module.add_global(string_ty, None, &format!(".err.slot.{}", self.string_counter));
+        self.string_counter += 1;
+        slot.set_linkage(Linkage::Internal);
+        slot.set_constant(true);
+        slot.set_initializer(&string_ty.const_named_struct(&[sv.len.into(), sv.ptr.into()]));
+
+        self.builder
+            .build_store(self.get_exception_global(), slot.as_pointer_value())
+            .map_err(|e| format!("store exception slot failed: {:?}", e))?;
+        self.builder
+            .build_store(self.get_exception_flag(), self.context.bool_type().const_all_ones())
+            .map_err(|e| format!("store throw flag failed: {:?}", e))?;
+
+        let parent = self.builder.get_insert_block().and_then(|b| b.get_parent());
+        let local_catch = self
+            .catch_stack
+            .last()
+            .filter(|c| c.catch_block.get_parent() == parent);
+        if let Some(ctx) = local_catch {
+            self.builder
+                .build_unconditional_branch(ctx.catch_block)
+                .map_err(|e| format!("branch to catch failed: {:?}", e))?;
+        } else {
+            self.build_throw_return()?;
+        }
+        Ok(())
+    }
+
+    /// Branch on a null receiver: the null path raises the VM's
+    /// "cannot invoke ... on null" error (catchable), the normal path
+    /// continues in a fresh block.
+    pub(super) fn guard_null_receiver(
+        &mut self,
+        ptr: PointerValue<'ctx>,
+        method: &str,
+    ) -> Result<(), String> {
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block for receiver guard")?;
+        let is_null = self
+            .builder
+            .build_is_null(ptr, "recv.is_null")
+            .map_err(|e| format!("build_is_null receiver failed: {:?}", e))?;
+        let trap = self
+            .context
+            .insert_basic_block_after(current, "recv.null");
+        let cont = self
+            .context
+            .insert_basic_block_after(trap, "recv.cont");
+        self.builder
+            .build_conditional_branch(is_null, trap, cont)
+            .map_err(|e| format!("branch receiver guard failed: {:?}", e))?;
+        self.builder.position_at_end(trap);
+        self.emit_runtime_error(&format!("INVOKE_VIRTUAL: cannot invoke '{}' on null", method))?;
+        self.builder.position_at_end(cont);
+        Ok(())
+    }
+
     /// Emit a terminator that returns a zero value of the current function's
     /// return type. Used after a non-local throw: the caller's `try` observes
     /// the flag and redirects control to its catch handler.
@@ -1205,16 +1271,21 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_store(exception_global, err_payload)
             .map_err(|e| format!("build_store exception failed: {:?}", e))?;
 
-        // Branch to the nearest catch block, or unreachable if none.
-        if let Some(ctx) = self.catch_stack.last() {
+        // Branch to a catch block in this function; otherwise return and let
+        // the caller's `try` observe the throw flag.
+        let local_catch = self.catch_stack.last().filter(|ctx| {
+            err_block.get_parent() == ctx.catch_block.get_parent()
+        });
+        if let Some(ctx) = local_catch {
             self.builder
                 .build_unconditional_branch(ctx.catch_block)
                 .map_err(|e| format!("build_br catch failed: {:?}", e))?;
         } else {
-            // No catch handler - emit an unreachable.
+            let i1_ty = self.context.bool_type();
             self.builder
-                .build_unreachable()
-                .map_err(|e| format!("build_unreachable failed: {:?}", e))?;
+                .build_store(self.get_exception_flag(), i1_ty.const_all_ones())
+                .map_err(|e| format!("store throw flag failed: {:?}", e))?;
+            self.build_throw_return()?;
         }
 
         // End block: phi the ok value.

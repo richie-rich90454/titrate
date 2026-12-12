@@ -421,6 +421,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         // struct, regardless of the declared `fn` type (which lowers to an
         // opaque pointer and cannot hold the struct).
         let is_closure_init = matches!(init, Expr::Closure { .. });
+        // When the declared type is absent, compile the initializer once here
+        // and reuse the value: compiling it again to read its LLVM type would
+        // run call side effects twice (e.g. `let h = noopCoroutine()`).
+        let mut precompiled: Option<BasicValueEnum<'ctx>> = None;
         let ty = if is_closure_init {
             let i8_ptr = self.context.ptr_type(AddressSpace::default());
             self.context
@@ -443,7 +447,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                 None => {
                     // Infer from the initializer.
                     let v = self.compile_expr(init)?;
-                    v.get_type()
+                    let t = v.get_type();
+                    precompiled = Some(v);
+                    t
                 }
             }
         };
@@ -453,7 +459,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Compile the initializer with a type hint for literals.
         let init_val = match init {
             Expr::Literal(lit, _) => self.compile_literal(lit, declared_ty)?,
-            _ => self.compile_expr(init)?,
+            _ => match precompiled {
+                Some(v) => v,
+                None => self.compile_expr(init)?,
+            },
         };
 
         // Interface bindings wrap a raw object pointer with its vtable.
@@ -461,7 +470,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         let init_val = match declared_ty {
             Some(t) if self.is_interface_ty(t) && init_val.is_pointer_value() => {
                 let obj_ptr = init_val.into_pointer_value();
-                let class_name = self.infer_expr_type(init).name().to_string();
+                let obj_ty = self.infer_expr_type(init);
+                // A generic class's real vtable is registered under its
+                // specialized name, so resolve the instantiation first.
+                let class_name = self
+                    .mono_mangled_for(&obj_ty)
+                    .unwrap_or_else(|| obj_ty.name().to_string());
                 self.wrap_object_ptr_in_interface(obj_ptr, t.name(), &class_name)?
             }
             _ => self.cast_value_to_type(init_val, ty)?,

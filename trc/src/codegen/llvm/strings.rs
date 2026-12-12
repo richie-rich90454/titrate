@@ -700,7 +700,18 @@ impl<'ctx> LlvmBackend<'ctx> {
         &self,
         tv: inkwell::values::StructValue<'ctx>,
     ) -> Result<Option<inkwell::values::StructValue<'ctx>>, String> {
-        let Some(catch_block) = self.catch_stack.last().map(|c| c.catch_block) else {
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block after native call")?;
+        // Only a catch handler in this function can be branched to; one from
+        // an enclosing function belongs to a different LLVM function.
+        let Some(catch_block) = self
+            .catch_stack
+            .last()
+            .filter(|c| c.catch_block.get_parent() == current.get_parent())
+            .map(|c| c.catch_block)
+        else {
             return Ok(None);
         };
         let i32_ty = self.context.i32_type();
@@ -720,10 +731,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                 "native.is.err",
             )
             .map_err(|e| format!("native is-err compare failed: {:?}", e))?;
-        let current = self
-            .builder
-            .get_insert_block()
-            .ok_or("codegen: no insert block after native call")?;
         let err_bb = self.context.insert_basic_block_after(current, "native.err");
         let ok_bb = self.context.insert_basic_block_after(err_bb, "native.ok");
         let cont_bb = self.context.insert_basic_block_after(ok_bb, "native.cont");

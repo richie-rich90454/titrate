@@ -529,3 +529,52 @@ use super::{analyzer, compile_program_to_ir, compile_to_ir, lexer, parser, Conte
             }
         }
     }
+
+
+    /// A generic function instantiated from inside a `try` must not inherit
+    /// the caller's catch handler: its native-error branch would target a
+    /// block in another function and abort LLVM.
+    #[test]
+    fn monomorphized_function_does_not_branch_to_caller_catch() {
+        let source = r#"
+            public fn len<T>(v: T): int {
+                return String.length("x");
+            }
+            public fn guard(): void {
+                try {
+                    len<int>(1);
+                } catch (e: string) {
+                    io::println(e);
+                }
+            }
+            public fn main(): void { guard(); }
+        "#;
+        let ir = compile_program_to_ir(source).expect("IR should succeed");
+        let start = ir.find("define internal i32 @len").expect("generic body");
+        let rest = &ir[start..];
+        let end = rest.find("\ndefine ").unwrap_or(rest.len());
+        assert!(
+            !rest[..end].contains("try.catch"),
+            "monomorphized function must not branch to the caller's catch:\n{}",
+            &rest[..end]
+        );
+    }
+
+    /// A `let` without a type annotation must compile its initializer once:
+    /// compiling it again to read the LLVM type would repeat call side effects.
+    #[test]
+    fn untyped_let_initializer_runs_once() {
+        let ir = compile_program_to_ir(
+            r#"
+            public fn next(): int { return 1; }
+            public fn main(): void { let h = next(); }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert_eq!(
+            ir.matches("call i32 @next()").count(),
+            1,
+            "initializer must be emitted exactly once:\n{}",
+            ir
+        );
+    }
