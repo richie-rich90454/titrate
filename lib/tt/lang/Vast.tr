@@ -1,7 +1,43 @@
+import tt::lang::String;
+import tt::lang::Integer;
+
 public fn parse(s: string): vast {
-    return Long_parseLong(s);
+    let n: int = String.length(s);
+    var negative: bool = false;
+    var i: int = 0;
+    if (n > 0 && String.charAt(s, 0) == "-") {
+        negative = true;
+        i = 1;
+    }
+    var result: vast = 0 as vast;
+    while (i < n) {
+        let ch: string = String.charAt(s, i);
+        result = result * (10 as vast) + (Integer.parseInt(ch) as vast);
+        i = i + 1;
+    }
+    if (negative) {
+        return -result;
+    }
+    return result;
 }
 
 public fn toString(value: vast): string {
-    return value.toString();
+    if (value == 0) {
+        return "0";
+    }
+    var v: vast = value;
+    var negative: bool = false;
+    if (v < 0) {
+        negative = true;
+        v = -v;
+    }
+    var digits: string = "";
+    while (v > 0) {
+        digits = Integer.toString((v % 10) as int) + digits;
+        v = v / 10;
+    }
+    if (negative) {
+        return "-" + digits;
+    }
+    return digits;
 }

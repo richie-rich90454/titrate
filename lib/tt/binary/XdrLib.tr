@@ -327,13 +327,15 @@ fn _encodeDoubleBE(val: double): string {
     // Handle zero (including -0.0).
     if (val == 0.0) {
         if ((1.0 / val) < 0.0) {
-            return _encodeLongBE(1L << 63);
+            return _encodeLongBE(-9223372036854775807L - 1L);
         }
         return _encodeLongBE(0L);
     }
     // Handle NaN.
     if (Double.isNaN(val)) {
-        return _encodeLongBE((2047L << 52) | (1L << 51));
+        let expBits: long = 9218868437227405312L;
+        let quietBit: long = 2251799813685248L;
+        return _encodeLongBE(expBits | quietBit);
     }
     // Extract sign.
     let sign: int = 0;
@@ -344,22 +346,22 @@ fn _encodeDoubleBE(val: double): string {
     }
     // Handle infinity.
     if (Double.isInfinite(val)) {
-        return _encodeLongBE((sign as long << 63) | (2047L << 52));
+        return _encodeLongBE((sign as long << 63) | 9218868437227405312L);
     }
     // Get the unbiased exponent.
     let dExp: int = MathAdvanced.getExponent(absVal);
     // Check double range.
     if (dExp > 1023) {
-        return _encodeLongBE((sign as long << 63) | (2047L << 52));
+        return _encodeLongBE((sign as long << 63) | 9218868437227405312L);
     }
     if (dExp < -1022) {
         if (dExp < -1074) {
             return _encodeLongBE(sign as long << 63);
         }
         let mantissa: long = MathAdvanced.scalb(absVal, 1074) as long;
-        let mask: long = (1L << 52) - 1;
+        let mask: long = 4503599627370495L;
         if (mantissa > mask) {
-            return _encodeLongBE((sign as long << 63) | (1L << 52) | ((mantissa - (1L << 52)) & mask));
+            return _encodeLongBE((sign as long << 63) | 4503599627370496L | ((mantissa - 4503599627370496L) & mask));
         }
         return _encodeLongBE((sign as long << 63) | (mantissa & mask));
     }
@@ -367,13 +369,15 @@ fn _encodeDoubleBE(val: double): string {
     let normalized: double = MathAdvanced.scalb(absVal, -dExp);
     var mantissa: long = 0L;
     var frac: double = normalized - 1.0;
+    var bit: long = 2251799813685248L;
     var i: int = 51;
     while (i >= 0) {
         frac = frac * 2.0;
         if (frac >= 1.0) {
-            mantissa = mantissa | (1L << i);
+            mantissa = mantissa | bit;
             frac = frac - 1.0;
         }
+        bit = bit >> 1;
         i = i - 1;
     }
     return _encodeLongBE((sign as long << 63) | (biasedExp << 52) | mantissa);
@@ -419,7 +423,7 @@ fn _decodeDoubleBE(data: string, offset: int): double {
     let bits: long = _decodeLongBE(data, offset);
     let sign: long = (bits >>> 63) & 1;
     let exp: long = (bits >>> 52) & 0x7FF;
-    let mantissa: long = bits & ((1L << 52) - 1);
+    let mantissa: long = bits & 4503599627370495L;
     if (exp == 2047) {
         if (mantissa == 0L) {
             if (sign != 0L) {
