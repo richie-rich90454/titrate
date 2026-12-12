@@ -62,7 +62,6 @@ impl<'ctx> LlvmBackend<'ctx> {
         class_decl: &ClassDecl,
     ) -> Result<(), String> {
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
-        let mut first_arity: HashMap<String, usize> = HashMap::new();
         for member in &class_decl.members {
             let method = match member {
                 ClassMember::Method(m) | ClassMember::Constructor(m) => m,
@@ -70,23 +69,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             let base = format!("{}_{}", class_decl.name, method.name);
             let arity = method.params.iter().filter(|p| p.name != "self").count() + 1;
-            let llvm_name = if first_arity.insert(base.clone(), arity).is_some() {
-                format!("{}__a{}", base, arity)
-            } else {
-                base.clone()
-            };
-            if self.module.get_function(&llvm_name).is_none() {
-                let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
-                    vec![i8_ptr.into()];
-                for p in &method.params {
-                    if p.name != "self" {
-                        params.push(self.user_param_llvm_type(&p.typ)?.into());
-                    }
+            let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+                vec![i8_ptr.into()];
+            for p in &method.params {
+                if p.name != "self" {
+                    params.push(self.user_param_llvm_type(&p.typ)?.into());
                 }
-                let fn_type = match self.sig_ret_llvm_type(method.return_type.as_ref())? {
-                    Some(ret) => ret.fn_type(&params, false),
-                    None => self.context.void_type().fn_type(&params, false),
-                };
+            }
+            let fn_type = match self.sig_ret_llvm_type(method.return_type.as_ref())? {
+                Some(ret) => ret.fn_type(&params, false),
+                None => self.context.void_type().fn_type(&params, false),
+            };
+            let llvm_name =
+                super::LlvmBackend::overload_symbol(&self.module, &base, arity, fn_type);
+            if self.module.get_function(&llvm_name).is_none() {
                 self.module.add_function(&llvm_name, fn_type, None);
             }
             if let Some(f) = self.module.get_function(&llvm_name) {

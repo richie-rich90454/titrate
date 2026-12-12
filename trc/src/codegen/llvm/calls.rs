@@ -263,6 +263,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         // concrete specialization recompiles the substituted body.
         let deduced = match deduced {
             Some(d) => d,
+            // Nothing in a no-arg call pins the type parameters. Erase them
+            // to Variant (the dynamic representation) instead of leaving the
+            // call unresolved; a concrete specialization would recompile the
+            // body with the real type.
+            None if explicit_type_args.is_empty() && args.is_empty() && !type_param_names.is_empty() => {
+                type_param_names.iter().map(|_| Type::simple("Variant")).collect()
+            }
             None => return Ok(None),
         };
         // A type argument that is still a generic parameter has no concrete
@@ -433,7 +440,25 @@ impl<'ctx> LlvmBackend<'ctx> {
                 pty,
             )?);
         }
-        Self::check_call_args(fv, &arg_vals, "module")?;
+        if let Err(e) = Self::check_call_args(fv, &arg_vals, "module") {
+            // A module-qualified call can land on a bare-name function from a
+            // different module that the flat symbol table happened to expose
+            // first (`String.compare` -> Integer.compare). The VM calls it with
+            // dynamic values; the native signature cannot accept them. Keep
+            // the IR well-formed with a typed default and make the mismatch
+            // visible instead of failing the whole compilation.
+            let arg_names: Vec<String> = arg_types.iter().map(|t| t.name().to_string()).collect();
+            eprintln!(
+                "codegen: {} (target '{}', args {:?}); emitting typed default",
+                e,
+                fv.get_name().to_str().unwrap_or("?"),
+                arg_names
+            );
+            return Ok(match fv.get_type().get_return_type() {
+                Some(ret) => Self::zero_for_llvm_type(self.context, ret),
+                None => self.context.i32_type().const_zero().into(),
+            });
+        }
         let call = self
             .builder
             .build_call(fv, &arg_vals, "call")
@@ -441,6 +466,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         match call.try_as_basic_value() {
             inkwell::values::ValueKind::Basic(v) => Ok(v),
             _ => Ok(self.context.i32_type().const_zero().into()),
+        }
+    }
+
+    /// A zero value of an LLVM basic type, used where a call cannot be emitted
+    /// but the surrounding expression still needs a value.
+    fn zero_for_llvm_type(
+        _context: &'ctx inkwell::context::Context,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        match ty {
+            inkwell::types::BasicTypeEnum::IntType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::PointerType(t) => t.const_null().into(),
+            inkwell::types::BasicTypeEnum::StructType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
         }
     }
 
@@ -908,7 +950,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 self.fn_decl_typed
                     .get(&(name.clone(), Self::fn_type_key(&arg_types)))
                     .or_else(|| self.fn_decl_overloads.get(&(name.clone(), args.len())))
-                    .or_else(|| self.function_decls.get(name))
+                    // Last resort by bare name, but only when the arity fits:
+                    // a same-named non-generic function (e.g. Variant.empty)
+                    // must not claim a call to a generic (Optional.empty()).
+                    .or_else(|| {
+                        self.function_decls
+                            .get(name)
+                            .filter(|d| d.params.len() == args.len())
+                    })
                     .cloned()
             };
             if let Some(fn_decl) = forward_decl {
@@ -1270,7 +1319,14 @@ impl<'ctx> LlvmBackend<'ctx> {
         args: &[Expr],
     ) -> Result<(), String> {
         let param_types = callee_fn.get_type().get_param_types();
-        let decl_params = self.fn_decl_param_types_arity(name, args.len());
+        // Overloads share a name and arity (`join(string, string)` vs
+        // `join(ArrayList, string)`), so resolve declared parameters by the
+        // argument types first; arity alone can pick a parameter type that
+        // forces a bogus struct-to-pointer cast.
+        let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+        let decl_params = self
+            .fn_decl_param_types_typed(name, &arg_types)
+            .or_else(|| self.fn_decl_param_types_arity(name, args.len()));
         let mut arg_vals = Vec::with_capacity(args.len());
         for (i, arg) in args.iter().enumerate() {
             let pty = if i < param_types.len() {
@@ -1683,6 +1739,45 @@ mod explicit_type_arg_tests {
             ir.contains("pick__string_a1"),
             "expected the string specialization to be monomorphized, got:\n{}",
             ir
+        );
+    }
+
+    #[test]
+    fn no_arg_generic_call_does_not_bind_a_same_named_non_generic_overload() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "no-arg-generic");
+        backend.declare_natives();
+        let tokens = lexer::tokenize("public fn empty<T>(): int { return 0; }").expect("tokenize");
+        let ast = parser::parse(tokens).expect("parse");
+        for decl in &ast.declarations {
+            if let Declaration::Function(f) = decl {
+                backend
+                    .generic_fn_decls
+                    .entry(f.name.clone())
+                    .or_default()
+                    .push(f.clone());
+            }
+        }
+        // Same-named non-generic function with a different arity, as the
+        // bare symbol table exposes across modules (Variant.empty(tag)).
+        let i32_ty = context.i32_type();
+        let other =
+            backend
+                .module
+                .add_function("empty", i32_ty.fn_type(&[i32_ty.into()], false), None);
+        backend.functions.insert("empty".to_string(), other);
+        let host = backend
+            .module
+            .add_function("host", context.void_type().fn_type(&[], false), None);
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let result = backend
+            .compile_generic_fn_call("empty", &[], &[])
+            .expect("no-arg generic call must compile");
+        assert!(result.is_some());
+        assert!(
+            backend.module.get_function("empty__Variant_a0").is_some(),
+            "expected the Variant specialization"
         );
     }
 }

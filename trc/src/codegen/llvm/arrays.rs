@@ -348,6 +348,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                 | "long" | "u64" | "size" | "float" | "double" | "half" | "quad"
                 | "string");
             if !primitive {
+                // Tuples are TV_TUPLE: boxed elements in a TitrateArray.
+                // Rebuild the anonymous struct instead of reading the payload
+                // as a raw { i64, ptr }, which loses every field after the
+                // first.
+                if let Some(t @ Type::Tuple(_)) = element_type.clone() {
+                    return self.compile_array_get_tuple(array_expr, index_expr, &t);
+                }
                 // Generic classes compile under a mangled name. Resolve the
                 // element first; looking up the raw source name misses the
                 // specialization and wrongly yields a raw `{ i64, ptr }`
@@ -1173,6 +1180,33 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder
             .build_select(is_boxed, raw, instance.into(), "vararr.value")
             .map_err(|e| format!("variant array boxed select failed: {:?}", e))
+    }
+
+    /// Read a tuple element stored by the runtime as TV_TUPLE (a TitrateArray
+    /// of boxed fields) and rebuild the LLVM anonymous struct field by field.
+    pub(super) fn compile_array_get_tuple(
+        &mut self,
+        array_expr: &Expr,
+        index_expr: &Expr,
+        tuple_ty: &Type,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let arr_val = self.compile_expr(array_expr)?;
+        let sv = self.as_container_struct(arr_val, "tuple array_get")?;
+        let idx_i64 = self.index_to_i64(index_expr, "tuple array_get")?;
+        let elem = self.index_element_ptr(sv, idx_i64, "tuple array_get")?;
+        let tv_ty = native_bridge::titrate_value_type(self.context);
+        let tv = self
+            .builder
+            .build_load(tv_ty, elem, "tuple.elem.tv")
+            .map_err(|e| format!("tuple element load failed: {:?}", e))?
+            .into_struct_value();
+        native_bridge::unmarshal_from_titrate_declared(
+            self.context,
+            &self.builder,
+            tv,
+            tuple_ty,
+            Some(tuple_ty),
+        )
     }
 
     /// Read the raw 16-byte payload of an element as `{ i64, ptr }`. Used for

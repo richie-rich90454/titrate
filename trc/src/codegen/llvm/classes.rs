@@ -1,7 +1,7 @@
 // Class and interface declaration lowering
 
 use super::types as llvm_types;
-use super::vtable::{build_class_struct_type, build_interface_fat_ptr_type, create_vtable_global, ClassInfo, InterfaceInfo};
+use super::vtable::{build_class_struct_type, build_interface_fat_ptr_type, collect_transitive_interfaces, create_interface_vtable, create_vtable_global, pre_register_interface_vtable, ClassInfo, InterfaceInfo};
 use super::{IfaceMethodSig, LlvmBackend};
 use crate::ast::{ClassDecl, ClassMember, InterfaceDecl, Stmt, Type};
 use inkwell::AddressSpace;
@@ -13,7 +13,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// LLVM type of a class field. Interface-typed fields must hold the same
     /// fat pointer `{ object, vtable }` that locals and returns use; lowering
     /// them to an opaque pointer would truncate the value and lose its vtable.
-    fn class_field_llvm_type(&self, typ: &Type) -> Result<BasicTypeEnum<'ctx>, String> {
+    pub(super) fn class_field_llvm_type(&self, typ: &Type) -> Result<BasicTypeEnum<'ctx>, String> {
         if self.is_interface_ty(typ) {
             return Ok(build_interface_fat_ptr_type(self.context).into());
         }
@@ -203,6 +203,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         let _type_id = self.next_type_id;
         self.next_type_id += 1;
+
+        // Interfaces inherited through `extends` need their own vtables for
+        // this class, and their default bodies must be visible to the derived
+        // interface's slot fill. Register provisional tables before any method
+        // body compiles: an `as` cast inside a method would otherwise recurse
+        // into this same build while the class is still incomplete.
+        self.prepare_interface_vtables_for_class(class_decl);
 
         // Collect field types.
         let mut field_types: HashMap<String, BasicTypeEnum<'ctx>> = HashMap::new();
@@ -486,6 +493,164 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.class_infos.insert(class_name.clone(), final_class_info);
         self.classes_compiling.remove(&class_name);
         self.classes_compiled.insert(class_name);
+
+        // Fill the interface tables now that every method body exists. The
+        // provisional tables installed before method compilation were built
+        // while later methods were still bodyless.
+        let saved_block = self.builder.get_insert_block();
+        let result = self.finalize_interface_vtables_for_class(class_decl);
+        if let Some(block) = saved_block {
+            self.builder.position_at_end(block);
+        }
+        result?;
+        Ok(())
+    }
+
+    /// Compile a class on demand when its `ClassInfo` is not ready yet.
+    ///
+    /// A field access can name a class whose declaration comes later in the
+    /// merged declaration order (or in another module loaded after the
+    /// accessing class). `class_decls` already holds its declaration, so the
+    /// layout and methods can be compiled right here instead of failing.
+    pub(super) fn ensure_class_compiled(&mut self, name: &str) -> Result<(), String> {
+        if self.class_infos.contains_key(name) || self.classes_compiled.contains(name) {
+            return Ok(());
+        }
+        if self.classes_compiling.contains(name) {
+            // Re-entrant request from inside this class's own body: nothing
+            // more can be compiled until the outer frame finishes.
+            return Ok(());
+        }
+        if let Some(decl) = self.class_decls.get(name).cloned() {
+            self.compile_class_decl(&decl)?;
+            self.compile_remaining_constructors(&decl)?;
+        }
+        Ok(())
+    }
+
+    /// Merge inherited interface defaults into each interface's info and
+    /// install provisional interface vtables for every interface this class
+    /// implements, directly or through `Interface extends` chains.
+    fn prepare_interface_vtables_for_class(&mut self, class_decl: &ClassDecl) {
+        // A derived interface's vtable holds its parents' methods, so its
+        // default-method map must contain the parents' defaults too.
+        let mut defaults: Vec<(String, String, FunctionValue<'ctx>)> = Vec::new();
+        for decl in &self.interface_decls {
+            if !self.interface_infos.contains_key(&decl.name) {
+                continue;
+            }
+            let mut queue: Vec<String> = decl.parents.iter().map(|t| t.name().to_string()).collect();
+            let mut seen = std::collections::HashSet::new();
+            while let Some(parent) = queue.pop() {
+                if !seen.insert(parent.clone()) {
+                    continue;
+                }
+                if let Some(pd) = self.interface_decls.iter().find(|d| d.name == parent) {
+                    for m in &pd.methods {
+                        if m.body.is_none() {
+                            continue;
+                        }
+                        if let Some(f) = self
+                            .module
+                            .get_function(&format!("{}_default_{}", parent, m.name))
+                            .filter(|f| f.count_basic_blocks() > 0)
+                        {
+                            defaults.push((decl.name.clone(), m.name.clone(), f));
+                        }
+                    }
+                    queue.extend(pd.parents.iter().map(|t| t.name().to_string()));
+                }
+            }
+        }
+        for (iface, method, f) in defaults {
+            if let Some(info) = self.interface_infos.get_mut(&iface) {
+                info.default_methods.entry(method).or_insert(f);
+            }
+        }
+
+        let class_name = class_decl.name.clone();
+        for iface in collect_transitive_interfaces(class_decl, &self.interface_decls) {
+            let method_count = match self.interface_infos.get(&iface) {
+                Some(info) => info.method_names.len(),
+                None => continue,
+            };
+            let key = (iface.clone(), class_name.clone());
+            if self.interface_vtables.contains_key(&key) {
+                continue;
+            }
+            if let Some(vt) = pre_register_interface_vtable(
+                self.context,
+                &self.module,
+                &class_name,
+                &iface,
+                method_count,
+            ) {
+                self.interface_vtables.insert(key, vt);
+            }
+        }
+    }
+
+    /// Rebuild this class's interface vtables (including inherited ones) with
+    /// the real method bodies now that the whole class has compiled.
+    ///
+    /// The class's most-derived interface wins: `IntegralNumber` overrides
+    /// `RationalNumber.numerator`, so a `RationalNumber` view of the same
+    /// object must dispatch to the `IntegralNumber` body. Interfaces are
+    /// therefore filled child-first and each clone is fed to its parents.
+    fn finalize_interface_vtables_for_class(&mut self, class_decl: &ClassDecl) -> Result<(), String> {
+        let iface_decls = self.interface_decls.clone();
+        let order = collect_transitive_interfaces(class_decl, &iface_decls);
+        let class_name = class_decl.name.clone();
+
+        let mut class_methods: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
+        for member in &class_decl.members {
+            if let ClassMember::Method(m) | ClassMember::Constructor(m) = member {
+                let fn_name = format!("{}_{}", class_name, m.name);
+                if let Some(f) = self.module.get_function(&fn_name) {
+                    class_methods.insert(m.name.clone(), f);
+                }
+            }
+        }
+
+        let mut effective: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
+        for iface in order.iter().rev() {
+            let Some(info) = self.interface_infos.get(iface) else {
+                continue;
+            };
+            let method_names = info.method_names.clone();
+            let mut defaults = info.default_methods.clone();
+            // A more-derived interface's implementation overrides this one's.
+            for (m, f) in &effective {
+                defaults.insert(m.clone(), *f);
+            }
+            if let Some(idecl) = iface_decls.iter().find(|d| d.name == *iface) {
+                for sig in &idecl.methods {
+                    let Some(body) = sig.body.as_ref() else {
+                        continue;
+                    };
+                    if class_methods.contains_key(&sig.name) || effective.contains_key(&sig.name) {
+                        continue;
+                    }
+                    let clone_fn = self.ensure_default_clone(&class_name, sig, body)?;
+                    defaults.insert(sig.name.clone(), clone_fn);
+                }
+            }
+            for (m, f) in &defaults {
+                effective.entry(m.clone()).or_insert(*f);
+            }
+            if let Some(vt) = create_interface_vtable(
+                self.context,
+                &self.module,
+                &class_name,
+                iface,
+                &method_names,
+                &class_methods,
+                &defaults,
+            ) {
+                self.interface_vtables
+                    .insert((iface.clone(), class_name.clone()), vt);
+            }
+        }
         Ok(())
     }
 
@@ -520,28 +685,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Same name and arity can still be different overloads (e.g. an i32
         // vs a ptr parameter). Reusing the first one makes `this` an i32 and
         // panics, so disambiguate by the full LLVM signature.
-        let fn_name = match self.module.get_function(&base_fn_name) {
-            Some(existing) if existing.get_type().get_param_types().len() != arity => {
-                format!("{}__a{}", base_fn_name, arity)
-            }
-            Some(existing)
-                if existing.get_type().print_to_string().to_string()
-                    != fn_type.print_to_string().to_string() =>
-            {
-                let sig: String = fn_type
-                    .get_param_types()
-                    .iter()
-                    .map(|t| t.print_to_string().to_string())
-                    .collect::<Vec<_>>()
-                    .join("_");
-                let sanitized: String = sig
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                    .collect();
-                format!("{}__t{}", base_fn_name, sanitized)
-            }
-            _ => base_fn_name.clone(),
-        };
+        let fn_name = super::LlvmBackend::overload_symbol(
+            &self.module,
+            &base_fn_name,
+            arity,
+            fn_type,
+        );
         let fn_val = if let Some(existing) = self.module.get_function(&fn_name) {
             existing
         } else {

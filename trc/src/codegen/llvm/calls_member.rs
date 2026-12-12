@@ -60,6 +60,122 @@ impl<'ctx> LlvmBackend<'ctx> {
         })
     }
 
+    /// Score how well a declared parameter type matches an argument type for
+    /// overload selection. `None` means the pair is clearly incompatible.
+    fn overload_param_score(&self, param: &Type, arg: &Type) -> Option<i32> {
+        let p = param.name();
+        let a = arg.name();
+        if p == a {
+            return Some(4);
+        }
+        if p == "Variant" || a == "Variant" || a == "unknown" || p == "unknown" {
+            return Some(1);
+        }
+        // A numeric parameter can never receive a class, string or container.
+        if super::types::is_numeric(param) && !super::types::is_numeric(arg) {
+            return None;
+        }
+        if super::types::is_numeric(param) && super::types::is_numeric(arg) {
+            return Some(2);
+        }
+        // Class/interface parameter: accept the arg's class or any ancestor or
+        // implemented interface.
+        if self.class_infos.contains_key(p) {
+            let mut cur = Some(a.to_string());
+            while let Some(c) = cur {
+                if c == p {
+                    return Some(3);
+                }
+                if let Some(info) = self.class_infos.get(&c) {
+                    if info.ifaces.iter().any(|i| i == p) {
+                        return Some(3);
+                    }
+                    cur = info.parent.clone();
+                } else {
+                    cur = None;
+                }
+            }
+            return None;
+        }
+        Some(0)
+    }
+
+    /// Pick the overload of `class_name.method` whose declared parameter types
+    /// best match the argument types. Same-arity overloads share one
+    /// `fn_overloads` entry, so arity alone cannot distinguish
+    /// `times(double)` from `times(Meter)`.
+    fn resolve_method_overload(
+        &self,
+        class_name: &str,
+        method: &str,
+        arg_types: &[Type],
+    ) -> Option<(inkwell::values::FunctionValue<'ctx>, Vec<Type>)> {
+        let decl = self.class_decls.get(class_name)?;
+        let base = format!("{}_{}", class_name, method);
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+        let mut best: Option<(i32, inkwell::values::FunctionValue<'ctx>, Vec<Type>)> = None;
+        for member in &decl.members {
+            let ClassMember::Method(m) = member else {
+                continue;
+            };
+            if m.name != method {
+                continue;
+            }
+            let params: Vec<Type> = m
+                .params
+                .iter()
+                .filter(|p| p.name != "self")
+                .map(|p| p.typ.clone())
+                .collect();
+            if params.len() != arg_types.len() {
+                continue;
+            }
+            let arity = params.len() + 1;
+            let mut llvm_params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+                vec![i8_ptr.into()];
+            let mut types_ok = true;
+            for p in &params {
+                match self.user_param_llvm_type(p) {
+                    Ok(t) => llvm_params.push(t.into()),
+                    Err(_) => {
+                        types_ok = false;
+                        break;
+                    }
+                }
+            }
+            if !types_ok {
+                continue;
+            }
+            let Ok(ret) = self.sig_ret_llvm_type(m.return_type.as_ref()) else {
+                continue;
+            };
+            let fn_type = match ret {
+                Some(r) => r.fn_type(&llvm_params, false),
+                None => self.context.void_type().fn_type(&llvm_params, false),
+            };
+            let llvm_name =
+                super::LlvmBackend::overload_symbol(&self.module, &base, arity, fn_type);
+            let Some(f) = self.module.get_function(&llvm_name) else {
+                continue;
+            };
+            let mut score = 0i32;
+            let mut compatible = true;
+            for (p, a) in params.iter().zip(arg_types.iter()) {
+                match self.overload_param_score(p, a) {
+                    Some(s) => score += s,
+                    None => {
+                        compatible = false;
+                        break;
+                    }
+                }
+            }
+            if compatible && best.as_ref().is_none_or(|(bs, _, _)| score > *bs) {
+                best = Some((score, f, params));
+            }
+        }
+        best.map(|(_, f, p)| (f, p))
+    }
+
     /// Rebuild an interface fat pointer `{ obj, vtable }` from just the object
     /// pointer. A value read out of a container keeps only the object word, so
     /// the vtable must be recovered by matching the object's class vtable
@@ -1010,7 +1126,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         let declared_ret = candidates
             .iter()
-            .find_map(|(name, _)| self.resolve_method_return(name, method))
+            .find_map(|(name, _)| {
+                self.resolve_method_return(name, method)
+                    .filter(|t| t.name() != "void")
+            })
             .or_else(|| {
                 self.iface_method_sigs
                     .iter()
@@ -1058,7 +1177,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 &arg_vals,
                 ret_ty,
             )?;
-            let value = super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?;
+            let value = if ret_ty.is_none() {
+                // A void candidate (e.g. the iterator's write) has no return
+                // value; emit_virtual_call yields an i32 placeholder that
+                // cannot be coerced to a sibling candidate's return shape.
+                phi_ty.const_zero()
+            } else {
+                super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?
+            };
             // Null guards in emit_virtual_call may append blocks; the phi must
             // name the block the builder actually ends in, not the entry.
             let pred_bb = self
@@ -1827,6 +1953,24 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // First try direct method call (look up the method function by name).
                     let method_fn_name = format!("{}_{}", class_name, method);
                     if !overridden {
+                        let arg_types: Vec<Type> =
+                            args.iter().map(|a| self.infer_expr_type(a)).collect();
+                        if let Some((method_fn, method_params)) =
+                            self.resolve_method_overload(class_name, method, &arg_types)
+                        {
+                            let arg_vals = self.build_this_call_args(
+                                method_fn,
+                                Some(&method_params),
+                                args,
+                            )?;
+                            return (emit_direct_call(
+                                self.context,
+                                &self.builder,
+                                method_fn,
+                                obj_ptr,
+                                &arg_vals,
+                            )).map(Some);
+                        }
                         let method_fn =
                             self.resolve_method_fn_by_arity(&method_fn_name, args.len() + 1);
                         if let Some(method_fn) = method_fn {
@@ -2256,6 +2400,92 @@ mod tests {
 
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("variant.call.match0"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "{}", ir);
+    }
+
+    /// A Variant receiver may match classes whose `write` returns a value and
+    /// classes whose `write` is void. The void branch must contribute a zero of
+    /// the unified result type instead of an i32 placeholder that cannot be
+    /// coerced to `{ i64, ptr }`.
+    #[test]
+    fn variant_dispatch_unifies_void_and_value_returns() {
+        let source = r#"
+            class ValueWriter {
+                public fn write(): string { return "x"; }
+            }
+            class VoidWriter {
+                public fn write(): void { }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let classes: Vec<_> = typed
+            .declarations
+            .iter()
+            .filter_map(|d| match d {
+                Declaration::Class(c) => Some(c.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(classes.len(), 2);
+
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "variant_void_return_test");
+        for class in &classes {
+            backend.class_decls.insert(class.name.clone(), class.clone());
+            backend.compile_class_decl(class).expect("compile class");
+        }
+        backend
+            .class_method_returns
+            .entry("ValueWriter".to_string())
+            .or_default()
+            .insert("write".to_string(), Type::simple("string"));
+        backend
+            .class_method_returns
+            .entry("VoidWriter".to_string())
+            .or_default()
+            .insert("write".to_string(), Type::simple("void"));
+
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let slot_ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(slot_ty, "writer").expect("alloca");
+        backend.locals.insert(
+            "writer".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: Some(Type::simple("Variant")),
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let call = Expr::MemberAccess(
+            Box::new(Expr::Identifier("writer".to_string(), Span::unknown())),
+            "write".to_string(),
+            Span::unknown(),
+        );
+        let value = backend
+            .try_compile_variant_member_call(&call, &[])
+            .expect("dispatch")
+            .expect("Variant member call should be dispatched");
+        assert!(value.is_struct_value(), "unified result expected: {:?}", value);
+        backend.builder.build_return(None).expect("host return");
+
+        let ir = backend.module.print_to_string().to_string();
         assert!(backend.module.verify().is_ok(), "{}", ir);
     }
 

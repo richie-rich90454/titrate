@@ -27,6 +27,7 @@ use inkwell::AddressSpace;
 
 use crate::ast::{Expr, Type};
 use crate::bytecode::vm::natives::lookup_builtin_native;
+use super::types as llvm_types;
 
 // C-ABI type tags (must match titrate_native/src/lib.rs).
 pub const TV_VOID: i32 = 0;
@@ -47,6 +48,8 @@ pub const TV_STRING: i32 = 12;
 pub const TV_ARRAY: i32 = 13;
 /// Opaque handle (JsonValue, class instances registered by the native runtime).
 pub const TV_CLASS_INSTANCE: i32 = 14;
+/// Tuple payload: a `TitrateArray` of boxed elements (same layout as TV_ARRAY).
+pub const TV_TUPLE: i32 = 18;
 /// Runtime halves are stored as f32; LLVM lowers `half` to f16.
 pub const TV_HALF: i32 = 19;
 /// Runtime quads are stored as f64; LLVM lowers `quad` to fp128.
@@ -355,6 +358,63 @@ pub fn marshal_to_titrate<'ctx>(
         "char" => (TV_CHAR, value),
         "string" => (TV_STRING, value),
         "array" | "ArrayList" | "HashMap" | "Variant" => (TV_ARRAY, value),
+        // Tuples cross the ABI as TV_TUPLE: a TitrateArray of boxed element
+        // values. Storing the raw LLVM struct in the 16-byte payload truncated
+        // (or overflowed) it and reads came back as the first field only.
+        "tuple" => {
+            let Type::Tuple(elems) = ty else {
+                return Err("codegen: native bridge 'tuple' is not a Tuple type".to_string());
+            };
+            let BasicValueEnum::StructValue(sv) = value else {
+                return Err(format!(
+                    "codegen: native bridge cannot marshal tuple from LLVM value '{}'",
+                    value.get_type().print_to_string()
+                ));
+            };
+            let tv_ty = titrate_value_type(context);
+            let count = elems.len().max(1) as u32;
+            let elem_array_ty = tv_ty.array_type(count);
+            let elems_alloca = entry_alloca(builder, elem_array_ty.into(), "tuple.elems")?;
+            for (i, elem_ty) in elems.iter().enumerate() {
+                let field = builder
+                    .build_extract_value(sv, i as u32, "tuple.field")
+                    .map_err(|e| format!("extract tuple field {} failed: {:?}", i, e))?;
+                let elem_tv = marshal_to_titrate(context, builder, field, elem_ty)?;
+                let elem_ptr = unsafe {
+                    builder.build_in_bounds_gep(
+                        elem_array_ty,
+                        elems_alloca,
+                        &[
+                            i32_ty.const_zero(),
+                            i32_ty.const_int(i as u64, false),
+                        ],
+                        "tuple.elem",
+                    )
+                }
+                .map_err(|e| format!("tuple element gep {} failed: {:?}", i, e))?;
+                builder
+                    .build_store(elem_ptr, elem_tv)
+                    .map_err(|e| format!("store tuple element {} failed: {:?}", i, e))?;
+            }
+            let arr_ty = titrate_array_type(context);
+            let arr = builder
+                .build_insert_value(
+                    arr_ty.const_zero(),
+                    context.i64_type().const_int(elems.len() as u64, false),
+                    0,
+                    "tuple.len",
+                )
+                .map_err(|e| format!("tuple len insert failed: {:?}", e))?;
+            let arr = builder
+                .build_insert_value(arr, elems_alloca, 1, "tuple.data")
+                .map_err(|e| format!("tuple data insert failed: {:?}", e))?;
+            match arr {
+                inkwell::values::AggregateValueEnum::StructValue(sv) => {
+                    (TV_TUPLE, BasicValueEnum::StructValue(sv))
+                }
+                _ => return Err("expected struct value for tuple payload".to_string()),
+            }
+        }
         // Only the `null` literal infers to void; tag it NULL so string
         // conversion yields "null" like the VM instead of int 0.
         "void" => (TV_NULL, value),
@@ -529,6 +589,60 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
     }
 
     let payload_ty = context.i8_type().array_type(16);
+
+    // Tuples arrive as TV_TUPLE: a TitrateArray of boxed element values.
+    // Rebuild the anonymous struct field by field so the caller sees its real
+    // shape instead of the raw {i64, ptr} payload.
+    let shape = declared.unwrap_or(expected_ty);
+    if let Type::Tuple(elems) = shape {
+        let struct_ty = llvm_types::llvm_type(context, shape)?.into_struct_type();
+        let payload = builder.build_extract_value(tv, 2, "tuple.result.payload")
+            .map_err(|e| format!("tuple result payload extract failed: {:?}", e))?;
+        let payload_alloca = entry_alloca(builder, payload_ty.into(), "tuple.result.alloca")?;
+        builder.build_store(payload_alloca, payload)
+            .map_err(|e| format!("tuple result payload store failed: {:?}", e))?;
+        let arr_ty = titrate_array_type(context);
+        let arr_ptr = builder
+            .build_bit_cast(
+                payload_alloca,
+                context.ptr_type(AddressSpace::default()),
+                "tuple.result.arrptr",
+            )
+            .map_err(|e| format!("tuple result arrptr failed: {:?}", e))?
+            .into_pointer_value();
+        let arr = builder.build_load(arr_ty, arr_ptr, "tuple.result.arr")
+            .map_err(|e| format!("tuple result arr load failed: {:?}", e))?
+            .into_struct_value();
+        let data = builder.build_extract_value(arr, 1, "tuple.result.data")
+            .map_err(|e| format!("tuple result data extract failed: {:?}", e))?
+            .into_pointer_value();
+        let tv_ty = titrate_value_type(context);
+        let mut result = struct_ty.const_zero();
+        for (i, elem_ty) in elems.iter().enumerate() {
+            let elem_ptr = unsafe {
+                builder.build_gep(
+                    tv_ty,
+                    data,
+                    &[context.i64_type().const_int(i as u64, false)],
+                    "tuple.result.elem",
+                )
+            }
+            .map_err(|e| format!("tuple result elem gep {} failed: {:?}", i, e))?;
+            let elem_tv = builder.build_load(tv_ty, elem_ptr, "tuple.result.tv")
+                .map_err(|e| format!("tuple result tv load {} failed: {:?}", i, e))?
+                .into_struct_value();
+            let elem_val =
+                unmarshal_from_titrate_declared(context, builder, elem_tv, elem_ty, Some(elem_ty))?;
+            let inserted = builder
+                .build_insert_value(result, elem_val, i as u32, "tuple.result.field")
+                .map_err(|e| format!("tuple result field insert {} failed: {:?}", i, e))?;
+            result = match inserted {
+                inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+                _ => return Err("expected struct value from tuple field insert".to_string()),
+            };
+        }
+        return Ok(result.into());
+    }
 
     // Extract the payload from the TitrateValue struct (field 2 in {i32, i32, [16xi8]}).
     let payload = builder.build_extract_value(tv, 2, "tv.result.payload")
@@ -973,6 +1087,20 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("StructExt_unpack", "array"),
     ("StructExt_packInto", "void"),
     ("StructExt_unpackFrom", "array"),
+    // AES-GCM and IMAP natives (crypto/net stdlib)
+    ("AES_encrypt", "array"),
+    ("AES_decrypt", "array"),
+    ("AES_gcm_encrypt", "array"),
+    ("AES_gcm_decrypt", "array"),
+    ("Imap_connect", "long"),
+    ("Imap_readLine", "string"),
+    ("Imap_write", "void"),
+    ("Imap_close", "void"),
+    // Crypt(3) hashes are Latin-1 strings; without this they decode as an int.
+    ("CryptoExt_desCrypt", "string"),
+    ("CryptoExt_bcryptCrypt", "string"),
+    // Hmac_compute returns ArrayList<int>; the int fallback kept only the length.
+    ("Hmac_compute", "array"),
 ];
 
 /// Infer the return type of a native function based on its name.
@@ -1148,6 +1276,49 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn tuple_round_trips_through_titrate_value() {
+        let context = Context::create();
+        let module = context.create_module("tuple_roundtrip");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("harness", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let tuple_ty = Type::Tuple(vec![Type::simple("string"), Type::simple("string")]);
+        let llvm_tuple = llvm_types::llvm_type(&context, &tuple_ty).expect("tuple type");
+        let tuple_struct = llvm_tuple.into_struct_type();
+        let i64_ty = context.i64_type();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let string_ty = context.struct_type(&[i64_ty.into(), ptr_ty.into()], false);
+        let mk_string = |len: u64| {
+            string_ty.const_named_struct(&[
+                i64_ty.const_int(len, false).into(),
+                ptr_ty.const_null().into(),
+            ])
+        };
+        let tup = tuple_struct.const_named_struct(&[mk_string(1).into(), mk_string(2).into()]);
+
+        let tv = marshal_to_titrate(&context, &builder, tup.into(), &tuple_ty).expect("marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_TUPLE)),
+            "tuple must marshal with the TV_TUPLE tag: {}",
+            ir
+        );
+
+        let back = unmarshal_from_titrate_declared(
+            &context,
+            &builder,
+            tv,
+            &tuple_ty,
+            Some(&tuple_ty),
+        )
+        .expect("unmarshal");
+        assert_eq!(back.get_type(), llvm_tuple);
     }
 
     #[test]

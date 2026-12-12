@@ -38,7 +38,7 @@ use inkwell::values::{
 };
 use inkwell::AddressSpace;
 
-use crate::ast::FieldDecl;
+use crate::ast::{ClassDecl, FieldDecl, InterfaceDecl};
 
 /// Information about a compiled class.
 #[derive(Clone)]
@@ -1236,6 +1236,55 @@ pub fn create_interface_vtable<'ctx>(
     Some(set_vtable_global(context, module, &vtable_name, &entries))
 }
 
+/// Every interface a class implements, including interfaces inherited through
+/// `Interface extends` chains. Parent interfaces come before their children so
+/// a parent vtable exists before a child default body can cast to it.
+pub fn collect_transitive_interfaces(
+    class_decl: &ClassDecl,
+    iface_decls: &[InterfaceDecl],
+) -> Vec<String> {
+    fn visit(name: &str, iface_decls: &[InterfaceDecl], seen: &mut std::collections::HashSet<String>, out: &mut Vec<String>) {
+        if !seen.insert(name.to_string()) {
+            return;
+        }
+        if let Some(decl) = iface_decls.iter().find(|d| d.name == name) {
+            for parent in &decl.parents {
+                visit(parent.name(), iface_decls, seen, out);
+            }
+        }
+        out.push(name.to_string());
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for iface in &class_decl.ifaces {
+        visit(iface.name(), iface_decls, &mut seen, &mut out);
+    }
+    out
+}
+
+/// Install a provisional interface vtable with null slots.
+///
+/// Class method bodies compile before the interface-vtable pass; an `as` cast
+/// or interface return inside one of them would otherwise recurse into
+/// building the same vtable (and its default-method clones) while the class is
+/// still half-compiled. The provisional global has the final slot count, so
+/// the real table replaces it in place afterwards.
+pub fn pre_register_interface_vtable<'ctx>(
+    context: &'ctx Context,
+    module: &inkwell::module::Module<'ctx>,
+    class_name: &str,
+    interface_name: &str,
+    method_count: usize,
+) -> Option<inkwell::values::GlobalValue<'ctx>> {
+    if method_count == 0 {
+        return None;
+    }
+    let i8_ptr = context.ptr_type(AddressSpace::default());
+    let name = format!("_ivtable_{}_{}", interface_name, class_name);
+    let entries: Vec<PointerValue<'ctx>> = (0..method_count).map(|_| i8_ptr.const_null()).collect();
+    Some(set_vtable_global(context, module, &name, &entries))
+}
+
 /// Emit an interface fat pointer from an object pointer and interface vtable.
 ///
 /// Returns a `{ i8*, i8* }` struct value.
@@ -1451,6 +1500,7 @@ pub fn emit_interface_method_call<'ctx>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::Type;
     use inkwell::module::Module;
 
     fn positioned_builder<'ctx>(context: &'ctx Context, module: &Module<'ctx>) -> Builder<'ctx> {
@@ -1971,5 +2021,61 @@ mod tests {
         builder.build_return(None).expect("return");
         let ir = module.print_to_string().to_string();
         assert!(ir.contains("inttoptr"), "expected an inttoptr reshape:\n{}", ir);
+    }
+
+    fn interface_decl(name: &str, parents: &[&str]) -> InterfaceDecl {
+        InterfaceDecl {
+            name: name.to_string(),
+            type_params: vec![],
+            parents: parents.iter().map(|p| Type::simple(p)).collect(),
+            methods: vec![],
+            span: crate::ast::Span::unknown(),
+        }
+    }
+
+    #[test]
+    fn transitive_interfaces_walk_the_extends_chain_parent_first() {
+        let class = ClassDecl {
+            name: "LongWrapper".to_string(),
+            type_params: vec![],
+            parent: None,
+            ifaces: vec![Type::simple("IntegralNumber")],
+            members: vec![],
+            span: crate::ast::Span::unknown(),
+        };
+        let ifaces = vec![
+            interface_decl("Number", &[]),
+            interface_decl("ComplexNumber", &["Number"]),
+            interface_decl("RealNumber", &["ComplexNumber"]),
+            interface_decl("RationalNumber", &["RealNumber"]),
+            interface_decl("IntegralNumber", &["RationalNumber"]),
+        ];
+        assert_eq!(
+            collect_transitive_interfaces(&class, &ifaces),
+            vec![
+                "Number",
+                "ComplexNumber",
+                "RealNumber",
+                "RationalNumber",
+                "IntegralNumber"
+            ]
+        );
+    }
+
+    #[test]
+    fn pre_registered_interface_vtable_has_the_final_slot_count() {
+        let context = Context::create();
+        let module = context.create_module("pre");
+        let global =
+            pre_register_interface_vtable(&context, &module, "LongWrapper", "RealNumber", 3)
+                .expect("non-empty interface");
+        let entries = match global.get_value_type() {
+            AnyTypeEnum::ArrayType(at) => at.len(),
+            other => panic!("expected an array vtable, got {:?}", other),
+        };
+        assert_eq!(entries, 3);
+        assert!(module.print_to_string().to_string().contains(
+            "_ivtable_RealNumber_LongWrapper"
+        ));
     }
 }

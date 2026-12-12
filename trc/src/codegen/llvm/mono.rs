@@ -661,6 +661,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         if ty.params().is_empty() {
+            // A bare generic name (`WeakRef`, `Optional`) is the erased view of
+            // its specialization: instantiate it with Variant so method
+            // dispatch reaches the compiled class instead of a name that has
+            // no methods.
+            if let Some((_, decl)) = self.find_generic_class_decl(&base) {
+                let args = vec![Type::simple("Variant"); decl.type_params.len()];
+                return self.instantiate_llvm_class(&base, &args);
+            }
             return Ok(base);
         }
         if base == "ArrayList" || base == "HashMap" || base == "array" {
@@ -756,8 +764,31 @@ mod tests {
     }
 
     #[test]
-    fn reentrant_specialization_without_a_body_is_rejected() {
-        let context = inkwell::context::Context::create();
+    fn raw_generic_receiver_resolves_to_variant_specialization() {
+        let source = r#"
+            public class Box<T> {
+                public T value;
+                public fn init(v: T) { this.value = v; }
+                public fn get(): T { return this.value; }
+            }
+            public fn peek(b: Box): void {
+                b.get();
+            }
+            public fn main(): void {}
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let ir = compile_to_ir_text(&typed, std::path::Path::new(".")).expect("compile");
+        assert!(
+            ir.contains("Box__Variant"),
+            "a bare generic receiver must resolve to its erased specialization:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn reentrant_specialization_without_a_body_is_rejected() {        let context = inkwell::context::Context::create();
         let mut backend = backend_with_generic_foo(&context);
         let mangled = mangled_foo_int();
         backend.mono_active.insert(mangled.clone());

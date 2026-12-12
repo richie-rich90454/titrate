@@ -446,9 +446,9 @@ pub(crate) fn native_aes_gcm_decrypt(args: &[Value]) -> Result<Value, String> {
     let expected = gcm_tag(h, j0, &[], &ciphertext, &key)?;
     // Constant-time tag comparison.
     let mut diff = (tag.len() != 16) as u8;
-    for i in 0..16 {
+    for (i, want) in expected.iter().enumerate() {
         let got = tag.get(i).copied().unwrap_or(0);
-        diff |= got ^ expected[i];
+        diff |= got ^ want;
     }
     if diff != 0 {
         return Ok(bytes_value(&[]));

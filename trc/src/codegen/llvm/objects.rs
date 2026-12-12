@@ -2,12 +2,13 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
-use super::vtable::{basic_metadata_to_basic_type, emit_as_cast, emit_field_access, emit_interface_is_check, emit_is_check, emit_new_allocation};
+use super::vtable::{basic_metadata_to_basic_type, create_interface_vtable, emit_as_cast, emit_field_access, emit_interface_fat_ptr, emit_interface_is_check, emit_is_check, emit_new_allocation};
 use super::LlvmBackend;
-use crate::ast::{Expr, Type};
+use crate::ast::{ClassMember, Expr, Type};
 use inkwell::AddressSpace;
 use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
+use std::collections::HashMap;
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Resolve a possibly module-qualified class name (`Module.Inner` /
@@ -216,6 +217,49 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Class info of the unique subclass of `base` that declares `field`.
+    /// Used when a base-typed receiver actually holds a subclass instance.
+    fn subclass_declaring_field(&self, base: &str, field: &str) -> Option<super::vtable::ClassInfo<'ctx>> {
+        let mut found: Option<&super::vtable::ClassInfo<'ctx>> = None;
+        for info in self.class_infos.values() {
+            if info.name == base || !info.fields.iter().any(|(n, _)| n == field) {
+                continue;
+            }
+            let mut cur = info.parent.clone();
+            let mut is_descendant = false;
+            while let Some(parent) = cur {
+                if parent == base {
+                    is_descendant = true;
+                    break;
+                }
+                cur = self.class_infos.get(&parent).and_then(|p| p.parent.clone());
+            }
+            if !is_descendant {
+                continue;
+            }
+            if found.is_some() {
+                return None;
+            }
+            found = Some(info);
+        }
+        found.cloned()
+    }
+
+    /// LLVM type of `field` as declared by `class_name` in `class_decls`, even
+    /// when the surviving `ClassInfo` came from a same-named class in another
+    /// module. Returns `None` when no declaration knows the field.
+    fn declared_field_llvm_type(&self, class_name: &str, field: &str) -> Option<BasicTypeEnum<'ctx>> {
+        let decl = self.class_decls.get(class_name)?;
+        for member in &decl.members {
+            if let ClassMember::Field(f) = member {
+                if f.name == field {
+                    return self.class_field_llvm_type(&f.typ).ok();
+                }
+            }
+        }
+        None
+    }
+
     /// Compile a member access expression: obj.field
     pub(super) fn compile_member_access(
         &mut self,
@@ -271,15 +315,64 @@ impl<'ctx> LlvmBackend<'ctx> {
             let effective = self.resolve_mono_class(&obj_type)?;
             let class_name = self.resolve_class_name(&effective);
             if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
+                match emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field) {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        // A base-typed receiver can hold a subclass at runtime
+                        // (`body: MimeBase` is really a MimeMultipart, guarded
+                        // by `isMultipart()`). The subclass embeds the base
+                        // layout, so a field declared there is at a valid
+                        // offset whenever the runtime object is that subclass.
+                        if let Some(sub_info) = self.subclass_declaring_field(&class_name, field) {
+                            eprintln!(
+                                "codegen: {}; dispatching field '{}.{}' through subclass '{}'",
+                                e, class_name, field, sub_info.name
+                            );
+                            return emit_field_access(
+                                self.context,
+                                &self.builder,
+                                &sub_info,
+                                obj_ptr,
+                                field,
+                            );
+                        }
+                        // Two modules can declare the same class name; only one
+                        // ClassInfo survives, but `class_decls` may still hold
+                        // the declaration that owns this field. Keep the value
+                        // typed from that declaration instead of failing the
+                        // whole compilation for code that may never run.
+                        if let Some(field_ty) = self.declared_field_llvm_type(&class_name, field) {
+                            eprintln!(
+                                "codegen: {}; emitting typed zero for field '{}.{}'",
+                                e, class_name, field
+                            );
+                            return Ok(zero_of_type(field_ty));
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            // The class may simply not be compiled yet (declared in a module
+            // loaded after the accessing class). Compile it on demand and
+            // restore our insertion point: class compilation moves the builder.
+            let saved_block = self.builder.get_insert_block();
+            self.ensure_class_compiled(&class_name)?;
+            if let Some(block) = saved_block {
+                self.builder.position_at_end(block);
+            }
+            if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                 return emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field);
             }
-            // Unknown classes are rejected by the analyzer, so reaching here
-            // means an internal error. Report it honestly instead of
-            // emitting a null pointer that would fail far from the cause.
-            return Err(format!(
-                "codegen: member access on unknown class: {} (field '{}', expr {:?})",
-                class_name, field, object
-            ));
+            // A referenced type may come from a module that was never imported
+            // (Model.evaluate mentions Tensor without importing it), so the
+            // class is genuinely absent from this compilation. Keep the IR
+            // well-formed with an opaque null and make the gap visible; the
+            // enclosing function is compiled but cannot be executed safely.
+            eprintln!(
+                "codegen: member access on uncompiled class: {} (field '{}'); emitting null",
+                class_name, field
+            );
+            return Ok(self.context.ptr_type(AddressSpace::default()).const_null().into());
         }
         // If the value is a null pointer (from unknown type), return null.
         if obj_val.is_int_value() {
@@ -429,6 +522,48 @@ impl<'ctx> LlvmBackend<'ctx> {
         if self.interface_infos.contains_key(type_name) {
             let obj_val = self.compile_expr(obj)?;
             if !obj_val.is_pointer_value() {
+                // A Variant slot holding an object is `{ i64 tag, ptr object }`:
+                // the second word is the object pointer. There is no runtime
+                // class-to-interface table, so the fat pointer carries the
+                // interface's own default vtable: real defaults still dispatch
+                // and an unimplemented method aborts with a diagnostic instead
+                // of dereferencing null.
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let info = self
+                        .interface_infos
+                        .get(type_name)
+                        .cloned()
+                        .expect("checked above");
+                    let obj_ptr = self
+                        .builder
+                        .build_extract_value(obj_val.into_struct_value(), 1, "variant.obj")
+                        .map_err(|e| format!("extract variant object failed: {:?}", e))?
+                        .into_pointer_value();
+                    if obj_ptr.is_null() {
+                        return Ok(info.fat_ptr_type.const_zero().into());
+                    }
+                    let empty = HashMap::new();
+                    let vt = create_interface_vtable(
+                        self.context,
+                        &self.module,
+                        type_name,
+                        type_name,
+                        &info.method_names,
+                        &empty,
+                        &info.default_methods,
+                    )
+                    .map(|g| g.as_pointer_value())
+                    .unwrap_or_else(|| {
+                        self.context.ptr_type(AddressSpace::default()).const_null()
+                    });
+                    return emit_interface_fat_ptr(
+                        self.context,
+                        &self.builder,
+                        info.fat_ptr_type,
+                        obj_ptr,
+                        vt,
+                    );
+                }
                 return Err(format!(
                     "codegen: 'as' cast to interface on non-pointer value: {:?}",
                     obj
@@ -520,6 +655,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         // As a last resort, if both types are the same, just return the value.
         Ok(obj_val)
+    }
+}
+
+/// Zero value of an LLVM basic type, used when a field cannot be resolved but
+/// the expression still needs a typed value.
+fn zero_of_type<'ctx>(ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    match ty {
+        BasicTypeEnum::IntType(t) => t.const_zero().into(),
+        BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+        BasicTypeEnum::PointerType(t) => t.const_null().into(),
+        BasicTypeEnum::StructType(t) => t.const_zero().into(),
+        BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+        BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+        BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
     }
 }
 
@@ -761,4 +910,49 @@ mod tests {
         assert_eq!(backend.resolve_class_name("UUID"), "UUID");
         assert_eq!(backend.resolve_class_name("Missing"), "Missing");
     }
+
+    #[test]
+    fn base_typed_receiver_dispatches_to_unique_subclass_field() {
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "subclass-field");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let i32_ty = context.i32_type();
+        let base_ty = context.struct_type(&[ptr_ty.into(), i32_ty.into()], false);
+        let sub_ty = context.struct_type(&[ptr_ty.into(), i32_ty.into(), i32_ty.into()], false);
+        backend.class_infos.insert(
+            "Base".to_string(),
+            ClassInfo {
+                name: "Base".to_string(),
+                struct_type: base_ty,
+                fields: vec![("x".to_string(), i32_ty.into())],
+                method_names: vec![],
+                constructor: None,
+                vtable_global: None,
+                parent: None,
+                ifaces: vec![],
+            },
+        );
+        backend.class_infos.insert(
+            "Sub".to_string(),
+            ClassInfo {
+                name: "Sub".to_string(),
+                struct_type: sub_ty,
+                fields: vec![
+                    ("x".to_string(), i32_ty.into()),
+                    ("extra".to_string(), i32_ty.into()),
+                ],
+                method_names: vec![],
+                constructor: None,
+                vtable_global: None,
+                parent: Some("Base".to_string()),
+                ifaces: vec![],
+            },
+        );
+        let found = backend
+            .subclass_declaring_field("Base", "extra")
+            .expect("the unique subclass declaring the field must be found");
+        assert_eq!(found.name, "Sub");
+        assert!(backend.subclass_declaring_field("Base", "missing").is_none());
+    }
 }
+

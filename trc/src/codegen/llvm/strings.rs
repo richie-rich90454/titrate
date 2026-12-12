@@ -499,7 +499,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // corruption.
             let is_fn_value = is_fn_value_arg(ty, *val);
             let marshal_ty = match ty.name() {
-                "array" | "ArrayList" | "HashMap" | "JsonValue" => ty.clone(),
+                "array" | "ArrayList" | "HashMap" | "JsonValue" | "tuple" => ty.clone(),
                 "string" => ty.clone(),
                 // An uninferred numeric value must still marshal with its real
                 // LLVM width; defaulting to int reads only the low 32 bits of

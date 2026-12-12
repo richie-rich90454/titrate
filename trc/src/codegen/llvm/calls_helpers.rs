@@ -969,12 +969,46 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// LLVM symbol for an overload of `base`. The first overload keeps the
+    /// bare name; later ones are suffixed by arity (`__aN`) when the arity
+    /// differs, or by the sanitized LLVM signature (`__t...`) when only the
+    /// parameter types differ. Shared by predeclaration, definition, and call
+    /// resolution so they cannot disagree.
+    pub(super) fn overload_symbol<'c>(
+        module: &inkwell::module::Module<'c>,
+        base: &str,
+        arity: usize,
+        fn_type: inkwell::types::FunctionType<'c>,
+    ) -> String {
+        match module.get_function(base) {
+            Some(existing) if existing.get_type().get_param_types().len() != arity => {
+                format!("{}__a{}", base, arity)
+            }
+            Some(existing)
+                if existing.get_type().print_to_string().to_string()
+                    != fn_type.print_to_string().to_string() =>
+            {
+                let sig: String = fn_type
+                    .get_param_types()
+                    .iter()
+                    .map(|t| t.print_to_string().to_string())
+                    .collect::<Vec<_>>()
+                    .join("_");
+                let sanitized: String = sig
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                format!("{}__t{}", base, sanitized)
+            }
+            _ => base.to_string(),
+        }
+    }
+
     /// Declared parameter types of `class_name.method` (walking the parent
     /// chain like virtual dispatch), or `None` when unresolvable. Used to
     /// shape calls whose callee LLVM signature alone cannot distinguish
     /// container slots from plain values or objects from fat pointers.
-    pub(super) fn method_decl_params(&self, class_name: &str, method: &str) -> Option<Vec<Type>> {
-        let mut current = Some(class_name.to_string());
+    pub(super) fn method_decl_params(&self, class_name: &str, method: &str) -> Option<Vec<Type>> {        let mut current = Some(class_name.to_string());
         let mut visited = std::collections::HashSet::new();
         while let Some(name) = current {
             if !visited.insert(name.clone()) {
@@ -1251,6 +1285,29 @@ impl<'ctx> LlvmBackend<'ctx> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overload_symbol_distinguishes_same_arity_signatures() {
+        let context = inkwell::context::Context::create();
+        let module = context.create_module("overload_symbols");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let first_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), context.f64_type().into()], false);
+        // First overload keeps the bare name.
+        assert_eq!(
+            LlvmBackend::overload_symbol(&module, "M_times", 2, first_ty),
+            "M_times"
+        );
+        module.add_function("M_times", first_ty, None);
+        // Same arity, different parameter type: must not reuse the first symbol.
+        let second_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let name = LlvmBackend::overload_symbol(&module, "M_times", 2, second_ty);
+        assert_ne!(name, "M_times");
+        assert!(name.starts_with("M_times__t"), "{}", name);
+    }
 
     #[test]
     fn coerce_call_arg_reshapes_container_to_fat_pointer() {
