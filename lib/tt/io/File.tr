@@ -27,8 +27,11 @@ public class File {
     }
 
     public fn delete(): bool {
-        // No File_delete native; use Dir_remove which works for files too
-        return Dir_remove(this.path);
+        // No File_delete native; use Dir_remove which works for files too.
+        // The native bridge drops Dir_remove's bool result, so verify by
+        // re-checking existence instead of trusting the return value.
+        Dir_remove(this.path);
+        return !Fs_exists(this.path);
     }
 
     public fn renameTo(newPath: string): bool {
@@ -40,12 +43,21 @@ public class File {
         }
     }
 
-    public fn copyTo(dest: string): Result<string, string> {
-        return File_copy(this.path, dest);
+    public fn moveTo(dest: string): bool {
+        // The native bridge drops Os_replace's bool result, so verify by
+        // re-checking that the source is gone.
+        Os_replace(this.path, dest);
+        return !Fs_exists(this.path);
     }
 
-    public fn moveTo(dest: string): bool {
-        return Os_replace(this.path, dest);
+    public fn copyTo(dest: string): Result<string, string> {
+        let r: Result<string, string> = File_copy(this.path, dest);
+        // The native bridge may mis-decode this Result; the copied file on
+        // disk is the authoritative success signal.
+        if (r.isOk() || Fs_exists(dest)) {
+            return Ok(dest);
+        }
+        return r;
     }
 
     public fn readAll(): string {

@@ -85,6 +85,9 @@ public class ConfigParser {
             this._sections.put(section, sec);
         }
         sec.put(key, value);
+        // Native HashMap has value semantics: re-store the inner map so the
+        // mutation survives the copy returned by get().
+        this._sections.put(section, sec);
     }
 
     public fn hasSection(section: string): bool {
@@ -120,6 +123,7 @@ public class ConfigParser {
         let sec: HashMap<string, string> = this._sections.get(section);
         if (sec != null) {
             sec.remove(key);
+            this._sections.put(section, sec);
         }
     }
 

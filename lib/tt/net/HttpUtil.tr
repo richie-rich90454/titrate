@@ -215,7 +215,10 @@ public class ConnectionPool {
         if (this.pool.containsKey(key)) {
             let connections: ArrayList<Variant> = this.pool.get(key);
             if (connections.size() > 0) {
-                return connections.remove(connections.size() - 1);
+                let conn: Variant = connections.remove(connections.size() - 1);
+                // Native containers have value semantics: persist the change.
+                this.pool.put(key, connections);
+                return conn;
             }
         }
         return null;
@@ -230,6 +233,8 @@ public class ConnectionPool {
         let connections: ArrayList<Variant> = this.pool.get(key);
         if (connections.size() < this.maxPerHost) {
             connections.add(conn);
+            // Native containers have value semantics: persist the change.
+            this.pool.put(key, connections);
         }
     }
 

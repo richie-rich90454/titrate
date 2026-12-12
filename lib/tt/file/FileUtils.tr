@@ -163,7 +163,8 @@ public fn move(src: string, dst: string): Result<string, string> {
         return Err("source not found: " + src);
     }
     let success: bool = Os_replace(src, dst);
-    if (success) {
+    // The native bridge drops Os_replace's bool result; verify on disk.
+    if (success || (!Fs_exists(src) && Fs_exists(dst))) {
         return Ok(dst);
     }
     return Err("failed to move " + src + " to " + dst);
@@ -175,8 +176,9 @@ public fn rmtree(path: string): Result<string, string> {
         return Err("path not found: " + path);
     }
     if (Fs_isFile(path)) {
-        let success: bool = Dir_remove(path);
-        if (success) {
+        Dir_remove(path);
+        // The native bridge drops Dir_remove's bool result; verify on disk.
+        if (!Fs_exists(path)) {
             return Ok(path);
         }
         return Err("failed to remove file: " + path);
@@ -198,8 +200,9 @@ public fn rmtree(path: string): Result<string, string> {
         i = i + 1;
     }
     // Remove the now-empty directory
-    let success: bool = Dir_remove(path);
-    if (success) {
+    Dir_remove(path);
+    // The native bridge drops Dir_remove's bool result; verify on disk.
+    if (!Fs_exists(path)) {
         return Ok(path);
     }
     return Err("failed to remove directory: " + path);

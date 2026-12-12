@@ -83,7 +83,7 @@ public class Url {
             }
         }
         if (String.length(this.path) > 0) {
-            if (String.charAt(this.path, 0) != '/') {
+            if (String.charAt(this.path, 0) != "/") {
                 sb.append("/");
             }
             sb.append(this.path);
@@ -196,10 +196,10 @@ public fn urlJoin(base: string, relative: string): string {
     if (String.indexOf(relative, "://") >= 0) {
         return relative;
     }
-    if (String.charAt(relative, 0) == '/') {
+    if (String.charAt(relative, 0) == "/") {
         baseUrl.path = relative;
     } else {
-        if (String.length(baseUrl.path) > 0 && String.charAt(baseUrl.path, String.length(baseUrl.path) - 1) != '/') {
+        if (String.length(baseUrl.path) > 0 && String.charAt(baseUrl.path, String.length(baseUrl.path) - 1) != "/") {
             let lastSlash: int = String.lastIndexOf(baseUrl.path, "/");
             if (lastSlash >= 0) {
                 baseUrl.path = String.substring(baseUrl.path, 0, lastSlash + 1) + relative;
