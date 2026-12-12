@@ -1889,8 +1889,15 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             if let Some(obj_ptr) = obj_ptr_opt {
                 // A null receiver must raise a catchable error like the VM,
-                // not dereference address zero.
-                self.guard_null_receiver(obj_ptr, method)?;
+                // not dereference address zero. A class-name receiver
+                // (`A.f()`, the static-style call) is deliberately a null
+                // `this`, so it must not take the error path.
+                let static_receiver = matches!(obj.as_ref(), Expr::Identifier(n, _)
+                    if self.class_infos.contains_key(n.as_str())
+                        || self.class_decls.contains_key(n.as_str()));
+                if !static_receiver {
+                    self.guard_null_receiver(obj_ptr, method)?;
+                }
                 // Look up the class name from the object's type,
                 // instantiating generic receivers on demand.
                 let obj_type = self.infer_expr_type(obj);

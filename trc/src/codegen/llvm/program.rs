@@ -477,6 +477,24 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Parallel to `all`: the module file stem each declaration came from.
         // Program declarations use a sentinel that cannot match a real module.
         let mut modules = vec!["\0program".to_string(); all.len()];
+        // Parallel to `all`: a unique module identity (the import path) used to
+        // disambiguate same-named classes from different modules.
+        let mut module_ids = vec!["\0program".to_string(); all.len()];
+        // Direct imports of each module, by module identity.
+        let mut module_imports: HashMap<String, Vec<String>> = HashMap::new();
+        let normalize_imports = |imports: &[crate::ast::Import]| -> Vec<String> {
+            imports
+                .iter()
+                .map(|i| {
+                    let mut path = i.path.clone();
+                    if i.glob && path.last().is_some_and(|s| s == "*") {
+                        path.pop();
+                    }
+                    path.join("::")
+                })
+                .collect()
+        };
+        module_imports.insert("\0program".to_string(), normalize_imports(&program.imports));
         let mut loaded: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         let mut queue: Vec<Vec<String>> = program
             .imports
@@ -519,6 +537,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Err(_) => ast,
             };
             modules.extend(std::iter::repeat_n(module, mod_ast.declarations.len()));
+            module_ids.extend(std::iter::repeat_n(
+                import_path.join("::"),
+                mod_ast.declarations.len(),
+            ));
+            module_imports.insert(import_path.join("::"), normalize_imports(&mod_ast.imports));
             all.extend(mod_ast.declarations);
             for inner in &mod_ast.imports {
                 let mut path = inner.path.clone();
@@ -530,6 +553,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
+        rewrite_duplicate_class_names(&mut all, &module_ids, &module_imports);
         Ok((all, modules))
     }
 
@@ -1174,6 +1198,390 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Duplicate class-name disambiguation
+// ---------------------------------------------------------------------------
+
+/// Give every duplicate class declaration after the first a unique alias and
+/// rewrite references to the alias each declaration's own module resolves to.
+///
+/// `class_infos`, `class_decls` and `classes_compiled` are keyed by bare class
+/// name, so a second class with the same name is silently dropped: its methods
+/// are predeclared but never compiled, leaving unresolved externals. Aliasing
+/// keeps every declaration compiled under a distinct symbol while each module
+/// still binds to the class it actually imports.
+fn rewrite_duplicate_class_names(
+    all: &mut [Declaration],
+    module_ids: &[String],
+    module_imports: &HashMap<String, Vec<String>>,
+) {
+    let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, decl) in all.iter().enumerate() {
+        if let Declaration::Class(c) = decl {
+            by_name.entry(c.name.clone()).or_default().push(i);
+        }
+    }
+    // alias_of[i] is declaration i's final class name; absent means unchanged.
+    let mut alias_of: HashMap<usize, String> = HashMap::new();
+    let mut used: std::collections::HashSet<String> = all
+        .iter()
+        .filter_map(|d| match d {
+            Declaration::Class(c) => Some(c.name.clone()),
+            _ => None,
+        })
+        .collect();
+    for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+        for (n, &i) in indices.iter().enumerate().skip(1) {
+            let mut alias = format!("{}__du{}", name, n + 1);
+            while !used.insert(alias.clone()) {
+                alias.push('_');
+            }
+            alias_of.insert(i, alias);
+        }
+    }
+    if alias_of.is_empty() {
+        return;
+    }
+    for (i, decl) in all.iter_mut().enumerate() {
+        let module = module_ids.get(i).map(String::as_str).unwrap_or("");
+        let imports = module_imports.get(module);
+        let mut rename: HashMap<String, String> = HashMap::new();
+        for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+            // A class always resolves its own name to itself; anything else in
+            // the module takes that module's imported/primary declaration.
+            let chosen = if indices.contains(&i) {
+                i
+            } else {
+                resolve_duplicate_class(indices, module, imports, module_ids)
+            };
+            let target = alias_of.get(&chosen).cloned().unwrap_or_else(|| name.clone());
+            if target != *name {
+                rename.insert(name.clone(), target);
+            }
+        }
+        if !rename.is_empty() {
+            rewrite_declaration(decl, &rename);
+        }
+    }
+}
+
+/// Pick the declaration a bare class reference in `module` means: the module's
+/// own class first, then a directly imported one, then the sole candidate, and
+/// finally the last declaration (the historical bare-name winner).
+fn resolve_duplicate_class(
+    indices: &[usize],
+    module: &str,
+    imports: Option<&Vec<String>>,
+    module_ids: &[String],
+) -> usize {
+    if let Some(own) = indices
+        .iter()
+        .rfind(|&&i| module_ids.get(i).map(String::as_str) == Some(module))
+    {
+        return *own;
+    }
+    if let Some(imps) = imports {
+        if let Some(imported) = indices
+            .iter()
+            .rfind(|&&i| imps.iter().any(|imp| module_ids.get(i) == Some(imp)))
+        {
+            return *imported;
+        }
+    }
+    if indices.len() == 1 {
+        return indices[0];
+    }
+    *indices.last().unwrap()
+}
+
+fn rewrite_declaration(decl: &mut Declaration, map: &HashMap<String, String>) {
+    match decl {
+        Declaration::Function(f) => {
+            for p in &mut f.params {
+                rewrite_type(&mut p.typ, map);
+            }
+            if let Some(r) = &mut f.return_type {
+                rewrite_type(r, map);
+            }
+            rewrite_block(&mut f.body, map);
+        }
+        Declaration::Class(c) => {
+            if let Some(alias) = map.get(&c.name).cloned() {
+                let old = std::mem::replace(&mut c.name, alias.clone());
+                for member in &mut c.members {
+                    if let ClassMember::Constructor(m) | ClassMember::Method(m) = member {
+                        if m.name == old {
+                            m.name = alias.clone();
+                        }
+                    }
+                }
+            }
+            if let Some(parent) = &mut c.parent {
+                rewrite_type(parent, map);
+            }
+            for iface in &mut c.ifaces {
+                rewrite_type(iface, map);
+            }
+            for member in &mut c.members {
+                match member {
+                    ClassMember::Field(f) => {
+                        rewrite_type(&mut f.typ, map);
+                        if let Some(init) = &mut f.init {
+                            rewrite_expr(init, map);
+                        }
+                    }
+                    ClassMember::Method(m) | ClassMember::Constructor(m) => {
+                        for p in &mut m.params {
+                            rewrite_type(&mut p.typ, map);
+                        }
+                        if let Some(r) = &mut m.return_type {
+                            rewrite_type(r, map);
+                        }
+                        rewrite_block(&mut m.body, map);
+                    }
+                }
+            }
+        }
+        Declaration::Interface(i) => {
+            for parent in &mut i.parents {
+                rewrite_type(parent, map);
+            }
+            for m in &mut i.methods {
+                for p in &mut m.params {
+                    rewrite_type(&mut p.typ, map);
+                }
+                if let Some(r) = &mut m.return_type {
+                    rewrite_type(r, map);
+                }
+                if let Some(body) = &mut m.body {
+                    rewrite_block(body, map);
+                }
+            }
+        }
+        Declaration::Enum(e) => {
+            for v in &mut e.variants {
+                for f in &mut v.fields {
+                    rewrite_type(&mut f.typ, map);
+                }
+            }
+        }
+        Declaration::VarDecl(v) | Declaration::ConstDecl(v) => {
+            if let Some(t) = &mut v.typ {
+                rewrite_type(t, map);
+            }
+            if let Some(init) = &mut v.init {
+                rewrite_expr(init, map);
+            }
+        }
+    }
+}
+
+fn rewrite_type(ty: &mut Type, map: &HashMap<String, String>) {
+    match ty {
+        Type::Named { name, params } => {
+            if let Some(alias) = map.get(name) {
+                *name = alias.clone();
+            } else if let Some((prefix, last)) = split_qualified(name) {
+                if let Some(alias) = map.get(last) {
+                    *name = format!("{}{}", prefix, alias);
+                }
+            }
+            for p in params {
+                rewrite_type(p, map);
+            }
+        }
+        Type::Ref(inner) | Type::MutRef(inner) => rewrite_type(inner, map),
+        Type::Tuple(items) => {
+            for item in items {
+                rewrite_type(item, map);
+            }
+        }
+    }
+}
+
+/// Split `Module.Class` / `Module::Class` into (prefix including separator, last).
+fn split_qualified(name: &str) -> Option<(&str, &str)> {
+    if let Some(pos) = name.rfind("::") {
+        return Some((&name[..pos + 2], &name[pos + 2..]));
+    }
+    name.rfind('.').map(|pos| (&name[..pos + 1], &name[pos + 1..]))
+}
+
+fn rewrite_block(block: &mut [crate::ast::Stmt], map: &HashMap<String, String>) {
+    for stmt in block {
+        rewrite_stmt(stmt, map);
+    }
+}
+
+fn rewrite_stmt(stmt: &mut crate::ast::Stmt, map: &HashMap<String, String>) {
+    use crate::ast::Stmt;
+    match stmt {
+        Stmt::Block(b) => rewrite_block(b, map),
+        Stmt::Expr(e) => rewrite_expr(e, map),
+        Stmt::If(s) => {
+            rewrite_expr(&mut s.condition, map);
+            rewrite_block(&mut s.then_branch, map);
+            if let Some(b) = &mut s.else_branch {
+                rewrite_block(b, map);
+            }
+        }
+        Stmt::While(s) => {
+            rewrite_expr(&mut s.condition, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::DoWhile(s) => {
+            rewrite_block(&mut s.body, map);
+            rewrite_expr(&mut s.condition, map);
+        }
+        Stmt::WhileLet(s) => {
+            rewrite_expr(&mut s.expr, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::For(s) => {
+            rewrite_expr(&mut s.iterable, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::CFor(s) => {
+            if let Some(init) = &mut s.init {
+                rewrite_stmt(init, map);
+            }
+            if let Some(cond) = &mut s.condition {
+                rewrite_expr(cond, map);
+            }
+            if let Some(inc) = &mut s.increment {
+                rewrite_expr(inc, map);
+            }
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::Return(e) => {
+            if let Some(e) = e {
+                rewrite_expr(e, map);
+            }
+        }
+        Stmt::Break | Stmt::Continue => {}
+        Stmt::Switch(s) => {
+            rewrite_expr(&mut s.expr, map);
+            for case in &mut s.cases {
+                rewrite_block(&mut case.body, map);
+            }
+            if let Some(b) = &mut s.default {
+                rewrite_block(b, map);
+            }
+        }
+        Stmt::With(s) => {
+            rewrite_expr(&mut s.resource_expr, map);
+            if let Some(t) = &mut s.var_type {
+                rewrite_type(t, map);
+            }
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::VarDecl(v) | Stmt::ConstDecl(v) => {
+            if let Some(t) = &mut v.typ {
+                rewrite_type(t, map);
+            }
+            if let Some(init) = &mut v.init {
+                rewrite_expr(init, map);
+            }
+        }
+        Stmt::TupleDestructure { expr, .. } => rewrite_expr(expr, map),
+        Stmt::Throw(e, _) => rewrite_expr(e, map),
+        Stmt::TryCatch { try_block, catch_var_type, catch_block, .. } => {
+            rewrite_block(try_block, map);
+            if let Some(t) = catch_var_type {
+                rewrite_type(t, map);
+            }
+            rewrite_block(catch_block, map);
+        }
+    }
+}
+
+fn rewrite_expr(expr: &mut crate::ast::Expr, map: &HashMap<String, String>) {
+    use crate::ast::Expr;
+    match expr {
+        Expr::Literal(..) | Expr::Identifier(..) | Expr::This(_) | Expr::Super(_) | Expr::Unit(_) => {}
+        Expr::Binary(a, _, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::ErrorPropagation(a, _) => {
+            rewrite_expr(a, map)
+        }
+        Expr::Call(f, args, type_args, _) => {
+            rewrite_expr(f, map);
+            for a in args {
+                rewrite_expr(a, map);
+            }
+            for t in type_args {
+                rewrite_type(t, map);
+            }
+        }
+        Expr::MemberAccess(obj, _, _) => {
+            if let Expr::Identifier(name, _) = &mut **obj {
+                if let Some(alias) = map.get(name) {
+                    *name = alias.clone();
+                }
+            }
+            rewrite_expr(obj, map);
+        }
+        Expr::Index(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::New(t, args, _) => {
+            rewrite_type(t, map);
+            for a in args {
+                rewrite_expr(a, map);
+            }
+        }
+        Expr::RegionAlloc(t, a, _) => {
+            rewrite_type(t, map);
+            rewrite_expr(a, map);
+        }
+        Expr::RefExpr(a, _, _) => rewrite_expr(a, map),
+        Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => rewrite_block(b, map),
+        Expr::Cast(a, t, _) | Expr::Is(a, t, _) => {
+            rewrite_expr(a, map);
+            rewrite_type(t, map);
+        }
+        Expr::StaticCall { class_name, args, .. } => {
+            if let Some(alias) = map.get(class_name) {
+                *class_name = alias.clone();
+            }
+            for a in args {
+                rewrite_expr(a, map);
+            }
+        }
+        Expr::Assign(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Ternary { condition, then_expr, else_expr, .. } => {
+            rewrite_expr(condition, map);
+            rewrite_expr(then_expr, map);
+            rewrite_expr(else_expr, map);
+        }
+        Expr::Range(a, b, _) | Expr::RangeInclusive(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Tuple(items, _) => {
+            for item in items {
+                rewrite_expr(item, map);
+            }
+        }
+        Expr::Closure { params, return_type, body, expr, .. } => {
+            for (_, t) in params {
+                rewrite_type(t, map);
+            }
+            rewrite_type(return_type, map);
+            rewrite_block(body, map);
+            if let Some(e) = expr {
+                rewrite_expr(e, map);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1400,5 +1808,49 @@ mod tests {
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("_ivtable_Runner_Idle"), "{}", ir);
         assert!(!ir.contains("Runner_default_run"), "{}", ir);
+    }
+
+    #[test]
+    fn duplicate_class_names_get_distinct_aliases_and_module_scoped_references() {
+        let source = r#"
+            public class Dup {
+                public int x;
+                public fn get(): int { return 1; }
+            }
+            public class Dup {
+                public string y;
+                public fn get(): string { return "s"; }
+            }
+            public fn useA(): Dup { return new Dup(); }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let program = crate::parser::parse(tokens).expect("parse");
+        let mut all = program.declarations;
+        // First two declarations belong to module "a", the function to "b".
+        let module_ids = vec!["a".to_string(), "a".to_string(), "b".to_string()];
+        let mut imports: HashMap<String, Vec<String>> = HashMap::new();
+        imports.insert("b".to_string(), vec!["a".to_string()]);
+
+        rewrite_duplicate_class_names(&mut all, &module_ids, &imports);
+
+        let class_names: Vec<String> = all
+            .iter()
+            .filter_map(|d| match d {
+                Declaration::Class(c) => Some(c.name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(class_names, vec!["Dup".to_string(), "Dup__du2".to_string()]);
+        // `useA` lives in module "b", which imports "a"; with two same-named
+        // classes there it binds to the last one, matching the old bare-name
+        // winner while both declarations now compile under distinct symbols.
+        let ret = all
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "useA" => f.return_type.clone(),
+                _ => None,
+            })
+            .expect("useA return type");
+        assert_eq!(ret.name(), "Dup__du2");
     }
 }
