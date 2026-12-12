@@ -216,3 +216,23 @@ trusted_natives! {
     native_dir_copy => native_dir_copy_ctx,
     native_dir_move => native_dir_move_ctx,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    #[test]
+    fn dir_remove_reports_success_for_existing_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "titrate_dir_remove_test_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let args = vec![Value::String(Rc::new(dir.to_string_lossy().into_owned()))];
+        let result = native_dir_remove(&args).expect("remove should not error");
+        assert_eq!(result, Value::Bool(true));
+        assert!(!dir.exists(), "directory should be gone");
+    }
+}

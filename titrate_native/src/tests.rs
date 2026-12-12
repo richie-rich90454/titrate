@@ -393,3 +393,24 @@ use super::*;
             "TitrateValue alignment must be 8"
         );
     }
+
+    #[test]
+    fn dir_remove_native_wrapper_reports_true_on_success() {
+        // The native itself returns Bool(true); this checks the whole
+        // TitrateValue -> Value -> native -> TitrateValue round trip the
+        // compiled caller sees.
+        let dir = std::env::temp_dir().join(format!(
+            "titrate_native_dir_remove_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let arg = value_to_titrate(&Value::String(Rc::new(dir.to_string_lossy().into_owned())));
+        let result = unsafe { wrappers::native_wrapper("Dir_remove", &arg, 1) };
+        assert_eq!(result.tag, TV_BOOL, "Dir_remove must return a Bool");
+        match titrate_to_value(&result) {
+            Value::Bool(b) => assert!(b, "Dir_remove must report success"),
+            other => panic!("expected Bool, got {:?}", other),
+        }
+        assert!(!dir.exists(), "directory should be gone");
+    }

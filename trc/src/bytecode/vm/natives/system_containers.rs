@@ -224,7 +224,8 @@ pub(crate) fn native_hashmap_get(args: &[Value]) -> Result<Value, String> {
             }
         }
     }
-    Ok(Value::Void)
+    // Missing keys read back as null, matching the VM's built-in HashMap.get.
+    Ok(Value::Null)
 }
 
 /// HashMap_put(map, key, value) -> map
@@ -379,6 +380,16 @@ pub(crate) fn native_hashmap_to_string(args: &[Value]) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashmap_get_missing_key_returns_null() {
+        // The VM's built-in HashMap.get yields null for an absent key; the
+        // native shim used to yield Void, so `map.get(k) == null` differed.
+        let map = Value::Array { elements: vec![] };
+        let result = native_hashmap_get(&[map, Value::String(Rc::new("missing".to_string()))])
+            .expect("get should succeed");
+        assert_eq!(result, Value::Null);
+    }
 
     #[test]
     fn hashmap_entries_returns_tuple_pairs() {
