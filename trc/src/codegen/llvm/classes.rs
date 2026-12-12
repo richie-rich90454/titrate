@@ -684,13 +684,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         let arity = method.params.iter().filter(|p| p.name != "self").count() + 1; // includes `this`
         // Same name and arity can still be different overloads (e.g. an i32
         // vs a ptr parameter). Reusing the first one makes `this` an i32 and
-        // panics, so disambiguate by the full LLVM signature.
-        let fn_name = super::LlvmBackend::overload_symbol(
-            &self.module,
-            &base_fn_name,
-            arity,
-            fn_type,
-        );
+        // panics, so disambiguate by the full LLVM signature. Prefer the
+        // symbol the predeclaration pass already registered for this exact
+        // signature: recomputing from module state can pick a different name
+        // and leave the predeclared one as an unresolved external.
+        let fn_name = match self
+            .fn_overloads
+            .get(&(base_fn_name.clone(), arity))
+            .copied()
+            .filter(|f| {
+                f.get_type().print_to_string().to_string()
+                    == fn_type.print_to_string().to_string()
+            }) {
+            Some(f) => f
+                .get_name()
+                .to_str()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|_| base_fn_name.clone()),
+            None => super::LlvmBackend::overload_symbol(
+                &self.module,
+                &base_fn_name,
+                arity,
+                fn_type,
+            ),
+        };
         let fn_val = if let Some(existing) = self.module.get_function(&fn_name) {
             existing
         } else {
