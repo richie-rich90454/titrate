@@ -931,6 +931,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Double_toString", "string"),
     ("Float_toString", "string"),
     ("Sys_workingDir", "string"),
+    ("Sys_env", "string"),
     ("Os_getcwd", "string"),
     ("Os_getenv", "string"),
     ("Os_environ", "string"),
@@ -1326,6 +1327,12 @@ mod tests {
         // The native returns Value::Long; reading the payload as f64 turned 3
         // into ~1.5e-323.
         assert_eq!(infer_native_return_type("Math_getExponent").name(), "long");
+    }
+
+    #[test]
+    fn sys_env_unmarshals_as_string() {
+        // A missing table entry decoded the {len, ptr} string as a scalar.
+        assert_eq!(infer_native_return_type("Sys_env").name(), "string");
     }
 
     #[test]
