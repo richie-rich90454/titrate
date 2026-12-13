@@ -1009,6 +1009,10 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("AtomicLong_get", "int"),
     ("AtomicLong_fetchAdd", "int"),
     ("AtomicLong_fetchSub", "int"),
+    // AtomicRef is generic: the runtime returns whatever T was stored, so
+    // decode it as a Variant slot ({i64, ptr}) instead of an i32 that keeps
+    // only the low half of a string length or pointer.
+    ("AtomicRef_get", "Variant"),
     ("Long_parseLong", "int"),
     ("Socket_inetPton", "int"),
     ("Subprocess_popenWrite", "int"),

@@ -40,6 +40,19 @@ fn float_box_code_for_bits(bits: u32) -> Option<u64> {
     }
 }
 
+/// Bit width of an LLVM floating type from its printed name. Used to decide
+/// between fpext and fptrunc for every pair, including fp128 and x86_fp80.
+fn float_type_bits(name: &str) -> Option<u32> {
+    match name {
+        "half" => Some(16),
+        "float" => Some(32),
+        "double" => Some(64),
+        "x86_fp80" => Some(80),
+        "fp128" | "ppc_fp128" => Some(128),
+        _ => None,
+    }
+}
+
 fn float_box_width_for_code(code: u64) -> Option<u32> {
     match code {
         FLOAT_BOX_HALF => Some(16),
@@ -112,7 +125,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .unwrap_or(false)
                 || matches!(
                     var.titrate_type.as_deref(),
-                    Some("ArrayList" | "HashMap" | "array")
+                    Some("ArrayList" | "HashMap" | "array" | "Variant")
                 );
             // String assignment. Containers share the `{ i64, ptr }` LLVM
             // layout with strings, so use the declared type, not the layout,
@@ -236,6 +249,41 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .ok_or_else(|| format!("field '{}' has no type slot", field))?;
                 let v = self.cast_value_to_type(v, field_ty)?;
                 emit_field_store(self.context, &self.builder, &class_info, obj_ptr, field, v)?;
+                // The stdlib `Result` class stores its instance pointer in the
+                // builtin Result payload while the tag stays 0, so `isOk()`
+                // read from the tag would report Ok for every Err value.
+                // Mirror the class's `isOk` field into the tag of the struct
+                // slot the instance was reached through.
+                if field == "isOk"
+                    && v.is_int_value()
+                    && (class_name == "Result" || class_name.starts_with("Result__"))
+                {
+                    if let Expr::Identifier(name, _) = &**obj {
+                        if let Some(var) = self.locals.get(name).cloned() {
+                            if var.ty.is_struct_type()
+                                && var.ty.into_struct_type().count_fields() == 2
+                            {
+                                let i32_ty = self.context.i32_type();
+                                // Tag 0 = Ok, 1 = Err: the inverse of isOk.
+                                let is_err = self
+                                    .builder
+                                    .build_not(v.into_int_value(), "result.tag.err")
+                                    .map_err(|e| format!("result tag not failed: {:?}", e))?;
+                                let tag = self
+                                    .builder
+                                    .build_int_z_extend(is_err, i32_ty, "result.tag.zext")
+                                    .map_err(|e| format!("result tag zext failed: {:?}", e))?;
+                                let tag_ptr = self
+                                    .builder
+                                    .build_struct_gep(var.ty.into_struct_type(), var.ptr, 0, "result.tag.gep")
+                                    .map_err(|e| format!("result tag gep failed: {:?}", e))?;
+                                self.builder
+                                    .build_store(tag_ptr, tag)
+                                    .map_err(|e| format!("result tag store failed: {:?}", e))?;
+                            }
+                        }
+                    }
+                }
                 return Ok(v);
             }
         }
@@ -351,38 +399,24 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             return Ok(result.into());
         }
-        // float -> float (different widths)
+        // float -> float (different widths). Rank by LLVM bit width so every
+        // pair (half/float/double/x86_fp80/fp128) goes through fpext/fptrunc
+        // instead of silently keeping the source type.
         if v.is_float_value() && target_ty.is_float_type() {
             let from = v.into_float_value();
             let to_ty = target_ty.into_float_type();
-            let from_str = from.get_type().print_to_string().to_string();
-            let to_str = to_ty.print_to_string().to_string();
-            let result = if from_str == "half" && to_str == "float" {
-                self.builder
+            let from_bits = float_type_bits(&from.get_type().print_to_string().to_string());
+            let to_bits = float_type_bits(&to_ty.print_to_string().to_string());
+            let result = match (from_bits, to_bits) {
+                (Some(f), Some(t)) if f < t => self
+                    .builder
                     .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "half" && to_str == "double" {
-                self.builder
-                    .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "float" && to_str == "double" {
-                self.builder
-                    .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "double" && to_str == "float" {
-                self.builder
+                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?,
+                (Some(f), Some(t)) if f > t => self
+                    .builder
                     .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else if from_str == "double" && to_str == "half" {
-                self.builder
-                    .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else if from_str == "float" && to_str == "half" {
-                self.builder
-                    .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else {
-                from
+                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?,
+                _ => from,
             };
             return Ok(result.into());
         }
@@ -1945,5 +1979,42 @@ mod tests {
         let unbox: JitFunction<UnboxFn> = unsafe { engine.get_function("numeric_marker_unbox_fn") }
             .expect("JIT function");
         assert_eq!(unsafe { unbox.call() }, 42, "unboxed number must survive");
+    }
+
+    /// Assigning a scalar to a `Variant`-typed local must box it as
+    /// `{ value, marker }`, not render it through `toString`. The rendered
+    /// form stored the decimal string length (10 -> 2), so reading the
+    /// Variant back as an int returned 2 instead of 10.
+    #[test]
+    fn variant_assignment_boxes_scalar_without_rendering() {
+        let source = r#"
+            public fn main(): void {
+                let items: ArrayList<Variant> = new ArrayList<Variant>();
+                let v: Variant = items.get(0);
+                if (v == null) { io::println("null"); }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "variant_assign_test");
+        backend.declare_natives();
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("compile");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("boxed.numeric"),
+            "Variant assignment must not render the scalar through toString: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

@@ -578,3 +578,69 @@ use super::{analyzer, compile_program_to_ir, compile_to_ir, lexer, parser, Conte
             ir
         );
     }
+
+    /// A stdlib-style `Result` class stores its instance in the builtin
+    /// Result payload with tag 0. Assigning `isOk` must mirror the inverse
+    /// into the tag so `isOk()` on the struct sees the real state.
+    #[test]
+    fn result_class_is_ok_syncs_builtin_tag() {
+        let ir = compile_program_to_ir(
+            r#"
+            public class Result<T, E> {
+                private T okValue;
+                private E errValue;
+                private bool isOk;
+
+                public fn init() {}
+
+                public fn isOk(): bool { return this.isOk; }
+            }
+
+            public fn makeErr(): Result<int, string> {
+                let r: Result<int, string> = new Result<int, string>();
+                r.isOk = false;
+                return r;
+            }
+
+            public fn main(): void {
+                let x: Result<int, string> = makeErr();
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("result.tag.gep") && ir.contains("store i32 1, ptr %result.tag.gep"),
+            "isOk assignment must update the Result tag:\n{}",
+            ir
+        );
+    }
+
+    /// `toString` is inherited from Object and has no interface vtable slot.
+    /// An interface-typed receiver must still reach the runtime class's
+    /// toString instead of printing the object address.
+    #[test]
+    fn interface_to_string_dispatches_to_class() {
+        let ir = compile_program_to_ir(
+            r#"
+            interface Greeter {
+                fn greet(): void;
+            }
+
+            public class Friendly implements Greeter {
+                public fn greet(): void {}
+                public fn toString(): string { return "friendly"; }
+            }
+
+            public fn main(): void {
+                let g: Greeter = new Friendly();
+                let s: string = g.toString();
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("Friendly_toString"),
+            "interface toString must call the class method:\n{}",
+            ir
+        );
+    }

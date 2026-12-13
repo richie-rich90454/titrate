@@ -446,17 +446,98 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Primitive type checks (e.g. `value is bool` on a Variant): the
         // runtime tag is not available for opaque Variant values, so use the
         // statically inferred type as a best-effort approximation.
+        //
+        // `is Variant` is special: the stdlib `Variant` class lowers into the
+        // builtin `{ i64, ptr }` slot with its instance pointer in field 1,
+        // sharing the shape with boxed scalars. Only a matching vtable
+        // identifies a real Variant object.
+        if self.resolve_class_name(type_name) == "Variant" {
+            let obj_val = self.compile_expr(obj)?;
+            if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                let i1_ty = self.context.bool_type();
+                // This check also runs while the Variant class itself is
+                // being compiled, before its vtable global and ClassInfo
+                // exist. Fall back to the constructor in vtable slot 0,
+                // which is already emitted (init is the first member).
+                let vtable = self
+                    .module
+                    .get_global("_vtable_Variant")
+                    .map(|g| g.as_pointer_value())
+                    .or_else(|| {
+                        self.class_infos
+                            .get("Variant")
+                            .and_then(|info| info.vtable_global)
+                            .map(|g| g.as_pointer_value())
+                    });
+                let ctor = self
+                    .module
+                    .get_function("Variant_new")
+                    .map(|f| f.as_global_value().as_pointer_value());
+                if vtable.is_none() && ctor.is_none() {
+                    return Ok(i1_ty.const_zero().into());
+                }
+                let payload = self
+                    .builder
+                    .build_extract_value(obj_val.into_struct_value(), 1, "is.variant.obj")
+                    .map_err(|e| format!("is Variant payload extract failed: {:?}", e))?
+                    .into_pointer_value();
+                let current = self
+                    .builder
+                    .get_insert_block()
+                    .ok_or_else(|| "codegen: is Variant outside a function".to_string())?;
+                let check = self.context.insert_basic_block_after(current, "is.variant.check");
+                let cont = self.context.insert_basic_block_after(check, "is.variant.cont");
+                let is_null = self
+                    .builder
+                    .build_is_null(payload, "is.variant.null")
+                    .map_err(|e| format!("is Variant null check failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(is_null, cont, check)
+                    .map_err(|e| format!("is Variant branch failed: {:?}", e))?;
+                self.builder.position_at_end(check);
+                let i8_ptr = self.context.ptr_type(AddressSpace::default());
+                let vt_val = self
+                    .builder
+                    .build_load(i8_ptr, payload, "is.variant.vt")
+                    .map_err(|e| format!("is Variant vtable load failed: {:?}", e))?
+                    .into_pointer_value();
+                let actual = match vtable {
+                    Some(vt) => vt,
+                    None => {
+                        // Load vtable slot 0 (the constructor) for identity.
+                        let slot0 = self
+                            .builder
+                            .build_load(i8_ptr, vt_val, "is.variant.ctor")
+                            .map_err(|e| format!("is Variant ctor load failed: {:?}", e))?
+                            .into_pointer_value();
+                        slot0
+                    }
+                };
+                let expected = match vtable {
+                    Some(vt) => vt.const_cast(i8_ptr),
+                    None => ctor.ok_or_else(|| "codegen: Variant constructor missing".to_string())?.const_cast(i8_ptr),
+                };
+                let vt_val = actual;
+                let eq = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "is.variant.eq")
+                    .map_err(|e| format!("is Variant vtable compare failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cont)
+                    .map_err(|e| format!("is Variant branch to cont failed: {:?}", e))?;
+                self.builder.position_at_end(cont);
+                let phi = self
+                    .builder
+                    .build_phi(i1_ty, "is.variant")
+                    .map_err(|e| format!("is Variant phi failed: {:?}", e))?;
+                phi.add_incoming(&[(&i1_ty.const_zero(), current), (&eq, check)]);
+                return Ok(phi.as_basic_value());
+            }
+        }
         if llvm_types::is_primitive_name(type_name)
-            || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Variant" | "Result")
+            || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Result")
         {
             let i1_ty = self.context.bool_type();
-            // Raw values passed through a `Variant` parameter lower to the
-            // shared `{ i64, ptr }` struct (boxed scalars and strings alike);
-            // a real Variant instance lowers to an object pointer. Only the
-            // pointer shape can be a Variant object.
-            if type_name == "Variant" && self.compile_expr(obj)?.is_struct_value() {
-                return Ok(i1_ty.const_int(0, false).into());
-            }
             let matches = self.infer_expr_type(obj).name() == type_name;
             return Ok(i1_ty.const_int(if matches { 1 } else { 0 }, false).into());
         }

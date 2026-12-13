@@ -282,7 +282,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let obj_ty = self.infer_expr_type(obj);
                 let class_name = self
                     .mono_mangled_for(&obj_ty)
-                    .unwrap_or_else(|| obj_ty.name().to_string());
+                    .unwrap_or_else(|| self.resolve_class_name(obj_ty.name()));
                 if let Some(ty) = self
                     .field_titrate_type_names
                     .get(&format!("{}_{}", class_name, field))
@@ -291,7 +291,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Some(elem);
                     }
                 }
-                if let Some(cd) = self.class_decls.get(obj_ty.name()) {
+                if let Some(cd) = self.class_decls.get(&class_name) {
                     if let Some(f) = cd.members.iter().find_map(|m| match m {
                         ClassMember::Field(f) if f.name == *field => Some(f),
                         _ => None,

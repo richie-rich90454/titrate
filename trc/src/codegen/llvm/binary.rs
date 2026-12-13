@@ -103,6 +103,36 @@ impl<'ctx> LlvmBackend<'ctx> {
         // String concatenation.
         let left_ty = self.infer_expr_type(left);
         let right_ty = self.infer_expr_type(right);
+        // Char literal vs string: the VM compares the char's one-character
+        // string form against the string (`"a" == 'a'` is true), while the raw
+        // lowering compared the string's length field to the code point. Widen
+        // the literal so both sides go through the memcmp path.
+        if matches!(op, Operator::Eq | Operator::Ne) {
+            let char_text = |e: &Expr| match e {
+                Expr::Literal(crate::ast::Literal::Char(c), _) => Some(c.to_string()),
+                _ => None,
+            };
+            if let Some(text) = char_text(left) {
+                if llvm_types::is_string(&right_ty) {
+                    let sv = self.make_string_global(&text);
+                    let lv = self.string_value_to_basic(sv)?;
+                    let rv = self.compile_expr(right)?;
+                    if let Some(v) = self.compile_binary_str_cmp(op, lv, rv, true)? {
+                        return Ok(v);
+                    }
+                }
+            }
+            if let Some(text) = char_text(right) {
+                if llvm_types::is_string(&left_ty) {
+                    let lv = self.compile_expr(left)?;
+                    let sv = self.make_string_global(&text);
+                    let rv = self.string_value_to_basic(sv)?;
+                    if let Some(v) = self.compile_binary_str_cmp(op, lv, rv, true)? {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
         if *op == Operator::Add
             && (llvm_types::is_string(&left_ty) || llvm_types::is_string(&right_ty))
         {
@@ -530,6 +560,42 @@ mod tests {
             "concatenation must not add the scalar to the string length: {}",
             ir
         );
+    }
+
+    #[test]
+    fn string_equals_char_literal_compares_text() {
+        // The VM compares `"a" == 'a'` as text (true). Lowering the char
+        // literal as an i32 and comparing it with the string's length field
+        // made every such check false, which broke e.g. Uuid.isValid.
+        let source = r#"
+            public fn main(): void {
+                if ("a" == 'a') {
+                    io::println("y");
+                }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "char-cmp-test");
+        backend.declare_natives();
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("compile");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("memcmp"),
+            "string vs char must compare content, not length: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
     #[test]

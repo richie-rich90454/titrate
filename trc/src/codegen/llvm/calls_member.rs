@@ -1232,7 +1232,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let Expr::MemberAccess(obj, method, _) = callee else {
             return Ok(None);
         };
-        if self.infer_expr_type(obj).name() != "Variant" || !args.is_empty() {
+        if self.resolve_class_name(self.infer_expr_type(obj).name()) != "Variant" || !args.is_empty() {
             return Ok(None);
         }
         let obj_val = self.compile_expr(obj)?;
@@ -1241,10 +1241,91 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         // `Variant.toString()` on a raw scalar/string slot must render that
         // payload; dispatching it through the Variant vtable reads the payload
-        // word as an object pointer and faults.
+        // word as an object pointer and faults. A real stdlib `Variant`
+        // instance shares the same slot shape (instance in field 1), so pick
+        // the class method at runtime when the vtable matches.
         if method.as_str() == "toString" {
-            let sv = self.basic_to_string_value(obj_val)?;
-            return self.string_value_to_basic(sv).map(Some);
+            let class_fn = self
+                .class_infos
+                .get("Variant")
+                .and_then(|info| info.vtable_global)
+                .and_then(|_| self.module.get_function("Variant_toString"));
+            let Some(class_fn) = class_fn else {
+                let sv = self.basic_to_string_value(obj_val)?;
+                return self.string_value_to_basic(sv).map(Some);
+            };
+            let sv = obj_val.into_struct_value();
+            let payload = self
+                .builder
+                .build_extract_value(sv, 1, "variant.tostring.obj")
+                .map_err(|e| format!("variant toString payload extract failed: {:?}", e))?
+                .into_pointer_value();
+            let current = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString outside a function".to_string())?;
+            let vt_bb = self.context.insert_basic_block_after(current, "variant.tostring.vt");
+            let class_bb = self.context.insert_basic_block_after(vt_bb, "variant.tostring.class");
+            let payload_bb = self.context.insert_basic_block_after(class_bb, "variant.tostring.payload");
+            let merge_bb = self.context.insert_basic_block_after(payload_bb, "variant.tostring.merge");
+            let is_null = self
+                .builder
+                .build_is_null(payload, "variant.tostring.null")
+                .map_err(|e| format!("variant toString null check failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_null, payload_bb, vt_bb)
+                .map_err(|e| format!("variant toString branch failed: {:?}", e))?;
+            self.builder.position_at_end(vt_bb);
+            let i8_ptr = self.context.ptr_type(Default::default());
+            let vt_val = self
+                .builder
+                .build_load(i8_ptr, payload, "variant.tostring.vt")
+                .map_err(|e| format!("variant toString vtable load failed: {:?}", e))?
+                .into_pointer_value();
+            let expected = self
+                .class_infos
+                .get("Variant")
+                .and_then(|info| info.vtable_global)
+                .map(|g| g.as_pointer_value().const_cast(i8_ptr))
+                .ok_or_else(|| "codegen: Variant vtable missing".to_string())?;
+            let is_class = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "variant.tostring.isclass")
+                .map_err(|e| format!("variant toString vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_class, class_bb, payload_bb)
+                .map_err(|e| format!("variant toString class branch failed: {:?}", e))?;
+            self.builder.position_at_end(payload_bb);
+            let rendered = self.basic_to_string_value(BasicValueEnum::StructValue(sv))?;
+            let rendered = self.string_value_to_basic(rendered)?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString payload branch failed: {:?}", e))?;
+            let payload_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString payload block lost".to_string())?;
+            self.builder.position_at_end(class_bb);
+            let called = self
+                .builder
+                .build_call(class_fn, &[payload.into()], "variant.tostring.class")
+                .map_err(|e| format!("variant toString class call failed: {:?}", e))?
+                .try_as_basic_value()
+                .unwrap_basic();
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString class branch failed: {:?}", e))?;
+            let class_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString class block lost".to_string())?;
+            self.builder.position_at_end(merge_bb);
+            let phi = self
+                .builder
+                .build_phi(super::types::string_type(self.context), "variant.tostring.result")
+                .map_err(|e| format!("variant toString phi failed: {:?}", e))?;
+            phi.add_incoming(&[(&rendered, payload_end), (&called, class_end)]);
+            return Ok(Some(phi.as_basic_value()));
         }
         if !matches!(method.as_str(), "asInt" | "asLong" | "asFloat" | "asDouble") {
             return Ok(None);
@@ -1718,23 +1799,160 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if let Some(iface_info) = self.interface_infos.get(iface_name).cloned() {
                     // `toString` is inherited from Object, not declared by
                     // the interface, so it has no vtable slot. The VM resolves
-                    // it on the runtime class; call the polymorphic native on
-                    // the object pointer instead.
+                    // it on the runtime class; dispatch among the compiled
+                    // implementers by their class vtable and fall back to the
+                    // polymorphic native when none matches.
                     if method == "toString"
                         && !iface_info.method_names.iter().any(|m| m == "toString")
                     {
                         let obj_ptr = self
                             .builder
                             .build_extract_value(obj_val.into_struct_value(), 0, "tostring.obj")
-                            .map_err(|e| format!("extract toString object failed: {:?}", e))?;
-                        return self
-                            .compile_native_call_declared(
-                                "toString",
-                                &[obj_ptr],
-                                std::slice::from_ref(&obj_type),
-                                Some(&Type::simple("string")),
-                            )
-                            .map(Some);
+                            .map_err(|e| format!("extract toString object failed: {:?}", e))?
+                            .into_pointer_value();
+                        let candidate_names: Vec<String> = self
+                            .interface_vtables
+                            .keys()
+                            .filter(|(i, _)| i == iface_name)
+                            .map(|(_, c)| c.clone())
+                            .collect();
+                        let candidates: Vec<(String, super::vtable::ClassInfo<'ctx>)> =
+                            candidate_names
+                                .into_iter()
+                                .filter_map(|c| {
+                                    self.class_infos.get(&c).cloned().map(|ci| (c, ci))
+                                })
+                                .filter(|(c, ci)| {
+                                    ci.vtable_global.is_some()
+                                        && ci.method_names.iter().any(|m| m == "toString")
+                                        && self
+                                            .module
+                                            .get_function(&format!("{}_toString", c))
+                                            .is_some()
+                                })
+                                .collect();
+                        if candidates.is_empty() {
+                            return self
+                                .compile_native_call_declared(
+                                    "toString",
+                                    &[obj_ptr.into()],
+                                    std::slice::from_ref(&obj_type),
+                                    Some(&Type::simple("string")),
+                                )
+                                .map(Some);
+                        }
+                        let i8_ptr = self.context.ptr_type(Default::default());
+                        let string_ty = super::types::string_type(self.context);
+                        let current = self
+                            .builder
+                            .get_insert_block()
+                            .ok_or_else(|| "codegen: interface toString outside a function".to_string())?;
+                        let merge_bb = self.context.insert_basic_block_after(current, "iface.tostring.merge");
+                        let fallback_bb =
+                            self.context.insert_basic_block_after(merge_bb, "iface.tostring.fallback");
+                        let mut next_bb =
+                            self.context.insert_basic_block_after(fallback_bb, "iface.tostring.check");
+                        // Enter the dispatch chain from the current block.
+                        self.builder
+                            .build_unconditional_branch(next_bb)
+                            .map_err(|e| format!("interface toString dispatch branch failed: {:?}", e))?;
+                        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+                            Vec::new();
+                        // The object's class vtable is stable across checks; load
+                        // it once in the first check block so it dominates all.
+                        self.builder.position_at_end(next_bb);
+                        let class_vt = self
+                            .builder
+                            .build_load(i8_ptr, obj_ptr, "iface.tostring.vt")
+                            .map_err(|e| format!("interface toString vtable load failed: {:?}", e))?
+                            .into_pointer_value();
+                        for (idx, (_, ci)) in candidates.iter().enumerate() {
+                            let expected = ci
+                                .vtable_global
+                                .expect("candidate vtable checked above")
+                                .as_pointer_value()
+                                .const_cast(i8_ptr);
+                            let match_bb = self
+                                .context
+                                .insert_basic_block_after(next_bb, &format!("iface.tostring.match{}", idx));
+                            let skip_bb = self
+                                .context
+                                .insert_basic_block_after(match_bb, &format!("iface.tostring.skip{}", idx));
+                            self.builder.position_at_end(next_bb);
+                            let same = self
+                                .builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    class_vt,
+                                    expected,
+                                    "iface.tostring.eq",
+                                )
+                                .map_err(|e| format!("interface toString vtable compare failed: {:?}", e))?;
+                            self.builder
+                                .build_conditional_branch(same, match_bb, skip_bb)
+                                .map_err(|e| format!("interface toString branch failed: {:?}", e))?;
+                            self.builder.position_at_end(match_bb);
+                            // Direct call: the class vtable already matched, so
+                            // the concrete toString is known. Routing through
+                            // emit_virtual_call would add guard blocks that
+                            // interleave badly with this dispatch chain.
+                            let to_string_fn = self
+                                .module
+                                .get_function(&format!("{}_toString", ci.name))
+                                .ok_or_else(|| format!("codegen: '{}' toString missing", ci.name))?;
+                            let call = self
+                                .builder
+                                .build_call(to_string_fn, &[obj_ptr.into()], "iface.tostring.call")
+                                .map_err(|e| format!("interface toString call failed: {:?}", e))?;
+                            let value = match call.try_as_basic_value() {
+                                inkwell::values::ValueKind::Basic(v) => v,
+                                _ => string_ty.const_zero(),
+                            };
+                            let value = super::vtable::coerce_call_arg(
+                                self.context,
+                                &self.builder,
+                                value,
+                                string_ty,
+                            )?;
+                            self.builder
+                                .build_unconditional_branch(merge_bb)
+                                .map_err(|e| format!("interface toString match branch failed: {:?}", e))?;
+                            let pred = self
+                                .builder
+                                .get_insert_block()
+                                .ok_or_else(|| "codegen: interface toString match block lost".to_string())?;
+                            incoming.push((value, pred));
+                            next_bb = skip_bb;
+                        }
+                        self.builder.position_at_end(next_bb);
+                        self.builder
+                            .build_unconditional_branch(fallback_bb)
+                            .map_err(|e| format!("interface toString fallback branch failed: {:?}", e))?;
+                        self.builder.position_at_end(fallback_bb);
+                        let native = self.compile_native_call_declared(
+                            "toString",
+                            &[obj_ptr.into()],
+                            std::slice::from_ref(&obj_type),
+                            Some(&Type::simple("string")),
+                        )?;
+                        let native = self.cast_value_to_type(native, string_ty)?;
+                        self.builder
+                            .build_unconditional_branch(merge_bb)
+                            .map_err(|e| format!("interface toString native branch failed: {:?}", e))?;
+                        let pred = self
+                            .builder
+                            .get_insert_block()
+                            .ok_or_else(|| "codegen: interface toString native block lost".to_string())?;
+                        incoming.push((native, pred));
+                        self.builder.position_at_end(merge_bb);
+                        let phi = self
+                            .builder
+                            .build_phi(string_ty, "iface.tostring.result")
+                            .map_err(|e| format!("interface toString phi failed: {:?}", e))?;
+                        let refs: Vec<_> =
+                            incoming.iter().map(|(v, b)| (v as &dyn BasicValue, *b)).collect();
+                        phi.add_incoming(&refs);
+                        return Ok(Some(phi.as_basic_value()));
                     }
                     // Shape args and the return type by the declared interface
                     // signature so the indirect call matches every

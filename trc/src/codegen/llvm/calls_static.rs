@@ -207,6 +207,37 @@ impl<'ctx> LlvmBackend<'ctx> {
             );
         }
 
+        // String.compareTo(a, b): the VM has a builtin for it but there is no
+        // native runtime symbol. Lower it to the lexicographic ordering
+        // already emitted for `<`/`>` on string operands.
+        if matches!(class_name, "String" | "string") && method == "compareTo" && args.len() == 2 {
+            let l = self.compile_string_expr(&args[0])?;
+            let r = self.compile_string_expr(&args[1])?;
+            let l = self.string_value_to_basic(l)?;
+            let r = self.string_value_to_basic(r)?;
+            let lt = self
+                .compile_binary_str_cmp(&crate::ast::Operator::Lt, l, r, true)?
+                .ok_or_else(|| "codegen: String.compareTo produced no ordering".to_string())?
+                .into_int_value();
+            let gt = self
+                .compile_binary_str_cmp(&crate::ast::Operator::Gt, l, r, true)?
+                .ok_or_else(|| "codegen: String.compareTo produced no ordering".to_string())?
+                .into_int_value();
+            let i32_ty = self.context.i32_type();
+            let one: BasicValueEnum = i32_ty.const_int(1, false).into();
+            let minus_one: BasicValueEnum = i32_ty.const_int(u64::MAX, true).into();
+            let zero: BasicValueEnum = i32_ty.const_zero().into();
+            let gt_or_eq = self
+                .builder
+                .build_select(gt, one, zero, "cmp.gt")
+                .map_err(|e| format!("String.compareTo select failed: {:?}", e))?;
+            let result = self
+                .builder
+                .build_select(lt, minus_one, gt_or_eq, "cmp.result")
+                .map_err(|e| format!("String.compareTo select failed: {:?}", e))?;
+            return Ok(result);
+        }
+
         // Dedicated ArrayList.size() handling - call titrate_array_length directly
         if class_name == "ArrayList" && method == "size" && args.len() == 1 {
             return self.compile_array_length(&args[0]);

@@ -235,9 +235,31 @@ impl<'ctx> LlvmBackend<'ctx> {
                     }
                     // Cast the return value to match the function's declared return type.
                     let ret_ty = fn_val.get_type().get_return_type().unwrap();
-                    let v = self
-                        .cast_value_to_type(v, ret_ty)
-                        .map_err(|e| format!("return type cast failed: {:?}", e))?;
+                    // A stdlib `Result` class method returning `this` hands back
+                    // the instance pointer where the builtin `{ tag, payload }`
+                    // struct is declared. The tag must come from the instance's
+                    // `isOk` field, otherwise every Err reports as Ok.
+                    let from_result_instance = self.current_class_name.clone().is_some_and(|cn| {
+                        (cn == "Result" || cn.starts_with("Result__"))
+                            && self
+                                .current_ret_ty
+                                .as_ref()
+                                .is_some_and(llvm_types::is_result)
+                            && v.is_pointer_value()
+                            && ret_ty.is_struct_type()
+                            && ret_ty.into_struct_type().count_fields() == 2
+                    });
+                    let v = if from_result_instance {
+                        let cn = self.current_class_name.clone().unwrap();
+                        self.build_result_struct_from_instance(
+                            v.into_pointer_value(),
+                            &cn,
+                            ret_ty.into_struct_type(),
+                        )?
+                    } else {
+                        self.cast_value_to_type(v, ret_ty)
+                            .map_err(|e| format!("return type cast failed: {:?}", e))?
+                    };
                     self.builder
                         .build_return(Some(&v))
                         .map_err(|e| format!("build_return failed: {:?}", e))?;
@@ -249,6 +271,56 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         Ok(())
+    }
+
+    /// Build the builtin `Result` struct `{ i32 tag, ptr payload }` from a
+    /// stdlib `Result` class instance, deriving the tag from its `isOk` field.
+    /// Tag 0 = Ok, 1 = Err.
+    fn build_result_struct_from_instance(
+        &mut self,
+        obj: inkwell::values::PointerValue<'ctx>,
+        class_name: &str,
+        struct_ty: inkwell::types::StructType<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let info = self
+            .class_infos
+            .get(class_name)
+            .cloned()
+            .ok_or_else(|| format!("codegen: Result class '{}' not compiled", class_name))?;
+        let field_idx = info
+            .fields
+            .iter()
+            .position(|(n, _)| n == "isOk")
+            .ok_or_else(|| format!("codegen: Result class '{}' has no isOk field", class_name))?;
+        let is_ok_ptr = self
+            .builder
+            .build_struct_gep(info.struct_type, obj, (field_idx + 1) as u32, "result.isok.gep")
+            .map_err(|e| format!("result isOk gep failed: {:?}", e))?;
+        let is_ok = self
+            .builder
+            .build_load(self.context.bool_type(), is_ok_ptr, "result.isok")
+            .map_err(|e| format!("result isOk load failed: {:?}", e))?
+            .into_int_value();
+        let is_err = self
+            .builder
+            .build_not(is_ok, "result.iserr")
+            .map_err(|e| format!("result isErr not failed: {:?}", e))?;
+        let tag = self
+            .builder
+            .build_int_z_extend(is_err, self.context.i32_type(), "result.tag")
+            .map_err(|e| format!("result tag zext failed: {:?}", e))?;
+        let with_ptr = self
+            .builder
+            .build_insert_value(struct_ty.const_zero(), obj, 1, "result.obj")
+            .map_err(|e| format!("result payload insert failed: {:?}", e))?;
+        let with_tag = self
+            .builder
+            .build_insert_value(with_ptr, tag, 0, "result.tag.insert")
+            .map_err(|e| format!("result tag insert failed: {:?}", e))?;
+        match with_tag {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+            _ => Err("codegen: Result struct insert produced a non-struct".to_string()),
+        }
     }
 
     /// Compile a `let`/`var`/`const` declaration.

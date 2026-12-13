@@ -792,3 +792,38 @@ use super::compile_to_ir;
             ir
         );
     }
+
+    /// A `double` argument where an `fp128` parameter is declared must go
+    /// through fpext, not keep its source type (which aborts the LLVM call).
+    #[test]
+    fn double_widens_to_quad_parameter() {
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let d: double = 1.5;
+                let q: quad = d;
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("fpext double"),
+            "expected fpext double -> fp128, got:\n{}",
+            ir
+        );
+    }
+
+    /// `String.compareTo` has no native runtime symbol; it lowers to the
+    /// memcmp-based lexicographic ordering shared with `<`/`>`.
+    #[test]
+    fn string_compare_to_lowers_to_memcmp() {
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let c: int = String.compareTo("a", "b");
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(ir.contains("memcmp"), "expected memcmp for compareTo, got:\n{}", ir);
+    }
