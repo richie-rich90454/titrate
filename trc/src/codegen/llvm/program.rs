@@ -15,6 +15,15 @@ use inkwell::OptimizationLevel;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// Declarations plus the parallel module tables: file stems, module identities
+/// and each module's direct imports.
+type LoadedDeclarations = (
+    Vec<Declaration>,
+    Vec<String>,
+    Vec<String>,
+    HashMap<String, Vec<String>>,
+);
+
 impl<'ctx> LlvmBackend<'ctx> {
     /// Record a non-fatal overload-ambiguity warning. The message is always
     /// retained in `overload_warnings` (tests and tooling can inspect it), so a
@@ -468,11 +477,13 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Load every transitively imported module's declarations so classes,
     /// enums, interfaces, and functions from sibling modules (e.g.
     /// `import forcefield;` -> `forcefield.tr`) are available during codegen.
+    /// Declarations plus the parallel module tables produced by
+    /// [`Self::load_module_declarations`].
     fn load_module_declarations(
         &mut self,
         program: &Program,
         root_dir: &std::path::Path,
-    ) -> Result<(Vec<Declaration>, Vec<String>), String> {
+    ) -> Result<LoadedDeclarations, String> {
         let mut all = program.declarations.clone();
         // Parallel to `all`: the module file stem each declaration came from.
         // Program declarations use a sentinel that cannot match a real module.
@@ -554,7 +565,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         rewrite_duplicate_class_names(&mut all, &module_ids, &module_imports);
-        Ok((all, modules))
+        Ok((all, modules, module_ids, module_imports))
     }
 
     /// Create LLVM globals for module-level var/const declarations. Their
@@ -698,7 +709,9 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Merge declarations from imported modules so classes from sibling
         // files (e.g. `import forcefield;` -> forcefield.tr) are compiled.
-        let (all_declarations, decl_modules) = self.load_module_declarations(program, root_dir)?;
+        let (all_declarations, decl_modules, decl_module_ids, module_imports) =
+            self.load_module_declarations(program, root_dir)?;
+        self.module_imports = module_imports;
 
         self.register_globals(&all_declarations)?;
 
@@ -807,9 +820,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Second pass: compile all class declarations (build struct types, vtables, methods).
         // Generic classes compile on demand via monomorphization instead.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_class_decl(class_decl)?;
                     self.compile_remaining_constructors(class_decl)?;
                 }
@@ -835,9 +849,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Compile all non-generic, non-main functions first.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Function(f) = decl {
                 if f.name != "main" && f.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_function(f)?;
                 }
             }
@@ -853,6 +868,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             })
             .ok_or("codegen: no `main` function found")?;
 
+        // `main` is a program declaration, so bare calls inside it resolve
+        // against the program's own imports.
+        self.current_module = Some("\0program".to_string());
         self.compile_main(main_decl)?;
 
         // Verify the module.
@@ -880,7 +898,9 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<String, String> {
         self.declare_natives();
 
-        let (all_declarations, decl_modules) = self.load_module_declarations(program, root_dir)?;
+        let (all_declarations, decl_modules, decl_module_ids, module_imports) =
+            self.load_module_declarations(program, root_dir)?;
+        self.module_imports = module_imports;
 
         self.register_globals(&all_declarations)?;
 
@@ -986,9 +1006,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Second pass: compile all class declarations. Generic classes
         // compile on demand via monomorphization instead.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_class_decl(class_decl)?;
                     self.compile_remaining_constructors(class_decl)?;
                 }
@@ -996,23 +1017,26 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Compile all non-generic, non-main functions first.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Function(f) = decl {
                 if f.name != "main" && f.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_function(f)?;
                 }
             }
         }
 
         // Find and compile main.
-        let main_decl = all_declarations
+        let main_idx = all_declarations
             .iter()
-            .find_map(|d| match d {
-                Declaration::Function(f) if f.name == "main" => Some(f),
-                _ => None,
-            })
+            .position(|d| matches!(d, Declaration::Function(f) if f.name == "main"))
             .ok_or("codegen: no `main` function found")?;
+        let main_decl = match &all_declarations[main_idx] {
+            Declaration::Function(f) => f,
+            _ => unreachable!("position matched a function declaration"),
+        };
 
+        self.current_module = decl_module_ids.get(main_idx).cloned();
         self.compile_main(main_decl)?;
 
         // Verify the module.

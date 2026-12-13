@@ -207,6 +207,13 @@ pub struct LlvmBackend<'ctx> {
     /// Module file stem to use for module-qualified user-function resolution,
     /// set around the dispatch of a `Module.fn(...)` call.
     call_module_hint: Option<String>,
+    /// Direct imports of each module, keyed by module identity (the import
+    /// path joined with `::`). A bare call resolves like the VM: the current
+    /// module's own declaration first, then those of the modules it imports.
+    module_imports: HashMap<String, Vec<String>>,
+    /// Identity of the module whose declaration is currently being compiled,
+    /// used to scope bare-name function resolution. `None` outside compilation.
+    current_module: Option<String>,
     /// Map from a user function declaration to the unique LLVM symbol chosen
     /// for it. Two declarations with the same name and signature (e.g. `exp`
     /// in Math and MathCompat) must not share a symbol: appending a second
@@ -567,6 +574,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             overload_warnings: Vec::new(),
             module_fn_typed: HashMap::new(),
             call_module_hint: None,
+            module_imports: HashMap::new(),
+            current_module: None,
             fn_decl_symbols: Vec::new(),
             fn_decl_overloads: HashMap::new(),
             fn_decl_typed: HashMap::new(),

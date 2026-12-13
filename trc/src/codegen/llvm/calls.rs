@@ -418,6 +418,72 @@ impl<'ctx> LlvmBackend<'ctx> {
         None
     }
 
+    /// The short module name used as a `module_fn_typed` key: the last
+    /// `::`-separated segment of a module identity.
+    fn module_stem(module: &str) -> &str {
+        module.rsplit("::").next().unwrap_or(module)
+    }
+
+    /// Resolve a bare function name the way the VM does: the current module's
+    /// own declaration wins, then declarations of the modules it directly
+    /// imports (sorted for determinism). Many modules declare the same
+    /// signature (`open` in File, IO, Aifc, Wave, Sunau), so the flat
+    /// first-wins tables bind an arbitrary one without this scoping.
+    ///
+    /// Returns `None` when no module context is set or the name is not
+    /// declared by any in-scope module, so callers keep their existing
+    /// fallback order.
+    fn resolve_imported_fn(
+        &self,
+        name: &str,
+        arg_types: &[Type],
+        argc: usize,
+    ) -> Option<FunctionValue<'ctx>> {
+        // An explicit `Module.fn(...)` call sets a hint: that qualifier, not
+        // the caller's imports, decides resolution.
+        if self.call_module_hint.is_some() {
+            return None;
+        }
+        let current = self.current_module.as_deref()?;
+        let mut modules: Vec<String> = vec![current.to_string()];
+        if let Some(imports) = self.module_imports.get(current) {
+            let mut imports = imports.clone();
+            imports.sort();
+            imports.dedup();
+            modules.extend(imports);
+        }
+        modules.dedup();
+        let type_key = Self::fn_type_key(arg_types);
+        for module in &modules {
+            let stem = Self::module_stem(module);
+            if let Some(f) = self
+                .module_fn_typed
+                .get(&(stem.to_string(), name.to_string(), type_key.clone()))
+                .or_else(|| {
+                    self.module_fn_typed
+                        .get(&(module.clone(), name.to_string(), type_key.clone()))
+                })
+                .copied()
+            {
+                return Some(f);
+            }
+        }
+        // Arity-only fallback: argument types may not be inferable exactly.
+        // Sort candidates so resolution never depends on hash iteration order.
+        let mut candidates: Vec<FunctionValue<'ctx>> = Vec::new();
+        for module in &modules {
+            let stem = Self::module_stem(module);
+            for ((m, n, keys), f) in &self.module_fn_typed {
+                if n == name && keys.len() == argc && (m == stem || m == module) {
+                    candidates.push(*f);
+                }
+            }
+        }
+        candidates.sort_by_key(|f| f.get_name().to_str().unwrap_or("").to_string());
+        candidates.dedup();
+        candidates.first().copied()
+    }
+
     /// Emit a direct call to a resolved user function, shaping arguments with
     /// the concrete LLVM signature and the source declaration.
     fn emit_resolved_user_call(
@@ -888,7 +954,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             let fn_val = if self.locals.contains_key(name.as_str()) {
                 None
             } else {
-                self.resolve_user_fn_typed(name, &arg_types)
+                self.resolve_imported_fn(name, &arg_types, args.len())
+                    .or_else(|| self.resolve_user_fn_typed(name, &arg_types))
                     .or_else(|| self.resolve_user_fn(name, args.len()))
             };
             if let Some(fn_val) = fn_val {
@@ -1064,7 +1131,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Expr::Identifier(name, _) = callee {
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
             let fn_val = self
-                .resolve_user_fn_typed(name, &arg_types)
+                .resolve_imported_fn(name, &arg_types, args.len())
+                .or_else(|| self.resolve_user_fn_typed(name, &arg_types))
                 .or_else(|| self.resolve_user_fn(name, args.len()));
             if let Some(fn_val) = fn_val {
                 let param_types = fn_val.get_type().get_param_types();
