@@ -140,6 +140,7 @@ public fn add_type(mimeType: string, ext: string, strict: bool): void {
     if (!list.contains(cleanExt)) {
         list.add(cleanExt);
     }
+    _extMap.put(mime, list);
 }
 
 // ==================== Helpers ====================
@@ -200,6 +201,7 @@ fn _registerPair(mimeType: string, ext: string): void {
     if (!list.contains(cleanExt)) {
         list.add(cleanExt);
     }
+    _extMap.put(mime, list);
 }
 
 // Parse one "type/subtype ext1 ext2 ..." line and register all extensions.
@@ -352,6 +354,7 @@ public class MimeTypes {
         if (!list.contains(cleanExt)) {
             list.add(cleanExt);
         }
+        this.extsMap.put(mime, list);
     }
 
     public fn read_mime_types(filename: string): void {
@@ -437,6 +440,7 @@ fn _registerPairInto(typeMap: HashMap<string, string>, extMap: HashMap<string, A
     if (!list.contains(cleanExt)) {
         list.add(cleanExt);
     }
+    extMap.put(mime, list);
 }
 
 // ==================== Self-tests ====================

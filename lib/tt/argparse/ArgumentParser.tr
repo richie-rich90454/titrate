@@ -208,46 +208,48 @@ public class ArgumentParser {
                 // Named argument: --name value
                 let argName: string = String.substring(token, 2, String.length(token));
                 // Find matching argument definition by full token (e.g. "--name")
-                let match: Argument = null;
                 let j: int = 0;
                 while (j < allArgs.size()) {
                     if (allArgs.get(j).name == token) {
-                        match = allArgs.get(j);
                         break;
                     }
                     j = j + 1;
                 }
-                if (match != null && match.typ == "bool") {
-                    // Boolean flag: --flag sets to true
-                    result.put(argName, true);
-                } else if (match != null && pos + 1 < args.size()) {
-                    pos = pos + 1;
-                    let val: string = args.get(pos);
-                    result.put(argName, this._convert(val, match.typ));
-                } else if (match != null) {
-                    // Flag argument (bool), treat as true
-                    result.put(argName, true);
+                if (j < allArgs.size()) {
+                    let match: Argument = allArgs.get(j);
+                    if (match.typ == "bool") {
+                        // Boolean flag: --flag sets to true
+                        result.put(argName, true);
+                    } else if (pos + 1 < args.size()) {
+                        pos = pos + 1;
+                        let val: string = args.get(pos);
+                        result.put(argName, this._convert(val, match.typ));
+                    } else {
+                        // Flag argument (bool), treat as true
+                        result.put(argName, true);
+                    }
                 }
             } else if (String.startsWith(token, "-")) {
                 // Short argument: -n value
                 let argName: string = String.substring(token, 1, String.length(token));
-                let match: Argument = null;
                 let j: int = 0;
                 while (j < allArgs.size()) {
                     if (allArgs.get(j).name == token) {
-                        match = allArgs.get(j);
                         break;
                     }
                     j = j + 1;
                 }
-                if (match != null && match.typ == "bool") {
-                    result.put(argName, true);
-                } else if (match != null && pos + 1 < args.size()) {
-                    pos = pos + 1;
-                    let val: string = args.get(pos);
-                    result.put(argName, this._convert(val, match.typ));
-                } else if (match != null) {
-                    result.put(argName, true);
+                if (j < allArgs.size()) {
+                    let match: Argument = allArgs.get(j);
+                    if (match.typ == "bool") {
+                        result.put(argName, true);
+                    } else if (pos + 1 < args.size()) {
+                        pos = pos + 1;
+                        let val: string = args.get(pos);
+                        result.put(argName, this._convert(val, match.typ));
+                    } else {
+                        result.put(argName, true);
+                    }
                 }
             } else {
                 // Positional argument: assign to the next argument without a value

@@ -59,11 +59,13 @@ public fn kaplanMeier(times: ArrayList<double>, events: ArrayList<bool>): ArrayL
     let result: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
     let timeResult: ArrayList<double> = new ArrayList<double>();
     let survResult: ArrayList<double> = new ArrayList<double>();
-    result.add(timeResult);
-    result.add(survResult);
 
     let n: int = times.size();
-    if (n == 0 || n != events.size()) { return result; }
+    if (n == 0 || n != events.size()) {
+        result.add(timeResult);
+        result.add(survResult);
+        return result;
+    }
 
     // Sort by time
     let sorted: ArrayList<ArrayList<double>> = sortSurvivalData(times, events);
@@ -95,6 +97,8 @@ public fn kaplanMeier(times: ArrayList<double>, events: ArrayList<bool>): ArrayL
         }
         atRisk = atRisk - deaths - censored;
     }
+    result.add(timeResult);
+    result.add(survResult);
     return result;
 }
 

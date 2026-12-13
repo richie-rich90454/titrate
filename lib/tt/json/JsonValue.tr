@@ -568,16 +568,20 @@ public class JsonValue {
     // Returns a JsonValue representing a Draft 7 JSON Schema that would validate this structure.
     public fn schema(): JsonValue {
         if (this.isNull()) {
-            return JsonValue.ofObject(_singletonMap("type", JsonValue.ofStr("null")));
+            let m: HashMap<string, JsonValue> = _singletonMap("type", JsonValue.ofStr("null"));
+            return JsonValue.ofObject(m);
         }
         if (this.isBool()) {
-            return JsonValue.ofObject(_singletonMap("type", JsonValue.ofStr("boolean")));
+            let m: HashMap<string, JsonValue> = _singletonMap("type", JsonValue.ofStr("boolean"));
+            return JsonValue.ofObject(m);
         }
         if (this.isNumber()) {
-            return JsonValue.ofObject(_singletonMap("type", JsonValue.ofStr("number")));
+            let m: HashMap<string, JsonValue> = _singletonMap("type", JsonValue.ofStr("number"));
+            return JsonValue.ofObject(m);
         }
         if (this.isString()) {
-            return JsonValue.ofObject(_singletonMap("type", JsonValue.ofStr("string")));
+            let m: HashMap<string, JsonValue> = _singletonMap("type", JsonValue.ofStr("string"));
+            return JsonValue.ofObject(m);
         }
         if (this.isArray()) {
             let schema: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
@@ -604,7 +608,8 @@ public class JsonValue {
             schema.put("required", JsonValue.ofArray(required));
             return JsonValue.ofObject(schema);
         }
-        return JsonValue.ofObject(_singletonMap("type", JsonValue.ofStr("string")));
+        let fallback: HashMap<string, JsonValue> = _singletonMap("type", JsonValue.ofStr("string"));
+        return JsonValue.ofObject(fallback);
     }
 
     // Helper: create a HashMap with a single key-value pair.

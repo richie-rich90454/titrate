@@ -78,17 +78,19 @@ public class StopState {
     // Called only by the winning requestStop() caller.
     fn _fireCallbacks(): void {
         let guard: LockGuard = new LockGuard(this._mutex);
-        let snapshot: ArrayList<fn(): void> = this._callbacks;
-        this._callbacks = new ArrayList<fn(): void>();
+        let count: int = this._callbacks.size();
         guard.unlock();
         var i: int = 0;
-        while (i < snapshot.size()) {
-            let cb: fn(): void = snapshot.get(i);
+        while (i < count) {
+            let cb: fn(): void = this._callbacks.get(i);
             if (cb != null) {
                 cb();
             }
             i = i + 1;
         }
+        let clearGuard: LockGuard = new LockGuard(this._mutex);
+        this._callbacks.clear();
+        clearGuard.unlock();
     }
 
     // Returns the number of currently-registered callbacks.

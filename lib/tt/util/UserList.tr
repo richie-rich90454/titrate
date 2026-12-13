@@ -35,7 +35,7 @@ public class UserList {
 
     // Remove the first occurrence of item. Returns true if found.
     public fn remove(item: Variant): bool {
-        let idx: int = this.data.indexOf(item);
+        let idx: int = this.indexOf(item);
         if (idx >= 0) {
             this.data.remove(idx);
             return true;
@@ -61,7 +61,14 @@ public class UserList {
 
     // Return the index of the first occurrence of item, or -1.
     public fn indexOf(item: Variant): int {
-        return this.data.indexOf(item);
+        var i: int = 0;
+        while (i < this.data.size()) {
+            if (this.data.get(i) == item) {
+                return i;
+            }
+            i = i + 1;
+        }
+        return -1;
     }
 
     // Count occurrences of item.
@@ -116,7 +123,7 @@ public class UserList {
 
     // Check if item is present.
     public fn contains(item: Variant): bool {
-        return this.data.contains(item);
+        return this.indexOf(item) >= 0;
     }
 
     // Remove all items.

@@ -20,12 +20,17 @@ fn _ensureEntitiesLoaded(): void {
         _entitiesLoaded = true;
         return;
     }
-    let data: HashMap<string, HashMap<string, HashMap<string, string>>> = Json_parse(content) as HashMap<string, HashMap<string, HashMap<string, string>>>;
-    if (data == null) {
+    let root: Variant = Json_parse(content);
+    if (root == null) {
         _entitiesLoaded = true;
         return;
     }
-    let entities: HashMap<string, HashMap<string, string>> = data.get("entities");
+    let data: HashMap<string, Variant> = root as HashMap<string, Variant>;
+    if (data == null || !data.containsKey("entities")) {
+        _entitiesLoaded = true;
+        return;
+    }
+    let entities: HashMap<string, Variant> = data.get("entities") as HashMap<string, Variant>;
     if (entities == null) {
         _entitiesLoaded = true;
         return;
@@ -34,9 +39,9 @@ fn _ensureEntitiesLoaded(): void {
     let i: int = 0;
     while (i < keys.size()) {
         let entityName: string = keys.get(i);
-        let entry: HashMap<string, string> = entities.get(entityName);
-        if (entry != null) {
-            let chars: string = entry.get("characters");
+        let entry: HashMap<string, Variant> = entities.get(entityName) as HashMap<string, Variant>;
+        if (entry != null && entry.containsKey("characters")) {
+            let chars: string = entry.get("characters") as string;
             if (chars != null) {
                 _entitiesCache.put(entityName, chars);
             }

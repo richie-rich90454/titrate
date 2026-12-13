@@ -17,6 +17,7 @@ public class MultiMap<K, V> {
         }
         let values: ArrayList<V> = this.map.get(key);
         values.add(value);
+        this.map.put(key, values);
     }
 
     // Values for a key, or an empty list when the key is absent.
@@ -44,6 +45,8 @@ public class MultiMap<K, V> {
         values.remove(idx);
         if (values.size() == 0) {
             this.map.remove(key);
+        } else {
+            this.map.put(key, values);
         }
         return true;
     }
