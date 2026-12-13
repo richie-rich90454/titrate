@@ -186,6 +186,7 @@ public class FieldStorage {
             this.fields.put(name, list);
         }
         list.add(new Field(name, value));
+        this.fields.put(name, list);
     }
 
     // Add an already-constructed Field.
@@ -196,6 +197,7 @@ public class FieldStorage {
             this.fields.put(field.name, list);
         }
         list.add(field);
+        this.fields.put(field.name, list);
     }
 
     // Get the first value for a field name, or "" if absent.
@@ -283,6 +285,7 @@ public fn parse_qs(qs: string, keep_blank_values: bool): HashMap<string, ArrayLi
                 result.put(name, list);
             }
             list.add(value);
+            result.put(name, list);
         }
         i = i + 1;
     }
