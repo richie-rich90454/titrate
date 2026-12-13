@@ -688,25 +688,30 @@ thread_local! {
     static HANDLE_REGISTRY: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Handle ids are offset by this base so a handle id can never be confused
+/// with a small user integer when it travels through a `long`-typed slot
+/// (e.g. TcpServer keeps its Listener handle in a long field).
+const HANDLE_ID_BASE: i64 = 1 << 62;
+
 fn register_handle(v: Value) -> i64 {
     HANDLE_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
-        // Ids are 1-based: generated IR carries a handle as an opaque pointer,
-        // and id 0 would inttoptr to null, making a valid object compare equal
-        // to null.
-        let id = reg.len() as i64 + 1;
+        // Ids are 1-based and namespaced: generated IR carries a handle as an
+        // opaque pointer, and id 0 would inttoptr to null, making a valid
+        // object compare equal to null.
+        let id = HANDLE_ID_BASE + reg.len() as i64 + 1;
         reg.push(v);
         id
     })
 }
 
 fn lookup_handle(id: i64) -> Option<Value> {
-    if id <= 0 {
+    if id <= HANDLE_ID_BASE {
         return None;
     }
     HANDLE_REGISTRY.with(|reg| {
         let reg = reg.borrow();
-        reg.get(id as usize - 1).cloned()
+        reg.get((id - HANDLE_ID_BASE) as usize - 1).cloned()
     })
 }
 
@@ -954,7 +959,9 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
                     upvalues: vec![Rc::new(RefCell::new(Value::Long(second)))],
                 }
             } else {
-                Value::Long(l)
+                // A handle stored in a long-typed slot (listener, socket, file)
+                // keeps its namespaced id; resolve it back to the real value.
+                lookup_handle(l).unwrap_or(Value::Long(l))
             }
         }
         TV_CLOSURE => {
