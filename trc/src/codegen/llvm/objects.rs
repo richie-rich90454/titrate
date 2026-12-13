@@ -125,7 +125,35 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
             // Try class_infos first.
-            if let Some(class_info) = self.class_infos.get(class_name).cloned() {
+            if let Some(mut class_info) = self.class_infos.get(class_name).cloned() {
+                // A skeleton ClassInfo (a class allocated while its own
+                // declaration pass is still running) may not carry the vtable
+                // global yet. Without it the instance's first word stays null
+                // and every virtual dispatch on the object dereferences
+                // address zero. Materialize the vtable now; the declaration
+                // pass later reuses the same named global and fills it.
+                if class_info.vtable_global.is_none() {
+                    class_info.vtable_global = self
+                        .module
+                        .get_global(&format!("_vtable_{}", class_name));
+                }
+                if class_info.vtable_global.is_none() && !class_info.method_names.is_empty() {
+                    let mut method_functions = std::collections::HashMap::new();
+                    for method in &class_info.method_names {
+                        if let Some(f) =
+                            self.module.get_function(&format!("{}_{}", class_name, method))
+                        {
+                            method_functions.insert(method.clone(), f);
+                        }
+                    }
+                    class_info.vtable_global = super::vtable::create_vtable_global(
+                        self.context,
+                        &self.module,
+                        class_name,
+                        &class_info.method_names,
+                        &method_functions,
+                    );
+                }
                 // Pick the constructor whose arity matches this `new`; the
                 // single ClassInfo slot holds only the first declaration and
                 // would otherwise bind a wrong-arity overload.
@@ -538,8 +566,133 @@ impl<'ctx> LlvmBackend<'ctx> {
             || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Result")
         {
             let i1_ty = self.context.bool_type();
-            let matches = self.infer_expr_type(obj).name() == type_name;
-            return Ok(i1_ty.const_int(if matches { 1 } else { 0 }, false).into());
+            let inferred = self.infer_expr_type(obj);
+            if inferred.name() == type_name {
+                return Ok(i1_ty.const_int(1, false).into());
+            }
+            // A `Variant` parameter holding a container is the raw
+            // `{ len, ptr }` slot: the VM matches the runtime value, so test
+            // the slot shape instead of the (lost) static type. A container
+            // has a non-zero length, a real data pointer (not the numeric box
+            // marker) and a first element tag that is a scalar-ish TV tag;
+            // HashMap bridge values hold pair arrays (TV_ARRAY) and a string's
+            // UTF-8 bytes are not a small tag. shortcut: an ArrayList of
+            // containers (first element TV_ARRAY) is still reported false.
+            if matches!(type_name, "ArrayList" | "array")
+                && inferred.name() == "Variant"
+            {
+                let obj_val = self.compile_expr(obj)?;
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let sv = obj_val.into_struct_value();
+                    let len = self
+                        .builder
+                        .build_extract_value(sv, 0, "is.container.len")
+                        .map_err(|e| format!("is container len extract failed: {:?}", e))?
+                        .into_int_value();
+                    let data = self
+                        .builder
+                        .build_extract_value(sv, 1, "is.container.data")
+                        .map_err(|e| format!("is container data extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let marker_bits = self
+                        .builder
+                        .build_ptr_to_int(self.numeric_box_marker(), len.get_type(), "is.container.marker")
+                        .map_err(|e| format!("is container marker bits failed: {:?}", e))?;
+                    let data_bits = self
+                        .builder
+                        .build_ptr_to_int(data, len.get_type(), "is.container.bits")
+                        .map_err(|e| format!("is container data bits failed: {:?}", e))?;
+                    let not_marker = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            data_bits,
+                            marker_bits,
+                            "is.container.notmarker",
+                        )
+                        .map_err(|e| format!("is container marker compare failed: {:?}", e))?;
+                    let nonempty = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            len,
+                            len.get_type().const_zero(),
+                            "is.container.nonempty",
+                        )
+                        .map_err(|e| format!("is container len compare failed: {:?}", e))?;
+                    let has_data = self
+                        .builder
+                        .build_is_null(data, "is.container.null")
+                        .map_err(|e| format!("is container null check failed: {:?}", e))?;
+                    let has_data = self
+                        .builder
+                        .build_not(has_data, "is.container.hasdata")
+                        .map_err(|e| format!("is container not-null failed: {:?}", e))?;
+                    let both = self
+                        .builder
+                        .build_and(not_marker, has_data, "is.container.real")
+                        .map_err(|e| format!("is container and failed: {:?}", e))?;
+                    // The first element's TitrateValue tag identifies the
+                    // backing store: HashMap bridge values hold `[key, value]`
+                    // pair arrays (TV_ARRAY) and a string Variant's data is
+                    // UTF-8, whose first bytes are not a small tag. Read
+                    // through a safe pointer so a null slot never faults.
+                    let safe = self
+                        .builder
+                        .build_select(has_data, data, self.numeric_box_marker(), "is.container.safe")
+                        .map_err(|e| format!("is container safe select failed: {:?}", e))?;
+                    let first = self
+                        .builder
+                        .build_load(self.context.i32_type(), safe.into_pointer_value(), "is.container.first")
+                        .map_err(|e| format!("is container first load failed: {:?}", e))?
+                        .into_int_value();
+                    let not_pair = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            first,
+                            self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
+                            "is.container.notpair",
+                        )
+                        .map_err(|e| format!("is container pair compare failed: {:?}", e))?;
+                    let not_tuple = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            first,
+                            self.context.i32_type().const_int(native_bridge::TV_TUPLE as u64, false),
+                            "is.container.nottuple",
+                        )
+                        .map_err(|e| format!("is container tuple compare failed: {:?}", e))?;
+                    let known = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::ULE,
+                            first,
+                            self.context.i32_type().const_int(native_bridge::TV_QUAD as u64, false),
+                            "is.container.known",
+                        )
+                        .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
+                    let shape = self
+                        .builder
+                        .build_and(not_pair, not_tuple, "is.container.shape")
+                        .map_err(|e| format!("is container shape and failed: {:?}", e))?;
+                    let shape = self
+                        .builder
+                        .build_and(shape, known, "is.container.known.shape")
+                        .map_err(|e| format!("is container known and failed: {:?}", e))?;
+                    let real = self
+                        .builder
+                        .build_and(both, nonempty, "is.container.real.shape")
+                        .map_err(|e| format!("is container real and failed: {:?}", e))?;
+                    return Ok(self
+                        .builder
+                        .build_and(real, shape, "is.container")
+                        .map_err(|e| format!("is container final and failed: {:?}", e))?
+                        .into());
+                }
+            }
+            return Ok(i1_ty.const_int(0, false).into());
         }
         // Enum values are heap pointers, not classes with vtables. The bare
         // `is Enum` name must resolve against the enum declarations.
@@ -820,6 +973,52 @@ mod tests {
     }
 
     #[test]
+    fn is_arraylist_matches_variant_holding_container_slot() {
+        // A Variant parameter carrying an ArrayList is the raw `{ len, data }`
+        // slot. `value is ArrayList` must inspect the runtime shape, not the
+        // lost static type.
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "is-arraylist");
+        let f = backend.module.add_function(
+            "check_is_arraylist",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let slot_ty = native_bridge::titrate_array_type(&context);
+        let slot = backend.builder.build_alloca(slot_ty, "v").expect("alloca");
+        let elem_tag = backend
+            .module
+            .add_global(context.i32_type(), None, "elem.tag");
+        elem_tag.set_initializer(&context.i32_type().const_int(native_bridge::TV_INT as u64, false));
+        let container = slot_ty.const_named_struct(&[
+            context.i64_type().const_int(1, false).into(),
+            elem_tag.as_pointer_value().into(),
+        ]);
+        backend.builder.build_store(slot, container).expect("store");
+        backend.locals.insert(
+            "v".to_string(),
+            super::super::LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: None,
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let expr = Expr::Identifier("v".to_string(), crate::ast::Span::unknown());
+        backend
+            .compile_is(&expr, &crate::ast::Type::simple("ArrayList"))
+            .expect("is check");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("is.container"), "missing dynamic container check: {}", ir);
+        if let Err(e) = backend.module.verify() { panic!("verify: {}`n{}", e.to_string(), ir); }
+    }
+
+    #[test]
     fn variant_payload_cast_to_int_does_not_decode_utf8() {
         // Build the IR for an unknown-typed `{ i64, ptr }` local (a Variant
         // payload from a native array element) cast to int. The cast must
@@ -875,6 +1074,50 @@ mod tests {
             }
         }
         backend
+    }
+
+    #[test]
+    fn new_materializes_missing_vtable_global() {
+        // A class whose ClassInfo is still a skeleton (no vtable yet) must
+        // still store a real vtable pointer, otherwise every virtual dispatch
+        // on the instance dereferences null.
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "new-vtable");
+        backend.declare_natives();
+        let i8_ptr = context.ptr_type(Default::default());
+        let struct_ty = context.struct_type(&[i8_ptr.into(), context.i32_type().into()], false);
+        let ctor = backend.module.add_function(
+            "Widget_new",
+            context.void_type().fn_type(&[i8_ptr.into()], false),
+            None,
+        );
+        backend.class_infos.insert(
+            "Widget".to_string(),
+            ClassInfo {
+                name: "Widget".to_string(),
+                struct_type: struct_ty,
+                fields: vec![("value".to_string(), context.i32_type().into())],
+                method_names: vec!["run".to_string()],
+                constructor: Some(ctor),
+                vtable_global: None,
+                parent: None,
+                ifaces: vec![],
+            },
+        );
+        let host = backend
+            .module
+            .add_function("host", context.void_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        backend
+            .compile_new(&Type::simple("Widget"), &[])
+            .expect("new Widget");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("_vtable_Widget"), "vtable not materialized: {}", ir);
+        assert!(ir.contains("vtable.gep"), "instance must store its vtable: {}", ir);
+        if let Err(e) = backend.module.verify() { panic!("verify: {}`n{}", e.to_string(), ir); }
     }
 
     #[test]
