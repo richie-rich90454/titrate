@@ -25,7 +25,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for v in self.build_this_call_args(fn_val, params, args)? {
             arg_vals.push(v.into());
         }
-        check_call_args(fn_val, &arg_vals, name)?;
+        check_call_args(fn_val, &arg_vals, name).map_err(|e| self.with_call_context(e))?;
         let call = self.builder.build_call(fn_val, &arg_vals, "call")
             .map_err(|e| format!("build_call '{}' failed: {:?}", name, e))?;
         match call.try_as_basic_value() {

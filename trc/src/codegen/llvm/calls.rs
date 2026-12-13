@@ -206,6 +206,50 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// True when every inferred argument type is concrete enough to trust for
+    /// overload selection: no `unknown` and no unresolved generic parameter.
+    fn type_key_is_reliable(keys: &[String]) -> bool {
+        keys.iter().all(|k| {
+            k != "unknown" && !(k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase()))
+        })
+    }
+
+    /// Whether a candidate's declared parameter names can accept the inferred
+    /// argument types: exact match, dynamic `Variant`, or numeric widening.
+    fn type_key_accepts(declared: &[String], actual: &[String]) -> bool {
+        fn numeric(n: &str) -> bool {
+            matches!(
+                n,
+                "int" | "long" | "double" | "float" | "half" | "quad" | "byte" | "short"
+                    | "vast" | "uvast" | "u8" | "u16" | "u32" | "u64" | "size"
+            )
+        }
+        declared.len() == actual.len()
+            && declared.iter().zip(actual.iter()).all(|(d, a)| {
+                d == a || d == "Variant" || (numeric(d) && numeric(a))
+            })
+    }
+
+    /// Name of the LLVM function currently being emitted, for diagnostics.
+    pub(super) fn enclosing_fn_name(&self) -> String {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .and_then(|f| f.get_name().to_str().map(|s| s.to_string()).ok())
+            .unwrap_or_default()
+    }
+
+    /// Attach the enclosing function to a call-shape error so a log line names
+    /// the source function, not just the callee.
+    pub(super) fn with_call_context(&self, err: String) -> String {
+        let func = self.enclosing_fn_name();
+        if func.is_empty() {
+            err
+        } else {
+            format!("{} (in {})", err, func)
+        }
+    }
+
     /// Produce a well-formed zero value for a declared Titrate type. Used where
     /// a generic-typed expression cannot be lowered to a concrete native value.
     pub(super) fn default_value_for_type(&self, ty: &Type) -> Result<BasicValueEnum<'ctx>, String> {
@@ -291,15 +335,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         for (i, arg) in args.iter().enumerate() {
             arg_vals.push(self.coerce_user_call_arg(arg, decl_params.get(i), None)?);
         }
-        Self::check_call_args(fn_val, &arg_vals, "direct").map_err(|e| {
-            let func = self
-                .builder
-                .get_insert_block()
-                .and_then(|b| b.get_parent())
-                .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
-                .unwrap_or_default();
-            format!("{} (in {})", e, func)
-        })?;
+        Self::check_call_args(fn_val, &arg_vals, "direct")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(fn_val, &arg_vals, "call")
@@ -470,14 +507,31 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         // Arity-only fallback: argument types may not be inferable exactly.
         // Sort candidates so resolution never depends on hash iteration order.
+        // When the inferred types ARE reliable, only keep candidates whose
+        // declared parameters can actually accept them: a same-arity overload
+        // with a different shape (toString(int) for a string argument) is
+        // never a safe guess.
+        let reliable = Self::type_key_is_reliable(&type_key);
+        let mut exact: Vec<FunctionValue<'ctx>> = Vec::new();
         let mut candidates: Vec<FunctionValue<'ctx>> = Vec::new();
         for module in &modules {
             let stem = Self::module_stem(module);
             for ((m, n, keys), f) in &self.module_fn_typed {
-                if n == name && keys.len() == argc && (m == stem || m == module) {
+                if n != name || keys.len() != argc || !(m == stem || m == module) {
+                    continue;
+                }
+                if !reliable {
+                    candidates.push(*f);
+                } else if keys == &type_key {
+                    exact.push(*f);
+                } else if Self::type_key_accepts(keys, &type_key) {
                     candidates.push(*f);
                 }
             }
+        }
+        // Exact shape wins over a merely compatible (numeric-widening) one.
+        if !exact.is_empty() {
+            candidates = exact;
         }
         candidates.sort_by_key(|f| f.get_name().to_str().unwrap_or("").to_string());
         candidates.dedup();
@@ -515,8 +569,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             // visible instead of failing the whole compilation.
             let arg_names: Vec<String> = arg_types.iter().map(|t| t.name().to_string()).collect();
             eprintln!(
-                "codegen: {} (target '{}', args {:?}); emitting typed default",
+                "codegen: {} (in {}, target '{}', args {:?}); emitting typed default",
                 e,
+                self.enclosing_fn_name(),
                 fv.get_name().to_str().unwrap_or("?"),
                 arg_names
             );
@@ -991,7 +1046,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -1108,7 +1164,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -1167,7 +1224,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -1416,7 +1474,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 pty,
             )?);
         }
-        Self::check_call_args(callee_fn, &arg_vals, "tailcall")?;
+        Self::check_call_args(callee_fn, &arg_vals, "tailcall")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(callee_fn, &arg_vals, "tailcall")
@@ -1462,7 +1521,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             let param_llvm = param_types.get(i).copied().and_then(basic_metadata_to_basic_type);
             arg_vals.push(self.coerce_user_call_arg(arg, None, param_llvm)?);
         }
-        Self::check_call_args(callee, &arg_vals, "self")?;
+        Self::check_call_args(callee, &arg_vals, "self")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(callee, &arg_vals, "self.call")
