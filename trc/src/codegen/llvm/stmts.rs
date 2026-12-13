@@ -207,6 +207,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // the value must be compiled exactly once.
                 let expr_ty = self.infer_expr_type(e);
                 let mut v = self.compile_expr(e)?;
+                // A callee without a local catch returns a placeholder after
+                // setting the shared throw flag. A `return` in the try body
+                // must not skip the flag check that ordinary statements get:
+                // redirect to this function's catch block instead of
+                // returning the placeholder.
+                let local_catch = self.catch_stack.last().and_then(|c| {
+                    let same_function = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        == c.catch_block.get_parent();
+                    if same_function { Some(c.catch_block) } else { None }
+                });
+                if let Some(catch_block) = local_catch {
+                    let i1_ty = self.context.bool_type();
+                    let flag = self.get_exception_flag();
+                    let thrown = self
+                        .builder
+                        .build_load(i1_ty, flag, "ret.thrown")
+                        .map_err(|e| format!("load throw flag failed: {:?}", e))?
+                        .into_int_value();
+                    let parent = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        .ok_or("codegen: return outside a function")?;
+                    let cont = self.context.append_basic_block(parent, "ret.cont");
+                    self.builder
+                        .build_conditional_branch(thrown, catch_block, cont)
+                        .map_err(|e| format!("branch on throw flag failed: {:?}", e))?;
+                    self.builder.position_at_end(cont);
+                }
                 if let Some(rt) = self.current_ret_ty.clone() {
                     if self.is_interface_ty(&rt) && v.is_pointer_value() {
                         if expr_ty.name() == rt.name() {

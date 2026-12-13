@@ -997,12 +997,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         };
         Ok(result)
     }
-    /// Get the global exception pointer (`__titrate_exception`).
+    /// Get the global exception pointer (`__titrate_exception`), declaring it
+    /// on demand so minimal test modules (and code compiled before any `try`)
+    /// can still publish a non-local error.
     pub(super) fn get_exception_global(&self) -> PointerValue<'ctx> {
-        self.module
-            .get_global("__titrate_exception")
-            .unwrap_or_else(|| panic!("__titrate_exception not declared"))
-            .as_pointer_value()
+        if let Some(g) = self.module.get_global("__titrate_exception") {
+            return g.as_pointer_value();
+        }
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let g = self.module.add_global(i8_ptr, None, "__titrate_exception");
+        g.set_initializer(&i8_ptr.const_null());
+        g.as_pointer_value()
     }
 
     /// Flag set by `throw` when no catch block exists in the current function.
