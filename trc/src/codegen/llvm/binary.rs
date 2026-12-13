@@ -103,6 +103,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         // String concatenation.
         let left_ty = self.infer_expr_type(left);
         let right_ty = self.infer_expr_type(right);
+        // The VM's values are tagged, so a Bool never equals an Int
+        // (`true != 1`, `false != 0`). Native compares them numerically;
+        // answer statically instead.
+        if matches!(op, Operator::Eq | Operator::Ne) {
+            let is_bool = |t: &Type| t.name() == "bool";
+            let is_int = |t: &Type| llvm_types::INTEGER_TYPES.contains(&t.name());
+            if (is_bool(&left_ty) && is_int(&right_ty))
+                || (is_int(&left_ty) && is_bool(&right_ty))
+            {
+                let result = matches!(op, Operator::Ne);
+                return Ok(self
+                    .context
+                    .bool_type()
+                    .const_int(result as u64, false)
+                    .into());
+            }
+        }
         // Char literal vs string: the VM compares the char's one-character
         // string form against the string (`"a" == 'a'` is true), while the raw
         // lowering compared the string's length field to the code point. Widen
@@ -281,10 +298,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                         Operator::Eq => inkwell::IntPredicate::EQ,
                         _ => inkwell::IntPredicate::NE,
                     };
-                    let zero = int_val.get_type().const_zero();
+                    // Unmarshalled nulls become the signed minimum sentinel
+                    // (see native_bridge::unmarshal_from_titrate_declared), so a
+                    // concrete integer 0 is not null, matching the VM where an
+                    // Int is never equal to Null. i1 has no spare sentinel.
+                    let width = int_val.get_type().get_bit_width();
+                    let cmp_val = if width > 1 {
+                        int_val.get_type().const_int(
+                            (i64::MIN >> (64 - width)) as u64,
+                            true,
+                        )
+                    } else {
+                        int_val.get_type().const_zero()
+                    };
                     return Ok(self
                         .builder
-                        .build_int_compare(pred, int_val, zero, "null.cmp")
+                        .build_int_compare(pred, int_val, cmp_val, "null.cmp")
                         .map_err(|e| format!("icmp null failed: {:?}", e))?
                         .into());
                 }
