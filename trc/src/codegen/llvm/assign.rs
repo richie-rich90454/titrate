@@ -441,11 +441,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         if v.is_float_value() && target_ty.is_int_type() {
             let from = v.into_float_value();
             let to_ty = target_ty.into_int_type();
-            let result = self
+            // Saturating conversion: a plain fptosi is poison for values
+            // outside the range (and NaN), while the VM clamps to the type's
+            // bounds (9223372036854775807.0 as long is i64::MAX, not i64::MIN).
+            let name = format!(
+                "llvm.fptosi.sat.i{}.f{}",
+                to_ty.get_bit_width(),
+                from.get_type().get_bit_width()
+            );
+            let f = match self.module.get_function(&name) {
+                Some(f) => f,
+                None => self.module.add_function(
+                    &name,
+                    to_ty.fn_type(&[from.get_type().into()], false),
+                    None,
+                ),
+            };
+            let call = self
                 .builder
-                .build_float_to_signed_int(from, to_ty, "cast.ftoi")
-                .map_err(|e| format!("build_float_to_signed_int failed: {:?}", e))?;
-            return Ok(result.into());
+                .build_call(f, &[from.into()], "cast.ftoi.sat")
+                .map_err(|e| format!("build_call fptosi.sat failed: {:?}", e))?;
+            return match call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(v) => Ok(v),
+                _ => Err("fptosi.sat did not return a value".to_string()),
+            };
         }
         // string struct { i64 len, ptr data } -> int: decode the Unicode
         // scalar of a one-character string (String.charAt returns a 1-4 byte
@@ -656,10 +675,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_int_to_ptr failed: {:?}", e))?;
             return Ok(cast.into());
         }
-        // pointer -> int: ptrtoint.
+        // pointer -> int: ptrtoint. A null pointer becomes the signed minimum
+        // sentinel (matching native_bridge's null unmarshal) so null survives
+        // in an integer slot without colliding with a real 0.
         if v.is_pointer_value() && target_ty.is_int_type() {
             let ptr_val = v.into_pointer_value();
             let to_ty = target_ty.into_int_type();
+            let width = to_ty.get_bit_width();
+            if ptr_val.is_null() && width > 1 {
+                return Ok(to_ty.const_int((i64::MIN >> (64 - width)) as u64, true).into());
+            }
             let cast = self
                 .builder
                 .build_ptr_to_int(ptr_val, to_ty, "cast.ptoi")
