@@ -1,5 +1,6 @@
 // Binary comparison lowering (strings, structs, numerics)
 
+use super::enum_codegen::EnumInfo;
 use super::{LlvmBackend};
 use crate::ast::Operator;
 use inkwell::module::Linkage;
@@ -807,6 +808,296 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         Ok(None)
+    }
+
+    /// Structural equality for two values of the same enum type, lowered
+    /// inline. The native bridge marshals compiled enums as opaque object
+    /// pointers, so the runtime `Enum_equals` helper only sees addresses and
+    /// cannot compare variant fields. Here the tag and (when the variant has
+    /// fields) the payload fields are compared directly.
+    ///
+    /// `shortcut:` fields that are pointers compare by identity, so a nested
+    /// enum or an array field compares by address, not contents.
+    pub(super) fn compile_enum_structural_eq(
+        &mut self,
+        lv: BasicValueEnum<'ctx>,
+        rv: BasicValueEnum<'ctx>,
+        info: &EnumInfo<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        let i32_ty = self.context.i32_type();
+        let i1_ty = self.context.bool_type();
+        let lp = lv.into_pointer_value();
+        let rp = rv.into_pointer_value();
+
+        let load_tag = |b: &Self, p| -> Result<inkwell::values::IntValue<'ctx>, String> {
+            let gep = b
+                .builder
+                .build_struct_gep(info.struct_type, p, 0, "enum.tag.gep")
+                .map_err(|e| format!("enum tag gep: {:?}", e))?;
+            Ok(b.builder
+                .build_load(i32_ty, gep, "enum.tag")
+                .map_err(|e| format!("enum tag load: {:?}", e))?
+                .into_int_value())
+        };
+        let lt = load_tag(self, lp)?;
+        let rt = load_tag(self, rp)?;
+        let tags_eq = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, lt, rt, "enum.tags.eq")
+            .map_err(|e| format!("enum tag icmp: {:?}", e))?;
+
+        let has_fields = info.variant_fields.iter().any(|f| !f.is_empty());
+        if !has_fields {
+            return Ok(tags_eq);
+        }
+
+        let func = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or("enum eq: no current function")?;
+        let entry = self
+            .builder
+            .get_insert_block()
+            .ok_or("enum eq: no insert block")?;
+        let done = self.context.append_basic_block(func, "enum.eq.done");
+        let n = info.variant_names.len();
+        let checks: Vec<_> = (0..n)
+            .map(|i| self.context.append_basic_block(func, &format!("enum.eq.v{}", i)))
+            .collect();
+
+        self.builder
+            .build_conditional_branch(tags_eq, checks[0], done)
+            .map_err(|e| format!("enum eq branch: {:?}", e))?;
+        let mut incoming: Vec<(inkwell::values::IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            vec![(i1_ty.const_zero(), entry)];
+
+        for i in 0..n {
+            self.builder.position_at_end(checks[i]);
+            let fields_empty = info.variant_fields[i].is_empty();
+            if i + 1 == n {
+                // Tags are equal and every earlier variant was ruled out, so
+                // this is the active variant.
+                if fields_empty {
+                    self.builder
+                        .build_unconditional_branch(done)
+                        .map_err(|e| format!("enum eq br: {:?}", e))?;
+                    incoming.push((i1_ty.const_int(1, false), checks[i]));
+                } else {
+                    let fe = self.emit_enum_fields_eq(info, i, lp, rp)?;
+                    self.builder
+                        .build_unconditional_branch(done)
+                        .map_err(|e| format!("enum eq br: {:?}", e))?;
+                    incoming.push((fe, checks[i]));
+                }
+                continue;
+            }
+            let is_i = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    lt,
+                    i32_ty.const_int(i as u64, false),
+                    "enum.is.v",
+                )
+                .map_err(|e| format!("enum is icmp: {:?}", e))?;
+            if fields_empty {
+                self.builder
+                    .build_conditional_branch(is_i, done, checks[i + 1])
+                    .map_err(|e| format!("enum eq branch: {:?}", e))?;
+                incoming.push((i1_ty.const_int(1, false), checks[i]));
+            } else {
+                let cmp = self.context.append_basic_block(func, &format!("enum.eq.cmp{}", i));
+                self.builder
+                    .build_conditional_branch(is_i, cmp, checks[i + 1])
+                    .map_err(|e| format!("enum eq branch: {:?}", e))?;
+                self.builder.position_at_end(cmp);
+                let fe = self.emit_enum_fields_eq(info, i, lp, rp)?;
+                self.builder
+                    .build_unconditional_branch(done)
+                    .map_err(|e| format!("enum eq br: {:?}", e))?;
+                incoming.push((fe, cmp));
+            }
+        }
+
+        self.builder.position_at_end(done);
+        let phi = self
+            .builder
+            .build_phi(i1_ty, "enum.eq")
+            .map_err(|e| format!("enum eq phi: {:?}", e))?;
+        let pairs: Vec<(&dyn inkwell::values::BasicValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            incoming.iter().map(|(v, b)| (v as &dyn inkwell::values::BasicValue<'ctx>, *b)).collect();
+        phi.add_incoming(&pairs);
+        Ok(phi.as_basic_value().into_int_value())
+    }
+
+    /// Compare every field of variant `idx` between two enum pointers.
+    fn emit_enum_fields_eq(
+        &mut self,
+        info: &EnumInfo<'ctx>,
+        idx: usize,
+        lp: inkwell::values::PointerValue<'ctx>,
+        rp: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        let i1_ty = self.context.bool_type();
+        let payload_ty = info.variant_payload_types[idx]
+            .ok_or("enum variant payload type missing")?;
+        let payload_ptr = |b: &Self, p| -> Result<inkwell::values::PointerValue<'ctx>, String> {
+            let slot = b
+                .builder
+                .build_struct_gep(info.struct_type, p, 1, "enum.payload.slot")
+                .map_err(|e| format!("enum payload gep: {:?}", e))?;
+            Ok(b.builder
+                .build_load(b.context.ptr_type(inkwell::AddressSpace::default()), slot, "enum.payload")
+                .map_err(|e| format!("enum payload load: {:?}", e))?
+                .into_pointer_value())
+        };
+        let lp_payload = payload_ptr(self, lp)?;
+        let rp_payload = payload_ptr(self, rp)?;
+        let mut acc = i1_ty.const_int(1, false);
+        for (j, (_name, fty)) in info.variant_fields[idx].iter().enumerate() {
+            let lf = self
+                .builder
+                .build_struct_gep(payload_ty, lp_payload, j as u32, "enum.lfield")
+                .map_err(|e| format!("enum field gep: {:?}", e))?;
+            let rf = self
+                .builder
+                .build_struct_gep(payload_ty, rp_payload, j as u32, "enum.rfield")
+                .map_err(|e| format!("enum field gep: {:?}", e))?;
+            let lv = self
+                .builder
+                .build_load(*fty, lf, "enum.lfield.v")
+                .map_err(|e| format!("enum field load: {:?}", e))?;
+            let rv = self
+                .builder
+                .build_load(*fty, rf, "enum.rfield.v")
+                .map_err(|e| format!("enum field load: {:?}", e))?;
+            let eq = self.emit_enum_value_eq(lv, rv)?;
+            acc = self
+                .builder
+                .build_and(acc, eq, "enum.fields.and")
+                .map_err(|e| format!("enum and: {:?}", e))?;
+        }
+        Ok(acc)
+    }
+
+    /// Equality of two already-loaded values, by LLVM type.
+    fn emit_enum_value_eq(
+        &mut self,
+        a: BasicValueEnum<'ctx>,
+        b: BasicValueEnum<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        match (a, b) {
+            (BasicValueEnum::IntValue(x), BasicValueEnum::IntValue(y)) if x.get_type() == y.get_type() => {
+                self.builder
+                    .build_int_compare(inkwell::IntPredicate::EQ, x, y, "enum.f.eq")
+                    .map_err(|e| format!("enum field icmp: {:?}", e))
+            }
+            (BasicValueEnum::FloatValue(x), BasicValueEnum::FloatValue(y)) => self
+                .builder
+                .build_float_compare(inkwell::FloatPredicate::OEQ, x, y, "enum.f.feq")
+                .map_err(|e| format!("enum field fcmp: {:?}", e)),
+            (BasicValueEnum::PointerValue(x), BasicValueEnum::PointerValue(y)) => self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, x, y, "enum.f.ptreq")
+                .map_err(|e| format!("enum field ptr icmp: {:?}", e)),
+            (BasicValueEnum::StructValue(x), BasicValueEnum::StructValue(y))
+                if x.get_type() == y.get_type() =>
+            {
+                if self.is_string_struct(&BasicValueEnum::StructValue(x)) {
+                    return self.emit_enum_string_eq(x, y);
+                }
+                let i1_ty = self.context.bool_type();
+                let mut acc = i1_ty.const_int(1, false);
+                for j in 0..x.get_type().count_fields() {
+                    let fx = self
+                        .builder
+                        .build_extract_value(x, j, "enum.fx")
+                        .map_err(|e| format!("enum extract: {:?}", e))?;
+                    let fy = self
+                        .builder
+                        .build_extract_value(y, j, "enum.fy")
+                        .map_err(|e| format!("enum extract: {:?}", e))?;
+                    let eq = self.emit_enum_value_eq(fx, fy)?;
+                    acc = self
+                        .builder
+                        .build_and(acc, eq, "enum.f.and")
+                        .map_err(|e| format!("enum and: {:?}", e))?;
+                }
+                Ok(acc)
+            }
+            (x, y) if x.get_type() == y.get_type() => Err(format!(
+                "enum field equality unsupported for type {}",
+                x.get_type().print_to_string()
+            )),
+            (x, y) => Err(format!(
+                "enum field equality type mismatch: {} vs {}",
+                x.get_type().print_to_string(),
+                y.get_type().print_to_string()
+            )),
+        }
+    }
+
+    /// Compare two `{int, ptr}` string slots by length and content.
+    fn emit_enum_string_eq(
+        &mut self,
+        x: inkwell::values::StructValue<'ctx>,
+        y: inkwell::values::StructValue<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        let i64_ty = self.context.i64_type();
+        let to_i64 = |b: &Self, v: BasicValueEnum<'ctx>| -> Result<inkwell::values::IntValue<'ctx>, String> {
+            let iv = v.into_int_value();
+            if iv.get_type() == i64_ty {
+                Ok(iv)
+            } else if iv.get_type().get_bit_width() < 64 {
+                b.builder
+                    .build_int_z_extend(iv, i64_ty, "enum.len.ext")
+                    .map_err(|e| format!("enum len ext: {:?}", e))
+            } else {
+                b.builder
+                    .build_int_truncate(iv, i64_ty, "enum.len.trunc")
+                    .map_err(|e| format!("enum len trunc: {:?}", e))
+            }
+        };
+        let llen = to_i64(self, self.builder.build_extract_value(x, 0, "enum.llen").map_err(|e| format!("{:?}", e))?)?;
+        let rlen = to_i64(self, self.builder.build_extract_value(y, 0, "enum.rlen").map_err(|e| format!("{:?}", e))?)?;
+        let len_eq = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, llen, rlen, "enum.len.eq")
+            .map_err(|e| format!("enum len icmp: {:?}", e))?;
+        let lp = self.builder.build_extract_value(x, 1, "enum.lstr").map_err(|e| format!("{:?}", e))?.into_pointer_value();
+        let rp = self.builder.build_extract_value(y, 1, "enum.rstr").map_err(|e| format!("{:?}", e))?.into_pointer_value();
+        let lp = self.nonnull_memcmp_ptr(lp, "enum.lstr")?;
+        let rp = self.nonnull_memcmp_ptr(rp, "enum.rstr")?;
+        let min_len = self
+            .builder
+            .build_select(
+                self.builder
+                    .build_int_compare(inkwell::IntPredicate::ULT, llen, rlen, "enum.len.lt")
+                    .map_err(|e| format!("enum len icmp: {:?}", e))?,
+                llen,
+                rlen,
+                "enum.min.len",
+            )
+            .map_err(|e| format!("enum min len: {:?}", e))?
+            .into_int_value();
+        let memcmp = self.declare_memcmp();
+        let call = self
+            .builder
+            .build_call(memcmp, &[lp.into(), rp.into(), min_len.into()], "enum.strcmp")
+            .map_err(|e| format!("enum memcmp: {:?}", e))?;
+        let cmp = match call.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
+            _ => return Err("memcmp returned void".into()),
+        };
+        let zero = cmp.get_type().const_zero();
+        let content_eq = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, cmp, zero, "enum.content.eq")
+            .map_err(|e| format!("enum content icmp: {:?}", e))?;
+        self.builder
+            .build_and(len_eq, content_eq, "enum.str.eq")
+            .map_err(|e| format!("enum str and: {:?}", e))
     }
 }
 

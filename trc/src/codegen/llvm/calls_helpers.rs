@@ -746,6 +746,25 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // must decay to a slot holding a zeroed container, never a raw
                 // null pointer: the callee loads `{ i64, ptr }` from that slot
                 // and dereferencing address zero faults.
+                if Self::is_shared_container_ty(ty) {
+                    // The callee reads a full `{ i64, ptr }` container from the
+                    // slot, so the slot must be that wide. An 8-byte pointer
+                    // slot leaves the callee reading the pointer's neighbour as
+                    // the payload word (a non-null garbage pointer).
+                    let struct_ty = native_bridge::titrate_array_type(self.context);
+                    let slot = self
+                        .builder
+                        .build_alloca(struct_ty, "null.container.slot")
+                        .map_err(|e| {
+                            format!("build_alloca null container slot failed: {:?}", e)
+                        })?;
+                    self.builder
+                        .build_store(slot, struct_ty.const_zero())
+                        .map_err(|e| {
+                            format!("build_store null container slot failed: {:?}", e)
+                        })?;
+                    return Ok(slot.into());
+                }
                 let llvm_ty = self.user_param_llvm_type(ty)?;
                 let slot = self
                     .builder

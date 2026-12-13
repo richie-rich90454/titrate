@@ -827,3 +827,58 @@ use super::compile_to_ir;
         .expect("IR should succeed");
         assert!(ir.contains("memcmp"), "expected memcmp for compareTo, got:\n{}", ir);
     }
+
+    /// Enum equality must be lowered inline (tag + payload fields), not routed
+    /// through the native bridge: the bridge marshals compiled enums as opaque
+    /// object pointers, so its runtime helper can only compare addresses.
+    #[test]
+    fn enum_equality_lowers_inline() {        let ir = super::compile_program_to_ir(
+            r#"
+            enum E {
+                A(string),
+                B,
+            }
+            public fn main(): void {
+                let x: E = B();
+                let y: E = A("k");
+                let eq: bool = x == y;
+                let ne: bool = x != y;
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("enum.tags.eq"),
+            "expected inline enum tag comparison, got:\n{}",
+            ir
+        );
+        assert!(
+            !ir.contains("Enum_equals"),
+            "enum equality must not go through the native bridge, got:\n{}",
+            ir
+        );
+    }
+
+    /// A `null` literal passed to a by-reference generic/container parameter
+    /// must materialize a full zeroed `{ i64, ptr }` slot. An 8-byte pointer
+    /// slot leaves the callee reading its neighbour as a non-null payload.
+    #[test]
+    fn null_container_argument_uses_full_container_slot() {
+        let ir = super::compile_program_to_ir(
+            r#"
+            public fn isNull<T>(obj: T): bool {
+                if (obj == null) { return true; }
+                return false;
+            }
+            public fn main(): void {
+                let r: bool = isNull<ArrayList<int>>(null);
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("alloca { i64, ptr }") && ir.contains("null.container.slot"),
+            "expected a full container-sized null slot, got:\n{}",
+            ir
+        );
+    }

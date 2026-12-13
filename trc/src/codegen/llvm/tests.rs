@@ -135,6 +135,18 @@ use crate::parser;
                     .insert(class_decl.name.clone(), class_decl.clone());
             }
         }
+        // Register enum declarations (mirrors compile_program) so variant
+        // constructors and enum comparisons resolve.
+        for decl in &typed_ast.declarations {
+            if let Declaration::Enum(enum_decl) = decl {
+                let info = super::enum_codegen::compile_enum_decl(
+                    &context,
+                    &backend.module,
+                    enum_decl,
+                )?;
+                backend.enum_infos.insert(enum_decl.name.clone(), info);
+            }
+        }
         // Compile all non-generic, non-main functions first.
         for decl in &typed_ast.declarations {
             if let Declaration::Function(f) = decl {

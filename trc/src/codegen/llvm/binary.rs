@@ -332,6 +332,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             && (self.enum_infos.contains_key(left_ty.name())
                 || self.enum_infos.contains_key(right_ty.name()))
         {
+            let info = if left_ty.name() == right_ty.name() {
+                self.enum_infos.get(left_ty.name()).cloned()
+            } else {
+                None
+            };
+            let non_null = !lv.into_pointer_value().is_null() && !rv.into_pointer_value().is_null();
+            if let Some(info) = info {
+                if non_null {
+                    let equals = self.compile_enum_structural_eq(lv, rv, &info)?;
+                    if *op == Operator::Eq {
+                        return Ok(equals.into());
+                    }
+                    let ne = self
+                        .builder
+                        .build_not(equals, "enum.ne")
+                        .map_err(|e| format!("build_not enum.ne failed: {:?}", e))?;
+                    return Ok(ne.into());
+                }
+            }
             let equals = native_bridge::emit_native_call(
                 self.context,
                 &self.builder,
