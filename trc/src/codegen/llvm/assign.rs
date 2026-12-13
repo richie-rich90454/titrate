@@ -945,10 +945,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         // No conversion exists: fail honestly with both types named.
         // Returning the value as-is would trip an LLVM C++ assertion
         // inside build_call and abort the compiler without a message.
+        let func = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
+            .unwrap_or_default();
         Err(format!(
-            "codegen: cannot convert value of type '{}' to '{}'",
+            "codegen: cannot convert value of type '{}' to '{}' in function {}",
             v.get_type().print_to_string().to_string(),
-            target_ty.print_to_string().to_string()
+            target_ty.print_to_string().to_string(),
+            func
         ))
     }
 
