@@ -1002,6 +1002,16 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
         }
         TV_ARRAY | TV_TUPLE => {
             let arr = unsafe { t.payload.array };
+            // A container cast through an opaque handle arrives as
+            // { len: 0, data: handle_id } (the handle was inttoptr'd into the
+            // data word). Resolve it back to the registered container. Real
+            // empty arrays carry a null or heap pointer that cannot collide
+            // with the small registry ids.
+            if t.tag == TV_ARRAY && arr.len == 0 && !arr.data.is_null() {
+                if let Some(resolved) = lookup_handle(arr.data as i64) {
+                    return resolved;
+                }
+            }
             if !valid_abi_array(arr.data, arr.len) {
                 if t.tag == TV_TUPLE {
                     Value::Tuple {

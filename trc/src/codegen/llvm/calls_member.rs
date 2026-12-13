@@ -3449,7 +3449,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if let Some(value_ty) = self.infer_expr_type(obj).params().get(1).cloned() {
                         if matches!(value_ty.name(),
                             "int" | "double" | "float" | "long" | "bool" | "byte"
-                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size")
+                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
+                            | "Variant")
                             || self.class_infos.contains_key(value_ty.name())
                         {
                             return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
@@ -3478,9 +3479,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                         }
                     }
                 }
+                // A builtin container's wrapper method (lib/tt/util/HashMap.tr)
+                // forwards to `this.map`, a field that only exists on a real
+                // wrapper object. A native-map handle cast to HashMap has no
+                // such field, so prefer the native container method whenever
+                // one exists, even if the wrapper symbol was compiled.
+                let builtin_container =
+                    matches!(type_name.as_str(), "ArrayList" | "array" | "HashMap");
                 if native_bridge::is_native_function(&native_name)
                     && !self.class_declares_method(type_name, method)
-                    && self.module.get_function(&native_name).is_none()
+                    && (builtin_container || self.module.get_function(&native_name).is_none())
                 {
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     let mut arg_types: Vec<Type> = Vec::new();
@@ -3510,14 +3518,23 @@ impl<'ctx> LlvmBackend<'ctx> {
                         arg_vals.push(val);
                         arg_types.push(arg_ty);
                     }
+                    let mutator = Self::is_container_mutator(&native_name);
+                    let wrapper_ret = self.resolve_method_return(type_name, method);
+                    // Do not shape the result by the wrapper's declared type: it
+                    // may still name an unresolved type parameter (`V`), which
+                    // unmarshals as an opaque pointer and truncates a real
+                    // string payload. The native name table knows the shape.
                     let result = self.compile_native_call_declared(
                         &native_name,
                         &arg_vals,
                         &arg_types,
                         None,
                     )?;
-                    if Self::is_container_mutator(&native_name) {
+                    if mutator {
                         self.store_back_member_container(obj, result)?;
+                        if wrapper_ret.as_ref().is_some_and(|t| t.name() == "void") {
+                            return Ok(Some(self.context.i32_type().const_zero().into()));
+                        }
                     }
                     return Ok(Some(result));
                 }
@@ -5227,5 +5244,78 @@ mod tests {
             .resolve_method_fn_by_arity("Foo_get", 3)
             .expect("must find the arity-3 overload");
         assert_eq!(got, right);
+    }
+
+    /// A builtin container's stdlib wrapper method forwards to `this.map`.
+    /// When that wrapper symbol is present in the module, a native container
+    /// method of the same name must still be preferred: a native-map handle
+    /// cast to HashMap has no wrapper object behind `this`.
+    #[test]
+    fn container_native_preferred_over_wrapper_symbol() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "container_native");
+        backend.declare_natives();
+        // Simulate the compiled `HashMap.keys` wrapper method.
+        backend
+            .module
+            .add_function("HashMap_keys", context.void_type().fn_type(&[], false), None);
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let slot_ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(slot_ty, "m").expect("alloca");
+        backend.builder.build_store(slot, slot_ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "m".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: Some(Type::generic(
+                    "HashMap",
+                    vec![Type::simple("string"), Type::simple("Variant")],
+                )),
+                titrate_type: Some("HashMap".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let call = Expr::MemberAccess(
+            Box::new(Expr::Identifier("m".to_string(), Span::unknown())),
+            "keys".to_string(),
+            Span::unknown(),
+        );
+        backend
+            .compile_call_member(&call, &[])
+            .expect("native dispatch")
+            .expect("keys must yield a value");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("HashMap_keys"),
+            "the native name must reach the bridge: {}",
+            ir
+        );
+        assert!(
+            !ir.contains("call void @HashMap_keys("),
+            "must not dispatch to the wrapper method: {}",
+            ir
+        );
+        assert!(
+            ir.contains("titrate_native_call_out"),
+            "native call missing: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

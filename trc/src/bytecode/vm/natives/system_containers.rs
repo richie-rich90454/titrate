@@ -198,6 +198,23 @@ pub(crate) fn native_hashmap_new(_args: &[Value]) -> Result<Value, String> {
 fn hashmap_pairs(map: &Value) -> Result<Vec<Value>, String> {
     match map {
         Value::Array { elements } => Ok(elements.clone()),
+        // Json_parse builds a class-style map with parallel key/value arrays;
+        // treat it as the same flat list of [key, value] pairs.
+        Value::ClassInstance { fields, .. } => {
+            let fields = fields.borrow();
+            match (fields.get("_keys"), fields.get("_values")) {
+                (
+                    Some(Value::Array { elements: keys }),
+                    Some(Value::Array { elements: values }),
+                ) => Ok(keys
+                    .iter()
+                    .cloned()
+                    .zip(values.iter().cloned())
+                    .map(|(k, v)| Value::Array { elements: vec![k, v] })
+                    .collect()),
+                _ => Err("HashMap: expected array or _keys/_values fields".to_string()),
+            }
+        }
         other => Err(format!("HashMap: expected array, got {:?}", other)),
     }
 }

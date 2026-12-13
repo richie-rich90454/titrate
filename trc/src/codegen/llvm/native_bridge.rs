@@ -357,7 +357,23 @@ pub fn marshal_to_titrate<'ctx>(
         "double" => (TV_DOUBLE, value),
         "char" => (TV_CHAR, value),
         "string" => (TV_STRING, value),
-        "array" | "ArrayList" | "HashMap" | "Variant" => (TV_ARRAY, value),
+        "array" | "ArrayList" | "HashMap" | "Variant" => {
+            // A bare pointer here is an opaque handle to a container (e.g.
+            // Json_parse's map cast to HashMap), not the inline {i64, ptr}
+            // slot. Send it as a class-instance handle so the runtime can
+            // look the real value up, and keep a null pointer as a null.
+            if value.is_pointer_value() {
+                let p = value.into_pointer_value();
+                if p.is_null() {
+                    (TV_NULL, context.i64_type().const_zero().into())
+                } else {
+                    let bits = opaque_payload_bits(context, builder, value, "tv.handle.bits")?;
+                    (TV_CLASS_INSTANCE, bits)
+                }
+            } else {
+                (TV_ARRAY, value)
+            }
+        }
         // Tuples cross the ABI as TV_TUPLE: a TitrateArray of boxed element
         // values. Storing the raw LLVM struct in the 16-byte payload truncated
         // (or overflowed) it and reads came back as the first field only.
@@ -1764,5 +1780,41 @@ mod tests {
                 ty
             );
         }
+    }
+
+    /// A bare pointer in a container-typed slot is an opaque handle (e.g.
+    /// Json_parse's map cast to HashMap), not an inline `{i64, ptr}` array.
+    /// It must cross the ABI with the class-instance tag so the runtime can
+    /// resolve it, while a null pointer stays null.
+    #[test]
+    fn container_pointer_marshals_as_class_instance_handle() {
+        let context = Context::create();
+        let module = context.create_module("container_handle");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("harness", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let ptr = builder.build_alloca(context.i32_type(), "p").expect("alloca");
+        let _ = marshal_to_titrate(&context, &builder, ptr.into(), &Type::simple("HashMap"))
+            .expect("container pointer should marshal");
+        let nullp = context.ptr_type(AddressSpace::default()).const_null();
+        let null_tv =
+            marshal_to_titrate(&context, &builder, nullp.into(), &Type::simple("ArrayList"))
+                .expect("null container pointer should marshal");
+        builder.build_return(None).expect("return");
+
+        assert!(module.verify().is_ok(), "invalid IR");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_CLASS_INSTANCE)),
+            "a container handle must carry the class-instance tag: {}",
+            ir
+        );
+        assert!(
+            null_tv.print_to_string().to_string().contains("i32 1, i32 0"),
+            "a null container pointer must stay TV_NULL"
+        );
     }
 }
