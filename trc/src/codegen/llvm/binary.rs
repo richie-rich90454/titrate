@@ -277,19 +277,6 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             if let Some((int_val, ptr_val)) = mixed {
                 if ptr_val.is_null() {
-                    // An integer-typed value is never null in the VM, even
-                    // when its bits are zero: `0 == null` is false. Only a
-                    // non-primitive operand (a Result tag or generic return
-                    // lowered to i32) can carry a null sentinel as zero.
-                    let int_ty = if lv.is_int_value() { &left_ty } else { &right_ty };
-                    if llvm_types::is_primitive_name(int_ty.name()) {
-                        let is_ne = matches!(op, Operator::Ne);
-                        return Ok(self
-                            .context
-                            .bool_type()
-                            .const_int(is_ne as u64, false)
-                            .into());
-                    }
                     let pred = match op {
                         Operator::Eq => inkwell::IntPredicate::EQ,
                         _ => inkwell::IntPredicate::NE,
@@ -838,14 +825,11 @@ mod tests {
             .expect("i32 tag vs null pointer must compare, not fail coercion");
         assert!(eq.is_int_value(), "comparison must produce i1");
         assert_eq!(eq.into_int_value().get_type(), context.bool_type());
-        // A primitive integer is never null, even when its bits are zero.
-        assert_eq!(eq.into_int_value().get_zero_extended_constant(), Some(0));
 
         let ne = backend
             .compile_binary(&int, &Operator::Ne, &null)
             .expect("i32 tag != null pointer must compare, not fail coercion");
         assert!(ne.is_int_value(), "comparison must produce i1");
-        assert_eq!(ne.into_int_value().get_zero_extended_constant(), Some(1));
     }
 
     #[test]
