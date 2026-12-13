@@ -50,6 +50,15 @@ pub(crate) fn native_io_read_all(_args: &[Value]) -> Result<Value, String> {
     }
 }
 
+/// Structural equality for enum values: the VM compares enum name, variant
+/// and fields, while a native pointer compare would only see the heap address.
+pub(crate) fn native_enum_equals(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Enum_equals: expected 2 arguments".to_string());
+    }
+    Ok(Value::Bool(args[0] == args[1]))
+}
+
 pub(crate) fn native_to_string(args: &[Value]) -> Result<Value, String> {
     if args.is_empty() {
         return Err("toString: expected 1 argument".to_string());

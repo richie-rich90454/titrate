@@ -1,7 +1,7 @@
 // Binary operator lowering
 
 use super::types as llvm_types;
-use super::LlvmBackend;
+use super::{native_bridge, LlvmBackend};
 use crate::ast::{Expr, Operator, Type};
 use inkwell::values::BasicValueEnum;
 
@@ -321,6 +321,34 @@ impl<'ctx> LlvmBackend<'ctx> {
             let l = lv.into_int_value();
             let r = rv.into_int_value();
             return Ok(self.compile_int_binary(op, l, r, &left_ty)?.into());
+        }
+
+        // Enum values are heap pointers, but the VM compares their enum name,
+        // variant and fields. Dispatch Eq/Ne to the structural runtime helper
+        // instead of comparing addresses.
+        if matches!(op, Operator::Eq | Operator::Ne)
+            && lv.is_pointer_value()
+            && rv.is_pointer_value()
+            && (self.enum_infos.contains_key(left_ty.name())
+                || self.enum_infos.contains_key(right_ty.name()))
+        {
+            let equals = native_bridge::emit_native_call(
+                self.context,
+                &self.builder,
+                &self.module,
+                "Enum_equals",
+                &[lv, rv],
+                &[left_ty.clone(), right_ty.clone()],
+                Some(&Type::simple("bool")),
+            )?;
+            if *op == Operator::Eq {
+                return Ok(equals);
+            }
+            let ne = self
+                .builder
+                .build_not(equals.into_int_value(), "enum.ne")
+                .map_err(|e| format!("build_not enum.ne failed: {:?}", e))?;
+            return Ok(ne.into());
         }
 
         // Pointer comparison (e.g., entries == null, entries != null)

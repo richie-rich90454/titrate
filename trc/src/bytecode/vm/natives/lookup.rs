@@ -33,6 +33,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "IO_readLine" => Some(builtins::native_io_read_line),
         "IO_readAll" => Some(builtins::native_io_read_all),
         "toString" => Some(builtins::native_to_string),
+        "Enum_equals" => Some(builtins::native_enum_equals),
         "parseInt" => Some(builtins::native_parse_int),
         "Ok" => Some(builtins::native_ok),
         "Err" => Some(builtins::native_err),

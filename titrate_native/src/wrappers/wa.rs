@@ -31,6 +31,11 @@ pub unsafe extern "C" fn titrate_toString(args: *const TitrateValue, arg_count: 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Enum_equals(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Enum_equals", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_parseInt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("parseInt", args, arg_count) }
 }
