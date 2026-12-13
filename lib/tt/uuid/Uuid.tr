@@ -196,10 +196,10 @@ public fn isValid(uuid: string): bool {
     // Expected format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (36 chars total)
     if (String.length(uuid) != 36) { return false; }
     // Check dash positions
-    if (String.charAt(uuid, 8) != '-') { return false; }
-    if (String.charAt(uuid, 13) != '-') { return false; }
-    if (String.charAt(uuid, 18) != '-') { return false; }
-    if (String.charAt(uuid, 23) != '-') { return false; }
+    if (String.charAt(uuid, 8) != "-") { return false; }
+    if (String.charAt(uuid, 13) != "-") { return false; }
+    if (String.charAt(uuid, 18) != "-") { return false; }
+    if (String.charAt(uuid, 23) != "-") { return false; }
     // Check all other positions are hex digits
     let i: int = 0;
     while (i < 36) {

@@ -22,7 +22,7 @@ public fn einsum(subscripts: string, arrays: ArrayList<ArrayList<double>>, shape
     let arrowPos: int = -1;
     var i: int = 0;
     while (i < subLen - 1) {
-        if (String.charAt(sub, i) == '-' as string && String.charAt(sub, i + 1) == '>' as string) {
+        if (String.charAt(sub, i) == "-" && String.charAt(sub, i + 1) == ">") {
             arrowPos = i;
         }
         i = i + 1;
