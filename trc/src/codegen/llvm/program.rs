@@ -285,6 +285,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Save and clear locals.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         // Catch handlers belong to the function being compiled. A generic
         // function instantiated from inside a caller's `try` must not branch
         // to that caller's catch block: exceptions cross function boundaries
@@ -389,6 +390,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Restore locals.
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.catch_stack = saved_catch_stack;
         self.current_ret_ty = saved_ret_ty;
         self.tco_trampoline = saved_tco;
@@ -408,6 +410,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Reset locals for this function scope.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_ret_ty = self.current_ret_ty.clone();
         self.current_ret_ty = None;
 
@@ -424,6 +427,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("build_return failed: {:?}", e))?;
 
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_ret_ty = saved_ret_ty;
 
         Ok(main_fn)
@@ -1306,7 +1310,8 @@ fn rewrite_duplicate_class_names(
 
 /// Pick the declaration a bare class reference in `module` means: the module's
 /// own class first, then a directly imported one, then the sole candidate, and
-/// finally the last declaration (the historical bare-name winner).
+/// finally the first declaration. First-wins matches the VM's runtime class
+/// lookup (it scans the class list and stops at the first name match).
 fn resolve_duplicate_class(
     indices: &[usize],
     module: &str,
@@ -1315,14 +1320,14 @@ fn resolve_duplicate_class(
 ) -> usize {
     if let Some(own) = indices
         .iter()
-        .rfind(|&&i| module_ids.get(i).map(String::as_str) == Some(module))
+        .find(|&&i| module_ids.get(i).map(String::as_str) == Some(module))
     {
         return *own;
     }
     if let Some(imps) = imports {
         if let Some(imported) = indices
             .iter()
-            .rfind(|&&i| imps.iter().any(|imp| module_ids.get(i) == Some(imp)))
+            .find(|&&i| imps.iter().any(|imp| module_ids.get(i) == Some(imp)))
         {
             return *imported;
         }
@@ -1330,7 +1335,7 @@ fn resolve_duplicate_class(
     if indices.len() == 1 {
         return indices[0];
     }
-    *indices.last().unwrap()
+    indices[0]
 }
 
 fn rewrite_declaration(decl: &mut Declaration, map: &HashMap<String, String>) {
@@ -1881,8 +1886,9 @@ mod tests {
             .collect();
         assert_eq!(class_names, vec!["Dup".to_string(), "Dup__du2".to_string()]);
         // `useA` lives in module "b", which imports "a"; with two same-named
-        // classes there it binds to the last one, matching the old bare-name
-        // winner while both declarations now compile under distinct symbols.
+        // classes there it binds to the first one, matching the VM's runtime
+        // class lookup while both declarations still compile under distinct
+        // symbols.
         let ret = all
             .iter()
             .find_map(|d| match d {
@@ -1890,6 +1896,6 @@ mod tests {
                 _ => None,
             })
             .expect("useA return type");
-        assert_eq!(ret.name(), "Dup__du2");
+        assert_eq!(ret.name(), "Dup");
     }
 }

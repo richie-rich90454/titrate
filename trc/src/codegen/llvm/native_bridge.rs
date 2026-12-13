@@ -782,7 +782,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Semaphore_acquire", "void"),
     ("File_close", "void"),
     ("File_flush", "void"),
-    ("File_write", "void"),
+    ("File_write", "bool"),
     ("File_writeBytes", "void"),
     ("File_truncate", "void"),
     ("File_setModified", "void"),
@@ -797,19 +797,19 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Hasher_reset", "void"),
     ("Hasher_close", "void"),
     ("Gc_collect", "void"),
-    ("Random_seed", "void"),
-    ("Os_chmod", "void"),
-    ("Os_makedirs", "void"),
-    ("Os_symlink", "void"),
+    ("Random_seed", "long"),
+    ("Os_chmod", "Result"),
+    ("Os_makedirs", "Result"),
+    ("Os_symlink", "Result"),
     ("Os_kill", "void"),
-    ("Os_umask", "void"),
+    ("Os_umask", "long"),
     ("Os_removedirs", "void"),
     ("Os_renames", "void"),
     ("Os_replace", "bool"),
     ("Os_link", "void"),
     ("Os_utime", "void"),
     ("Os_unsetenv", "void"),
-    ("Signal_raise", "void"),
+    ("Signal_raise", "int"),
     ("File_delete", "bool"),
     ("File_rename", "bool"),
     ("Dir_remove", "bool"),
@@ -831,9 +831,9 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Time_millis", "long"),
     ("Time_monotonic", "long"),
     ("Time_perfCounter", "long"),
-    ("Time_epochSeconds", "long"),
+    ("Time_epochSeconds", "double"),
     ("Time_nanos", "long"),
-    ("Time_sleep", "long"),
+    ("Time_sleep", "void"),
     ("Thread_getId", "long"),
     ("Thread_currentId", "long"),
     ("Process_id", "long"),
@@ -940,7 +940,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("File_readLine", "string"),
     ("File_readChunk", "string"),
     ("File_readBytes", "string"),
-    ("File_readLines", "string"),
+    ("File_readLines", "array"),
     ("Boolean_toString", "string"),
     ("Integer_toString", "string"),
     ("Long_toString", "string"),
@@ -1022,16 +1022,16 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("AtomicInt_fetchAnd", "int"),
     ("AtomicInt_fetchXor", "int"),
     ("AtomicInt_exchange", "int"),
-    ("AtomicLong_get", "int"),
-    ("AtomicLong_fetchAdd", "int"),
-    ("AtomicLong_fetchSub", "int"),
+    ("AtomicLong_get", "long"),
+    ("AtomicLong_fetchAdd", "long"),
+    ("AtomicLong_fetchSub", "long"),
     // AtomicRef is generic: the runtime returns whatever T was stored, so
     // decode it as a Variant slot ({i64, ptr}) instead of an i32 that keeps
     // only the low half of a string length or pointer.
     ("AtomicRef_get", "Variant"),
-    ("Long_parseLong", "int"),
-    ("Socket_inetPton", "int"),
-    ("Subprocess_popenWrite", "int"),
+    ("Long_parseLong", "long"),
+    ("Socket_inetPton", "string"),
+    ("Subprocess_popenWrite", "string"),
     ("ArrayList_size", "int"),
     ("HashMap_size", "int"),
     ("JsonValue_size", "int"),
@@ -1494,6 +1494,38 @@ mod tests {
         // Process id appeared in both long and int lists.
         assert_eq!(infer_native_return_type("Process_id").name(), "long");
         assert_eq!(infer_native_return_type("Hash_crc32").name(), "string");
+    }
+
+    #[test]
+    fn audited_native_return_shapes_match_their_runtime_values() {
+        // Shapes cross-checked against the native implementations: an i32
+        // fallback would truncate or relabel each of these payloads.
+        for (name, ty) in [
+            ("File_write", "bool"),
+            ("Random_seed", "long"),
+            ("Os_chmod", "Result"),
+            ("Os_makedirs", "Result"),
+            ("Os_symlink", "Result"),
+            ("Os_umask", "long"),
+            ("Signal_raise", "int"),
+            ("Time_epochSeconds", "double"),
+            ("Time_sleep", "void"),
+            ("File_readLines", "array"),
+            ("Socket_inetPton", "string"),
+            ("Subprocess_popenWrite", "string"),
+            ("AtomicLong_get", "long"),
+            ("AtomicLong_fetchAdd", "long"),
+            ("AtomicLong_fetchSub", "long"),
+            ("Long_parseLong", "long"),
+        ] {
+            assert_eq!(
+                infer_native_return_type(name).name(),
+                ty,
+                "{} must unmarshal as {}",
+                name,
+                ty
+            );
+        }
     }
 
     #[test]

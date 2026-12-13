@@ -636,17 +636,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                     let specialized = iface_method_sig_for_class(idecl, &args, sig);
                     // Specializing an interface-returning default can build
                     // the same iterator family again (`enumerate` creates an
-                    // EnumeratedIterator<E>`), growing the type without bound.
-                    // Keep the erased shared default for those slots.
+                    // `EnumeratedIterator<E>`), growing the type without bound.
+                    // Specialize them only at the outermost level; nested
+                    // classes keep the shared body.
                     if specialized
                         .return_type
                         .as_ref()
                         .is_some_and(|t| self.is_interface_ty(t))
+                        && self.default_clone_depth > 0
                     {
                         continue;
                     }
                     let body = specialized.body.as_deref().unwrap_or(body);
-                    let clone_fn = self.ensure_default_clone(&class_name, &specialized, body)?;
+                    self.default_clone_depth += 1;
+                    let cloned = self.ensure_default_clone(&class_name, &specialized, body);
+                    self.default_clone_depth -= 1;
+                    let clone_fn = cloned?;
                     defaults.insert(sig.name.clone(), clone_fn);
                 }
             }
@@ -739,6 +744,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Save locals and current_this.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -819,6 +825,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Restore locals and this.
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -887,6 +894,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let entry = self.context.append_basic_block(fn_val, "entry");
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -947,6 +955,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -977,6 +986,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let entry = self.context.append_basic_block(*fn_val, "entry");
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -1027,6 +1037,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;

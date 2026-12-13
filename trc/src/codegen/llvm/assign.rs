@@ -189,7 +189,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // Do this after the RHS is compiled: `x = f(x)` passes the old
                 // slot to f, so repointing x first would hand f an empty slot.
                 if var.shared && var_is_container {
-                    let fresh = self.build_entry_alloca(var.ty, name)?;
+                    let fresh = match self.detached_slots.get(name).copied() {
+                        Some(slot) => slot,
+                        None => {
+                            let slot = self.build_entry_alloca(var.ty, name)?;
+                            self.detached_slots.insert(name.clone(), slot);
+                            slot
+                        }
+                    };
                     var.ptr = fresh;
                     var.shared = false;
                 }

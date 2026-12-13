@@ -263,6 +263,15 @@ pub struct LlvmBackend<'ctx> {
     classes_compiled: std::collections::HashSet<String>,
     /// Guard against recursive on-demand class compilation.
     classes_compiling: std::collections::HashSet<String>,
+    /// Nesting depth of interface-default clone compilation. Interface-returning
+    /// defaults are only specialized at depth 0 so an iterator family
+    /// (`enumerate` returning another `EnumeratedIterator`) cannot grow types
+    /// without bound.
+    default_clone_depth: u32,
+    /// Private slots created when a shared container local is rebound. Kept so
+    /// a loop-body restore does not discard the detached slot: the next
+    /// iteration (and code after the loop) must read the rebound value.
+    detached_slots: HashMap<String, inkwell::values::PointerValue<'ctx>>,
     /// Class method return types: class name -> method name -> return type.
     /// Used by `infer_expr_type` so that `obj.method()` calls on user classes
     /// infer the correct result type (e.g. a double-returning method must not
@@ -592,6 +601,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             class_infos: HashMap::new(),
             classes_compiled: std::collections::HashSet::new(),
             classes_compiling: std::collections::HashSet::new(),
+            default_clone_depth: 0,
+            detached_slots: HashMap::new(),
             class_method_returns: HashMap::new(),
             class_decls: HashMap::new(),
             class_type_ids: HashMap::new(),

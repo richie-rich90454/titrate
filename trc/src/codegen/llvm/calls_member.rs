@@ -1099,6 +1099,325 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_load(i32_ty, idx_slot, "al.lastidx.result")
                     .map_err(|e| format!("al lastidx result load failed: {:?}", e))
             }
+            "slice" => {
+                // Python-style slice on the builtin buffer. The stdlib wrapper
+                // method cannot run because a builtin ArrayList has no wrapper
+                // object, so lower the same index arithmetic here.
+                let start_v = self.compile_expr(&args[0])?;
+                let stop_v = self.compile_expr(&args[1])?;
+                let step_v = self.compile_expr(&args[2])?;
+
+                let s_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.s")?;
+                let e_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.e")?;
+                let st_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.st")?;
+                let i_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.i")?;
+                let neg_len = self
+                    .builder
+                    .build_int_sub(i32_ty.const_zero(), len_i32, "al.slice.neglen")
+                    .map_err(|e| format!("al slice neglen failed: {:?}", e))?;
+                let len_m1 = self
+                    .builder
+                    .build_int_sub(len_i32, i32_ty.const_int(1, false), "al.slice.lenm1")
+                    .map_err(|e| format!("al slice lenm1 failed: {:?}", e))?;
+
+                // start/stop/step are Variant slots: null means "use default".
+                let start_null = self.variant_slot_is_null(start_v)?;
+                let stop_null = self.variant_slot_is_null(stop_v)?;
+                let step_null = self.variant_slot_is_null(step_v)?;
+                let start_i = self.cast_value_to_type(start_v, i32_ty.into())?.into_int_value();
+                let stop_i = self.cast_value_to_type(stop_v, i32_ty.into())?.into_int_value();
+                let step_i = self.cast_value_to_type(step_v, i32_ty.into())?.into_int_value();
+
+                let st_raw = self
+                    .builder
+                    .build_select(step_null, i32_ty.const_int(1, false), step_i, "al.slice.st0")
+                    .map_err(|e| format!("al slice step select failed: {:?}", e))?
+                    .into_int_value();
+                let st_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        st_raw,
+                        i32_ty.const_zero(),
+                        "al.slice.stzero",
+                    )
+                    .map_err(|e| format!("al slice step zero failed: {:?}", e))?;
+                let st = self
+                    .builder
+                    .build_select(st_zero, i32_ty.const_int(1, false), st_raw, "al.slice.st")
+                    .map_err(|e| format!("al slice step final failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(st_slot, st)
+                    .map_err(|e| format!("al slice st store failed: {:?}", e))?;
+                let positive = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SGT,
+                        st,
+                        i32_ty.const_zero(),
+                        "al.slice.pos",
+                    )
+                    .map_err(|e| format!("al slice pos failed: {:?}", e))?;
+
+                let s_default = self
+                    .builder
+                    .build_select(positive, len_m1, i32_ty.const_zero(), "al.slice.sdef")
+                    .map_err(|e| format!("al slice sdef failed: {:?}", e))?;
+                let s_sel = self
+                    .builder
+                    .build_select(start_null, s_default, start_i.into(), "al.slice.ssel")
+                    .map_err(|e| format!("al slice ssel failed: {:?}", e))?
+                    .into_int_value();
+                let s_neg = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, s_sel, i32_ty.const_zero(), "al.slice.sneg")
+                    .map_err(|e| format!("al slice sneg failed: {:?}", e))?;
+                let s_plus = self
+                    .builder
+                    .build_int_add(s_sel, len_i32, "al.slice.splus")
+                    .map_err(|e| format!("al slice splus failed: {:?}", e))?;
+                let s_raw = self
+                    .builder
+                    .build_select(s_neg, s_plus, s_sel, "al.slice.raw")
+                    .map_err(|e| format!("al slice sraw failed: {:?}", e))?
+                    .into_int_value();
+                // Negative step clamps into [-1, len-1] (a start of exactly -1
+                // still yields an empty range, like Python).
+                let s_low = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SLT, s_raw, neg_len, "al.slice.slt").map_err(|e| format!("al slice slt failed: {:?}", e))?,
+                        neg_len,
+                        s_raw,
+                        "al.slice.slow",
+                    )
+                    .map_err(|e| format!("al slice slow failed: {:?}", e))?
+                    .into_int_value();
+                let s_hi = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SGT, s_low, len_m1, "al.slice.sgt").map_err(|e| format!("al slice sgt failed: {:?}", e))?,
+                        len_m1,
+                        s_low,
+                        "al.slice.shi",
+                    )
+                    .map_err(|e| format!("al slice shi failed: {:?}", e))?
+                    .into_int_value();
+                let s_final = self
+                    .builder
+                    .build_select(positive, s_raw, s_hi, "al.slice.sfinal")
+                    .map_err(|e| format!("al slice sfinal failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(s_slot, s_final)
+                    .map_err(|e| format!("al slice s store failed: {:?}", e))?;
+
+                let e_sel = self
+                    .builder
+                    .build_select(stop_null, len_i32, stop_i, "al.slice.esel")
+                    .map_err(|e| format!("al slice esel failed: {:?}", e))?
+                    .into_int_value();
+                let e_neg = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, e_sel, i32_ty.const_zero(), "al.slice.eneg")
+                    .map_err(|e| format!("al slice eneg failed: {:?}", e))?;
+                let e_plus = self
+                    .builder
+                    .build_int_add(e_sel, len_i32, "al.slice.eplus")
+                    .map_err(|e| format!("al slice eplus failed: {:?}", e))?;
+                let e_adj = self
+                    .builder
+                    .build_select(e_neg, e_plus, e_sel, "al.slice.eadj")
+                    .map_err(|e| format!("al slice eadj failed: {:?}", e))?
+                    .into_int_value();
+                let neg_one = i32_ty.const_all_ones();
+                let e_null_neg = self
+                    .builder
+                    .build_and(stop_null, self.builder.build_not(positive, "al.slice.notpos").map_err(|e| format!("al slice notpos failed: {:?}", e))?, "al.slice.enegnull")
+                    .map_err(|e| format!("al slice enegnull failed: {:?}", e))?;
+                let e_def = self
+                    .builder
+                    .build_select(e_null_neg, neg_one, e_adj, "al.slice.edef")
+                    .map_err(|e| format!("al slice edef failed: {:?}", e))?
+                    .into_int_value();
+                let e_low = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SLT, e_def, neg_one, "al.slice.elt").map_err(|e| format!("al slice elt failed: {:?}", e))?,
+                        neg_one,
+                        e_def,
+                        "al.slice.elow",
+                    )
+                    .map_err(|e| format!("al slice elow failed: {:?}", e))?
+                    .into_int_value();
+                let e_hi = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SGT, e_low, len_m1, "al.slice.egt").map_err(|e| format!("al slice egt failed: {:?}", e))?,
+                        len_m1,
+                        e_low,
+                        "al.slice.ehi",
+                    )
+                    .map_err(|e| format!("al slice ehi failed: {:?}", e))?
+                    .into_int_value();
+                let e_final = self
+                    .builder
+                    .build_select(positive, e_def, e_hi, "al.slice.efinal")
+                    .map_err(|e| format!("al slice efinal failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(e_slot, e_final)
+                    .map_err(|e| format!("al slice e store failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, s_final)
+                    .map_err(|e| format!("al slice i store failed: {:?}", e))?;
+
+                let empty = self.compile_native_call_declared(
+                    "ArrayList_new",
+                    &[],
+                    &[],
+                    Some(&obj_ty),
+                )?;
+                let list_ty = empty.get_type();
+                let res_slot = self.build_entry_alloca(list_ty, "al.slice.res")?;
+                self.builder
+                    .build_store(res_slot, empty)
+                    .map_err(|e| format!("al slice res store failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.slice outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.slice.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.slice.body");
+                let add_bb = self.context.append_basic_block(parent, "al.slice.add");
+                let next_bb = self.context.append_basic_block(parent, "al.slice.next");
+                let end_bb = self.context.append_basic_block(parent, "al.slice.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al slice entry branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ic")
+                    .map_err(|e| format!("al slice i load failed: {:?}", e))?
+                    .into_int_value();
+                let e = self
+                    .builder
+                    .build_load(i32_ty, e_slot, "al.slice.ec")
+                    .map_err(|e| format!("al slice e load failed: {:?}", e))?
+                    .into_int_value();
+                let st_c = self
+                    .builder
+                    .build_load(i32_ty, st_slot, "al.slice.stc")
+                    .map_err(|e| format!("al slice st load failed: {:?}", e))?
+                    .into_int_value();
+                let pos_c = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGT, st_c, i32_ty.const_zero(), "al.slice.posc")
+                    .map_err(|e| format!("al slice posc failed: {:?}", e))?;
+                let lt_e = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, e, "al.slice.lte")
+                    .map_err(|e| format!("al slice lte failed: {:?}", e))?;
+                let lt_len = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.slice.ltlen")
+                    .map_err(|e| format!("al slice ltlen failed: {:?}", e))?;
+                let pos_cond = self
+                    .builder
+                    .build_and(lt_e, lt_len, "al.slice.poscond")
+                    .map_err(|e| format!("al slice poscond failed: {:?}", e))?;
+                let gt_e = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGT, i, e, "al.slice.gte")
+                    .map_err(|e| format!("al slice gte failed: {:?}", e))?;
+                let ge_zero = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGE, i, i32_ty.const_zero(), "al.slice.ge0")
+                    .map_err(|e| format!("al slice ge0 failed: {:?}", e))?;
+                let neg_cond = self
+                    .builder
+                    .build_and(gt_e, ge_zero, "al.slice.negcond")
+                    .map_err(|e| format!("al slice negcond failed: {:?}", e))?;
+                let more = self
+                    .builder
+                    .build_select(pos_c, pos_cond, neg_cond, "al.slice.more")
+                    .map_err(|e| format!("al slice more failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al slice cond branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(body_bb);
+                let i_b = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ib")
+                    .map_err(|e| format!("al slice i load b failed: {:?}", e))?
+                    .into_int_value();
+                let in_lo = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGE, i_b, i32_ty.const_zero(), "al.slice.inlo")
+                    .map_err(|e| format!("al slice inlo failed: {:?}", e))?;
+                let in_hi = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i_b, len_i32, "al.slice.inhi")
+                    .map_err(|e| format!("al slice inhi failed: {:?}", e))?;
+                let in_range = self
+                    .builder
+                    .build_and(in_lo, in_hi, "al.slice.inrange")
+                    .map_err(|e| format!("al slice inrange failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(in_range, add_bb, next_bb)
+                    .map_err(|e| format!("al slice body branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(add_bb);
+                let i_a = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ia")
+                    .map_err(|e| format!("al slice i load a failed: {:?}", e))?
+                    .into_int_value();
+                let src_slot = match obj_val {
+                    BasicValueEnum::StructValue(sv) => sv,
+                    _ => return Err("ArrayList.slice receiver is not a slot".to_string()),
+                };
+                self.append_copied_element(res_slot, src_slot, i_a)?;
+                self.builder
+                    .build_unconditional_branch(next_bb)
+                    .map_err(|e| format!("al slice add branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(next_bb);
+                let i_n = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.in")
+                    .map_err(|e| format!("al slice i load n failed: {:?}", e))?
+                    .into_int_value();
+                let st_n = self
+                    .builder
+                    .build_load(i32_ty, st_slot, "al.slice.stn")
+                    .map_err(|e| format!("al slice st load n failed: {:?}", e))?
+                    .into_int_value();
+                let i_next = self
+                    .builder
+                    .build_int_add(i_n, st_n, "al.slice.inext")
+                    .map_err(|e| format!("al slice inext failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i_next)
+                    .map_err(|e| format!("al slice i next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al slice loop branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(end_bb);
+                let result = self
+                    .builder
+                    .build_load(list_ty, res_slot, "al.slice.result")
+                    .map_err(|e| format!("al slice result load failed: {:?}", e))?;
+                Ok(result)
+            }
             "map" | "filter" | "forEach" => {
                 let is_filter = method == "filter";
                 let is_for_each = method == "forEach";
@@ -1502,12 +1821,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             ("set", 2) => (Some(&args[0]), &args[1]),
             _ => return Ok(None),
         };
-        // Only the element types the runtime cannot round-trip: their lowered
-        // value is a two-word struct (Variant, nested container).
+        // Two-word element types (Variant, nested container) cannot round-trip
+        // through the native bridge. A `set` on a primitive element is also
+        // lowered here: writing the TitrateValue slot in place keeps every
+        // alias of the backing buffer (Span, Slice, a class field) in sync,
+        // while the bridge would return a fresh array and rebind one slot only.
         let Some(elem_ty) = self.array_element_type(obj) else {
             return Ok(None);
         };
-        if !matches!(elem_ty.name(), "Variant" | "ArrayList" | "HashMap" | "array") {
+        let two_word = matches!(
+            elem_ty.name(),
+            "Variant" | "ArrayList" | "HashMap" | "array"
+        );
+        if !two_word && method != "set" {
             return Ok(None);
         }
         let obj_val = self.compile_expr(obj)?;
@@ -1518,23 +1844,30 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(None);
         }
         let raw = self.compile_expr(value_expr)?;
-        let slot_ty = super::types::llvm_type(self.context, &Type::simple(elem_ty.name()))?;
-        let value = if raw.is_struct_value() {
-            raw
-        } else if raw.is_pointer_value() {
-            // Object (or null) shape: { 0, object } so the instance word stays
-            // in the payload's second word, matching a class-backed Variant.
-            let base = slot_ty.into_struct_type().const_zero();
-            let with_ptr = self
-                .builder
-                .build_insert_value(base, raw.into_pointer_value(), 1, "slot.obj")
-                .map_err(|e| format!("slot object insert failed: {:?}", e))?;
-            match with_ptr {
-                inkwell::values::AggregateValueEnum::StructValue(sv) => sv.into(),
-                _ => return Err("codegen: Variant object slot is not a struct".to_string()),
-            }
+        let (value, tag) = if two_word {
+            let slot_ty = super::types::llvm_type(self.context, &Type::simple(elem_ty.name()))?;
+            let value = if raw.is_struct_value() {
+                raw
+            } else if raw.is_pointer_value() {
+                // Object (or null) shape: { 0, object } so the instance word stays
+                // in the payload's second word, matching a class-backed Variant.
+                let base = slot_ty.into_struct_type().const_zero();
+                let with_ptr = self
+                    .builder
+                    .build_insert_value(base, raw.into_pointer_value(), 1, "slot.obj")
+                    .map_err(|e| format!("slot object insert failed: {:?}", e))?;
+                match with_ptr {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => sv.into(),
+                    _ => return Err("codegen: Variant object slot is not a struct".to_string()),
+                }
+            } else {
+                self.cast_value_to_type(raw, slot_ty)?
+            };
+            (value, native_bridge::TV_INT)
         } else {
-            self.cast_value_to_type(raw, slot_ty)?
+            let want = super::types::llvm_type(self.context, &elem_ty)?;
+            let value = self.cast_value_to_type(raw, want)?;
+            (value, Self::native_tag_for_elem(elem_ty.name()))
         };
         let i64_ty = self.context.i64_type();
         let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
@@ -1565,7 +1898,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_conditional_branch(in_bounds, store_bb, cont_bb)
                     .map_err(|e| format!("slot set branch failed: {:?}", e))?;
                 self.builder.position_at_end(store_bb);
-                self.store_slot_element(slot, index, value)?;
+                self.store_slot_element(slot, index, value, tag)?;
                 self.builder
                     .build_unconditional_branch(cont_bb)
                     .map_err(|e| format!("slot set cont branch failed: {:?}", e))?;
@@ -1668,7 +2001,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
                     _ => return Err("codegen: ArrayList.add slot is not a struct".to_string()),
                 };
-                self.store_slot_element(new_slot, old_len, value)?;
+                self.store_slot_element(new_slot, old_len, value, tag)?;
                 self.store_back_member_container(obj, new_slot.into())?;
                 new_slot
             }
@@ -1676,14 +2009,16 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(Some(container.into()))
     }
 
-    /// Write one two-word element into an ArrayList's TitrateValue slot.
-    /// The tag is TV_INT so `compile_array_get_variant` returns the payload
-    /// words unchanged instead of rebuilding them from an object pointer.
+    /// Write one element into an ArrayList's TitrateValue slot. Two-word
+    /// elements use TV_INT so `compile_array_get_variant` returns the payload
+    /// words unchanged instead of rebuilding them from an object pointer;
+    /// primitive elements carry their real runtime tag.
     fn store_slot_element(
         &mut self,
         container: StructValue<'ctx>,
         index: IntValue<'ctx>,
         value: BasicValueEnum<'ctx>,
+        tag: i32,
     ) -> Result<(), String> {
         let i32_ty = self.context.i32_type();
         let i64_ty = self.context.i64_type();
@@ -1700,7 +2035,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let elem_ptr = unsafe { self.builder.build_gep(byte_ty, data, &[offset], "slot.elem") }
             .map_err(|e| format!("slot element gep failed: {:?}", e))?;
         self.builder
-            .build_store(elem_ptr, i32_ty.const_int(native_bridge::TV_INT as u64, false))
+            .build_store(elem_ptr, i32_ty.const_int(tag as u64, false))
             .map_err(|e| format!("slot tag store failed: {:?}", e))?;
         let payload_ptr = unsafe {
             self.builder.build_gep(byte_ty, elem_ptr, &[i64_ty.const_int(8, false)], "slot.payload")
@@ -1710,6 +2045,154 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_store(payload_ptr, value)
             .map_err(|e| format!("slot payload store failed: {:?}", e))?;
         Ok(())
+    }
+
+    /// Runtime `null` test for a Variant slot: both words zero. A boxed scalar
+    /// keeps a non-null marker second word, so only a real null matches.
+    fn variant_slot_is_null(
+        &mut self,
+        v: BasicValueEnum<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        if let BasicValueEnum::StructValue(sv) = v {
+            if sv.get_type().count_fields() == 2 {
+                let f0 = self
+                    .builder
+                    .build_extract_value(sv, 0, "var.null.f0")
+                    .map_err(|e| format!("variant null f0 failed: {:?}", e))?
+                    .into_int_value();
+                let f1 = self
+                    .builder
+                    .build_extract_value(sv, 1, "var.null.f1")
+                    .map_err(|e| format!("variant null f1 failed: {:?}", e))?
+                    .into_pointer_value();
+                let zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        f0,
+                        f0.get_type().const_zero(),
+                        "var.null.zero",
+                    )
+                    .map_err(|e| format!("variant null zero failed: {:?}", e))?;
+                let null_ptr = self
+                    .builder
+                    .build_is_null(f1, "var.null.ptr")
+                    .map_err(|e| format!("variant null ptr failed: {:?}", e))?;
+                return self
+                    .builder
+                    .build_and(zero, null_ptr, "var.null")
+                    .map_err(|e| format!("variant null and failed: {:?}", e));
+            }
+        }
+        Ok(self.context.bool_type().const_zero())
+    }
+
+    /// Append the `index`-th element of `src` to a `{ len, ptr }` slot by
+    /// copying the full 24-byte TitrateValue. Reconstructing the element from
+    /// its payload would lose the runtime tag (a string would read as an int).
+    fn append_copied_element(
+        &mut self,
+        slot_ptr: PointerValue<'ctx>,
+        src: StructValue<'ctx>,
+        index: IntValue<'ctx>,
+    ) -> Result<(), String> {
+        let cont_ty = self.container_type();
+        let i64_ty = self.context.i64_type();
+        let byte_ty = self.context.i8_type();
+        let cur = self
+            .builder
+            .build_load(cont_ty, slot_ptr, "app.cur")
+            .map_err(|e| format!("append load failed: {:?}", e))?
+            .into_struct_value();
+        let len = self
+            .builder
+            .build_extract_value(cur, 0, "app.len")
+            .map_err(|e| format!("append len failed: {:?}", e))?
+            .into_int_value();
+        let data = self
+            .builder
+            .build_extract_value(cur, 1, "app.data")
+            .map_err(|e| format!("append data failed: {:?}", e))?
+            .into_pointer_value();
+        let src_data = self
+            .builder
+            .build_extract_value(src, 1, "app.src.data")
+            .map_err(|e| format!("append src data failed: {:?}", e))?
+            .into_pointer_value();
+        let new_len = self
+            .builder
+            .build_int_add(len, i64_ty.const_int(1, false), "app.newlen")
+            .map_err(|e| format!("append newlen failed: {:?}", e))?;
+        let stride = i64_ty.const_int(24, false);
+        let bytes = self
+            .builder
+            .build_int_mul(new_len, stride, "app.bytes")
+            .map_err(|e| format!("append bytes failed: {:?}", e))?;
+        let malloc_fn = self.get_function("titrate_malloc");
+        let raw = self
+            .builder
+            .build_call(malloc_fn, &[bytes.into()], "app.alloc")
+            .map_err(|e| format!("append malloc failed: {:?}", e))?;
+        let new_data = match raw.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+            _ => return Err("codegen: titrate_malloc returned no value".to_string()),
+        };
+        let old_bytes = self
+            .builder
+            .build_int_mul(len, stride, "app.oldbytes")
+            .map_err(|e| format!("append oldbytes failed: {:?}", e))?;
+        self.emit_memcpy_guarded(new_data, data, old_bytes, "app.copy")?;
+        let idx64 = self
+            .builder
+            .build_int_s_extend(index, i64_ty, "app.idx")
+            .map_err(|e| format!("append idx cast failed: {:?}", e))?;
+        let src_off = self
+            .builder
+            .build_int_mul(idx64, stride, "app.src.off")
+            .map_err(|e| format!("append src off failed: {:?}", e))?;
+        let src_elem = unsafe { self.builder.build_gep(byte_ty, src_data, &[src_off], "app.src.elem") }
+            .map_err(|e| format!("append src elem gep failed: {:?}", e))?;
+        let dst_off = self
+            .builder
+            .build_int_mul(len, stride, "app.dst.off")
+            .map_err(|e| format!("append dst off failed: {:?}", e))?;
+        let dst_elem = unsafe { self.builder.build_gep(byte_ty, new_data, &[dst_off], "app.dst.elem") }
+            .map_err(|e| format!("append dst elem gep failed: {:?}", e))?;
+        self.emit_memcpy_guarded(dst_elem, src_elem, stride, "app.elem.copy")?;
+        let new_slot = self
+            .builder
+            .build_insert_value(cur, new_len, 0, "app.slot.len")
+            .map_err(|e| format!("append slot len failed: {:?}", e))?;
+        let new_slot = self
+            .builder
+            .build_insert_value(new_slot, new_data, 1, "app.slot.data")
+            .map_err(|e| format!("append slot data failed: {:?}", e))?;
+        let new_slot = match new_slot {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+            _ => return Err("codegen: append slot is not a struct".to_string()),
+        };
+        self.builder
+            .build_store(slot_ptr, new_slot)
+            .map_err(|e| format!("append slot store failed: {:?}", e))?;
+        Ok(())
+    }
+
+    /// Runtime TitrateValue tag for a primitive element type.
+    fn native_tag_for_elem(name: &str) -> i32 {
+        match name {
+            "bool" => native_bridge::TV_BOOL,
+            "byte" => native_bridge::TV_BYTE,
+            "short" => native_bridge::TV_SHORT,
+            "int" | "u8" | "u16" | "u32" => native_bridge::TV_INT,
+            "long" | "u64" | "size" => native_bridge::TV_LONG,
+            "float" => native_bridge::TV_FLOAT,
+            "double" => native_bridge::TV_DOUBLE,
+            "half" => native_bridge::TV_HALF,
+            "quad" => native_bridge::TV_QUAD,
+            "char" => native_bridge::TV_CHAR,
+            "string" => native_bridge::TV_STRING,
+            _ => native_bridge::TV_INT,
+        }
     }
 
     /// Coerce a value expression to the two-word slot of `elem_ty`: structs
@@ -1836,7 +2319,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
             _ => return Err("codegen: ArrayList insert slot is not a struct".to_string()),
         };
-        self.store_slot_element(new_slot, index, value)?;
+        self.store_slot_element(new_slot, index, value, native_bridge::TV_INT)?;
         self.store_back_member_container(obj, new_slot.into())?;
         Ok(Some(new_slot.into()))
     }
@@ -3092,13 +3575,27 @@ impl<'ctx> LlvmBackend<'ctx> {
                             self.infer_expr_type(&args[0]).name(),
                             "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16"
                         );
-                    if (method == "remove" && int_index) || method == "pop" || method == "addAll" {
+                    if (method == "remove" && int_index) || method == "pop" {
+                        // Two-word elements must be removed in place: the
+                        // native bridge rebuilds every element from its tag,
+                        // which loses nested-container and Variant payloads.
+                        if let Some(result) =
+                            self.try_compile_arraylist_slot_store(obj, method, args)?
+                        {
+                            return Ok(Some(result));
+                        }
                         return self
                             .compile_arraylist_wrapper_method(obj, method, args)
                             .map(Some);
                     }
-                    if matches!(method.as_str(), "lastIndexOf" | "map" | "filter" | "forEach")
-                        && args.len() == 1
+                    if method == "addAll" {
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
+                    if (matches!(method.as_str(), "lastIndexOf" | "map" | "filter" | "forEach")
+                        && args.len() == 1)
+                        || (method == "slice" && args.len() == 3)
                     {
                         return self
                             .compile_arraylist_wrapper_method(obj, method, args)
@@ -3532,8 +4029,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     )?;
                     if mutator {
                         self.store_back_member_container(obj, result)?;
+                        // A void wrapper method still evaluates to the native
+                        // mutator's result in the VM (a container value is
+                        // truthy). The native slot `{ 0, data }` of an emptied
+                        // map would read as false through a bool cast, so keep
+                        // the VM's truthy expression value instead.
                         if wrapper_ret.as_ref().is_some_and(|t| t.name() == "void") {
-                            return Ok(Some(self.context.i32_type().const_zero().into()));
+                            return Ok(Some(self.context.i32_type().const_int(1, false).into()));
                         }
                     }
                     return Ok(Some(result));

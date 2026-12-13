@@ -75,7 +75,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 for s in block {
                     self.compile_stmt(s)?;
                 }
-                restore_shadowed(&mut self.locals, &saved_block_locals);
+                restore_shadowed(&mut self.locals, &saved_block_locals, &self.detached_slots);
                 self.emit_scope_cleanup()?;
                 Ok(())
             }
@@ -207,8 +207,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // the value must be compiled exactly once.
                 let expr_ty = self.infer_expr_type(e);
                 let mut v = self.compile_expr(e)?;
-                // An object returned where an interface is declared becomes a
-                // fat pointer; values already of that interface pass through.
                 if let Some(rt) = self.current_ret_ty.clone() {
                     if self.is_interface_ty(&rt) && v.is_pointer_value() {
                         if expr_ty.name() == rt.name() {
@@ -217,10 +215,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 rt.name()
                             ));
                         }
+                        // The vtable is keyed by the monomorphized class name
+                        // (`MappedIterator__int__Variant`), not the bare one.
+                        let resolved = self.resolve_mono_class(&expr_ty)?;
+                        let concrete = self.resolve_class_name(&resolved);
                         v = self.wrap_object_ptr_in_interface(
                             v.into_pointer_value(),
                             rt.name(),
-                            expr_ty.name(),
+                            &concrete,
                         )?;
                     }
                 }
@@ -487,6 +489,21 @@ impl<'ctx> LlvmBackend<'ctx> {
                     closure_sig: None,
                 },
             );
+            // A shared binding may later be rebound. Keep a private, stable
+            // slot initialized with the aliased value so a rebind inside a
+            // loop or branch survives the scope restore, and a path that never
+            // rebinds still reads the original value.
+            if shared {
+                let shadow = self.build_entry_alloca(struct_ty, &format!("{}.detach", decl.name))?;
+                let current = self
+                    .builder
+                    .build_load(struct_ty, slot, "detach.init")
+                    .map_err(|e| format!("detach init load failed: {:?}", e))?;
+                self.builder
+                    .build_store(shadow, current)
+                    .map_err(|e| format!("detach init store failed: {:?}", e))?;
+                self.detached_slots.insert(decl.name.clone(), shadow);
+            }
             return Ok(());
         }
         // A closure literal always materializes as the {fn_ptr, capture}
@@ -689,7 +706,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for s in &if_stmt.then_branch {
             self.compile_stmt(s)?;
         }
-        restore_shadowed(&mut self.locals, &saved_locals);
+        restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
         // Only add the branch to end if the current block doesn't already
         // have a terminator (e.g. from a return statement).
         if self
@@ -709,7 +726,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             for s in else_branch {
                 self.compile_stmt(s)?;
             }
-            restore_shadowed(&mut self.locals, &saved_locals);
+            restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
             if self
                 .builder
                 .get_insert_block()
@@ -722,7 +739,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
-        restore_shadowed(&mut self.locals, &saved_locals);
+        restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
         self.builder.position_at_end(end_block);
         Ok(())
     }
@@ -810,7 +827,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for s in &while_stmt.body {
             self.compile_stmt(s)?;
         }
-        restore_shadowed(&mut self.locals, &saved_body_locals);
+        restore_shadowed(&mut self.locals, &saved_body_locals, &self.detached_slots);
         self.loop_stack.pop();
         if self
             .builder
@@ -1173,8 +1190,16 @@ impl<'ctx> LlvmBackend<'ctx> {
 fn restore_shadowed<'ctx>(
     locals: &mut std::collections::HashMap<String, LocalVar<'ctx>>,
     saved: &std::collections::HashMap<String, LocalVar<'ctx>>,
+    detached: &std::collections::HashMap<String, inkwell::values::PointerValue<'ctx>>,
 ) {
     for (name, var) in saved {
+        // A rebinding detached the local into its private slot; that slot is
+        // the live value after the block and must not be rolled back to the
+        // original alias. Genuine shadowing (a `let` with the same name) uses a
+        // different slot and is restored.
+        if detached.get(name) == locals.get(name).map(|v| &v.ptr) {
+            continue;
+        }
         locals.insert(name.clone(), var.clone());
     }
 }

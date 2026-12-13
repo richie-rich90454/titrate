@@ -483,10 +483,69 @@ impl<'ctx> LlvmBackend<'ctx> {
             let obj_val = self.compile_expr(obj)?;
             if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
                 let i1_ty = self.context.bool_type();
-                // This check also runs while the Variant class itself is
-                // being compiled, before its vtable global and ClassInfo
-                // exist. Fall back to the constructor in vtable slot 0,
-                // which is already emitted (init is the first member).
+                let sv = obj_val.into_struct_value();
+                // A real Variant instance occupies `{ 0, instance }`: the first
+                // word is zero and the second is the object pointer. A raw
+                // string `{ len, data }` or a boxed scalar `{ bits, marker }`
+                // shares the shape but its second word is not an object, so
+                // dereferencing it as a vtable would read string bytes or a
+                // marker global. Gate on the shape before loading.
+                let head = self
+                    .builder
+                    .build_extract_value(sv, 0, "is.variant.head")
+                    .map_err(|e| format!("is Variant head extract failed: {:?}", e))?
+                    .into_int_value();
+                let payload = self
+                    .builder
+                    .build_extract_value(sv, 1, "is.variant.obj")
+                    .map_err(|e| format!("is Variant payload extract failed: {:?}", e))?
+                    .into_pointer_value();
+                let head_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        head,
+                        head.get_type().const_zero(),
+                        "is.variant.head.zero",
+                    )
+                    .map_err(|e| format!("is Variant head compare failed: {:?}", e))?;
+                let payload_null = self
+                    .builder
+                    .build_is_null(payload, "is.variant.null")
+                    .map_err(|e| format!("is Variant null check failed: {:?}", e))?;
+                let marker_bits = self
+                    .builder
+                    .build_ptr_to_int(self.numeric_box_marker(), self.context.i64_type(), "is.variant.marker")
+                    .map_err(|e| format!("is Variant marker bits failed: {:?}", e))?;
+                let payload_bits = self
+                    .builder
+                    .build_ptr_to_int(payload, self.context.i64_type(), "is.variant.bits")
+                    .map_err(|e| format!("is Variant payload bits failed: {:?}", e))?;
+                let is_marker = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        payload_bits,
+                        marker_bits,
+                        "is.variant.ismarker",
+                    )
+                    .map_err(|e| format!("is Variant marker compare failed: {:?}", e))?;
+                let not_null = self
+                    .builder
+                    .build_not(payload_null, "is.variant.notnull")
+                    .map_err(|e| format!("is Variant not-null failed: {:?}", e))?;
+                let not_marker = self
+                    .builder
+                    .build_not(is_marker, "is.variant.notmarker")
+                    .map_err(|e| format!("is Variant not-marker failed: {:?}", e))?;
+                let shaped = self
+                    .builder
+                    .build_and(head_zero, not_null, "is.variant.shaped")
+                    .map_err(|e| format!("is Variant shape and failed: {:?}", e))?;
+                let shaped = self
+                    .builder
+                    .build_and(shaped, not_marker, "is.variant.shaped2")
+                    .map_err(|e| format!("is Variant shape and2 failed: {:?}", e))?;
                 let vtable = self
                     .module
                     .get_global("_vtable_Variant")
@@ -504,51 +563,44 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if vtable.is_none() && ctor.is_none() {
                     return Ok(i1_ty.const_zero().into());
                 }
-                let payload = self
-                    .builder
-                    .build_extract_value(obj_val.into_struct_value(), 1, "is.variant.obj")
-                    .map_err(|e| format!("is Variant payload extract failed: {:?}", e))?
-                    .into_pointer_value();
                 let current = self
                     .builder
                     .get_insert_block()
                     .ok_or_else(|| "codegen: is Variant outside a function".to_string())?;
                 let check = self.context.insert_basic_block_after(current, "is.variant.check");
                 let cont = self.context.insert_basic_block_after(check, "is.variant.cont");
-                let is_null = self
-                    .builder
-                    .build_is_null(payload, "is.variant.null")
-                    .map_err(|e| format!("is Variant null check failed: {:?}", e))?;
                 self.builder
-                    .build_conditional_branch(is_null, cont, check)
+                    .build_conditional_branch(shaped, check, cont)
                     .map_err(|e| format!("is Variant branch failed: {:?}", e))?;
                 self.builder.position_at_end(check);
                 let i8_ptr = self.context.ptr_type(AddressSpace::default());
-                let vt_val = self
+                let loaded_vt = self
                     .builder
                     .build_load(i8_ptr, payload, "is.variant.vt")
                     .map_err(|e| format!("is Variant vtable load failed: {:?}", e))?
                     .into_pointer_value();
-                let actual = match vtable {
-                    Some(vt) => vt,
+                // The object's own vtable word is what identifies the type;
+                // the expected vtable differs by whether Variant's global is
+                // available yet (while compiling Variant itself, slot 0 holds
+                // the constructor).
+                let (actual, expected) = match vtable {
+                    Some(vt) => (loaded_vt, vt.const_cast(i8_ptr)),
                     None => {
-                        // Load vtable slot 0 (the constructor) for identity.
                         let slot0 = self
                             .builder
-                            .build_load(i8_ptr, vt_val, "is.variant.ctor")
+                            .build_load(i8_ptr, loaded_vt, "is.variant.ctor")
                             .map_err(|e| format!("is Variant ctor load failed: {:?}", e))?
                             .into_pointer_value();
-                        slot0
+                        (
+                            slot0,
+                            ctor.ok_or_else(|| "codegen: Variant constructor missing".to_string())?
+                                .const_cast(i8_ptr),
+                        )
                     }
                 };
-                let expected = match vtable {
-                    Some(vt) => vt.const_cast(i8_ptr),
-                    None => ctor.ok_or_else(|| "codegen: Variant constructor missing".to_string())?.const_cast(i8_ptr),
-                };
-                let vt_val = actual;
                 let eq = self
                     .builder
-                    .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "is.variant.eq")
+                    .build_int_compare(inkwell::IntPredicate::EQ, actual, expected, "is.variant.eq")
                     .map_err(|e| format!("is Variant vtable compare failed: {:?}", e))?;
                 self.builder
                     .build_unconditional_branch(cont)
