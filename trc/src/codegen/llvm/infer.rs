@@ -522,15 +522,27 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Resolve the declared return type of a class method, walking the parent
     /// chain for inherited methods.
     pub(super) fn resolve_method_return(&self, class_name: &str, method: &str) -> Option<Type> {
-        let mut cur = Some(class_name.to_string());
+        let mut cur = Some(self.resolve_class_name(class_name));
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         while let Some(cname) = cur {
             if !visited.insert(cname.clone()) {
                 break;
             }
-            if let Some(methods) = self.class_method_returns.get(&cname) {
-                if let Some(ret) = methods.get(method) {
+            // A source reference may be module-qualified (`ValArray.GSlice`)
+            // while declarations are registered under the bare class name
+            // (`GSlice`). Try the name and every trailing suffix.
+            let mut candidate = cname.as_str();
+            loop {
+                if let Some(ret) = self
+                    .class_method_returns
+                    .get(candidate)
+                    .and_then(|methods| methods.get(method))
+                {
                     return Some(ret.clone());
+                }
+                match candidate.split_once('.').or_else(|| candidate.split_once("::")) {
+                    Some((_, suffix)) => candidate = suffix,
+                    None => break,
                 }
             }
             cur = self

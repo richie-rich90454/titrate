@@ -5073,6 +5073,26 @@ mod tests {
     }
 
     #[test]
+    fn qualified_receiver_resolves_bare_class_method_return() {
+        // A receiver declared as `ValArray.GSlice` must still find the method
+        // return type registered under the bare class name `GSlice`. Missing
+        // this made `gs.getStrides()` infer as `int`, marshalling the
+        // ArrayList slot as a scalar and corrupting `.size()`.
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "qualified_method_return");
+        let mut methods = std::collections::HashMap::new();
+        methods.insert(
+            "getStrides".to_string(),
+            Type::generic("ArrayList", vec![Type::simple("long")]),
+        );
+        backend.class_method_returns.insert("GSlice".to_string(), methods);
+        let ty = backend
+            .resolve_method_return("ValArray.GSlice", "getStrides")
+            .expect("qualified receiver must resolve to the bare class");
+        assert_eq!(ty.name(), "ArrayList");
+    }
+
+    #[test]
     fn interface_this_dispatches_has_next_and_next() {
         let context = Context::create();
         let mut backend = setup(&context, "Iterator");

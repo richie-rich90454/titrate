@@ -422,9 +422,25 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Whole-value rebinding later detaches to a private copy.
         // The analyzer pre-fills unresolvable `let` types as `unknown`;
         // treat those as uninferred and fall back to codegen inference.
-        let effective_declared: Option<&Type> = match declared_ty {
-            Some(t) if t.name() == "unknown" => None,
-            other => other,
+        // A container bound to `Iterable` keeps its container slot instead of a
+        // `{ptr, ptr}` fat pointer. Reshaping `{len, data}` moved the length word
+        // into the object slot, so an empty container looked null and
+        // `iterator()` dispatched through a null vtable. `Iterable` declares
+        // only `iterator()`, which the container path fully lowers, and an empty
+        // container's data word is non-null, so null checks stay correct.
+        let container_iface: Option<Type> = match declared_ty {
+            Some(t) if t.name() == "Iterable" && self.is_interface_ty(t) => {
+                let inferred = self.infer_expr_type(init);
+                Self::is_shared_container_ty(&inferred).then_some(inferred)
+            }
+            _ => None,
+        };
+        let effective_declared: Option<&Type> = match &container_iface {
+            Some(t) => Some(t),
+            None => match declared_ty {
+                Some(t) if t.name() == "unknown" => None,
+                other => other,
+            },
         };
         let alias_ty: Option<Type> = match effective_declared {
             Some(t) if Self::is_shared_container_ty(t) => Some(t.clone()),
