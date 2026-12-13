@@ -446,6 +446,73 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// `Integer.toString` renders it as "null" just like the VM does.
     const NULL_INT_SENTINEL: i64 = i32::MIN as i64;
 
+    /// Handle ids are namespaced by the native runtime at 2^62
+    /// (titrate_native's HANDLE_ID_BASE), so they never collide with real
+    /// lengths or compiled object pointers.
+    const HANDLE_ID_BASE: i64 = 1 << 62;
+
+    /// Build a `TitrateValue` tagged `TV_CLASS_INSTANCE` around a runtime handle
+    /// id, so the native runtime resolves it to the registered class instance
+    /// instead of codegen dereferencing the id as an object pointer.
+    fn build_handle_titrate_value(
+        &mut self,
+        id: inkwell::values::IntValue<'ctx>,
+        type_tag: inkwell::values::IntValue<'ctx>,
+    ) -> Result<inkwell::values::StructValue<'ctx>, String> {
+        let tv_ty = native_bridge::titrate_value_type(self.context);
+        let payload_ty = self.context.i8_type().array_type(16);
+        let ptr_ty = self.context.ptr_type(inkwell::AddressSpace::default());
+        let payload_alloca = self.build_entry_alloca(payload_ty.into(), "variant.handle.payload")?;
+        self.builder
+            .build_store(payload_alloca, payload_ty.const_zero())
+            .map_err(|e| format!("variant handle payload zero failed: {:?}", e))?;
+        let i64_ty = self.context.i64_type();
+        let id_ptr = self
+            .builder
+            .build_bit_cast(payload_alloca, ptr_ty, "variant.handle.idptr")
+            .map_err(|e| format!("variant handle idptr failed: {:?}", e))?
+            .into_pointer_value();
+        self.builder
+            .build_store(id_ptr, id)
+            .map_err(|e| format!("variant handle id store failed: {:?}", e))?;
+        let tag_ptr = unsafe {
+            self.builder.build_gep(
+                i64_ty,
+                id_ptr,
+                &[i64_ty.const_int(1, false)],
+                "variant.handle.tagptr",
+            )
+        }
+        .map_err(|e| format!("variant handle tag gep failed: {:?}", e))?;
+        let type_tag = self
+            .builder
+            .build_int_truncate(type_tag, self.context.i32_type(), "variant.handle.type_tag")
+            .map_err(|e| format!("variant handle type tag truncate failed: {:?}", e))?;
+        self.builder
+            .build_store(tag_ptr, type_tag)
+            .map_err(|e| format!("variant handle type tag store failed: {:?}", e))?;
+        let payload = self
+            .builder
+            .build_load(payload_ty, payload_alloca, "variant.handle.payload.val")
+            .map_err(|e| format!("variant handle payload load failed: {:?}", e))?;
+        let i32_ty = self.context.i32_type();
+        let tv = self
+            .builder
+            .build_insert_value(
+                tv_ty.const_zero(),
+                i32_ty.const_int(native_bridge::TV_CLASS_INSTANCE as u64, false),
+                0,
+                "variant.handle.tag",
+            )
+            .and_then(|v| self.builder.build_insert_value(v, i32_ty.const_zero(), 1, "variant.handle.pad"))
+            .and_then(|v| self.builder.build_insert_value(v, payload, 2, "variant.handle.payload.field"))
+            .map_err(|e| format!("variant handle TitrateValue failed: {:?}", e))?;
+        match tv {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv),
+            _ => Err("variant handle TitrateValue was not a struct".to_string()),
+        }
+    }
+
     /// Call `HashMap_get` and reinterpret its raw payload as the map's declared
     /// value type. Reads the raw `TitrateValue` so a missing key (TV_NULL /
     /// TV_VOID) can be distinguished from a stored zero.
@@ -566,10 +633,49 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_or(is_boxed, eq, "map.get.variant.boxed.or")
                     .map_err(|e| format!("map get variant boxed or failed: {:?}", e))?;
             }
-            return self
+            let selected = self
                 .builder
                 .build_select(is_boxed, raw, instance, "map.get.value")
-                .map_err(|e| format!("map get variant select failed: {:?}", e));
+                .map_err(|e| format!("map get variant select failed: {:?}", e))?;
+            // An int/long payload keeps its marker in the shape word so later
+            // marshalling and equality treat it as a number, not as a
+            // {length, data} string (10 == 10 compared 10 bytes of null).
+            let is_int_like = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(native_bridge::TV_INT as u64, false),
+                    "map.get.variant.int",
+                )
+                .map_err(|e| format!("map get variant int cmp failed: {:?}", e))?;
+            let is_long = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(native_bridge::TV_LONG as u64, false),
+                    "map.get.variant.long",
+                )
+                .map_err(|e| format!("map get variant long cmp failed: {:?}", e))?;
+            let is_int_like = self
+                .builder
+                .build_or(is_int_like, is_long, "map.get.variant.intlike")
+                .map_err(|e| format!("map get variant intlike or failed: {:?}", e))?;
+            let marked = self
+                .builder
+                .build_insert_value(
+                    raw.into_struct_value(),
+                    self.numeric_box_marker(),
+                    1,
+                    "map.get.variant.marked",
+                )
+                .map_err(|e| format!("map get variant marker insert failed: {:?}", e))?
+                .into_struct_value();
+            return self
+                .builder
+                .build_select(is_int_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
+                .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
         // raw pointer in the payload. Read it back as a pointer, not an int,
@@ -3370,6 +3476,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return self.string_value_to_basic(sv).map(Some);
             };
             let sv = obj_val.into_struct_value();
+            let len_bits = self
+                .builder
+                .build_extract_value(sv, 0, "variant.tostring.len")
+                .map_err(|e| format!("variant toString len extract failed: {:?}", e))?
+                .into_int_value();
             let payload = self
                 .builder
                 .build_extract_value(sv, 1, "variant.tostring.obj")
@@ -3379,10 +3490,56 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .get_insert_block()
                 .ok_or_else(|| "codegen: Variant.toString outside a function".to_string())?;
-            let vt_bb = self.context.insert_basic_block_after(current, "variant.tostring.vt");
+            let handle_bb = self.context.insert_basic_block_after(current, "variant.tostring.handle");
+            let entry_bb = self.context.insert_basic_block_after(handle_bb, "variant.tostring.entry");
+            let vt_bb = self.context.insert_basic_block_after(entry_bb, "variant.tostring.vt");
             let class_bb = self.context.insert_basic_block_after(vt_bb, "variant.tostring.class");
             let payload_bb = self.context.insert_basic_block_after(class_bb, "variant.tostring.payload");
             let merge_bb = self.context.insert_basic_block_after(payload_bb, "variant.tostring.merge");
+            // A runtime handle id (>= 2^62) in the length word is a class
+            // instance registered by the native runtime, not an object
+            // pointer: dereferencing it as a vtable would fault.
+            let i64_ty = self.context.i64_type();
+            let is_handle = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::SGE,
+                    len_bits,
+                    i64_ty.const_int(Self::HANDLE_ID_BASE as u64, false),
+                    "variant.tostring.is_handle",
+                )
+                .map_err(|e| format!("variant toString handle cmp failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_handle, handle_bb, entry_bb)
+                .map_err(|e| format!("variant toString handle branch failed: {:?}", e))?;
+            self.builder.position_at_end(handle_bb);
+            let type_tag = self
+                .builder
+                .build_ptr_to_int(payload, i64_ty, "variant.tostring.type_tag")
+                .map_err(|e| format!("variant toString type tag failed: {:?}", e))?;
+            let handle_tv = self.build_handle_titrate_value(len_bits, type_tag)?;
+            let handle_result = native_bridge::emit_native_call_tv(
+                self.context,
+                &self.builder,
+                &self.module,
+                "toString",
+                &[handle_tv],
+            )?;
+            let handle_str = native_bridge::unmarshal_from_titrate_declared(
+                self.context,
+                &self.builder,
+                handle_result,
+                &Type::simple("string"),
+                Some(&Type::simple("string")),
+            )?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString handle branch to merge failed: {:?}", e))?;
+            let handle_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString handle block lost".to_string())?;
+            self.builder.position_at_end(entry_bb);
             let is_null = self
                 .builder
                 .build_is_null(payload, "variant.tostring.null")
@@ -3439,7 +3596,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_phi(super::types::string_type(self.context), "variant.tostring.result")
                 .map_err(|e| format!("variant toString phi failed: {:?}", e))?;
-            phi.add_incoming(&[(&rendered, payload_end), (&called, class_end)]);
+            phi.add_incoming(&[
+                (&handle_str, handle_end),
+                (&rendered, payload_end),
+                (&called, class_end),
+            ]);
             return Ok(Some(phi.as_basic_value()));
         }
         if !matches!(method.as_str(), "asInt" | "asLong" | "asFloat" | "asDouble") {

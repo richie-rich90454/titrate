@@ -22,7 +22,7 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::{BasicTypeEnum, StructType};
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, PointerValue, StructValue};
 use inkwell::AddressSpace;
 
 use crate::ast::{Expr, Type};
@@ -52,7 +52,7 @@ pub const TV_CLASS_INSTANCE: i32 = 14;
 pub const TV_TUPLE: i32 = 18;
 /// Runtime halves are stored as f32; LLVM lowers `half` to f16.
 pub const TV_HALF: i32 = 19;
-/// Runtime quads are stored as f64; LLVM lowers `quad` to fp128.
+/// Runtime quads are f64 (Value::Quad(f64)); codegen lowers `quad` to f64 too.
 pub const TV_QUAD: i32 = 20;
 
 /// Build an alloca in the function's entry block so loop-body temporaries do
@@ -78,9 +78,15 @@ fn entry_alloca<'ctx>(
         .map_err(|e| format!("build_alloca '{}' failed: {:?}", name, e));
     // Mirror Rust's 8-byte TitrateValue alignment (LLVM computes only 4 for
     // {i32, i32, [16 x i8]}); native array iteration dereferences aligned.
+    // Never reduce a type's natural alignment: fp128 requires 16 and an
+    // 8-aligned fp128 slot faults on an aligned store.
     if let Ok(ptr) = &result {
         if let Some(instr) = ptr.as_instruction() {
-            let _ = instr.set_alignment(8);
+            let align = match ty {
+                BasicTypeEnum::FloatType(f) if f.get_bit_width() > 64 => 16,
+                _ => 8,
+            };
+            let _ = instr.set_alignment(align);
         }
     }
     if let Some(saved) = saved {
@@ -320,22 +326,12 @@ pub fn marshal_to_titrate<'ctx>(
 
     let type_name = ty.name();
     // The C ABI carries vast/uvast through a thread-local handle registry that
-    // generated IR cannot populate, and quads as f64 (narrowing an fp128 would
-    // silently lose precision). Reject them instead of corrupting the operand.
-    match type_name {
-        "vast" | "uvast" => {
-            return Err(format!(
-                "codegen: native bridge cannot marshal '{}': the runtime carries it through a handle registry that generated IR cannot populate",
-                type_name
-            ))
-        }
-        "quad" => {
-            return Err(
-                "codegen: native bridge cannot marshal 'quad': the runtime carries quads as f64, which would truncate an fp128 operand"
-                    .to_string(),
-            )
-        }
-        _ => {}
+    // generated IR cannot populate. Reject it instead of corrupting the operand.
+    if type_name == "vast" || type_name == "uvast" {
+        return Err(format!(
+            "codegen: native bridge cannot marshal '{}': the runtime carries it through a handle registry that generated IR cannot populate",
+            type_name
+        ));
     }
 
     let (tag, stored_value): (i32, BasicValueEnum<'ctx>) = match type_name {
@@ -355,6 +351,20 @@ pub fn marshal_to_titrate<'ctx>(
             (TV_HALF, f32.into())
         }
         "double" => (TV_DOUBLE, value),
+        // The runtime stores quads as f64 (Value::Quad(f64)), exactly like the
+        // VM, and codegen lowers `quad` to f64 as well. Keep the narrowing
+        // defensive in case an fp128 operand ever reaches this point.
+        "quad" => {
+            let f128 = value.into_float_value();
+            let f64 = if f128.get_type() == context.f64_type() {
+                f128
+            } else {
+                builder
+                    .build_float_trunc(f128, context.f64_type(), "tv.quad.f64")
+                    .map_err(|e| format!("build_float_trunc quad failed: {:?}", e))?
+            };
+            (TV_QUAD, f64.into())
+        }
         "char" => (TV_CHAR, value),
         "string" => (TV_STRING, value),
         "array" | "ArrayList" | "HashMap" | "Variant" => {
@@ -586,22 +596,12 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
     });
     let type_name = declared.unwrap_or(expected_ty).name();
     // Vast/Uvast arrive as handles whose value lives only in the runtime's
-    // registry (not in the payload), and quads are narrowed to f64 by the C
-    // ABI. Neither can be reconstructed as an i128/fp128 in generated IR.
-    match type_name {
-        "vast" | "uvast" => {
-            return Err(format!(
-                "codegen: native bridge cannot unmarshal '{}': the runtime returns a handle whose value is not present in the payload",
-                type_name
-            ))
-        }
-        "quad" => {
-            return Err(
-                "codegen: native bridge cannot unmarshal 'quad': the runtime carries quads as f64, which cannot reconstruct an fp128 value"
-                    .to_string(),
-            )
-        }
-        _ => {}
+    // registry (not in the payload). Quads arrive as f64 and are widened below.
+    if type_name == "vast" || type_name == "uvast" {
+        return Err(format!(
+            "codegen: native bridge cannot unmarshal '{}': the runtime returns a handle whose value is not present in the payload",
+            type_name
+        ));
     }
 
     let payload_ty = context.i8_type().array_type(16);
@@ -684,6 +684,8 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
         // Runtime halves are f32; load f32 then narrow to LLVM f16 below.
         "float" | "half" => context.f32_type().into(),
         "double" => context.f64_type().into(),
+        // The runtime carries quads as f64; load that and widen below.
+        "quad" => context.f64_type().into(),
         "char" => context.i32_type().into(),
         "string" => context.struct_type(
             &[context.i64_type().into(), context.ptr_type(AddressSpace::default()).into()],
@@ -709,14 +711,49 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
     .map_err(|e| format!("build_bit_cast result valptr failed: {:?}", e))?
     .into_pointer_value();
 
-    let loaded = builder.build_load(target_ty, val_ptr, "tv.result.val")
+    let mut loaded = builder.build_load(target_ty, val_ptr, "tv.result.val")
         .map_err(|e| format!("build_load result val failed: {:?}", e))?;
+    // A null result unmarshalled into an integer slot becomes the signed
+    // minimum sentinel instead of 0, so `0 == null` stays false like the VM
+    // (Int is never Null) while a genuine null still compares equal to null.
+    if matches!(
+        type_name,
+        "int" | "u8" | "u16" | "u32" | "long" | "u64" | "size" | "byte" | "short"
+    ) && loaded.is_int_value()
+    {
+        let iv = loaded.into_int_value();
+        let width = iv.get_type().get_bit_width();
+        if width > 1 {
+            let tag = builder
+                .build_extract_value(tv, 0, "tv.result.tag")
+                .map_err(|e| format!("extract result tag failed: {:?}", e))?
+                .into_int_value();
+            let is_null = builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    tag.get_type().const_int(TV_NULL as u64, false),
+                    "tv.result.isnull",
+                )
+                .map_err(|e| format!("compare result tag failed: {:?}", e))?;
+            let sentinel = iv.get_type().const_int(
+                (i64::MIN >> (64 - width)) as u64,
+                true,
+            );
+            loaded = builder
+                .build_select(is_null, sentinel, iv, "tv.result.nullable")
+                .map_err(|e| format!("select result null failed: {:?}", e))?;
+        }
+    }
     if type_name == "half" {
         let f32 = loaded.into_float_value();
         let f16 = builder
             .build_float_trunc(f32, context.f16_type(), "tv.result.half")
             .map_err(|e| format!("build_float_trunc half failed: {:?}", e))?;
         Ok(f16.into())
+    } else if type_name == "quad" {
+        // Quads are carried as f64 end to end (Value::Quad(f64)).
+        Ok(loaded)
     } else if opaque && loaded.is_int_value() {
         let ptr = builder
             .build_int_to_ptr(
@@ -1179,6 +1216,11 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("WinSound_MessageBeep", "bool"),
     // Longs: 64-bit handle ids and timestamps, truncated by an i32 read.
     ("System_currentTimeMillis", "long"),
+    // Socket/Listener handles carry namespaced ids (>= 2^62); an i32 unmarshal
+    // truncates them, so TcpServer's long field loses the Listener.
+    ("Net_bind", "long"),
+    ("Net_accept", "long"),
+    ("Net_connect", "long"),
     ("Hasher_new", "long"),
     ("Thread_spawn", "long"),
     ("Thread_spawnRunnable", "long"),
@@ -1385,12 +1427,93 @@ pub fn emit_native_call<'ctx>(
     unmarshal_from_titrate_declared(context, builder, tv_result, &name_ty, declared_return)
 }
 
+/// Call a native wrapper with already-built `TitrateValue` arguments.
+///
+/// Codegen occasionally knows the exact C-ABI shape of an argument (e.g. a
+/// `TV_CLASS_INSTANCE` handle recovered from a Variant slot) and must not run
+/// it through [`marshal_to_titrate`] again. Returns the raw result value.
+pub fn emit_native_call_tv<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    module: &Module<'ctx>,
+    native_name: &str,
+    tv_args: &[StructValue<'ctx>],
+) -> Result<StructValue<'ctx>, String> {
+    let tv_ty = titrate_value_type(context);
+    let usize_type = if cfg!(target_pointer_width = "64") {
+        context.i64_type()
+    } else {
+        context.i32_type()
+    };
+    let out_fn_name = "titrate_native_call_out";
+    if module.get_function(out_fn_name).is_none() {
+        let i8_ptr = context.ptr_type(AddressSpace::default());
+        let fn_type = context.void_type().fn_type(
+            &[
+                i8_ptr.into(),
+                usize_type.into(),
+                i8_ptr.into(),
+                usize_type.into(),
+                i8_ptr.into(),
+            ],
+            false,
+        );
+        module.add_function(out_fn_name, fn_type, Some(Linkage::External));
+    }
+    let out_fn = module
+        .get_function(out_fn_name)
+        .ok_or_else(|| format!("failed to declare '{}'", out_fn_name))?;
+
+    let arg_count = tv_args.len();
+    let array_ty = tv_ty.array_type(arg_count.max(1) as u32);
+    let array_alloca = entry_alloca(builder, array_ty.into(), "native.args")?;
+    for (i, tv) in tv_args.iter().enumerate() {
+        let elem_ptr = unsafe {
+            builder.build_in_bounds_gep(
+                array_ty,
+                array_alloca,
+                &[
+                    context.i32_type().const_int(0, false),
+                    context.i32_type().const_int(i as u64, false),
+                ],
+                &format!("native.arg.{}", i),
+            )
+        }
+        .map_err(|e| format!("build_in_bounds_gep native arg {} failed: {:?}", i, e))?;
+        builder
+            .build_store(elem_ptr, *tv)
+            .map_err(|e| format!("build_store native arg {} failed: {:?}", i, e))?;
+    }
+
+    let out_alloca = entry_alloca(builder, tv_ty.into(), "native.out")?;
+    let name_global = builder
+        .build_global_string_ptr(native_name, "native.name")
+        .map_err(|e| format!("build_global_string_ptr failed: {:?}", e))?;
+    builder
+        .build_call(
+            out_fn,
+            &[
+                name_global.as_pointer_value().into(),
+                usize_type.const_int(native_name.len() as u64, false).into(),
+                array_alloca.into(),
+                usize_type.const_int(arg_count as u64, false).into(),
+                out_alloca.into(),
+            ],
+            "native.call",
+        )
+        .map_err(|e| format!("build_call titrate_native_call_out failed: {:?}", e))?;
+    let result = builder
+        .build_load(tv_ty, out_alloca, "native.result")
+        .map_err(|e| format!("build_load native result failed: {:?}", e))?
+        .into_struct_value();
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use inkwell::values::AnyValue;
     use std::collections::HashSet;
-
     #[test]
     fn native_return_type_table_has_no_duplicate_names() {
         let mut seen = HashSet::new();
@@ -1457,6 +1580,51 @@ mod tests {
     fn sys_env_unmarshals_as_string() {
         // A missing table entry decoded the {len, ptr} string as a scalar.
         assert_eq!(infer_native_return_type("Sys_env").name(), "string");
+    }
+
+    #[test]
+    fn net_handle_natives_unmarshal_as_long() {
+        // The handles are namespaced ids (>= 2^62); an i32 read truncates them
+        // and TcpServer's long field loses the Listener.
+        for name in &["Net_bind", "Net_accept", "Net_connect"] {
+            assert_eq!(infer_native_return_type(name).name(), "long", "{}", name);
+        }
+    }
+
+    #[test]
+    fn quad_round_trips_as_f64_through_titrate_value() {
+        let context = Context::create();
+        let module = context.create_module("quad_roundtrip");
+        let builder = context.create_builder();
+        let f = module.add_function("harness", context.void_type().fn_type(&[], false), None);
+        builder.position_at_end(context.append_basic_block(f, "entry"));
+
+        let quad_ty = Type::simple("quad");
+        let f64_ty = context.f64_type();
+        let value = f64_ty.const_float(2.5);
+
+        let tv = marshal_to_titrate(&context, &builder, value.into(), &quad_ty).expect("marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_QUAD)),
+            "quad must marshal with the TV_QUAD tag: {}",
+            ir
+        );
+        assert!(
+            !ir.contains("fp128"),
+            "quad must not materialize an fp128 value: {}",
+            ir
+        );
+
+        let back = unmarshal_from_titrate_declared(
+            &context,
+            &builder,
+            tv,
+            &quad_ty,
+            Some(&quad_ty),
+        )
+        .expect("unmarshal");
+        assert_eq!(back.get_type(), f64_ty.into());
     }
 
     #[test]

@@ -465,3 +465,64 @@ use super::*;
             other => panic!("expected Int, got {:?}", other),
         }
     }
+
+    #[test]
+    fn integer_parse_or_wrapper_returns_default_on_invalid() {
+        let invalid = [
+            value_to_titrate(&Value::String(Rc::new("abc".to_string()))),
+            value_to_titrate(&Value::Int(-1)),
+        ];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseOr", invalid.as_ptr(), 2) };
+        assert!(
+            matches!(titrate_to_value(&tv), Value::Int(-1)),
+            "an invalid string must yield the default, not a garbage int"
+        );
+
+        let valid = [
+            value_to_titrate(&Value::String(Rc::new("42".to_string()))),
+            value_to_titrate(&Value::Int(-1)),
+        ];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseOr", valid.as_ptr(), 2) };
+        assert!(matches!(titrate_to_value(&tv), Value::Int(42)));
+    }
+
+    #[test]
+    fn failed_parse_int_surfaces_as_result_err() {
+        // A native failure crosses the ABI as TV_RESULT_ERR so the compiled
+        // caller can raise it; unmarshalling it as an int would hand back the
+        // handle id as if it were the parsed value.
+        let args = [value_to_titrate(&Value::String(Rc::new("not a number".to_string())))];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseInt", args.as_ptr(), 1) };
+        assert_eq!(tv.tag, TV_RESULT_ERR, "a failed parse must not look like a value");
+        match titrate_to_value(&tv) {
+            Value::ResultErr(inner) => match *inner {
+                Value::String(msg) => assert!(msg.contains("not a number")),
+                other => panic!("expected string error, got {:?}", other),
+            },
+            other => panic!("expected ResultErr, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn atomic_ref_wrapper_keeps_exact_value_across_get_set() {
+        let arg = value_to_titrate(&Value::String(Rc::new("hello".to_string())));
+        let handle = unsafe { wrappers::native_wrapper("AtomicRef_new", &arg, 1) };
+        assert_eq!(handle.tag, TV_LONG, "AtomicRef_new returns a handle");
+
+        let got = unsafe { wrappers::native_wrapper("AtomicRef_get", &handle, 1) };
+        match titrate_to_value(&got) {
+            Value::String(s) => assert_eq!(*s, "hello"),
+            other => panic!("expected stored string, got {:?}", other),
+        }
+
+        let set_args = [
+            handle,
+            value_to_titrate(&Value::String(Rc::new("world".to_string()))),
+        ];
+        unsafe { wrappers::native_wrapper("AtomicRef_set", set_args.as_ptr(), 2) };
+        let got = unsafe { wrappers::native_wrapper("AtomicRef_get", &handle, 1) };
+        match titrate_to_value(&got) {
+            Value::String(s) => assert_eq!(*s, "world"),
+            other => panic!("expected updated string, got {:?}", other),
+        }
+    }

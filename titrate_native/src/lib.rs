@@ -1536,6 +1536,25 @@ mod abi_tests {
     }
 
     #[test]
+    fn tv_long_resolves_a_registered_handle() {
+        // A Listener kept in a long-typed field travels as its namespaced id;
+        // the decoder must map it back to the real value.
+        let id = register_handle(Value::Int(41));
+        assert!(id > HANDLE_ID_BASE);
+        let tv = tv_scalar(TV_LONG, id);
+        assert!(matches!(titrate_to_value(&tv), Value::Int(41)));
+    }
+
+    #[test]
+    fn tv_quad_round_trips_as_f64() {
+        // Value::Quad has always held an f64; the ABI payload must match.
+        let tv = value_to_titrate(&Value::Quad(2.5));
+        assert_eq!(tv.tag, TV_QUAD);
+        assert_eq!(unsafe { tv.payload.double_val }, 2.5);
+        assert!(matches!(titrate_to_value(&tv), Value::Quad(q) if q == 2.5));
+    }
+
+    #[test]
     fn empty_array_payload_has_non_null_data_pointer() {
         // Compiled callers decode containers as `{i64, ptr}` and may load
         // element 0 as a scalar; a null data pointer faults on that load.

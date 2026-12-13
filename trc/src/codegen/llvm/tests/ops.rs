@@ -793,10 +793,10 @@ use super::compile_to_ir;
         );
     }
 
-    /// A `double` argument where an `fp128` parameter is declared must go
-    /// through fpext, not keep its source type (which aborts the LLVM call).
+    /// Quads are carried as f64 (Value::Quad(f64)), matching double's LLVM
+    /// type; assigning a double to a quad must not insert any conversion.
     #[test]
-    fn double_widens_to_quad_parameter() {
+    fn double_assigns_to_quad_parameter() {
         let ir = compile_to_ir(
             r#"
             public fn main(): void {
@@ -807,8 +807,8 @@ use super::compile_to_ir;
         )
         .expect("IR should succeed");
         assert!(
-            ir.contains("fpext double"),
-            "expected fpext double -> fp128, got:\n{}",
+            ir.contains("alloca double") && !ir.contains("fpext"),
+            "expected quad to lower as double with no extension, got:\n{}",
             ir
         );
     }

@@ -556,10 +556,16 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("build_alloca '{}' failed: {:?}", name, e));
         // Rust's TitrateValue contains 8-byte fields, but LLVM computes only
         // 4-byte alignment for its {i32, i32, [16 x i8]} mirror. Over-align so
-        // the runtime's aligned array-element dereferences stay valid.
+        // the runtime's aligned array-element dereferences stay valid. Keep
+        // the type's natural alignment when it is larger (fp128 needs 16):
+        // an 8-aligned fp128 slot makes the aligned store fault at runtime.
         if let Ok(ptr) = &result {
             if let Some(instr) = ptr.as_instruction() {
-                let _ = instr.set_alignment(8);
+                let align = match ty {
+                    BasicTypeEnum::FloatType(f) if f.get_bit_width() > 64 => 16,
+                    _ => 8,
+                };
+                let _ = instr.set_alignment(align);
             }
         }
         if let Some(saved) = saved {

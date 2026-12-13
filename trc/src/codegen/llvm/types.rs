@@ -20,7 +20,7 @@
 //! | `float`       | `f32`                      |
 //! | `double`      | `f64`                      |
 //! | `half`        | `f16` (half)               |
-//! | `quad`        | `fp128`                    |
+//! | `quad`        | `f64` (see note)           |
 //! | `char`        | `i32`                      |
 //! | `string`      | `{ i64, i8* }`             |
 //! | `size`        | `i64`                      |
@@ -314,7 +314,10 @@ fn llvm_named_type<'ctx>(
         "float" => Ok(context.f32_type().into()),
         "double" => Ok(context.f64_type().into()),
         "half" => Ok(context.f16_type().into()),
-        "quad" => Ok(context.f128_type().into()),
+        // The VM and native runtime both store quads as f64 (Value::Quad(f64)).
+        // Windows-MSVC has no fp128 soft-float builtins, so fp128 arithmetic
+        // links to unresolved __addtf3/... and crashes; f64 matches the VM.
+        "quad" => Ok(context.f64_type().into()),
         "string" => Ok(string_type(context)),
         "array" => {
             let elem_ty = params
@@ -436,8 +439,10 @@ mod tests {
     }
 
     #[test]
-    fn quad_maps_to_fp128() {
-        assert_eq!(llvm_type_str(&Type::simple("quad")), "fp128");
+    fn quad_maps_to_double() {
+        // Quads are carried as f64, matching Value::Quad(f64): the target has
+        // no fp128 soft-float support.
+        assert_eq!(llvm_type_str(&Type::simple("quad")), "double");
     }
 
     #[test]
