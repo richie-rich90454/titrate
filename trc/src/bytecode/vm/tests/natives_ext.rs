@@ -883,3 +883,24 @@ use super::vm_with_chunk;
         let result = vm.run();
         assert!(result.is_ok(), "STR_CONCAT with Int should now succeed (mixed-type concat), got: {:?}", result.err());
     }
+
+    #[test]
+    fn atomic_reference_round_trips_container_values() {
+        // AtomicReference must hold the exact Titrate value: a container used
+        // to be flattened to its debug string on get.
+        let mut vm = Vm::new();
+        let inner = Value::Array {
+            elements: vec![
+                Value::Int(1),
+                Value::String(Rc::new("x".to_string())),
+            ],
+        };
+        let handle = vm.call_native_by_name("AtomicRef_new", std::slice::from_ref(&inner)).unwrap();
+        let got = vm.call_native_by_name("AtomicRef_get", std::slice::from_ref(&handle)).unwrap();
+        assert_eq!(got, inner, "AtomicRef_get must return the stored container");
+
+        let updated = Value::Array { elements: vec![Value::Int(2)] };
+        vm.call_native_by_name("AtomicRef_set", &[handle.clone(), updated.clone()]).unwrap();
+        let got2 = vm.call_native_by_name("AtomicRef_get", &[handle]).unwrap();
+        assert_eq!(got2, updated, "AtomicRef_set must store the exact value");
+    }

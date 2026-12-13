@@ -424,3 +424,44 @@ use super::*;
         assert!(matches!(lookup_handle(id), Some(Value::Int(7))));
         assert!(lookup_handle(0).is_none());
     }
+
+    #[test]
+    fn nested_hashmap_through_arraylist_bridge() {
+        use trc::bytecode::vm::natives::lookup_builtin_native;
+        let pair = |k: &str, v: &str| Value::Array {
+            elements: vec![
+                Value::String(Rc::new(k.to_string())),
+                Value::String(Rc::new(v.to_string())),
+            ],
+        };
+        let inner = Value::Array { elements: vec![pair("a", "1"), pair("b", "2")] };
+        let list = Value::Array { elements: vec![inner.clone()] };
+        // HashMap_get return -> TV_ARRAY
+        let tv_list = value_to_titrate(&list);
+        // inlined ArrayList_get reads element 0 payload
+        let arr = unsafe { tv_list.payload.array };
+        let elem0 = unsafe { std::ptr::read_unaligned(arr.data.add(0)) };
+        assert_eq!(elem0.tag, TV_ARRAY, "element 0 tag");
+        let inner_arr = unsafe { elem0.payload.array };
+        // HashMap_size(inner_arr)
+        let arg = TitrateValue {
+            tag: TV_ARRAY,
+            _pad: 0,
+            payload: TitratePayload { array: inner_arr },
+        };
+        let size = unsafe { wrappers::native_wrapper("HashMap_size", &arg, 1) };
+        let back = titrate_to_value(&size);
+        match back {
+            Value::Int(n) => assert_eq!(n, 2, "inner map size"),
+            other => panic!("expected Int, got {:?}", other),
+        }
+        // And the full path: titrate_to_value of the list then ArrayList_get native
+        let back_list = titrate_to_value(&tv_list);
+        let al_get = lookup_builtin_native("ArrayList_get").unwrap();
+        let el = al_get(&[back_list, Value::Int(0)]).unwrap();
+        let hm_size = lookup_builtin_native("HashMap_size").unwrap();
+        match hm_size(&[el]).unwrap() {
+            Value::Int(n) => assert_eq!(n, 2, "full path inner map size"),
+            other => panic!("expected Int, got {:?}", other),
+        }
+    }
