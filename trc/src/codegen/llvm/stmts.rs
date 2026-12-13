@@ -521,8 +521,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             // Prefer a real declared type, but never the analyzer's
             // `unknown` placeholder: element-aware accessors (get/for-in)
-            // need the true container type.
+            // need the true container type. A raw container annotation
+            // (`HashMap` with no type arguments) would erase the element type
+            // the initializer already knows, so `m.get(k)` degraded to a
+            // string result; keep the inferred specialization instead.
+            let inferred_ty = self.infer_expr_type(init);
             let full_ty = match effective_declared {
+                Some(t)
+                    if t.params().is_empty()
+                        && Self::is_shared_container_ty(t)
+                        && !inferred_ty.params().is_empty() =>
+                {
+                    Some(inferred_ty.clone())
+                }
                 Some(t) => Some(t.clone()),
                 None => Some(container_ty.clone()),
             };

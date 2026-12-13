@@ -470,7 +470,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::Ternary { then_expr, .. } => self.infer_expr_type_at_depth(then_expr, depth + 1),
             // Cast: the result type is the cast target type, including its
             // generic arguments (needed to index a cast container result).
-            Expr::Cast(_, target, _) => target.clone(),
+            // A raw container target (`x as HashMap`) must not erase the
+            // element type the source already carries: element-aware get/put
+            // would otherwise degrade to the native bridge's string default.
+            Expr::Cast(inner, target, _) => {
+                if matches!(target.name(), "ArrayList" | "HashMap" | "array")
+                    && target.params().is_empty()
+                {
+                    let src = self.infer_expr_type_at_depth(inner, depth + 1);
+                    if src.name() == target.name() && !src.params().is_empty() {
+                        return src;
+                    }
+                }
+                target.clone()
+            }
             // Construction: the result type is the constructed type.
             Expr::New(type_name, _, _) => type_name.clone(),
             // Tuple literals carry their element types, enabling `t[0]` to
@@ -976,6 +989,33 @@ mod tests {
 
     fn int_arg() -> Expr {
         Expr::Literal(Literal::Int(3), Span::unknown())
+    }
+
+    #[test]
+    fn raw_container_cast_keeps_source_type_arguments() {
+        let context = Context::create();
+        let backend = LlvmBackend::new(&context, "test");
+        let source = Expr::New(
+            Type::generic(
+                "HashMap",
+                vec![Type::simple("string"), Type::simple("Variant")],
+            ),
+            vec![],
+            Span::unknown(),
+        );
+        let cast = Expr::Cast(
+            Box::new(source),
+            Type::simple("HashMap"),
+            Span::unknown(),
+        );
+        let ty = backend.infer_expr_type(&cast);
+        assert_eq!(ty.name(), "HashMap");
+        assert_eq!(
+            ty.params().len(),
+            2,
+            "raw cast target must not erase the element types: {:?}",
+            ty
+        );
     }
 
     #[test]

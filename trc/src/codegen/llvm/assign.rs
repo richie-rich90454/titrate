@@ -88,6 +88,10 @@ fn float_box_int_type<'ctx>(context: &'ctx Context, bits: u32) -> Option<IntType
 /// read without leaving the allocation.
 const NUMERIC_BOX_BYTES: u32 = 4096;
 const NUMERIC_BOX_GLOBAL: &str = ".titrate.numeric.box";
+/// Distinct marker for a bool boxed into a `{ i64 bits, ptr }` slot. bool and
+/// int share the same payload shape, so without it `false` (bits 0) was read
+/// back as null and `true` as the integer 1.
+const BOOL_BOX_GLOBAL: &str = ".titrate.bool.box";
 
 impl<'ctx> LlvmBackend<'ctx> {
     pub(super) fn compile_assign(
@@ -353,6 +357,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             return g.as_pointer_value();
         }
         let g = self.module.add_global(ty, None, NUMERIC_BOX_GLOBAL);
+        g.set_initializer(&ty.const_zero());
+        g.set_constant(true);
+        g.as_pointer_value()
+    }
+
+    /// Marker for a bool boxed into a Variant slot. Distinct from the numeric
+    /// marker so rendering and equality keep the Bool type instead of turning
+    /// `true`/`false` into 1/null.
+    pub(super) fn bool_box_marker(&self) -> PointerValue<'ctx> {
+        let ty = self.context.i8_type().array_type(NUMERIC_BOX_BYTES);
+        if let Some(g) = self.module.get_global(BOOL_BOX_GLOBAL) {
+            return g.as_pointer_value();
+        }
+        let g = self.module.add_global(ty, None, BOOL_BOX_GLOBAL);
         g.set_initializer(&ty.const_zero());
         g.set_constant(true);
         g.as_pointer_value()
@@ -731,7 +749,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .get_field_type_at_index(0)
                     .ok_or_else(|| format!("codegen: '{}' has no tag field", st.print_to_string()))?
                     .into_int_type();
-                let tag = self.cast_value_to_type(v, field_ty.into())?.into_int_value();
+                let is_bool = v.into_int_value().get_type().get_bit_width() == 1;
+                let tag = if is_bool {
+                    // Zero-extend i1 so `true` is 1, not the sign-extended -1.
+                    self.builder
+                        .build_int_z_extend(v.into_int_value(), field_ty, "cast.bool.zext")
+                        .map_err(|e| format!("cast bool zext failed: {:?}", e))?
+                } else {
+                    self.cast_value_to_type(v, field_ty.into())?.into_int_value()
+                };
                 let res = self.builder.build_insert_value(
                     st.const_zero(), tag, 0, "cast.result.tag")
                     .map_err(|e| format!("build_insert_value result tag failed: {:?}", e))?;
@@ -741,7 +767,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .into_int_value()
                     .get_zero_extended_constant()
                     .is_some_and(|bits| bits == 0);
-                let data_word = if is_zero_literal {
+                // bool lowers to i1: tag it as a bool so `false` is not read
+                // back as null and `true` not as the integer 1.
+                let is_bool = v.into_int_value().get_type().get_bit_width() == 1;
+                let data_word = if is_bool {
+                    self.bool_box_marker()
+                } else if is_zero_literal {
                     self.context.ptr_type(AddressSpace::default()).const_null()
                 } else {
                     self.numeric_box_marker()
@@ -2003,6 +2034,32 @@ mod tests {
         assert_eq!(tag.get_zero_extended_constant(), Some(42));
         backend.builder.build_return(None).expect("return");
         assert!(backend.module.verify().is_ok(), "invalid IR after int box");
+    }
+
+    #[test]
+    fn boxed_bool_uses_bool_marker_even_for_false() {
+        let context = Context::create();
+        let backend = backend_with_block(&context);
+        let slot = numeric_slot_ty(&context);
+        for (bit, expected) in [(1u64, 1u64), (0u64, 0u64)] {
+            let boxed = backend
+                .cast_value_to_type(context.bool_type().const_int(bit, false).into(), slot.into())
+                .expect("bool should box into { i64, ptr }");
+            let text = boxed.print_to_string().to_string();
+            assert!(
+                text.contains(BOOL_BOX_GLOBAL),
+                "boxed bool must carry the bool marker (false must not become null): {}",
+                text
+            );
+            let tag = backend
+                .builder
+                .build_extract_value(boxed.into_struct_value(), 0, "test.bool.tag")
+                .expect("extract tag")
+                .into_int_value();
+            assert_eq!(tag.get_zero_extended_constant(), Some(expected));
+        }
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after bool box");
     }
 
     #[test]

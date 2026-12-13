@@ -378,7 +378,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             self.module_fn_typed.keys().any(|(m, n, keys)| {
                 n == &target.name
                     && keys.len() == argc
-                    && modules.iter().any(|module| m == module)
+                    && modules
+                        .iter()
+                        .any(|module| m == module || Self::module_stem(m) == module)
             })
         };
         if !module_arity_match && self.generic_fn_decls.contains_key(&target.name) {
@@ -400,13 +402,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         for module in modules {
             if let Some(f) = self
                 .module_fn_typed
-                .get(&(module, target.name.clone(), type_key.clone()))
+                .get(&(module.clone(), target.name.clone(), type_key.clone()))
                 .copied()
+                .or_else(|| {
+                    self.module_fn_typed
+                        .iter()
+                        .find(|((m, n, keys), _)| {
+                            Self::module_stem(m) == module
+                                && n == &target.name
+                                && keys == &type_key
+                        })
+                        .map(|(_, f)| *f)
+                })
             {
                 return Some(ModuleTargetResolution::Function(f));
             }
         }
-        if let Some(f) = self.fn_typed.get(&(target.name.clone(), type_key)).copied() {
+        if let Some(f) = self.fn_typed.get(&(target.name.clone(), type_key.clone())).copied() {
             return Some(ModuleTargetResolution::Function(f));
         }
         // A module wrapper that returns a compiled class must win over the
@@ -447,6 +459,36 @@ impl<'ctx> LlvmBackend<'ctx> {
         for candidate in target.candidates() {
             if native_bridge::is_native_function(&candidate) {
                 return Some(ModuleTargetResolution::Native(candidate));
+            }
+        }
+        // Same-name/same-arity overloads in the target module: the argument
+        // types rarely match a dynamic signature exactly (`Slice.slice` takes
+        // four Variants), so a bare-name fallback would bind another module's
+        // first-wins `slice` (String.slice). Prefer the target module's own
+        // declaration when it accepts the arguments.
+        {
+            let mut modules = target.modules.clone();
+            if !target.modules.is_empty() {
+                modules.push(target.modules.join("_"));
+            }
+            for module in &modules {
+                let mut accepting: Vec<FunctionValue<'ctx>> = Vec::new();
+                for ((m, n, keys), f) in &self.module_fn_typed {
+                    if n != &target.name || keys.len() != argc {
+                        continue;
+                    }
+                    if !(m == module || Self::module_stem(m) == module) {
+                        continue;
+                    }
+                    if keys == &type_key || Self::type_key_accepts(keys, &type_key) {
+                        accepting.push(*f);
+                    }
+                }
+                accepting.sort_by_key(|f| f.get_name().to_str().unwrap_or("").to_string());
+                accepting.dedup();
+                if accepting.len() == 1 {
+                    return Some(ModuleTargetResolution::Function(accepting[0]));
+                }
             }
         }
         if let Some(f) = self.resolve_user_fn(&target.name, argc) {

@@ -335,6 +335,28 @@ pub fn marshal_to_titrate<'ctx>(
     }
 
     let (tag, stored_value): (i32, BasicValueEnum<'ctx>) = match type_name {
+        // A function/closure value can arrive here with an erased scalar type
+        // name (`long`) because its static type was lost. Its `{ fnptr, capture }`
+        // shape needs both 64-bit words; TV_STRING carries them verbatim while
+        // TV_LONG keeps only the first and the stored closure throws on call.
+        _ if matches!(
+            type_name,
+            "int" | "u8" | "u16" | "u32" | "long" | "u64" | "size" | "byte" | "short"
+        ) && value.is_struct_value()
+            && value.into_struct_value().get_type().count_fields() == 2
+            && value
+                .into_struct_value()
+                .get_type()
+                .get_field_type_at_index(0)
+                .is_some_and(|t| t.is_pointer_type())
+            && value
+                .into_struct_value()
+                .get_type()
+                .get_field_type_at_index(1)
+                .is_some_and(|t| t.is_pointer_type()) =>
+        {
+            (TV_STRING, value)
+        }
         "bool" => (TV_BOOL, value),
         "byte" => (TV_BYTE, value),
         "short" => (TV_SHORT, value),
@@ -367,6 +389,11 @@ pub fn marshal_to_titrate<'ctx>(
         }
         "char" => (TV_CHAR, value),
         "string" => (TV_STRING, value),
+        // A function value is a two-word `{ fnptr, capture }` fat pointer. The
+        // runtime's scalar tags keep only one 64-bit word, so a stored closure
+        // lost its capture and threw when invoked. TV_STRING carries both
+        // words verbatim (same as a Variant holding a closure).
+        "fn" if value.is_struct_value() => (TV_STRING, value),
         "array" | "ArrayList" | "HashMap" | "Variant" => {
             // A bare pointer here is an opaque handle to a container (e.g.
             // Json_parse's map cast to HashMap), not the inline {i64, ptr}
