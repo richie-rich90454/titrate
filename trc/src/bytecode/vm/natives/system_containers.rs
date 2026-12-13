@@ -370,7 +370,13 @@ pub(crate) fn native_hashmap_to_string(args: &[Value]) -> Result<Value, String> 
     for p in &pairs {
         if let Value::Array { elements } = p {
             if elements.len() >= 2 {
-                parts.push(format!("{:?}={:?}", elements[0], elements[1]));
+                // Mirror the stdlib HashMap.toString: `{key: value, ...}` with
+                // plain display text (Debug formatting added quotes).
+                parts.push(format!(
+                    "{}: {}",
+                    elements[0].display_string(),
+                    elements[1].display_string()
+                ));
             }
         }
     }
@@ -389,6 +395,27 @@ mod tests {
         let result = native_hashmap_get(&[map, Value::String(Rc::new("missing".to_string()))])
             .expect("get should succeed");
         assert_eq!(result, Value::Null);
+    }
+
+    #[test]
+    fn hashmap_to_string_matches_stdlib_format() {
+        // The stdlib HashMap.toString renders `{key: value, ...}` with plain
+        // display text; Debug formatting produced `{"a"=1}`.
+        let map = Value::Array {
+            elements: vec![
+                Value::Array {
+                    elements: vec![Value::String(Rc::new("a".to_string())), Value::Int(1)],
+                },
+                Value::Array {
+                    elements: vec![Value::String(Rc::new("b".to_string())), Value::Int(2)],
+                },
+            ],
+        };
+        let result = native_hashmap_to_string(&[map]).expect("toString should succeed");
+        match result {
+            Value::String(s) => assert_eq!(s.as_str(), "{a: 1, b: 2}"),
+            other => panic!("expected string, got {:?}", other),
+        }
     }
 
     #[test]
