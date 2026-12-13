@@ -414,3 +414,13 @@ use super::*;
         }
         assert!(!dir.exists(), "directory should be gone");
     }
+
+    #[test]
+    fn handle_ids_are_nonzero_and_round_trip() {
+        // Generated IR carries a handle as an opaque pointer; id 0 would
+        // become a null pointer and a valid object would compare equal to null.
+        let id = register_handle(Value::Int(7));
+        assert!(id > 0, "handle ids must not be zero");
+        assert!(matches!(lookup_handle(id), Some(Value::Int(7))));
+        assert!(lookup_handle(0).is_none());
+    }

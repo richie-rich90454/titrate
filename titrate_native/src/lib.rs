@@ -691,16 +691,22 @@ thread_local! {
 fn register_handle(v: Value) -> i64 {
     HANDLE_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
-        let id = reg.len() as i64;
+        // Ids are 1-based: generated IR carries a handle as an opaque pointer,
+        // and id 0 would inttoptr to null, making a valid object compare equal
+        // to null.
+        let id = reg.len() as i64 + 1;
         reg.push(v);
         id
     })
 }
 
 fn lookup_handle(id: i64) -> Option<Value> {
+    if id <= 0 {
+        return None;
+    }
     HANDLE_REGISTRY.with(|reg| {
         let reg = reg.borrow();
-        reg.get(id as usize).cloned()
+        reg.get(id as usize - 1).cloned()
     })
 }
 
