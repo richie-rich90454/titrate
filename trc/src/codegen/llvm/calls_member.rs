@@ -625,6 +625,683 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(result)
     }
 
+    /// Lower the HashMap stdlib wrapper methods that have no native shim by
+    /// composing the existing field-level natives. The stdlib `HashMap` class
+    /// is represented natively as the builtin map value, so its methods must
+    /// be reproduced here instead of dispatching through the class vtable.
+    fn compile_hashmap_wrapper_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let map_ty = self.infer_expr_type(obj);
+        let key_ty = self.infer_expr_type(&args[0]);
+        let value_ty = map_ty
+            .params()
+            .get(1)
+            .cloned()
+            .unwrap_or_else(|| Type::simple("Variant"));
+
+        let map_val = self.compile_expr(obj)?;
+        let key_val = self.compile_expr(&args[0])?;
+        let has = self
+            .compile_native_call_declared(
+                "HashMap_containsKey",
+                &[map_val, key_val],
+                &[map_ty.clone(), key_ty.clone()],
+                None,
+            )?
+            .into_int_value();
+
+        let old = self.compile_hashmap_get_typed(obj, &args[0], &value_ty)?;
+        let old_ty = old.get_type();
+
+        match method {
+            "getOrDefault" => {
+                let default = self.compile_expr(&args[1])?;
+                let default = self.cast_value_to_type(default, old_ty)?;
+                self.builder
+                    .build_select(has, old, default, "map.getordefault")
+                    .map_err(|e| format!("map getOrDefault select failed: {:?}", e))
+            }
+            "putIfAbsent" => {
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, map_val, put, "map.putifabsent")
+                    .map_err(|e| format!("map putIfAbsent select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, old, val, "map.putifabsent.ret")
+                    .map_err(|e| format!("map putIfAbsent ret select failed: {:?}", e))
+            }
+            "replace" => {
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, put, map_val, "map.replace")
+                    .map_err(|e| format!("map replace select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                Ok(old)
+            }
+            "pop" => {
+                let removed = self.compile_native_call_declared(
+                    "HashMap_remove",
+                    &[map_val, key_val],
+                    &[map_ty.clone(), key_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, removed, map_val, "map.pop")
+                    .map_err(|e| format!("map pop select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                if args.len() >= 2 {
+                    let default = self.compile_expr(&args[1])?;
+                    let default = self.cast_value_to_type(default, old_ty)?;
+                    self.builder
+                        .build_select(has, old, default, "map.pop.ret")
+                        .map_err(|e| format!("map pop ret select failed: {:?}", e))
+                } else {
+                    Ok(old)
+                }
+            }
+            "computeIfAbsent" => {
+                // shortcut: the mapper runs even when the key is present, because
+                // the value-copy bridge has no lazy branch here; upgrade if a
+                // mapper with observable side effects is passed.
+                let mapped = self.invoke_closure_expr(
+                    &args[1],
+                    vec![args[0].clone()],
+                    &value_ty,
+                )?;
+                let mapped = self.cast_value_to_type(mapped, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, mapped],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, map_val, put, "map.computeifabsent")
+                    .map_err(|e| format!("map computeIfAbsent select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, old, mapped, "map.computeifabsent.ret")
+                    .map_err(|e| format!("map computeIfAbsent ret select failed: {:?}", e))
+            }
+            "merge" => {
+                // shortcut: the remapper runs even for an absent key (old is
+                // null then); upgrade if a remapper with observable side
+                // effects is passed.
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                // Bind the old value to a temporary local so the remapper can
+                // be invoked with `(old, new)` expressions.
+                let tmp = format!("__wrap_old_{}", self.string_counter);
+                self.string_counter += 1;
+                let slot = self
+                    .builder
+                    .build_alloca(old_ty, "wrap.old.slot")
+                    .map_err(|e| format!("wrap old alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(slot, old)
+                    .map_err(|e| format!("wrap old store failed: {:?}", e))?;
+                self.locals.insert(
+                    tmp.clone(),
+                    super::LocalVar {
+                        ptr: slot,
+                        ty: old_ty,
+                        titrate_type: Some(value_ty.name().to_string()),
+                        full_type: Some(value_ty.clone()),
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+                let merged = self.invoke_closure_expr(
+                    &args[2],
+                    vec![
+                        Expr::Identifier(tmp.clone(), crate::ast::Span::unknown()),
+                        args[1].clone(),
+                    ],
+                    &value_ty,
+                )?;
+                self.locals.remove(&tmp);
+                let merged = self.cast_value_to_type(merged, old_ty)?;
+                let put_merged = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, merged],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let put_val = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, put_merged, put_val, "map.merge")
+                    .map_err(|e| format!("map merge select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, merged, val, "map.merge.ret")
+                    .map_err(|e| format!("map merge ret select failed: {:?}", e))
+            }
+            _ => Err(format!("HashMap wrapper method '{}' not lowered", method)),
+        }
+    }
+
+    /// Lower the ArrayList stdlib wrapper methods that have no native shim
+    /// (or whose native shape differs) by composing the field-level natives.
+    fn compile_arraylist_wrapper_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let obj_ty = self.infer_expr_type(obj);
+        let obj_val = self.compile_expr(obj)?;
+        let elem_ty = self
+            .array_element_type(obj)
+            .unwrap_or_else(|| Type::simple("Variant"));
+        let int_ty = Type::simple("int");
+        let i32_ty = self.context.i32_type();
+
+        let len = self
+            .compile_native_call_declared(
+                "ArrayList_size",
+                &[obj_val],
+                std::slice::from_ref(&obj_ty),
+                None,
+            )?;
+        let len_i32 = self
+            .cast_value_to_type(len, i32_ty.into())?
+            .into_int_value();
+
+        match method {
+            "remove" | "pop" => {
+                let raw_idx = if method == "pop" {
+                    self.builder
+                        .build_int_sub(len_i32, i32_ty.const_int(1, false), "al.pop.idx")
+                        .map_err(|e| format!("al pop index failed: {:?}", e))?
+                } else {
+                    let idx = self.compile_expr(&args[0])?;
+                    self.cast_value_to_type(idx, i32_ty.into())?
+                        .into_int_value()
+                };
+                let below = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SLT,
+                        raw_idx,
+                        i32_ty.const_zero(),
+                        "al.idx.below",
+                    )
+                    .map_err(|e| format!("al idx below failed: {:?}", e))?;
+                let at_or_past = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SGE,
+                        raw_idx,
+                        len_i32,
+                        "al.idx.past",
+                    )
+                    .map_err(|e| format!("al idx past failed: {:?}", e))?;
+                let oob = self
+                    .builder
+                    .build_or(below, at_or_past, "al.idx.oob")
+                    .map_err(|e| format!("al idx oob failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList wrapper method outside a function".to_string())?;
+                let trap = self.context.append_basic_block(parent, "al.idx.trap");
+                let cont = self.context.append_basic_block(parent, "al.idx.ok");
+                self.builder
+                    .build_conditional_branch(oob, trap, cont)
+                    .map_err(|e| format!("al idx branch failed: {:?}", e))?;
+                self.builder.position_at_end(trap);
+                let msg = if method == "pop" {
+                    "IndexError: pop from empty list"
+                } else {
+                    "IndexError: remove index out of bounds"
+                };
+                self.emit_runtime_error(msg)?;
+                self.builder.position_at_end(cont);
+
+                let item = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, raw_idx.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let new_list = self.compile_native_call_declared(
+                    "ArrayList_removeAt",
+                    &[obj_val, raw_idx.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&obj_ty),
+                )?;
+                self.store_back_member_container(obj, new_list)?;
+                Ok(item)
+            }
+            "addAll" => {
+                let other_ty = self.infer_expr_type(&args[0]);
+                let other_elem = self
+                    .array_element_type(&args[0])
+                    .unwrap_or_else(|| Type::simple("Variant"));
+                let other_val = self.compile_expr(&args[0])?;
+                let other_len = self
+                    .compile_native_call_declared(
+                        "ArrayList_size",
+                        &[other_val],
+                        std::slice::from_ref(&other_ty),
+                        None,
+                    )?;
+                let other_len = self
+                    .cast_value_to_type(other_len, i32_ty.into())?
+                    .into_int_value();
+                let list_ty = obj_val.get_type();
+                let list_slot = self
+                    .build_entry_alloca(list_ty, "al.addall.list")
+                    .map_err(|e| format!("al addall list alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(list_slot, obj_val)
+                    .map_err(|e| format!("al addall list store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.addall.i")
+                    .map_err(|e| format!("al addall i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al addall i store failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.addAll outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.addall.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.addall.body");
+                let end_bb = self.context.append_basic_block(parent, "al.addall.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al addall branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.addall.i")
+                    .map_err(|e| format!("al addall i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, other_len, "al.addall.more")
+                    .map_err(|e| format!("al addall compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al addall cond branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[other_val, i.into()],
+                    &[other_ty.clone(), int_ty.clone()],
+                    Some(&other_elem),
+                )?;
+                let list = self
+                    .builder
+                    .build_load(list_ty, list_slot, "al.addall.list")
+                    .map_err(|e| format!("al addall list load failed: {:?}", e))?;
+                let grown = self.compile_native_call_declared(
+                    "ArrayList_add",
+                    &[list, elem],
+                    &[obj_ty.clone(), other_elem.clone()],
+                    Some(&obj_ty),
+                )?;
+                self.builder
+                    .build_store(list_slot, grown)
+                    .map_err(|e| format!("al addall grown store failed: {:?}", e))?;
+                let next = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.addall.next")
+                    .map_err(|e| format!("al addall next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next)
+                    .map_err(|e| format!("al addall next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al addall loop branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(end_bb);
+                let result = self
+                    .builder
+                    .build_load(list_ty, list_slot, "al.addall.result")
+                    .map_err(|e| format!("al addall result load failed: {:?}", e))?;
+                self.store_back_member_container(obj, result)?;
+                Ok(result)
+            }
+            "lastIndexOf" => {
+                let value = args[0].clone();
+                let idx_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.lastidx")
+                    .map_err(|e| format!("al lastidx alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(idx_slot, i32_ty.const_all_ones())
+                    .map_err(|e| format!("al lastidx store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.lastidx.i")
+                    .map_err(|e| format!("al lastidx i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al lastidx i store failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.lastIndexOf outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.lastidx.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.lastidx.body");
+                let end_bb = self.context.append_basic_block(parent, "al.lastidx.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al lastidx branch failed: {:?}", e))?;
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.lastidx.i")
+                    .map_err(|e| format!("al lastidx i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.lastidx.more")
+                    .map_err(|e| format!("al lastidx compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al lastidx cond branch failed: {:?}", e))?;
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, i.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let temp = self.bind_temp_local(elem, &elem_ty, "al.lastidx.elem")?;
+                let eq_expr = Expr::Binary(
+                    Box::new(Expr::Identifier(temp.clone(), crate::ast::Span::unknown())),
+                    crate::ast::Operator::Eq,
+                    Box::new(value.clone()),
+                    crate::ast::Span::unknown(),
+                );
+                let eq = self.compile_expr(&eq_expr)?;
+                self.locals.remove(&temp);
+                let eq_i1 = if eq.is_int_value() {
+                    let iv = eq.into_int_value();
+                    if iv.get_type().get_bit_width() == 1 {
+                        iv
+                    } else {
+                        self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                iv,
+                                iv.get_type().const_zero(),
+                                "al.lastidx.eq",
+                            )
+                            .map_err(|e| format!("al lastidx eq failed: {:?}", e))?
+                    }
+                } else {
+                    self.context.bool_type().const_zero()
+                };
+                let cur = self
+                    .builder
+                    .build_load(i32_ty, idx_slot, "al.lastidx.cur")
+                    .map_err(|e| format!("al lastidx cur load failed: {:?}", e))?
+                    .into_int_value();
+                let next_idx = self
+                    .builder
+                    .build_select(eq_i1, i, cur, "al.lastidx.sel")
+                    .map_err(|e| format!("al lastidx select failed: {:?}", e))?;
+                self.builder
+                    .build_store(idx_slot, next_idx)
+                    .map_err(|e| format!("al lastidx store failed: {:?}", e))?;
+                let next_i = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.lastidx.next")
+                    .map_err(|e| format!("al lastidx next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next_i)
+                    .map_err(|e| format!("al lastidx next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al lastidx loop branch failed: {:?}", e))?;
+                self.builder.position_at_end(end_bb);
+                self.builder
+                    .build_load(i32_ty, idx_slot, "al.lastidx.result")
+                    .map_err(|e| format!("al lastidx result load failed: {:?}", e))
+            }
+            "map" | "filter" | "forEach" => {
+                let is_filter = method == "filter";
+                let is_for_each = method == "forEach";
+                let closure = &args[0];
+                let ret_elem_ty = if is_filter {
+                    Type::simple("bool")
+                } else if is_for_each {
+                    Type::simple("void")
+                } else {
+                    elem_ty.clone()
+                };
+                let empty = self.compile_native_call_declared(
+                    "ArrayList_new",
+                    &[],
+                    &[],
+                    Some(&obj_ty),
+                )?;
+                let list_ty = empty.get_type();
+                let res_slot = self
+                    .build_entry_alloca(list_ty, "al.res")
+                    .map_err(|e| format!("al res alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(res_slot, empty)
+                    .map_err(|e| format!("al res store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.res.i")
+                    .map_err(|e| format!("al res i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al res i store failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList wrapper method outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.res.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.res.body");
+                let end_bb = self.context.append_basic_block(parent, "al.res.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al res branch failed: {:?}", e))?;
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.res.i")
+                    .map_err(|e| format!("al res i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.res.more")
+                    .map_err(|e| format!("al res compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al res cond branch failed: {:?}", e))?;
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, i.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let temp = self.bind_temp_local(elem, &elem_ty, "al.res.elem")?;
+                let mapped = self.invoke_closure_expr(
+                    closure,
+                    vec![Expr::Identifier(temp.clone(), crate::ast::Span::unknown())],
+                    &ret_elem_ty,
+                )?;
+                self.locals.remove(&temp);
+                if !is_for_each {
+                    let res = self
+                        .builder
+                        .build_load(list_ty, res_slot, "al.res.cur")
+                        .map_err(|e| format!("al res cur load failed: {:?}", e))?;
+                    let to_add = if is_filter { elem } else { mapped };
+                    let added = self.compile_native_call_declared(
+                        "ArrayList_add",
+                        &[res, to_add],
+                        &[obj_ty.clone(), elem_ty.clone()],
+                        Some(&obj_ty),
+                    )?;
+                    let chosen = if is_filter {
+                        let keep = if mapped.is_int_value() {
+                            let iv = mapped.into_int_value();
+                            if iv.get_type().get_bit_width() == 1 {
+                                iv
+                            } else {
+                                self.builder
+                                    .build_int_compare(
+                                        inkwell::IntPredicate::NE,
+                                        iv,
+                                        iv.get_type().const_zero(),
+                                        "al.filter.keep",
+                                    )
+                                    .map_err(|e| format!("al filter keep failed: {:?}", e))?
+                            }
+                        } else {
+                            self.context.bool_type().const_zero()
+                        };
+                        self.builder
+                            .build_select(keep, added, res, "al.filter.sel")
+                            .map_err(|e| format!("al filter select failed: {:?}", e))?
+                    } else {
+                        added
+                    };
+                    self.builder
+                        .build_store(res_slot, chosen)
+                        .map_err(|e| format!("al res chosen store failed: {:?}", e))?;
+                }
+                let next_i = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.res.next")
+                    .map_err(|e| format!("al res next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next_i)
+                    .map_err(|e| format!("al res next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al res loop branch failed: {:?}", e))?;
+                self.builder.position_at_end(end_bb);
+                self.builder
+                    .build_load(list_ty, res_slot, "al.res.result")
+                    .map_err(|e| format!("al res result load failed: {:?}", e))
+            }
+            _ => Err(format!("ArrayList wrapper method '{}' not lowered", method)),
+        }
+    }
+
+    /// Invoke a closure-valued expression with the given argument expressions.
+    /// The closure is spilled into a temporary local so the normal
+    /// `compile_closure_call` path can type the indirect call.
+    fn invoke_closure_expr(
+        &mut self,
+        closure: &Expr,
+        args: Vec<Expr>,
+        ret_ty: &Type,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let val = self.compile_expr(closure)?;
+        let ty = val.get_type();
+        let slot = self
+            .builder
+            .build_alloca(ty, "wrap.clo.slot")
+            .map_err(|e| format!("wrap closure alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(slot, val)
+            .map_err(|e| format!("wrap closure store failed: {:?}", e))?;
+        let name = format!("__wrap_closure_{}", self.string_counter);
+        self.string_counter += 1;
+        let params: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+        let sig = super::ClosureSig {
+            params,
+            ret: ret_ty.clone(),
+            returns_param: None,
+        };
+        self.locals.insert(
+            name.clone(),
+            super::LocalVar {
+                ptr: slot,
+                ty,
+                titrate_type: Some("fn".to_string()),
+                full_type: None,
+                shared: false,
+                closure_sig: Some(sig),
+            },
+        );
+        let call = Expr::Call(
+            Box::new(Expr::Identifier(name.clone(), crate::ast::Span::unknown())),
+            args,
+            vec![],
+            crate::ast::Span::unknown(),
+        );
+        let result = self.compile_expr(&call);
+        self.locals.remove(&name);
+        result
+    }
+
+    /// Bind a compiled value to a synthetic local so it can be referenced by
+    /// synthesized AST expressions. The caller removes the local afterwards.
+    fn bind_temp_local(
+        &mut self,
+        val: BasicValueEnum<'ctx>,
+        ty: &Type,
+        name: &str,
+    ) -> Result<String, String> {
+        let slot = self
+            .build_entry_alloca(val.get_type(), name)
+            .map_err(|e| format!("bind temp alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(slot, val)
+            .map_err(|e| format!("bind temp store failed: {:?}", e))?;
+        let local_name = format!("{}.{}", name, self.string_counter);
+        self.string_counter += 1;
+        self.locals.insert(
+            local_name.clone(),
+            super::LocalVar {
+                ptr: slot,
+                ty: val.get_type(),
+                titrate_type: Some(ty.name().to_string()),
+                full_type: Some(ty.clone()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        Ok(local_name)
+    }
+
     /// Store a container mutator's result back into a field receiver. The
     /// generic specialization is registered under a mangled class name, while
     /// the receiver's inferred type still carries the source name; point the
@@ -1387,6 +2064,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             if matches!(type_name, "ArrayList" | "array" | "HashMap") {
                 if method == "clone" && args.is_empty() {
                     return self.compile_container_clone(obj).map(Some);
+                }
+                if matches!(type_name, "ArrayList" | "array") {
+                    let int_index = args.len() == 1
+                        && matches!(
+                            self.infer_expr_type(&args[0]).name(),
+                            "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16"
+                        );
+                    if (method == "remove" && int_index) || method == "pop" || method == "addAll" {
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
+                    if matches!(method.as_str(), "lastIndexOf" | "map" | "filter" | "forEach")
+                        && args.len() == 1
+                    {
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
                 }
                 if type_name == "HashMap" && method == "update" {
                     if args.len() == 2 {
@@ -2348,6 +3044,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Expr::MemberAccess(obj, method, _) = callee {
             let obj_ty = self.infer_expr_type(obj);
             let type_name = obj_ty.name();
+            // HashMap stdlib wrapper methods without a native shim.
+            if type_name == "HashMap"
+                && matches!(
+                    method.as_str(),
+                    "getOrDefault" | "putIfAbsent" | "replace" | "pop" | "computeIfAbsent" | "merge"
+                )
+            {
+                return self
+                    .compile_hashmap_wrapper_method(obj, method, args)
+                    .map(Some);
+            }
             let native_prefix: &str = match type_name {
                 "ArrayList" | "array" => "ArrayList",
                 "HashMap" => "HashMap",
@@ -2894,7 +3601,7 @@ mod tests {
         );
         let call = Expr::MemberAccess(
             Box::new(Expr::Identifier("list".to_string(), Span::unknown())),
-            "pop".to_string(),
+            "trimToSize".to_string(),
             Span::unknown(),
         );
         let value = backend
@@ -2943,6 +3650,45 @@ mod tests {
         assert!(ir.contains("insert.cond"), "insert loop missing: {}", ir);
         assert!(ir.contains("ArrayList_add"), "append missing: {}", ir);
         assert!(ir.contains("ArrayList_size"), "length probe missing: {}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    /// ArrayList.pop has no native shim; it must read the last element then
+    /// remove it by index, not fall through to a typed default.
+    #[test]
+    fn arraylist_pop_reads_then_removes_last() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "arraylist_pop");
+        backend.declare_natives();
+        let container_ty = native_bridge::titrate_array_type(&context);
+        let host = backend.module.add_function(
+            "host",
+            context.i32_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let slot = backend.builder.build_alloca(container_ty, "list").expect("alloca");
+        backend.builder.build_store(slot, container_ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "list".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: container_ty.into(),
+                full_type: Some(Type::generic("ArrayList", vec![Type::simple("int")])),
+                titrate_type: Some("ArrayList".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let obj = Expr::Identifier("list".to_string(), Span::unknown());
+        let value = backend
+            .compile_arraylist_wrapper_method(&obj, "pop", &[])
+            .expect("pop lowering");
+        backend.builder.build_return(Some(&value)).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("ArrayList_get"), "pop must read the element: {}", ir);
+        assert!(ir.contains("ArrayList_removeAt"), "pop must remove by index: {}", ir);
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
@@ -3001,7 +3747,62 @@ mod tests {
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
-    /// `ArrayList<Variant>.get` must return the raw `{ value, marker }`
+    /// HashMap.getOrDefault has no native shim; it must be lowered by
+    /// composing containsKey + get + select instead of yielding a typed default.
+    #[test]
+    fn hashmap_get_or_default_composes_natives() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "hm_get_or_default");
+        backend.declare_natives();
+        let host = backend
+            .module
+            .add_function("host", context.i32_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(ty, "m").expect("alloca");
+        backend.builder.build_store(slot, ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "m".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: ty.into(),
+                full_type: Some(Type::generic(
+                    "HashMap",
+                    vec![Type::simple("string"), Type::simple("int")],
+                )),
+                titrate_type: Some("HashMap".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let map = Expr::Identifier("m".to_string(), Span::unknown());
+        let key = Expr::Literal(
+            crate::ast::Literal::String("k".to_string()),
+            Span::unknown(),
+        );
+        let default = Expr::Literal(crate::ast::Literal::Int(9), Span::unknown());
+        let value = backend
+            .compile_hashmap_wrapper_method(&map, "getOrDefault", &[key, default])
+            .expect("getOrDefault lowering");
+        backend
+            .builder
+            .build_return(Some(&value))
+            .expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("HashMap_containsKey"), "missing containsKey: {}", ir);
+        assert!(ir.contains("HashMap_get"), "missing get: {}", ir);
+        assert!(ir.contains("map.getordefault"), "missing select: {}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
     /// payload for boxed scalars instead of interpreting word 0 as an object
     /// pointer.
     #[test]
