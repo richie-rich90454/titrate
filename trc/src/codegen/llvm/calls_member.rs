@@ -3185,7 +3185,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     Some(&Type::simple("string")),
                 )?;
                 // An int sentinel from a missing HashMap.get prints as "null".
-                if is_int_ty && val.is_int_value() {
+                // Only for a direct map lookup: i32::MIN is also a legal value
+                // (Integer.toString(MIN_VALUE) must print the number).
+                let from_map_lookup = matches!(&**obj, Expr::Call(c, _, _, _)
+                    if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault"));
+                if is_int_ty && from_map_lookup && val.is_int_value() {
                     let iv = val.into_int_value();
                     let is_null = self
                         .builder
@@ -3253,7 +3257,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             )?;
             // A missing HashMap.get carries the int null sentinel; render it
             // as "null" just like the VM's dynamically typed toString does.
-            if native_name == "Integer_toString" && arg_vals.len() == 1 && arg_vals[0].is_int_value() {
+            // Only for a direct map lookup: i32::MIN is a legal value too.
+            let from_map_lookup = args.first().is_some_and(|a| matches!(a, Expr::Call(c, _, _, _)
+                if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault")));
+            if native_name == "Integer_toString"
+                && from_map_lookup
+                && arg_vals.len() == 1
+                && arg_vals[0].is_int_value()
+            {
                 let iv = arg_vals[0].into_int_value();
                 let is_null = self
                     .builder
