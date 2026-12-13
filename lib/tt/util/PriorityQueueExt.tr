@@ -5,19 +5,22 @@ import tt::lang::Variant;
 
 // PriorityQueueExt: priority queue with ID-based updates.
 public class PriorityQueueExt {
-    public ArrayList<Pair<double, Variant>> heap;
+    // Backed by ArrayList<Variant> so element add/set stay in the two-word slot
+    // path; a class-typed element list would store object pointers with a
+    // scalar tag and lose them when the list crosses the native bridge.
+    public ArrayList<Variant> heap;
     public HashMap<string, int> indexMap;
     private ArrayList<string> ids;
 
     public fn init() {
-        this.heap = new ArrayList<Pair<double, Variant>>();
+        this.heap = new ArrayList<Variant>();
         this.indexMap = new HashMap<string, int>();
         this.ids = new ArrayList<string>();
     }
 
     // Push item with priority and ID for future updates.
     public fn push(priority: double, item: Variant, id: string): void {
-        this.heap.add(new Pair<double, Variant>(priority, item));
+        this.heap.add(new Pair<double, Variant>(priority, item) as Variant);
         this.ids.add(id);
         let idx: int = this.heap.size() - 1;
         this.indexMap.put(id, idx);
@@ -29,7 +32,7 @@ public class PriorityQueueExt {
         if (this.heap.size() == 0) {
             throw "PriorityQueueExtError: pop from empty queue";
         }
-        let top: Pair<double, Variant> = this.heap.get(0);
+        let top: Pair<double, Variant> = this.hget(0);
         let lastIdx: int = this.heap.size() - 1;
         if (lastIdx > 0) {
             this.swap(0, lastIdx);
@@ -50,7 +53,7 @@ public class PriorityQueueExt {
         if (this.heap.size() == 0) {
             return null;
         }
-        return this.heap.get(0);
+        return this.hget(0);
     }
 
     // Static: peek at the top item of a priority queue without removing it.
@@ -58,16 +61,16 @@ public class PriorityQueueExt {
         if (pq.heap.size() == 0) {
             return null;
         }
-        return pq.heap.get(0).second;
+        return pq.hget(0).second;
     }
 
     // Update priority of item by ID. Returns true if found.
     public fn updatePriority(id: string, newPriority: double): bool {
         if (!this.indexMap.containsKey(id)) { return false; }
         let idx: int = this.indexMap.get(id);
-        let oldPriority: double = this.heap.get(idx).first;
-        let item: Variant = this.heap.get(idx).second;
-        this.heap.set(idx, new Pair<double, Variant>(newPriority, item));
+        let oldPriority: double = this.hget(idx).first;
+        let item: Variant = this.hget(idx).second;
+        this.hset(idx, new Pair<double, Variant>(newPriority, item));
         if (newPriority < oldPriority) {
             this.siftUp(idx);
         } else {
@@ -87,12 +90,12 @@ public class PriorityQueueExt {
             this.ids.remove(idx);
             return true;
         }
-        let oldPriority: double = this.heap.get(idx).first;
+        let oldPriority: double = this.hget(idx).first;
         this.swap(idx, lastIdx);
         this.removeIndexMapping(lastIdx);
         this.heap.remove(lastIdx);
         this.ids.remove(lastIdx);
-        let newPriority: double = this.heap.get(idx).first;
+        let newPriority: double = this.hget(idx).first;
         if (newPriority < oldPriority) {
             this.siftUp(idx);
         } else {
@@ -146,7 +149,7 @@ public class PriorityQueueExt {
     private fn siftUp(idx: int): void {
         while (idx > 0) {
             let parent: int = (idx - 1) / 2;
-            if (this.heap.get(idx).first < this.heap.get(parent).first) {
+            if (this.hget(idx).first < this.hget(parent).first) {
                 this.swap(idx, parent);
                 idx = parent;
             } else {
@@ -162,10 +165,10 @@ public class PriorityQueueExt {
             let left: int = 2 * idx + 1;
             let right: int = 2 * idx + 2;
             var smallest: int = idx;
-            if (left < n && this.heap.get(left).first < this.heap.get(smallest).first) {
+            if (left < n && this.hget(left).first < this.hget(smallest).first) {
                 smallest = left;
             }
-            if (right < n && this.heap.get(right).first < this.heap.get(smallest).first) {
+            if (right < n && this.hget(right).first < this.hget(smallest).first) {
                 smallest = right;
             }
             if (smallest != idx) {
@@ -179,9 +182,9 @@ public class PriorityQueueExt {
 
     // Internal: swap two elements in the heap and update indexMap.
     private fn swap(i: int, j: int): void {
-        let temp: Pair<double, Variant> = this.heap.get(i);
-        this.heap.set(i, this.heap.get(j));
-        this.heap.set(j, temp);
+        let temp: Pair<double, Variant> = this.hget(i);
+        this.hset(i, this.hget(j));
+        this.hset(j, temp);
         let tempId: string = this.ids.get(i);
         this.ids.set(i, this.ids.get(j));
         this.ids.set(j, tempId);
@@ -192,5 +195,14 @@ public class PriorityQueueExt {
     // Internal: remove the index mapping for the ID currently at pos.
     private fn removeIndexMapping(pos: int): void {
         this.indexMap.remove(this.ids.get(pos));
+    }
+
+    // Typed views over the Variant-backed heap.
+    private fn hget(idx: int): Pair<double, Variant> {
+        return this.heap.get(idx) as Pair<double, Variant>;
+    }
+
+    private fn hset(idx: int, p: Pair<double, Variant>): void {
+        this.heap.set(idx, p as Variant);
     }
 }
