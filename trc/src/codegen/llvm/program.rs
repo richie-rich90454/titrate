@@ -1,6 +1,7 @@
 // Program assembly, modules, and object emission
 
 use super::enum_codegen::{compile_enum_decl};
+use super::classes::{class_iface_type_args, iface_method_sig_for_class};
 use super::types as llvm_types;
 use super::vtable::{create_interface_vtable};
 use super::target_wrappers;
@@ -632,6 +633,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         iface_decls: &[InterfaceDecl],
     ) -> Result<(), String> {
         let class_name = class_decl.name.clone();
+        let iface_args = class_iface_type_args(class_decl, iface_decls);
         for iface_type in &class_decl.ifaces {
             let iface_name = iface_type.name();
             let Some(iface_info) = self.interface_infos.get(iface_name).cloned() else {
@@ -676,7 +678,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if class_methods.contains_key(&sig.name) {
                         continue;
                     }
-                    let clone_fn = self.ensure_default_clone(&class_name, sig, body)?;
+                    let args = iface_args.get(iface_name).cloned().unwrap_or_default();
+                    let specialized = iface_method_sig_for_class(idecl, &args, sig);
+                    // See finalize_interface_vtables_for_class: interface-
+                    // returning defaults recurse into the same iterator
+                    // family, so their erased shared body is kept.
+                    if specialized
+                        .return_type
+                        .as_ref()
+                        .is_some_and(|t| self.is_interface_ty(t))
+                    {
+                        continue;
+                    }
+                    let body = specialized.body.as_deref().unwrap_or(body);
+                    let clone_fn = self.ensure_default_clone(&class_name, &specialized, body)?;
                     class_methods.insert(sig.name.clone(), clone_fn);
                 }
             }

@@ -600,6 +600,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     fn finalize_interface_vtables_for_class(&mut self, class_decl: &ClassDecl) -> Result<(), String> {
         let iface_decls = self.interface_decls.clone();
         let order = collect_transitive_interfaces(class_decl, &iface_decls);
+        let iface_args = class_iface_type_args(class_decl, &iface_decls);
         let class_name = class_decl.name.clone();
 
         let mut class_methods: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
@@ -631,7 +632,21 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if class_methods.contains_key(&sig.name) || effective.contains_key(&sig.name) {
                         continue;
                     }
-                    let clone_fn = self.ensure_default_clone(&class_name, sig, body)?;
+                    let args = iface_args.get(iface).cloned().unwrap_or_default();
+                    let specialized = iface_method_sig_for_class(idecl, &args, sig);
+                    // Specializing an interface-returning default can build
+                    // the same iterator family again (`enumerate` creates an
+                    // EnumeratedIterator<E>`), growing the type without bound.
+                    // Keep the erased shared default for those slots.
+                    if specialized
+                        .return_type
+                        .as_ref()
+                        .is_some_and(|t| self.is_interface_ty(t))
+                    {
+                        continue;
+                    }
+                    let body = specialized.body.as_deref().unwrap_or(body);
+                    let clone_fn = self.ensure_default_clone(&class_name, &specialized, body)?;
                     defaults.insert(sig.name.clone(), clone_fn);
                 }
             }
@@ -1121,6 +1136,89 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.interface_infos.insert(iface_name, iface_info);
         Ok(())
+    }
+}
+
+/// Type arguments a class supplies for each interface it implements,
+/// directly or through an interface's `extends` chain, keyed by bare
+/// interface name.
+pub(super) fn class_iface_type_args(
+    class_decl: &ClassDecl,
+    iface_decls: &[InterfaceDecl],
+) -> HashMap<String, Vec<Type>> {
+    use crate::bytecode::compiler::Compiler as BcCompiler;
+    let mut out: HashMap<String, Vec<Type>> = HashMap::new();
+    for t in &class_decl.ifaces {
+        out.insert(t.name().to_string(), t.params().to_vec());
+    }
+    loop {
+        let mut changed = false;
+        for d in iface_decls {
+            let Some(args) = out.get(&d.name).cloned() else {
+                continue;
+            };
+            if args.len() != d.type_params.len() {
+                continue;
+            }
+            let map: HashMap<String, Type> = d
+                .type_params
+                .iter()
+                .map(|tp| tp.name.clone())
+                .zip(args)
+                .collect();
+            for parent in &d.parents {
+                let resolved = BcCompiler::substitute_type(parent, &map);
+                let key = resolved.name().to_string();
+                if let std::collections::hash_map::Entry::Vacant(e) = out.entry(key) {
+                    e.insert(resolved.params().to_vec());
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    out
+}
+
+/// Substitute an interface's type parameters in a default-method signature
+/// and body with the arguments the implementing class supplies, so the
+/// per-class clone has the concrete types its body actually produces.
+pub(super) fn iface_method_sig_for_class(
+    idecl: &InterfaceDecl,
+    args: &[Type],
+    sig: &crate::ast::MethodSig,
+) -> crate::ast::MethodSig {
+    use crate::bytecode::compiler::Compiler as BcCompiler;
+    if args.len() != idecl.type_params.len() {
+        return sig.clone();
+    }
+    let map: HashMap<String, Type> = idecl
+        .type_params
+        .iter()
+        .map(|tp| tp.name.clone())
+        .zip(args.iter().cloned())
+        .collect();
+    crate::ast::MethodSig {
+        name: sig.name.clone(),
+        params: sig
+            .params
+            .iter()
+            .map(|p| crate::ast::Param {
+                name: p.name.clone(),
+                typ: BcCompiler::substitute_type(&p.typ, &map),
+            })
+            .collect(),
+        return_type: sig
+            .return_type
+            .as_ref()
+            .map(|t| BcCompiler::substitute_type(t, &map)),
+        body: sig.body.as_ref().map(|b| {
+            b.iter()
+                .map(|s| BcCompiler::substitute_stmt(s, &map))
+                .collect()
+        }),
     }
 }
 

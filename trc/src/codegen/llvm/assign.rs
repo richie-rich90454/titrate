@@ -942,6 +942,25 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_int_to_ptr failed: {:?}", e))?;
             return Ok(cast.into());
         }
+        // A compound generic value (a tuple specialized for an erased type
+        // parameter) cast to a number: the VM cast is dynamic and may fail at
+        // runtime, but the method must still lower. Use the first word, which
+        // is what the erased pointer path effectively reinterpreted. A float
+        // first word is left to the precise error below: reading it as an int
+        // would silently change the value.
+        if v.is_struct_value() && (target_ty.is_int_type() || target_ty.is_float_type()) {
+            if let BasicValueEnum::StructValue(sv) = v {
+                if sv.get_type().count_fields() > 0 {
+                    let f0 = self
+                        .builder
+                        .build_extract_value(sv, 0, "cast.agg.word")
+                        .map_err(|e| format!("cast aggregate word extract failed: {:?}", e))?;
+                    if f0.is_int_value() || f0.is_struct_value() {
+                        return self.cast_value_to_type(f0, target_ty);
+                    }
+                }
+            }
+        }
         // No conversion exists: fail honestly with both types named.
         // Returning the value as-is would trip an LLVM C++ assertion
         // inside build_call and abort the compiler without a message.
