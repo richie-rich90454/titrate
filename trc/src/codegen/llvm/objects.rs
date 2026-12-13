@@ -575,6 +575,12 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(self.context.bool_type().const_zero().into());
         }
         let obj_ptr = obj_val.into_pointer_value();
+        // A null value is never an instance of a class (the VM's INSTANCE_OF
+        // only matches real ClassInstance values); loading its "vtable" would
+        // dereference address zero.
+        if obj_ptr.is_null() {
+            return Ok(self.context.bool_type().const_zero().into());
+        }
         match &class_info.vtable_global {
             Some(vtable_global) => emit_is_check(
                 self.context,
