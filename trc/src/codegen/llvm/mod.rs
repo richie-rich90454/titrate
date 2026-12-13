@@ -182,6 +182,10 @@ pub struct LlvmBackend<'ctx> {
     locals: HashMap<String, LocalVar<'ctx>>,
     /// Module-level variables, initialized at the start of `main`.
     globals: HashMap<String, GlobalVar<'ctx>>,
+    /// Declaration order of `globals`. Initializers must run in source order:
+    /// iterating the HashMap instead made a `const` run before the container
+    /// global it fills, so results changed between compilations.
+    global_order: Vec<String>,
     /// Counter for generating unique global string names.
     string_counter: usize,
     /// Display indices assigned to borrow expressions, mirroring the VM's
@@ -573,6 +577,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             builder,
             locals: HashMap::new(),
             globals: HashMap::new(),
+            global_order: Vec::new(),
             string_counter: 0,
             ref_counter: 0,
             ref_indices: HashMap::new(),

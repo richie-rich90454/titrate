@@ -599,16 +599,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                 titrate_ty,
                 init,
             });
+            self.global_order.push(name.clone());
         }
         Ok(())
     }
 
-    /// Emit global initializer expressions at the start of main.
+    /// Emit global initializer expressions at the start of main, in
+    /// declaration order.
     fn init_globals(&mut self) -> Result<(), String> {
         let inits: Vec<(String, crate::ast::Expr, BasicTypeEnum<'ctx>)> = self
-            .globals
+            .global_order
             .iter()
-            .filter_map(|(name, g)| g.init.clone().map(|e| (name.clone(), e, g.ty)))
+            .filter_map(|name| {
+                self.globals
+                    .get(name)
+                    .and_then(|g| g.init.clone().map(|e| (name.clone(), e, g.ty)))
+            })
             .collect();
         for (name, init, ty) in inits {
             let value = self.compile_expr(&init)?;
