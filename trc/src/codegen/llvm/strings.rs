@@ -706,37 +706,11 @@ impl<'ctx> LlvmBackend<'ctx> {
             .ok_or("codegen: no insert block after native call")?;
         // Only a catch handler in this function can be branched to; one from
         // an enclosing function belongs to a different LLVM function.
-        let Some(catch_block) = self
+        let catch_block = self
             .catch_stack
             .last()
             .filter(|c| c.catch_block.get_parent() == current.get_parent())
-            .map(|c| c.catch_block)
-        else {
-            // No catch in this function: publish the error in the shared
-            // exception globals so an enclosing caller's try - or a `return`
-            // inside it - can redirect. The handle id is not a valid address,
-            // so the catch handler must not dereference it: point the global
-            // at a zeroed string placeholder instead.
-            let str_ty = llvm_types::string_type(self.context);
-            let global = match self.module.get_global("__titrate_native_error") {
-                Some(g) => g,
-                None => {
-                    let g = self.module.add_global(str_ty, None, "__titrate_native_error");
-                    g.set_initializer(&str_ty.const_zero());
-                    g
-                }
-            };
-            let err_ptr = global.as_pointer_value();
-            let exc = self.get_exception_global();
-            self.builder
-                .build_store(exc, err_ptr)
-                .map_err(|e| format!("store native exception failed: {:?}", e))?;
-            let flag = self.get_exception_flag();
-            self.builder
-                .build_store(flag, self.context.bool_type().const_all_ones())
-                .map_err(|e| format!("store native throw flag failed: {:?}", e))?;
-            return Ok(None);
-        };
+            .map(|c| c.catch_block);
         let i32_ty = self.context.i32_type();
         let i64_ty = self.context.i64_type();
         let i1_ty = self.context.bool_type();
@@ -754,6 +728,31 @@ impl<'ctx> LlvmBackend<'ctx> {
                 "native.is.err",
             )
             .map_err(|e| format!("native is-err compare failed: {:?}", e))?;
+        if catch_block.is_none() {
+            // No catch in this function: publish the error in the shared
+            // globals so an enclosing caller's try - or a return inside it -
+            // redirects. No extra blocks are created: the flag is stored from
+            // the is-err predicate itself, and the error global points at a
+            // zeroed placeholder (a handle id is not a valid address to
+            // dereference).
+            let flag = self.get_exception_flag();
+            self.builder
+                .build_store(flag, is_err)
+                .map_err(|e| format!("store native throw flag failed: {:?}", e))?;
+            let str_ty = llvm_types::string_type(self.context);
+            let global = match self.module.get_global("__titrate_native_error") {
+                Some(g) => g,
+                None => {
+                    let g = self.module.add_global(str_ty, None, "__titrate_native_error");
+                    g.set_initializer(&str_ty.const_zero());
+                    g
+                }
+            };
+            self.builder
+                .build_store(self.get_exception_global(), global.as_pointer_value())
+                .map_err(|e| format!("store native exception failed: {:?}", e))?;
+            return Ok(None);
+        }
         let err_bb = self.context.insert_basic_block_after(current, "native.err");
         let ok_bb = self.context.insert_basic_block_after(err_bb, "native.ok");
         let cont_bb = self.context.insert_basic_block_after(ok_bb, "native.cont");
@@ -802,8 +801,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder
             .build_store(self.get_exception_flag(), i1_ty.const_int(1, false))
             .map_err(|e| format!("native err flag store failed: {:?}", e))?;
+        // A catch in this function handles the error directly.
         self.builder
-            .build_unconditional_branch(catch_block)
+            .build_unconditional_branch(catch_block.expect("no-catch case returned above"))
             .map_err(|e| format!("native err catch branch failed: {:?}", e))?;
 
         self.builder.position_at_end(cont_bb);
