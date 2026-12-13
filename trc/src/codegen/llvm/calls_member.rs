@@ -662,35 +662,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_or(is_int_like, is_long, "map.get.variant.intlike")
                 .map_err(|e| format!("map get variant intlike or failed: {:?}", e))?;
-            // A bool keeps its own marker: sharing the numeric marker made
-            // `true` render as 1 and `false` collapse to null.
-            let is_bool = self
-                .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    tag,
-                    i32_ty.const_int(native_bridge::TV_BOOL as u64, false),
-                    "map.get.variant.bool",
-                )
-                .map_err(|e| format!("map get variant bool cmp failed: {:?}", e))?;
-            let scalar_like = self
-                .builder
-                .build_or(is_int_like, is_bool, "map.get.variant.scalar")
-                .map_err(|e| format!("map get variant scalar or failed: {:?}", e))?;
-            let marker = self
-                .builder
-                .build_select(
-                    is_bool,
-                    self.bool_box_marker(),
-                    self.numeric_box_marker(),
-                    "map.get.variant.marker",
-                )
-                .map_err(|e| format!("map get variant marker select failed: {:?}", e))?;
             let marked = self
                 .builder
                 .build_insert_value(
                     raw.into_struct_value(),
-                    marker.into_pointer_value(),
+                    self.numeric_box_marker(),
                     1,
                     "map.get.variant.marked",
                 )
@@ -698,7 +674,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .into_struct_value();
             return self
                 .builder
-                .build_select(scalar_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
+                .build_select(is_int_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
                 .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
@@ -1292,7 +1268,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
                 let s_default = self
                     .builder
-                    .build_select(positive, i32_ty.const_zero(), len_m1, "al.slice.sdef")
+                    .build_select(positive, len_m1, i32_ty.const_zero(), "al.slice.sdef")
                     .map_err(|e| format!("al slice sdef failed: {:?}", e))?;
                 let s_sel = self
                     .builder
@@ -1993,20 +1969,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 self.cast_value_to_type(raw, slot_ty)?
             };
-            // Keep the runtime tag of a Variant element: TV_INT makes every
-            // read back look numeric (`"b"` rendered as its length 1). A
-            // string element stays TV_STRING, a bool TV_BOOL, and a number
-            // TV_LONG so the get path re-boxes it with the numeric marker.
-            let tag = match self.infer_expr_type(value_expr).name() {
-                "string" => native_bridge::TV_STRING,
-                "bool" => native_bridge::TV_BOOL,
-                "int" | "u8" | "u16" | "u32" | "byte" | "short" => native_bridge::TV_LONG,
-                "long" | "u64" | "size" | "float" | "double" | "half" | "quad" => {
-                    native_bridge::TV_LONG
-                }
-                _ => native_bridge::TV_INT,
-            };
-            (value, tag)
+            (value, native_bridge::TV_INT)
         } else {
             let want = super::types::llvm_type(self.context, &elem_ty)?;
             let value = self.cast_value_to_type(raw, want)?;
@@ -2196,26 +2159,6 @@ impl<'ctx> LlvmBackend<'ctx> {
         &mut self,
         v: BasicValueEnum<'ctx>,
     ) -> Result<IntValue<'ctx>, String> {
-        // A bare null literal lowers to a null pointer (or a zero int), not to
-        // the two-word slot; treating it as "not null" made slice's step
-        // default become the i32::MIN null sentinel.
-        if v.is_pointer_value() {
-            return self
-                .builder
-                .build_is_null(v.into_pointer_value(), "var.null.bare")
-                .map_err(|e| format!("variant null bare ptr failed: {:?}", e));
-        }
-        if let BasicValueEnum::IntValue(iv) = v {
-            return self
-                .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    iv,
-                    iv.get_type().const_zero(),
-                    "var.null.bare.int",
-                )
-                .map_err(|e| format!("variant null bare int failed: {:?}", e));
-        }
         if let BasicValueEnum::StructValue(sv) = v {
             if sv.get_type().count_fields() == 2 {
                 let f0 = self
@@ -4161,24 +4104,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                     return (self.compile_array_get_string(obj, &args[0])).map(Some);
                 }
                 if native_prefix == "HashMap" && method == "get" && args.len() == 1 {
-                    // A raw `HashMap` annotation carries no value type; the
-                    // VM still returns the stored value with its runtime type.
-                    // Default to Variant (the universal dynamic slot) instead
-                    // of letting the native bridge guess `string`, which turned
-                    // stored ints/bools into empty strings.
-                    let value_ty = self
-                        .infer_expr_type(obj)
-                        .params()
-                        .get(1)
-                        .cloned()
-                        .unwrap_or_else(|| Type::simple("Variant"));
-                    if matches!(value_ty.name(),
-                        "int" | "double" | "float" | "long" | "bool" | "byte"
-                        | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
-                        | "Variant")
-                        || self.class_infos.contains_key(value_ty.name())
-                    {
-                        return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
+                    if let Some(value_ty) = self.infer_expr_type(obj).params().get(1).cloned() {
+                        if matches!(value_ty.name(),
+                            "int" | "double" | "float" | "long" | "bool" | "byte"
+                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
+                            | "Variant")
+                            || self.class_infos.contains_key(value_ty.name())
+                        {
+                            return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
+                        }
                     }
                 }
                 if native_prefix == "ArrayList" && method == "size" && args.is_empty() {

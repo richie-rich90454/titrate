@@ -530,23 +530,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                         "is.variant.ismarker",
                     )
                     .map_err(|e| format!("is Variant marker compare failed: {:?}", e))?;
-                let bool_marker_bits = self
-                    .builder
-                    .build_ptr_to_int(self.bool_box_marker(), self.context.i64_type(), "is.variant.boolmarker")
-                    .map_err(|e| format!("is Variant bool marker bits failed: {:?}", e))?;
-                let is_bool_marker = self
-                    .builder
-                    .build_int_compare(
-                        inkwell::IntPredicate::EQ,
-                        payload_bits,
-                        bool_marker_bits,
-                        "is.variant.isboolmarker",
-                    )
-                    .map_err(|e| format!("is Variant bool marker compare failed: {:?}", e))?;
-                let is_marker = self
-                    .builder
-                    .build_or(is_marker, is_bool_marker, "is.variant.anymarker")
-                    .map_err(|e| format!("is Variant any marker or failed: {:?}", e))?;
                 let not_null = self
                     .builder
                     .build_not(payload_null, "is.variant.notnull")
@@ -647,7 +630,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // HashMap bridge values hold pair arrays (TV_ARRAY) and a string's
             // UTF-8 bytes are not a small tag. shortcut: an ArrayList of
             // containers (first element TV_ARRAY) is still reported false.
-            if matches!(type_name, "ArrayList" | "array" | "HashMap")
+            if matches!(type_name, "ArrayList" | "array")
                 && inferred.name() == "Variant"
             {
                 let obj_val = self.compile_expr(obj)?;
@@ -742,22 +725,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                             "is.container.known",
                         )
                         .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
-                    let shape = if type_name == "HashMap" {
-                        // A HashMap's backing store is an array of
-                        // `[key, value]` pair arrays, so its first element tag
-                        // is TV_ARRAY. ArrayList explicitly excludes that tag.
-                        self.builder
-                            .build_not(not_pair, "is.container.pair")
-                            .map_err(|e| format!("is container pair not failed: {:?}", e))?
-                    } else {
-                        let shape = self
-                            .builder
-                            .build_and(not_pair, not_tuple, "is.container.shape")
-                            .map_err(|e| format!("is container shape and failed: {:?}", e))?;
-                        self.builder
-                            .build_and(shape, known, "is.container.known.shape")
-                            .map_err(|e| format!("is container known and failed: {:?}", e))?
-                    };
+                    let shape = self
+                        .builder
+                        .build_and(not_pair, not_tuple, "is.container.shape")
+                        .map_err(|e| format!("is container shape and failed: {:?}", e))?;
+                    let shape = self
+                        .builder
+                        .build_and(shape, known, "is.container.known.shape")
+                        .map_err(|e| format!("is container known and failed: {:?}", e))?;
                     let real = self
                         .builder
                         .build_and(both, nonempty, "is.container.real.shape")
@@ -789,41 +764,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         // names, so resolve the bare source name against compiled names first.
         let class_name = llvm_types::resolve_is_target_name(type_name, self.class_infos.keys())
             .unwrap_or_else(|| self.resolve_class_name(type_name));
-        // The class being compiled is not in class_infos yet while its own
-        // methods are lowered, but its vtable global already exists. Falling
-        // back to the module global keeps `x is Self` correct inside a method.
-        let vtable_global = self
-            .class_infos
-            .get(&class_name)
-            .and_then(|info| info.vtable_global)
-            .or_else(|| {
-                self.module
-                    .get_global(&format!("_vtable_{}", class_name))
-            });
-        if !self.class_infos.contains_key(&class_name) && vtable_global.is_none() {
-            // The VM's INSTANCE_OF only compares runtime class names, so
-            // an unknown target is simply false. Compile the operand for
-            // its side effects and return false.
-            self.compile_expr(obj)?;
-            return Ok(self.context.bool_type().const_zero().into());
-        }
-        let obj_val = self.compile_expr(obj)?;
-        // A Variant slot holding an object is `{ i64 head, ptr object }`. The
-        // class check must look at the object word, like the VM does on the
-        // runtime value; the slot itself is not a pointer.
-        let obj_val = if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
-            let payload = self
-                .builder
-                .build_extract_value(obj_val.into_struct_value(), 1, "is.obj.payload")
-                .map_err(|e| format!("is class payload extract failed: {:?}", e))?
-                .into_pointer_value();
-            if payload.is_null() {
+        let class_info = match self.class_infos.get(&class_name).cloned() {
+            Some(info) => info,
+            None => {
+                // The VM's INSTANCE_OF only compares runtime class names, so
+                // an unknown target is simply false. Compile the operand for
+                // its side effects and return false.
+                self.compile_expr(obj)?;
                 return Ok(self.context.bool_type().const_zero().into());
             }
-            BasicValueEnum::PointerValue(payload)
-        } else {
-            obj_val
         };
+        let obj_val = self.compile_expr(obj)?;
         if !obj_val.is_pointer_value() {
             // A non-pointer value cannot be an instance of a user class.
             return Ok(self.context.bool_type().const_zero().into());
@@ -835,7 +786,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         if obj_ptr.is_null() {
             return Ok(self.context.bool_type().const_zero().into());
         }
-        match &vtable_global {
+        match &class_info.vtable_global {
             Some(vtable_global) => emit_is_check(
                 self.context,
                 &self.builder,

@@ -921,19 +921,6 @@ impl<'ctx> LlvmBackend<'ctx> {
         let is_float = eq(bits, 2, "boxed.is.float")?;
         let is_double = eq(bits, 3, "boxed.is.double")?;
         let is_quad = eq(bits, 4, "boxed.is.quad")?;
-        let bool_marker_bits = self
-            .builder
-            .build_ptr_to_int(self.bool_box_marker(), i64_ty, "boxed.bool.marker.bits")
-            .map_err(|e| format!("boxed bool marker bits failed: {:?}", e))?;
-        let is_bool_box = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::EQ,
-                bits,
-                bool_marker_bits,
-                "boxed.is.bool",
-            )
-            .map_err(|e| format!("boxed bool compare failed: {:?}", e))?;
         let boxed = self
             .builder
             .build_or(is_int_box, is_half, "boxed.or.half")
@@ -950,10 +937,6 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_or(boxed, is_quad, "boxed.or.quad")
             .map_err(|e| format!("boxed or quad failed: {:?}", e))?;
-        let boxed = self
-            .builder
-            .build_or(boxed, is_bool_box, "boxed.or.bool")
-            .map_err(|e| format!("boxed or bool failed: {:?}", e))?;
         // The runtime drops the shape word when a boxed scalar crosses the
         // native bridge: an int arrives as `{ value, null }`. A string with a
         // non-zero length always has a data pointer, so that shape can only be
@@ -1091,49 +1074,13 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_extract_value(double_sv, 1, "boxed.double.ptr")
             .map_err(|e| format!("boxed double ptr failed: {:?}", e))?
             .into_pointer_value();
-        // A bool box prints true/false from its bit word, not as a number.
-        let bool_bit = self
-            .builder
-            .build_int_compare(
-                inkwell::IntPredicate::NE,
-                len,
-                i64_ty.const_zero(),
-                "boxed.bool.bit",
-            )
-            .map_err(|e| format!("boxed bool bit failed: {:?}", e))?;
-        let bool_sv = self
-            .compile_native_call_declared(
-                "toString",
-                &[bool_bit.into()],
-                &[Type::simple("bool")],
-                Some(&Type::simple("string")),
-            )?
-            .into_struct_value();
-        let bool_len = self
-            .builder
-            .build_extract_value(bool_sv, 0, "boxed.bool.len")
-            .map_err(|e| format!("boxed bool len failed: {:?}", e))?
-            .into_int_value();
-        let bool_ptr = self
-            .builder
-            .build_extract_value(bool_sv, 1, "boxed.bool.ptr")
-            .map_err(|e| format!("boxed bool ptr failed: {:?}", e))?
-            .into_pointer_value();
-        let num_len = self
-            .builder
-            .build_select(int_like, int_len, double_len, "boxed.num.len")
-            .map_err(|e| format!("boxed num len select failed: {:?}", e))?;
-        let num_ptr = self
-            .builder
-            .build_select(int_like, int_ptr, double_ptr, "boxed.num.ptr")
-            .map_err(|e| format!("boxed num ptr select failed: {:?}", e))?;
         let choose = self
             .builder
-            .build_select(is_bool_box, bool_len, num_len.into_int_value(), "boxed.len")
+            .build_select(int_like, int_len, double_len, "boxed.len")
             .map_err(|e| format!("boxed len select failed: {:?}", e))?;
         let choose_ptr = self
             .builder
-            .build_select(is_bool_box, bool_ptr, num_ptr.into_pointer_value(), "boxed.ptr")
+            .build_select(int_like, int_ptr, double_ptr, "boxed.ptr")
             .map_err(|e| format!("boxed ptr select failed: {:?}", e))?;
         let rendered_end = self
             .builder
