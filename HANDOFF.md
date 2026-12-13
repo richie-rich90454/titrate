@@ -120,20 +120,28 @@ not a hardened sandbox.
 
 ## 6. Active gap — native stdlib parity
 
-`stdlib_runtest_native` compiles and runs 598 stdlib test programs through the
-LLVM backend. G1 reduced native hard crashes to **65 → 0**; the remaining
-failures are wrong-output and unsupported-construct issues measured earlier
-(the pre-G1 baseline was 207 pass / 391 fail, including 65 hard crashes).
-Full native stdlib parity (598/598) is the G2 gate, not G1. Remaining known
-causes include:
+`stdlib_runtest_native` compiles and runs 610 stdlib test files through the
+LLVM backend (the corpus grew from the 598 measured at G1). G1 reduced native
+hard crashes to **65 → 0**. As of 2026-12-13 the latest complete 4-shard run
+(p18) passes **587/610** (23 failures); the long-running progression was
+207/598 at the pre-G1 baseline → 437 → 492 → 526 → 548 → 561 → 579 → 581 →
+587. Full native stdlib parity (610/610) is the G2 gate, not G1. Remaining
+known causes include:
 
-- declared return types are now threaded at many call sites but some paths
-  still use name-table inference from `native_bridge.rs`
-- monomorphized classes use retained interface declarations, but default
-  method bodies for specialized classes are still a known risk
+- class-backed `Variant` values lose their class identity across the C ABI
+  (`{0, instance}` is ambiguous with an empty string), which also affects
+  dataclass equality, mailcap, CGI and JsonValue schema lookups
+- containers are passed by value across the native bridge, so a container
+  stored in a field or fetched from a map is a copy (Span, Slice, inserter
+  iterators, Graph)
+- a `Listener` handle kept in a `long` field is erased before the native reads
+  it (TcpServer.getLocalPort returns 0)
+- `quad` cannot cross the native bridge (the runtime carries it as f64)
 - some container/interface conversions between `{ i64, ptr }` and
   `{ ptr, ptr }` remain incomplete
-- recursion and mangling collisions can still overflow the native stack
+- a few codegen crashes remain (PriorityQueueExt, audit regressions)
+- test_errno/test_numeric_limits are nondeterministic across compiler
+  invocations (HashMap iteration order in codegen)
 
 Do not claim native stdlib parity.
 
