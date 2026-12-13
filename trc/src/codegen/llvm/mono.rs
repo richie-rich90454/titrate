@@ -675,9 +675,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(base);
         }
         // Generic default methods (compiled with unresolved type parameters)
-        // can still contain `new Generic<T>(...)`. There is no concrete
-        // instantiation to emit here; leave the type opaque.
+        // can still contain `new Generic<T>(...)`. Erase the unresolved
+        // parameters to Variant and instantiate: leaving the name opaque yields
+        // a class with no layout/vtable, and interface dispatch then hits an
+        // unreachable (test_iterator/test_functools crashed there).
         if ty.params().iter().any(fn_sig_has_type_param) {
+            if self.find_generic_class_decl(&base).is_some() {
+                let erased: Vec<Type> = ty
+                    .params()
+                    .iter()
+                    .map(|p| {
+                        if fn_sig_has_type_param(p) {
+                            Type::simple("Variant")
+                        } else {
+                            p.clone()
+                        }
+                    })
+                    .collect();
+                return self.instantiate_llvm_class(&base, &erased);
+            }
             return Ok(base);
         }
         match self.find_generic_class_decl(&base) {
