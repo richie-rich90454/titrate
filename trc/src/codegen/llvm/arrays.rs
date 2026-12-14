@@ -370,12 +370,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if elem == "Variant" {
                     return self.compile_array_get_variant(array_expr, index_expr);
                 }
-                // Nested containers store their `{ len, ptr }` header in the
-                // payload; the object-pointer path would read the length word
-                // as an address.
-                if matches!(elem, "ArrayList" | "HashMap" | "array") {
-                    return self.compile_array_get_raw_payload(array_expr, index_expr);
-                }
                 if self.class_infos.contains_key(&resolved) {
                     return self.compile_array_get_object_ptr(array_expr, index_expr);
                 }
@@ -1147,10 +1141,6 @@ impl<'ctx> LlvmBackend<'ctx> {
             native_bridge::TV_DOUBLE,
             native_bridge::TV_HALF,
             native_bridge::TV_QUAD,
-            // Container payloads are `{ len, ptr }`; keep both words instead of
-            // rebuilding `{ 0, ptr }`, which drops the length (size 0).
-            native_bridge::TV_ARRAY,
-            native_bridge::TV_TUPLE,
         ];
         let mut is_boxed = self
             .builder

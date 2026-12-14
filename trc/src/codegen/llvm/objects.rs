@@ -622,97 +622,6 @@ impl<'ctx> LlvmBackend<'ctx> {
             if inferred.name() == type_name {
                 return Ok(i1_ty.const_int(1, false).into());
             }
-            // `is string` on a Variant slot: a real string keeps a non-null
-            // data word (never the numeric box marker). A container shares the
-            // `{ len, ptr }` shape, so treat it as a string only when its first
-            // payload byte is not a small TitrateValue tag.
-            // shortcut: an empty container is reported as a string.
-            if type_name == "string" && inferred.name() == "Variant" {
-                let obj_val = self.compile_expr(obj)?;
-                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
-                    let sv = obj_val.into_struct_value();
-                    let len = self
-                        .builder
-                        .build_extract_value(sv, 0, "is.str.len")
-                        .map_err(|e| format!("is string len extract failed: {:?}", e))?
-                        .into_int_value();
-                    let data = self
-                        .builder
-                        .build_extract_value(sv, 1, "is.str.data")
-                        .map_err(|e| format!("is string data extract failed: {:?}", e))?
-                        .into_pointer_value();
-                    let data_null = self
-                        .builder
-                        .build_is_null(data, "is.str.null")
-                        .map_err(|e| format!("is string null check failed: {:?}", e))?;
-                    let has_data = self
-                        .builder
-                        .build_not(data_null, "is.str.hasdata")
-                        .map_err(|e| format!("is string not-null failed: {:?}", e))?;
-                    let marker_bits = self
-                        .builder
-                        .build_ptr_to_int(self.numeric_box_marker(), self.context.i64_type(), "is.str.marker")
-                        .map_err(|e| format!("is string marker bits failed: {:?}", e))?;
-                    let data_bits = self
-                        .builder
-                        .build_ptr_to_int(data, self.context.i64_type(), "is.str.bits")
-                        .map_err(|e| format!("is string data bits failed: {:?}", e))?;
-                    let is_marker = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::EQ,
-                            data_bits,
-                            marker_bits,
-                            "is.str.ismarker",
-                        )
-                        .map_err(|e| format!("is string marker compare failed: {:?}", e))?;
-                    let not_marker = self
-                        .builder
-                        .build_not(is_marker, "is.str.notmarker")
-                        .map_err(|e| format!("is string not-marker failed: {:?}", e))?;
-                    let safe = self
-                        .builder
-                        .build_select(has_data, data, self.numeric_box_marker(), "is.str.safe")
-                        .map_err(|e| format!("is string safe select failed: {:?}", e))?
-                        .into_pointer_value();
-                    let first = self
-                        .builder
-                        .build_load(self.context.i8_type(), safe, "is.str.first")
-                        .map_err(|e| format!("is string first load failed: {:?}", e))?
-                        .into_int_value();
-                    let is_text = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::UGE,
-                            first,
-                            self.context.i8_type().const_int(32, false),
-                            "is.str.istext",
-                        )
-                        .map_err(|e| format!("is string text compare failed: {:?}", e))?;
-                    let empty = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::EQ,
-                            len,
-                            len.get_type().const_zero(),
-                            "is.str.empty",
-                        )
-                        .map_err(|e| format!("is string empty compare failed: {:?}", e))?;
-                    let text = self
-                        .builder
-                        .build_or(empty, is_text, "is.str.text")
-                        .map_err(|e| format!("is string text or failed: {:?}", e))?;
-                    let ok = self
-                        .builder
-                        .build_and(has_data, not_marker, "is.str.real")
-                        .map_err(|e| format!("is string real and failed: {:?}", e))?;
-                    return Ok(self
-                        .builder
-                        .build_and(ok, text, "is.string")
-                        .map_err(|e| format!("is string final and failed: {:?}", e))?
-                        .into());
-                }
-            }
             // A `Variant` parameter holding a container is the raw
             // `{ len, ptr }` slot: the VM matches the runtime value, so test
             // the slot shape instead of the (lost) static type. A container
@@ -721,7 +630,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // HashMap bridge values hold pair arrays (TV_ARRAY) and a string's
             // UTF-8 bytes are not a small tag. shortcut: an ArrayList of
             // containers (first element TV_ARRAY) is still reported false.
-            if matches!(type_name, "ArrayList" | "array" | "HashMap")
+            if matches!(type_name, "ArrayList" | "array")
                 && inferred.name() == "Variant"
             {
                 let obj_val = self.compile_expr(obj)?;
@@ -789,13 +698,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .build_load(self.context.i32_type(), safe.into_pointer_value(), "is.container.first")
                         .map_err(|e| format!("is container first load failed: {:?}", e))?
                         .into_int_value();
-                    let is_pair = self
+                    let not_pair = self
                         .builder
                         .build_int_compare(
-                            inkwell::IntPredicate::EQ,
+                            inkwell::IntPredicate::NE,
                             first,
                             self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
-                            "is.container.ispair",
+                            "is.container.notpair",
                         )
                         .map_err(|e| format!("is container pair compare failed: {:?}", e))?;
                     let not_tuple = self
@@ -816,24 +725,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                             "is.container.known",
                         )
                         .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
-                    // A HashMap's backing store is an array of `[key, value]`
-                    // pair arrays, so its first element tag is TV_ARRAY. An
-                    // ArrayList starts with a scalar-ish element instead.
-                    let shape = if type_name == "HashMap" {
-                        is_pair
-                    } else {
-                        let not_pair = self
-                            .builder
-                            .build_not(is_pair, "is.container.notpair")
-                            .map_err(|e| format!("is container notpair failed: {:?}", e))?;
-                        let shape = self
-                            .builder
-                            .build_and(not_pair, not_tuple, "is.container.shape")
-                            .map_err(|e| format!("is container shape and failed: {:?}", e))?;
-                        self.builder
-                            .build_and(shape, known, "is.container.known.shape")
-                            .map_err(|e| format!("is container known and failed: {:?}", e))?
-                    };
+                    let shape = self
+                        .builder
+                        .build_and(not_pair, not_tuple, "is.container.shape")
+                        .map_err(|e| format!("is container shape and failed: {:?}", e))?;
+                    let shape = self
+                        .builder
+                        .build_and(shape, known, "is.container.known.shape")
+                        .map_err(|e| format!("is container known and failed: {:?}", e))?;
                     let real = self
                         .builder
                         .build_and(both, nonempty, "is.container.real.shape")
@@ -876,32 +775,16 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         };
         let obj_val = self.compile_expr(obj)?;
-        let i1_ty = self.context.bool_type();
-        let obj_ptr = if obj_val.is_pointer_value() {
-            obj_val.into_pointer_value()
-        } else if obj_val.is_struct_value()
-            && self.is_string_struct(&obj_val)
-            && matches!(self.infer_expr_type(obj).name(), "Variant" | "unknown")
-        {
-            // A Variant-shaped value keeps the instance pointer in its second
-            // word (`{ 0, instance }` for a class-backed Variant). Check that
-            // instance's vtable instead of treating the whole slot as opaque.
-            match self
-                .builder
-                .build_extract_value(obj_val.into_struct_value(), 1, "is.class.obj")
-            {
-                Ok(v) if v.is_pointer_value() => v.into_pointer_value(),
-                _ => return Ok(i1_ty.const_zero().into()),
-            }
-        } else {
+        if !obj_val.is_pointer_value() {
             // A non-pointer value cannot be an instance of a user class.
-            return Ok(i1_ty.const_zero().into());
-        };
+            return Ok(self.context.bool_type().const_zero().into());
+        }
+        let obj_ptr = obj_val.into_pointer_value();
         // A null value is never an instance of a class (the VM's INSTANCE_OF
         // only matches real ClassInstance values); loading its "vtable" would
         // dereference address zero.
         if obj_ptr.is_null() {
-            return Ok(i1_ty.const_zero().into());
+            return Ok(self.context.bool_type().const_zero().into());
         }
         match &class_info.vtable_global {
             Some(vtable_global) => emit_is_check(

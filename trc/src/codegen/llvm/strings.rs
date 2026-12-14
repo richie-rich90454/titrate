@@ -575,27 +575,19 @@ impl<'ctx> LlvmBackend<'ctx> {
                     &self.builder,
                     *val,
                     &Type::simple("string"),
-                    Some(self.numeric_box_marker()),
                 )?;
                 let as_long = native_bridge::marshal_to_titrate(
                     self.context,
                     &self.builder,
                     payload.into(),
                     &Type::simple("long"),
-                    Some(self.numeric_box_marker()),
                 )?;
                 self.builder
                     .build_select(is_int, as_long, as_str, "variant.tv")
                     .map_err(|e| format!("variant marshal select failed: {:?}", e))?
                     .into_struct_value()
             } else {
-                native_bridge::marshal_to_titrate(
-                    self.context,
-                    &self.builder,
-                    *val,
-                    &marshal_ty,
-                    Some(self.numeric_box_marker()),
-                )?
+                native_bridge::marshal_to_titrate(self.context, &self.builder, *val, &marshal_ty)?
             };
             // Index with [0, i]: a single index on an array type would stride by
             // the whole array size (e.g. i=1 -> offset 48 for a 24-byte element),

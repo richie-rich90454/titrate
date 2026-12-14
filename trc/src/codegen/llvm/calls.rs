@@ -444,17 +444,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         // native bridge marshals by each value's actual type, so prefer a
         // module-qualified native candidate over the ambiguous bare-name user
         // fallback (which would bind the first same-arity overload).
-        //
-        // `Slice.slice` is the exception: its native rebuilds nested elements
-        // from their TitrateValue tag, losing Variant element tags, while the
-        // stdlib body dispatches on the real container. The VM runs the body.
-        let prefer_user_fn = target.name == "slice"
-            && target.modules.last().is_some_and(|m| m == "Slice");
-        if !prefer_user_fn {
-            for candidate in target.candidates() {
-                if native_bridge::is_native_function(&candidate) {
-                    return Some(ModuleTargetResolution::Native(candidate));
-                }
+        for candidate in target.candidates() {
+            if native_bridge::is_native_function(&candidate) {
+                return Some(ModuleTargetResolution::Native(candidate));
             }
         }
         if let Some(f) = self.resolve_user_fn(&target.name, argc) {
