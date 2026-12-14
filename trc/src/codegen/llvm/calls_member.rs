@@ -1266,9 +1266,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     )
                     .map_err(|e| format!("al slice pos failed: {:?}", e))?;
 
+                // Python slice defaults: start is 0 for a positive step and
+                // len-1 for a negative one.
                 let s_default = self
                     .builder
-                    .build_select(positive, len_m1, i32_ty.const_zero(), "al.slice.sdef")
+                    .build_select(positive, i32_ty.const_zero(), len_m1, "al.slice.sdef")
                     .map_err(|e| format!("al slice sdef failed: {:?}", e))?;
                 let s_sel = self
                     .builder
@@ -2159,6 +2161,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         &mut self,
         v: BasicValueEnum<'ctx>,
     ) -> Result<IntValue<'ctx>, String> {
+        // A null literal lowers to a bare null pointer.
+        if let BasicValueEnum::PointerValue(p) = v {
+            if p.is_null() {
+                return Ok(self.context.bool_type().const_all_ones());
+            }
+        }
         if let BasicValueEnum::StructValue(sv) = v {
             if sv.get_type().count_fields() == 2 {
                 let f0 = self
