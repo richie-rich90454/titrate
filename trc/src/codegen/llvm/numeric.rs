@@ -32,23 +32,35 @@ impl<'ctx> LlvmBackend<'ctx> {
         if lv.get_type() == rv.get_type() {
             return Ok((lv, rv));
         }
-        // Both int: sign-extend the narrower one.
+        // Both int: widen the narrower one. A bool (i1) is 0/1, never a
+        // sign bit: sign-extending true would make it -1 and `v == true`
+        // compare against all-ones. Other narrow ints are signed.
         if lv.is_int_value() && rv.is_int_value() {
             let l = lv.into_int_value();
             let r = rv.into_int_value();
             let l_bits = l.get_type().get_bit_width();
             let r_bits = r.get_type().get_bit_width();
             if l_bits < r_bits {
-                let l2 = self
-                    .builder
-                    .build_int_s_extend(l, r.get_type(), "coerce.sext")
-                    .map_err(|e| format!("build_int_s_extend coerce failed: {:?}", e))?;
+                let l2 = if l_bits == 1 {
+                    self.builder
+                        .build_int_z_extend(l, r.get_type(), "coerce.zext")
+                        .map_err(|e| format!("build_int_z_extend coerce failed: {:?}", e))?
+                } else {
+                    self.builder
+                        .build_int_s_extend(l, r.get_type(), "coerce.sext")
+                        .map_err(|e| format!("build_int_s_extend coerce failed: {:?}", e))?
+                };
                 Ok((l2.into(), rv))
             } else {
-                let r2 = self
-                    .builder
-                    .build_int_s_extend(r, l.get_type(), "coerce.sext")
-                    .map_err(|e| format!("build_int_s_extend coerce failed: {:?}", e))?;
+                let r2 = if r_bits == 1 {
+                    self.builder
+                        .build_int_z_extend(r, l.get_type(), "coerce.zext")
+                        .map_err(|e| format!("build_int_z_extend coerce failed: {:?}", e))?
+                } else {
+                    self.builder
+                        .build_int_s_extend(r, l.get_type(), "coerce.sext")
+                        .map_err(|e| format!("build_int_s_extend coerce failed: {:?}", e))?
+                };
                 Ok((lv, r2.into()))
             }
         } else if lv.is_float_value() && rv.is_float_value() {

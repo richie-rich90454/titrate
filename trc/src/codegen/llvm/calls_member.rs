@@ -1971,7 +1971,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 self.cast_value_to_type(raw, slot_ty)?
             };
-            (value, native_bridge::TV_INT)
+            (value, if matches!(elem_ty.name(), "ArrayList" | "HashMap" | "array") {
+                // A nested container's payload is a TitrateArray of tagged
+                // elements; TV_INT would truncate it to its length word when
+                // the value crosses the native runtime (HashMap_put/get).
+                native_bridge::TV_ARRAY
+            } else {
+                native_bridge::TV_INT
+            })
         } else {
             let want = super::types::llvm_type(self.context, &elem_ty)?;
             let value = self.cast_value_to_type(raw, want)?;
