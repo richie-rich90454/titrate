@@ -394,9 +394,18 @@ impl<'ctx> LlvmBackend<'ctx> {
             let from_bits = from.get_type().get_bit_width();
             let to_bits = to_ty.get_bit_width();
             let result = if from_bits < to_bits {
-                self.builder
-                    .build_int_s_extend(from, to_ty, "cast.sext")
-                    .map_err(|e| format!("build_int_s_extend failed: {:?}", e))?
+                // A bool widens as 0/1, never as all-ones: the native runtime
+                // writes TV_BOOL as 1 and a Variant round trip would otherwise
+                // turn `true` into -1.
+                if from_bits == 1 {
+                    self.builder
+                        .build_int_z_extend(from, to_ty, "cast.bool.zext")
+                        .map_err(|e| format!("build_int_z_extend bool failed: {:?}", e))?
+                } else {
+                    self.builder
+                        .build_int_s_extend(from, to_ty, "cast.sext")
+                        .map_err(|e| format!("build_int_s_extend failed: {:?}", e))?
+                }
             } else if from_bits > to_bits {
                 self.builder
                     .build_int_truncate(from, to_ty, "cast.trunc")
