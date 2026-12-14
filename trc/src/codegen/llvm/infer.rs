@@ -200,6 +200,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 return ret;
                             }
                         }
+                        // HashMap.get yields the dynamic value: the declared
+                        // value type when known, else the Variant slot. The
+                        // class declaration's erased return type ("string")
+                        // must not shadow this.
+                        if type_name == "HashMap" && method == "get" {
+                            return match obj_ty.params().get(1) {
+                                Some(t) if t.name() != "unknown" => t.clone(),
+                                _ => native_bridge::infer_native_return_type("HashMap_get"),
+                            };
+                        }
                         if let Some(ret) = self.resolve_method_return(type_name, method) {
                             return ret;
                         }
@@ -293,13 +303,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 Some(elem) => elem,
                                 None => native_bridge::infer_native_return_type(&native_name),
                             };
-                        }
-                        if native_prefix == "HashMap" && method == "get" {
-                            return obj_ty
-                                .params()
-                                .get(1)
-                                .cloned()
-                                .unwrap_or_else(|| native_bridge::infer_native_return_type(&native_name));
                         }
                         native_bridge::infer_native_return_type(&native_name)
                     }

@@ -971,7 +971,10 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("ArrayList_first", "string"),
     ("ArrayList_last", "string"),
     ("ArrayList_toString", "string"),
-    ("HashMap_get", "string"),
+    // The map value is dynamic: a string shares the `{i64, ptr}` slot, but an
+    // int/container payload tagged TV_STRING lost its value. Variant marshalling
+    // classifies the slot shape instead.
+    ("HashMap_get", "Variant"),
     ("HashMap_toString", "string"),
     ("File_readFile", "string"),
     ("File_readLine", "string"),

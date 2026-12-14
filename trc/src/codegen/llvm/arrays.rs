@@ -1134,6 +1134,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("variant array int_to_ptr failed: {:?}", e))?;
         let boxed_tags = [
             native_bridge::TV_STRING,
+            // A container element's payload is `{ len, data }`; the instance
+            // path would read its length word as an object pointer.
+            native_bridge::TV_ARRAY,
             native_bridge::TV_BOOL,
             native_bridge::TV_INT,
             native_bridge::TV_LONG,
@@ -1177,9 +1180,58 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_insert_value(raw_ty.const_zero(), ptr, 1, "vararr.instance")
             .map_err(|e| format!("variant array instance insert failed: {:?}", e))?
             .into_struct_value();
-        self.builder
+        let selected = self
+            .builder
             .build_select(is_boxed, raw, instance.into(), "vararr.value")
-            .map_err(|e| format!("variant array boxed select failed: {:?}", e))
+            .map_err(|e| format!("variant array boxed select failed: {:?}", e))?
+            .into_struct_value();
+        // An int/long payload `{ value, null }` gets the numeric marker in its
+        // shape word so `== null` and Variant marshalling treat it as a number,
+        // not a zero-length string. A real instance pointer is left untouched.
+        let tag_ty = self.context.i32_type();
+        let mut int_like = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag_ty.const_int(native_bridge::TV_INT as u64, false),
+                "vararr.int",
+            )
+            .map_err(|e| format!("variant array int cmp failed: {:?}", e))?;
+        let is_long = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag_ty.const_int(native_bridge::TV_LONG as u64, false),
+                "vararr.long",
+            )
+            .map_err(|e| format!("variant array long cmp failed: {:?}", e))?;
+        int_like = self
+            .builder
+            .build_or(int_like, is_long, "vararr.intlike")
+            .map_err(|e| format!("variant array intlike or failed: {:?}", e))?;
+        let second = self
+            .builder
+            .build_extract_value(selected, 1, "vararr.second")
+            .map_err(|e| format!("variant array second extract failed: {:?}", e))?
+            .into_pointer_value();
+        let second_null = self
+            .builder
+            .build_is_null(second, "vararr.second.null")
+            .map_err(|e| format!("variant array second null failed: {:?}", e))?;
+        let markable = self
+            .builder
+            .build_and(int_like, second_null, "vararr.markable")
+            .map_err(|e| format!("variant array markable and failed: {:?}", e))?;
+        let marked = self
+            .builder
+            .build_insert_value(selected, self.numeric_box_marker(), 1, "vararr.marked")
+            .map_err(|e| format!("variant array marker insert failed: {:?}", e))?
+            .into_struct_value();
+        self.builder
+            .build_select(markable, marked, selected, "vararr.tagged")
+            .map_err(|e| format!("variant array tagged select failed: {:?}", e))
     }
 
     /// Read a tuple element stored by the runtime as TV_TUPLE (a TitrateArray

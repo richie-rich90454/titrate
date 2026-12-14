@@ -601,6 +601,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .into();
             let boxed_tags = [
                 native_bridge::TV_STRING,
+                // A container payload is `{ len, data }`, not an instance
+                // pointer; reading it through the instance path yielded len 0.
+                native_bridge::TV_ARRAY,
                 native_bridge::TV_BOOL,
                 native_bridge::TV_INT,
                 native_bridge::TV_LONG,
@@ -1971,14 +1974,26 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 self.cast_value_to_type(raw, slot_ty)?
             };
-            (value, if matches!(elem_ty.name(), "ArrayList" | "HashMap" | "array") {
+            let tag = if matches!(elem_ty.name(), "ArrayList" | "HashMap" | "array") {
                 // A nested container's payload is a TitrateArray of tagged
                 // elements; TV_INT would truncate it to its length word when
                 // the value crosses the native runtime (HashMap_put/get).
                 native_bridge::TV_ARRAY
+            } else if elem_ty.name() == "Variant" {
+                // The element slot is dynamic, but the value's static type is
+                // often concrete. Tagging every Variant as TV_INT made the
+                // runtime decode a string payload as its length word and a
+                // double as an int.
+                let value_ty = self.infer_expr_type(value_expr);
+                match value_ty.name() {
+                    "array" | "ArrayList" | "HashMap" => native_bridge::TV_ARRAY,
+                    "Variant" | "unknown" => native_bridge::TV_INT,
+                    other => Self::native_tag_for_elem(other),
+                }
             } else {
                 native_bridge::TV_INT
-            })
+            };
+            (value, tag)
         } else {
             let want = super::types::llvm_type(self.context, &elem_ty)?;
             let value = self.cast_value_to_type(raw, want)?;

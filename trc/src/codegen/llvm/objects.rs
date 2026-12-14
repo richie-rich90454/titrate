@@ -833,12 +833,30 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(self.context.bool_type().const_zero().into());
         }
         match &class_info.vtable_global {
-            Some(vtable_global) => emit_is_check(
-                self.context,
-                &self.builder,
-                obj_ptr,
-                vtable_global.as_pointer_value(),
-            ),
+            Some(vtable_global) => {
+                let expected = vtable_global.as_pointer_value();
+                // A runtime null (e.g. `null is Handler`) must not load a
+                // vtable from address zero: read through the expected vtable
+                // global instead and force the result false.
+                let is_null = self
+                    .builder
+                    .build_is_null(obj_ptr, "is.class.null")
+                    .map_err(|e| format!("is class null check failed: {:?}", e))?;
+                let safe = self
+                    .builder
+                    .build_select(is_null, expected, obj_ptr, "is.class.safe")
+                    .map_err(|e| format!("is class safe select failed: {:?}", e))?
+                    .into_pointer_value();
+                let check = emit_is_check(self.context, &self.builder, safe, expected)?;
+                let not_null = self
+                    .builder
+                    .build_not(is_null, "is.class.notnull")
+                    .map_err(|e| format!("is class not-null failed: {:?}", e))?;
+                self.builder
+                    .build_and(check.into_int_value(), not_null, "is.class.result")
+                    .map_err(|e| format!("is class result and failed: {:?}", e))
+                    .map(|v| v.into())
+            }
             None => {
                 // Class has no vtable (no methods); return false.
                 let i1_ty = self.context.bool_type();

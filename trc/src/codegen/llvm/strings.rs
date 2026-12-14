@@ -561,7 +561,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "variant.marker.bits")
                     .map_err(|e| format!("variant marker bits failed: {:?}", e))?;
-                let is_int = self
+                let is_marker = self
                     .builder
                     .build_int_compare(
                         inkwell::IntPredicate::EQ,
@@ -570,6 +570,36 @@ impl<'ctx> LlvmBackend<'ctx> {
                         "variant.is.int",
                     )
                     .map_err(|e| format!("variant is-int compare failed: {:?}", e))?;
+                // A Variant read back from the native runtime carries a scalar
+                // payload with a null shape word (the tag is dropped on the way
+                // out), so `{ payload, null }` is a number too. `{ 0, null }`
+                // stays a string/null.
+                let shape_null = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        shape_bits,
+                        i64_ty.const_zero(),
+                        "variant.shape.null",
+                    )
+                    .map_err(|e| format!("variant shape null compare failed: {:?}", e))?;
+                let payload_nonzero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        payload,
+                        i64_ty.const_zero(),
+                        "variant.payload.nonzero",
+                    )
+                    .map_err(|e| format!("variant payload nonzero compare failed: {:?}", e))?;
+                let scalar_payload = self
+                    .builder
+                    .build_and(shape_null, payload_nonzero, "variant.scalar.payload")
+                    .map_err(|e| format!("variant scalar payload and failed: {:?}", e))?;
+                let is_int = self
+                    .builder
+                    .build_or(is_marker, scalar_payload, "variant.is.number")
+                    .map_err(|e| format!("variant is-number or failed: {:?}", e))?;
                 let as_str = native_bridge::marshal_to_titrate(
                     self.context,
                     &self.builder,
@@ -582,8 +612,70 @@ impl<'ctx> LlvmBackend<'ctx> {
                     payload.into(),
                     &Type::simple("long"),
                 )?;
+                let as_arr = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    *val,
+                    &Type::simple("ArrayList"),
+                )?;
+                // A non-numeric Variant with a real data pointer is a container
+                // (ArrayList/HashMap) when the first element word is a plausible
+                // TitrateValue tag; a string stores UTF-8 bytes there, far above
+                // the tag range. Without this the payload crossed as a string and
+                // the runtime copied string bytes as elements.
+                let has_data = self
+                    .builder
+                    .build_not(shape_null, "variant.hasdata")
+                    .map_err(|e| format!("variant hasdata not failed: {:?}", e))?;
+                let not_marker = self
+                    .builder
+                    .build_not(is_marker, "variant.notmarker")
+                    .map_err(|e| format!("variant notmarker failed: {:?}", e))?;
+                let is_ptr = self
+                    .builder
+                    .build_and(has_data, not_marker, "variant.isptr")
+                    .map_err(|e| format!("variant isptr and failed: {:?}", e))?;
+                let safe = self
+                    .builder
+                    .build_select(is_ptr, shape, self.numeric_box_marker(), "variant.safe")
+                    .map_err(|e| format!("variant safe select failed: {:?}", e))?;
+                let first = self
+                    .builder
+                    .build_load(self.context.i32_type(), safe.into_pointer_value(), "variant.first")
+                    .map_err(|e| format!("variant first load failed: {:?}", e))?
+                    .into_int_value();
+                let known = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::ULE,
+                        first,
+                        self.context.i32_type().const_int(native_bridge::TV_QUAD as u64, false),
+                        "variant.known.tag",
+                    )
+                    .map_err(|e| format!("variant known tag compare failed: {:?}", e))?;
+                let nonempty = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        payload,
+                        i64_ty.const_zero(),
+                        "variant.nonempty",
+                    )
+                    .map_err(|e| format!("variant nonempty compare failed: {:?}", e))?;
+                let is_container = self
+                    .builder
+                    .build_and(is_ptr, nonempty, "variant.container.shape")
+                    .map_err(|e| format!("variant container shape and failed: {:?}", e))?;
+                let is_container = self
+                    .builder
+                    .build_and(is_container, known, "variant.is.container")
+                    .map_err(|e| format!("variant is container and failed: {:?}", e))?;
+                let non_numeric = self
+                    .builder
+                    .build_select(is_container, as_arr, as_str, "variant.nonnumeric")
+                    .map_err(|e| format!("variant nonnumeric select failed: {:?}", e))?;
                 self.builder
-                    .build_select(is_int, as_long, as_str, "variant.tv")
+                    .build_select(is_int, as_long, non_numeric.into_struct_value(), "variant.tv")
                     .map_err(|e| format!("variant marshal select failed: {:?}", e))?
                     .into_struct_value()
             } else {
