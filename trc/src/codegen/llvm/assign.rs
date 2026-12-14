@@ -744,17 +744,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let res = self.builder.build_insert_value(
                     st.const_zero(), tag, 0, "cast.result.tag")
                     .map_err(|e| format!("build_insert_value result tag failed: {:?}", e))?;
-                // A zero literal is the null value, not a boxed number. Keep
-                // its data word null so null checks still recognise it.
-                let is_zero_literal = v
-                    .into_int_value()
-                    .get_zero_extended_constant()
-                    .is_some_and(|bits| bits == 0);
-                let data_word = if is_zero_literal {
-                    self.context.ptr_type(AddressSpace::default()).const_null()
-                } else {
-                    self.numeric_box_marker()
-                };
+                // Always keep the numeric marker, including for zero: a null
+                // Variant is `{ 0, null }`, so dropping the marker for 0 made
+                // `0` indistinguishable from null (slice stop=0 became "none").
+                let data_word = self.numeric_box_marker();
                 let res = self.builder.build_insert_value(
                     res, data_word, 1, "cast.result.ptr")
                     .map_err(|e| format!("build_insert_value result ptr failed: {:?}", e))?;

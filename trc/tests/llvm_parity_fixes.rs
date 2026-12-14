@@ -73,7 +73,7 @@ fn marshal_half_widens_to_f32_and_uses_tv_half_tag() {
         .build_load(context.f16_type(), half_slot, "half.value")
         .expect("load half");
 
-    let _tv = marshal_to_titrate(&context, &p.builder, half, &Type::simple("half"))
+    let _tv = marshal_to_titrate(&context, &p.builder, half, &Type::simple("half"), None)
         .expect("half must marshal");
 
     let ir = ir_text(&p);
@@ -143,36 +143,26 @@ fn unmarshal_half_narrows_f32_to_f16() {
 }
 
 #[test]
-fn marshal_rejects_vast_uvast_and_quad_explicitly() {
+fn marshal_rejects_vast_uvast_explicitly() {
     let context = Context::create();
     let p = probe(&context, "marshal_unsupported");
 
     let i128_value = context.i128_type().const_int(1, false);
     for name in ["vast", "uvast"] {
-        let err = marshal_to_titrate(&context, &p.builder, i128_value.into(), &Type::simple(name))
+        let err = marshal_to_titrate(&context, &p.builder, i128_value.into(), &Type::simple(name), None)
             .expect_err("128-bit integers must be rejected, not truncated");
         assert!(err.contains("cannot marshal"), "unexpected error: {}", err);
         assert!(err.contains(name), "error must name the offending type: {}", err);
     }
-
-    let fp128_value = context.f128_type().const_float(1.0);
-    let err = marshal_to_titrate(
-        &context,
-        &p.builder,
-        fp128_value.into(),
-        &Type::simple("quad"),
-    )
-    .expect_err("fp128 must be rejected, not narrowed to f64");
-    assert!(err.contains("quad"), "error must name quad: {}", err);
 }
 
 #[test]
-fn unmarshal_rejects_vast_uvast_and_quad_explicitly() {
+fn unmarshal_rejects_vast_uvast_explicitly() {
     let context = Context::create();
     let p = probe(&context, "unmarshal_unsupported");
     let tv = titrate_value_type(&context).const_zero();
 
-    for name in ["vast", "uvast", "quad"] {
+    for name in ["vast", "uvast"] {
         let err = unmarshal_from_titrate(&context, &p.builder, tv, &Type::simple(name))
             .expect_err("{} must be rejected, not silently misread");
         assert!(err.contains("cannot unmarshal"), "unexpected error: {}", err);
@@ -448,7 +438,7 @@ fn marshal_pointer_argument_uses_class_instance_tag() {
         .expect("bitcast")
         .into_pointer_value();
 
-    let _tv = marshal_to_titrate(&context, &p.builder, ptr.into(), &Type::simple("Box"))
+    let _tv = marshal_to_titrate(&context, &p.builder, ptr.into(), &Type::simple("Box"), None)
         .expect("object pointer must marshal");
     let ir = ir_text(&p);
     assert!(

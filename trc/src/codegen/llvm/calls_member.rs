@@ -608,6 +608,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 native_bridge::TV_DOUBLE,
                 native_bridge::TV_HALF,
                 native_bridge::TV_QUAD,
+                // Nested containers keep `{ len, ptr }`; the instance rebuild
+                // would drop the length.
+                native_bridge::TV_ARRAY,
+                native_bridge::TV_TUPLE,
             ];
             let mut is_boxed = self
                 .builder
@@ -676,6 +680,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_select(is_int_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
                 .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
+        }
+        // A container value is stored as its `{ len, ptr }` payload; return both
+        // words (the length is not an object pointer).
+        if Self::is_shared_container_ty(value_ty) {
+            return self
+                .builder
+                .build_load(self.container_type(), val_ptr, "map.get.container")
+                .map_err(|e| format!("map get container load failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
         // raw pointer in the payload. Read it back as a pointer, not an int,
@@ -1268,7 +1280,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
                 let s_default = self
                     .builder
-                    .build_select(positive, len_m1, i32_ty.const_zero(), "al.slice.sdef")
+                    .build_select(positive, i32_ty.const_zero(), len_m1, "al.slice.sdef")
                     .map_err(|e| format!("al slice sdef failed: {:?}", e))?;
                 let s_sel = self
                     .builder
@@ -2159,6 +2171,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         &mut self,
         v: BasicValueEnum<'ctx>,
     ) -> Result<IntValue<'ctx>, String> {
+        if let BasicValueEnum::PointerValue(pv) = v {
+            // A bare null literal lowers to a null pointer; treat it as null.
+            return self
+                .builder
+                .build_is_null(pv, "var.null.raw")
+                .map_err(|e| format!("variant null raw ptr failed: {:?}", e));
+        }
         if let BasicValueEnum::StructValue(sv) = v {
             if sv.get_type().count_fields() == 2 {
                 let f0 = self
@@ -2297,6 +2316,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             "quad" => native_bridge::TV_QUAD,
             "char" => native_bridge::TV_CHAR,
             "string" => native_bridge::TV_STRING,
+            // A nested container element is a `{ len, ptr }` slot of tagged
+            // TitrateValues, exactly the TV_ARRAY payload the runtime rebuilds.
+            "ArrayList" | "HashMap" | "array" => native_bridge::TV_ARRAY,
             _ => native_bridge::TV_INT,
         }
     }
@@ -2425,7 +2447,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
             _ => return Err("codegen: ArrayList insert slot is not a struct".to_string()),
         };
-        self.store_slot_element(new_slot, index, value, native_bridge::TV_INT)?;
+        let elem_inferred = self.infer_expr_type(value_expr);
+        let elem_tag = Self::native_tag_for_elem(elem_inferred.name());
+        self.store_slot_element(new_slot, index, value, elem_tag)?;
         self.store_back_member_container(obj, new_slot.into())?;
         Ok(Some(new_slot.into()))
     }
@@ -4104,15 +4128,23 @@ impl<'ctx> LlvmBackend<'ctx> {
                     return (self.compile_array_get_string(obj, &args[0])).map(Some);
                 }
                 if native_prefix == "HashMap" && method == "get" && args.len() == 1 {
-                    if let Some(value_ty) = self.infer_expr_type(obj).params().get(1).cloned() {
-                        if matches!(value_ty.name(),
-                            "int" | "double" | "float" | "long" | "bool" | "byte"
-                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
-                            | "Variant")
-                            || self.class_infos.contains_key(value_ty.name())
-                        {
-                            return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
-                        }
+                    // A raw `HashMap` parameter carries no value type. Read it
+                    // back as a Variant so boxed scalars keep their marker and
+                    // containers/strings keep their two-word payload, instead
+                    // of trusting the name-table's "string" guess.
+                    let value_ty = self
+                        .infer_expr_type(obj)
+                        .params()
+                        .get(1)
+                        .cloned()
+                        .unwrap_or_else(|| Type::simple("Variant"));
+                    if matches!(value_ty.name(),
+                        "int" | "double" | "float" | "long" | "bool" | "byte"
+                        | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
+                        | "Variant")
+                        || self.class_infos.contains_key(value_ty.name())
+                    {
+                        return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
                     }
                 }
                 if native_prefix == "ArrayList" && method == "size" && args.is_empty() {

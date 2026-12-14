@@ -319,6 +319,7 @@ pub fn marshal_to_titrate<'ctx>(
     builder: &Builder<'ctx>,
     value: BasicValueEnum<'ctx>,
     ty: &Type,
+    marker: Option<PointerValue<'ctx>>,
 ) -> Result<inkwell::values::StructValue<'ctx>, String> {
     let i32_ty = context.i32_type();
     let payload_ty = context.i8_type().array_type(16);
@@ -405,7 +406,7 @@ pub fn marshal_to_titrate<'ctx>(
                 let field = builder
                     .build_extract_value(sv, i as u32, "tuple.field")
                     .map_err(|e| format!("extract tuple field {} failed: {:?}", i, e))?;
-                let elem_tv = marshal_to_titrate(context, builder, field, elem_ty)?;
+                let elem_tv = marshal_to_titrate(context, builder, field, elem_ty, marker)?;
                 let elem_ptr = unsafe {
                     builder.build_in_bounds_gep(
                         elem_array_ty,
@@ -504,6 +505,89 @@ pub fn marshal_to_titrate<'ctx>(
         (tag, stored_value)
     };
 
+    // A `Variant` slot is `{ i64, ptr }` with no runtime tag of its own. Recover
+    // the two cases that are unambiguous from the words: an all-zero slot is
+    // null, and a boxed number keeps the shared numeric marker in its second
+    // word (the first word is the payload). Everything else stays TV_ARRAY,
+    // which is how containers and strings already cross the bridge.
+    let mut variant_tag: Option<inkwell::values::IntValue<'ctx>> = None;
+    if type_name == "Variant" {
+        if let BasicValueEnum::StructValue(sv) = value {
+            if sv.get_type().count_fields() == 2 {
+                let f0 = builder
+                    .build_extract_value(sv, 0, "tv.variant.word0")
+                    .map_err(|e| format!("extract Variant word0 failed: {:?}", e))?
+                    .into_int_value();
+                let f1 = builder
+                    .build_extract_value(sv, 1, "tv.variant.word1")
+                    .map_err(|e| format!("extract Variant word1 failed: {:?}", e))?
+                    .into_pointer_value();
+                let zero = builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        f0,
+                        f0.get_type().const_zero(),
+                        "tv.variant.zero",
+                    )
+                    .map_err(|e| format!("Variant word0 compare failed: {:?}", e))?;
+                let null_ptr = builder
+                    .build_is_null(f1, "tv.variant.nullptr")
+                    .map_err(|e| format!("Variant null ptr check failed: {:?}", e))?;
+                let is_null = builder
+                    .build_and(zero, null_ptr, "tv.variant.isnull")
+                    .map_err(|e| format!("Variant null and failed: {:?}", e))?;
+                let non_null_tag = {
+                    // `{ nonzero, null }` is a number whose marker was dropped
+                    // by an erased generic (a real string/container always has
+                    // a data pointer, and `{ 0, null }` is null above).
+                    let int_without_marker = builder
+                        .build_and(
+                            builder
+                                .build_not(zero, "tv.variant.nonzero")
+                                .map_err(|e| format!("Variant nonzero failed: {:?}", e))?,
+                            null_ptr,
+                            "tv.variant.intnomarker",
+                        )
+                        .map_err(|e| format!("Variant int-without-marker failed: {:?}", e))?;
+                    let mut is_int = int_without_marker;
+                    if let Some(marker) = marker {
+                        let is_marker = builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                f1,
+                                marker,
+                                "tv.variant.ismarker",
+                            )
+                            .map_err(|e| format!("Variant marker compare failed: {:?}", e))?;
+                        is_int = builder
+                            .build_or(is_int, is_marker, "tv.variant.isint")
+                            .map_err(|e| format!("Variant is-int or failed: {:?}", e))?;
+                    }
+                    builder
+                        .build_select(
+                            is_int,
+                            i32_ty.const_int(TV_INT as u64, false),
+                            i32_ty.const_int(TV_ARRAY as u64, false),
+                            "tv.variant.kind",
+                        )
+                        .map_err(|e| format!("Variant kind select failed: {:?}", e))?
+                        .into_int_value()
+                };
+                variant_tag = Some(
+                    builder
+                        .build_select(
+                            is_null,
+                            i32_ty.const_int(TV_NULL as u64, false),
+                            non_null_tag,
+                            "tv.variant.tag",
+                        )
+                        .map_err(|e| format!("Variant tag select failed: {:?}", e))?
+                        .into_int_value(),
+                );
+            }
+        }
+    }
+
     // A `long`/`u64` argument can arrive as a narrower LLVM integer when the
     // call site's static type is the generic parameter (e.g. `ArrayList.add`
     // erases `T` to `int`). Storing the i32 verbatim zero-fills the payload's
@@ -524,7 +608,10 @@ pub fn marshal_to_titrate<'ctx>(
         (_, v) => v,
     };
 
-    let tag_val = i32_ty.const_int(tag as u64, false);
+    let tag_val = match variant_tag {
+        Some(tag) => tag,
+        None => i32_ty.const_int(tag as u64, false),
+    };
     let pad_val = i32_ty.const_int(0, false);
 
     // Build the payload by storing the value into a [16 x i8] alloca.
@@ -1363,7 +1450,15 @@ pub fn emit_native_call<'ctx>(
     let array_alloca = entry_alloca(builder, array_ty.into(), "native.args")?;
 
     for (i, (val, ty)) in arg_values.iter().zip(arg_types.iter()).enumerate() {
-        let tv = marshal_to_titrate(context, builder, *val, ty)?;
+        let tv = marshal_to_titrate(
+            context,
+            builder,
+            *val,
+            ty,
+            module
+                .get_global(".titrate.numeric.box")
+                .map(|g| g.as_pointer_value()),
+        )?;
         // Index with [0, i]: a single index on an array type would stride by
         // the whole array size (e.g. i=1 -> offset 48 for a 24-byte element),
         // corrupting every arg beyond the first. Two indices select element i.
@@ -1550,7 +1645,7 @@ mod tests {
         };
         let tup = tuple_struct.const_named_struct(&[mk_string(1).into(), mk_string(2).into()]);
 
-        let tv = marshal_to_titrate(&context, &builder, tup.into(), &tuple_ty).expect("marshal");
+        let tv = marshal_to_titrate(&context, &builder, tup.into(), &tuple_ty, None).expect("marshal");
         let ir = module.print_to_string().to_string();
         assert!(
             ir.contains(&format!("i32 {}", TV_TUPLE)),
@@ -1603,7 +1698,7 @@ mod tests {
         let f64_ty = context.f64_type();
         let value = f64_ty.const_float(2.5);
 
-        let tv = marshal_to_titrate(&context, &builder, value.into(), &quad_ty).expect("marshal");
+        let tv = marshal_to_titrate(&context, &builder, value.into(), &quad_ty, None).expect("marshal");
         let ir = module.print_to_string().to_string();
         assert!(
             ir.contains(&format!("i32 {}", TV_QUAD)),
@@ -1804,6 +1899,7 @@ mod tests {
             &builder,
             context.i32_type().const_int((-1i64) as u64, true).into(),
             &Type::simple("long"),
+            None,
         )
         .expect("long arg should marshal");
         builder.build_return(None).expect("return");
@@ -1831,6 +1927,7 @@ mod tests {
             &builder,
             context.i32_type().const_int(u32::MAX as u64, false).into(),
             &Type::simple("u64"),
+            None,
         )
         .expect("u64 arg should marshal");
         builder.build_return(None).expect("return");
@@ -1858,6 +1955,7 @@ mod tests {
             &builder,
             context.ptr_type(AddressSpace::default()).const_null().into(),
             &Type::simple("long"),
+            None,
         )
         .expect("null pointer should marshal");
         let text = tv.print_to_string().to_string();
@@ -1997,11 +2095,11 @@ mod tests {
         builder.position_at_end(entry);
 
         let ptr = builder.build_alloca(context.i32_type(), "p").expect("alloca");
-        let _ = marshal_to_titrate(&context, &builder, ptr.into(), &Type::simple("HashMap"))
+        let _ = marshal_to_titrate(&context, &builder, ptr.into(), &Type::simple("HashMap"), None)
             .expect("container pointer should marshal");
         let nullp = context.ptr_type(AddressSpace::default()).const_null();
         let null_tv =
-            marshal_to_titrate(&context, &builder, nullp.into(), &Type::simple("ArrayList"))
+            marshal_to_titrate(&context, &builder, nullp.into(), &Type::simple("ArrayList"), None)
                 .expect("null container pointer should marshal");
         builder.build_return(None).expect("return");
 
