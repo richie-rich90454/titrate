@@ -798,30 +798,46 @@ impl<'ctx> LlvmBackend<'ctx> {
             if sv.get_type().count_fields() != 2 {
                 return Ok(self.context.bool_type().const_zero().into());
             }
-            let head = self
-                .builder
-                .build_extract_value(sv, 0, "is.class.head")
-                .map_err(|e| format!("is class head extract failed: {:?}", e))?
-                .into_int_value();
-            let payload = self
-                .builder
-                .build_extract_value(sv, 1, "is.class.payload")
-                .map_err(|e| format!("is class payload extract failed: {:?}", e))?
-                .into_pointer_value();
-            let head_zero = self
-                .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    head,
-                    head.get_type().const_zero(),
-                    "is.class.head.zero",
-                )
-                .map_err(|e| format!("is class head compare failed: {:?}", e))?;
-            let null = self.context.ptr_type(AddressSpace::default()).const_null();
-            self.builder
-                .build_select(head_zero, payload, null, "is.class.obj")
-                .map_err(|e| format!("is class obj select failed: {:?}", e))?
-                .into_pointer_value()
+            match sv.get_type().get_field_type_at_index(0) {
+                // A Variant slot holding a class instance is `{ 0, instance }`.
+                // Any other integer-headed two-word shape (string `{len, data}`,
+                // boxed scalar `{bits, marker}`) is not a class instance;
+                // select null so the vtable check below never dereferences it.
+                Some(BasicTypeEnum::IntType(_)) => {
+                    let head = self
+                        .builder
+                        .build_extract_value(sv, 0, "is.class.head")
+                        .map_err(|e| format!("is class head extract failed: {:?}", e))?
+                        .into_int_value();
+                    let payload = self
+                        .builder
+                        .build_extract_value(sv, 1, "is.class.payload")
+                        .map_err(|e| format!("is class payload extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let head_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            head,
+                            head.get_type().const_zero(),
+                            "is.class.head.zero",
+                        )
+                        .map_err(|e| format!("is class head compare failed: {:?}", e))?;
+                    let null = self.context.ptr_type(AddressSpace::default()).const_null();
+                    self.builder
+                        .build_select(head_zero, payload, null, "is.class.obj")
+                        .map_err(|e| format!("is class obj select failed: {:?}", e))?
+                        .into_pointer_value()
+                }
+                // An interface/closure fat pointer is `{ object, vtable }`: the
+                // object word is the receiver.
+                Some(BasicTypeEnum::PointerType(_)) => self
+                    .builder
+                    .build_extract_value(sv, 0, "is.class.fat.obj")
+                    .map_err(|e| format!("is class fat obj extract failed: {:?}", e))?
+                    .into_pointer_value(),
+                _ => return Ok(self.context.bool_type().const_zero().into()),
+            }
         } else {
             // A non-pointer, non-slot value cannot be an instance of a class.
             return Ok(self.context.bool_type().const_zero().into());
