@@ -629,8 +629,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             // marker) and a first element tag that is a scalar-ish TV tag;
             // HashMap bridge values hold pair arrays (TV_ARRAY) and a string's
             // UTF-8 bytes are not a small tag. shortcut: an ArrayList of
-            // containers (first element TV_ARRAY) is still reported false.
-            if matches!(type_name, "ArrayList" | "array")
+            // containers (first element TV_ARRAY) is still reported false, and
+            // an ArrayList whose first element is a pair array is reported as
+            // a HashMap.
+            if matches!(type_name, "ArrayList" | "array" | "HashMap")
                 && inferred.name() == "Variant"
             {
                 let obj_val = self.compile_expr(obj)?;
@@ -698,41 +700,51 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .build_load(self.context.i32_type(), safe.into_pointer_value(), "is.container.first")
                         .map_err(|e| format!("is container first load failed: {:?}", e))?
                         .into_int_value();
-                    let not_pair = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::NE,
-                            first,
-                            self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
-                            "is.container.notpair",
-                        )
-                        .map_err(|e| format!("is container pair compare failed: {:?}", e))?;
-                    let not_tuple = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::NE,
-                            first,
-                            self.context.i32_type().const_int(native_bridge::TV_TUPLE as u64, false),
-                            "is.container.nottuple",
-                        )
-                        .map_err(|e| format!("is container tuple compare failed: {:?}", e))?;
-                    let known = self
-                        .builder
-                        .build_int_compare(
-                            inkwell::IntPredicate::ULE,
-                            first,
-                            self.context.i32_type().const_int(native_bridge::TV_QUAD as u64, false),
-                            "is.container.known",
-                        )
-                        .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
-                    let shape = self
-                        .builder
-                        .build_and(not_pair, not_tuple, "is.container.shape")
-                        .map_err(|e| format!("is container shape and failed: {:?}", e))?;
-                    let shape = self
-                        .builder
-                        .build_and(shape, known, "is.container.known.shape")
-                        .map_err(|e| format!("is container known and failed: {:?}", e))?;
+                    let shape = if type_name == "HashMap" {
+                        self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
+                                "is.hashmap.pair",
+                            )
+                            .map_err(|e| format!("is hashmap pair compare failed: {:?}", e))?
+                    } else {
+                        let not_pair = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
+                                "is.container.notpair",
+                            )
+                            .map_err(|e| format!("is container pair compare failed: {:?}", e))?;
+                        let not_tuple = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_TUPLE as u64, false),
+                                "is.container.nottuple",
+                            )
+                            .map_err(|e| format!("is container tuple compare failed: {:?}", e))?;
+                        let known = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::ULE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_QUAD as u64, false),
+                                "is.container.known",
+                            )
+                            .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
+                        let shape = self
+                            .builder
+                            .build_and(not_pair, not_tuple, "is.container.shape")
+                            .map_err(|e| format!("is container shape and failed: {:?}", e))?;
+                        self.builder
+                            .build_and(shape, known, "is.container.known.shape")
+                            .map_err(|e| format!("is container known and failed: {:?}", e))?
+                    };
                     let real = self
                         .builder
                         .build_and(both, nonempty, "is.container.real.shape")
