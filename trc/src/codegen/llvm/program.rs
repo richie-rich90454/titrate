@@ -1291,39 +1291,32 @@ fn rewrite_duplicate_class_names(
     if alias_of.is_empty() {
         return;
     }
-    // `new Name(args)` may target a different duplicate than a bare type
-    // annotation: pick by constructor arity. The module-order winner is often
-    // the wrong class for a 2-argument construction when the module also
-    // declares a 0-argument class of the same name.
-    let mut ctor_alias: HashMap<(String, usize), String> = HashMap::new();
-    for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
-        let mut by_arity: HashMap<usize, Option<String>> = HashMap::new();
-        for &idx in indices {
-            if let Declaration::Class(c) = &all[idx] {
-                for m in &c.members {
-                    if let ClassMember::Constructor(ctor) = m {
-                        let arity = ctor.params.iter().filter(|p| p.name != "self").count();
-                        let alias = alias_of
-                            .get(&idx)
-                            .cloned()
-                            .unwrap_or_else(|| name.clone());
-                        match by_arity.get_mut(&arity) {
-                            // Two classes with the same ctor arity: no choice.
-                            Some(slot) => *slot = None,
-                            None => {
-                                by_arity.insert(arity, Some(alias));
-                            }
-                        }
-                    }
+    // Constructor parameter counts per class declaration, used to pick the
+    // right duplicate for `new Name(args)`.
+    let ctor_arities: HashMap<usize, Vec<usize>> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| match d {
+            Declaration::Class(c) => {
+                let arities: Vec<usize> = c
+                    .members
+                    .iter()
+                    .filter_map(|m| match m {
+                        ClassMember::Constructor(ctor) => Some(
+                            ctor.params.iter().filter(|p| p.name != "self").count(),
+                        ),
+                        _ => None,
+                    })
+                    .collect();
+                if arities.is_empty() {
+                    None
+                } else {
+                    Some((i, arities))
                 }
             }
-        }
-        for (arity, alias) in by_arity {
-            if let Some(alias) = alias {
-                ctor_alias.insert((name.clone(), arity), alias);
-            }
-        }
-    }
+            _ => None,
+        })
+        .collect();
     for (i, decl) in all.iter_mut().enumerate() {
         let module = module_ids.get(i).map(String::as_str).unwrap_or("");
         let imports = module_imports.get(module);
@@ -1341,8 +1334,42 @@ fn rewrite_duplicate_class_names(
                 rename.insert(name.clone(), target);
             }
         }
-        for ((name, arity), alias) in &ctor_alias {
-            rename.insert(format!("{}#{}", name, arity), alias.clone());
+        // Constructor-arity disambiguation only among this module's own
+        // declarations: a class imported from elsewhere keeps normal module
+        // resolution (applying arity globally once mis-bound an imported
+        // HashMap and regressed test_copy).
+        let mut arity_alias: HashMap<usize, Option<String>> = HashMap::new();
+        for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+            let own: Vec<usize> = indices
+                .iter()
+                .copied()
+                .filter(|idx| module_ids.get(*idx).map(String::as_str) == Some(module))
+                .collect();
+            if own.len() < 2 {
+                continue;
+            }
+            for idx in own {
+                if let Some(arities) = ctor_arities.get(&idx) {
+                    for &arity in arities {
+                        let alias = alias_of
+                            .get(&idx)
+                            .cloned()
+                            .unwrap_or_else(|| name.clone());
+                        match arity_alias.get_mut(&arity) {
+                            // Two classes with the same ctor arity: no choice.
+                            Some(slot) => *slot = None,
+                            None => {
+                                arity_alias.insert(arity, Some(alias));
+                            }
+                        }
+                    }
+                }
+            }
+            for (arity, alias) in arity_alias.drain() {
+                if let Some(alias) = alias {
+                    rename.insert(format!("{}#{}", name, arity), alias);
+                }
+            }
         }
         if !rename.is_empty() {
             rewrite_declaration(decl, &rename);
