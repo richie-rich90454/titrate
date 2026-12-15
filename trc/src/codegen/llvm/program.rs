@@ -1291,6 +1291,39 @@ fn rewrite_duplicate_class_names(
     if alias_of.is_empty() {
         return;
     }
+    // `new Name(args)` may target a different duplicate than a bare type
+    // annotation: pick by constructor arity. The module-order winner is often
+    // the wrong class for a 2-argument construction when the module also
+    // declares a 0-argument class of the same name.
+    let mut ctor_alias: HashMap<(String, usize), String> = HashMap::new();
+    for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+        let mut by_arity: HashMap<usize, Option<String>> = HashMap::new();
+        for &idx in indices {
+            if let Declaration::Class(c) = &all[idx] {
+                for m in &c.members {
+                    if let ClassMember::Constructor(ctor) = m {
+                        let arity = ctor.params.iter().filter(|p| p.name != "self").count();
+                        let alias = alias_of
+                            .get(&idx)
+                            .cloned()
+                            .unwrap_or_else(|| name.clone());
+                        match by_arity.get_mut(&arity) {
+                            // Two classes with the same ctor arity: no choice.
+                            Some(slot) => *slot = None,
+                            None => {
+                                by_arity.insert(arity, Some(alias));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (arity, alias) in by_arity {
+            if let Some(alias) = alias {
+                ctor_alias.insert((name.clone(), arity), alias);
+            }
+        }
+    }
     for (i, decl) in all.iter_mut().enumerate() {
         let module = module_ids.get(i).map(String::as_str).unwrap_or("");
         let imports = module_imports.get(module);
@@ -1307,6 +1340,9 @@ fn rewrite_duplicate_class_names(
             if target != *name {
                 rename.insert(name.clone(), target);
             }
+        }
+        for ((name, arity), alias) in &ctor_alias {
+            rename.insert(format!("{}#{}", name, arity), alias.clone());
         }
         if !rename.is_empty() {
             rewrite_declaration(decl, &rename);
@@ -1578,6 +1614,12 @@ fn rewrite_expr(expr: &mut crate::ast::Expr, map: &HashMap<String, String>) {
             rewrite_expr(b, map);
         }
         Expr::New(t, args, _) => {
+            // Constructor-arity alias wins over the plain type rename.
+            if let Type::Named { name, .. } = t {
+                if let Some(alias) = map.get(&format!("{}#{}", name, args.len())) {
+                    *name = alias.clone();
+                }
+            }
             rewrite_type(t, map);
             for a in args {
                 rewrite_expr(a, map);
