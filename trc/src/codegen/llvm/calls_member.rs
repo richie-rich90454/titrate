@@ -1974,11 +1974,12 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 self.cast_value_to_type(raw, slot_ty)?
             };
+            let i32_ty = self.context.i32_type();
             let tag = if matches!(elem_ty.name(), "ArrayList" | "HashMap" | "array") {
                 // A nested container's payload is a TitrateArray of tagged
                 // elements; TV_INT would truncate it to its length word when
                 // the value crosses the native runtime (HashMap_put/get).
-                native_bridge::TV_ARRAY
+                i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
             } else if elem_ty.name() == "Variant" {
                 // The element slot is dynamic, but the value's static type is
                 // often concrete. Tagging every Variant as TV_INT made the
@@ -1986,18 +1987,88 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // double as an int.
                 let value_ty = self.infer_expr_type(value_expr);
                 match value_ty.name() {
-                    "array" | "ArrayList" | "HashMap" => native_bridge::TV_ARRAY,
-                    "Variant" | "unknown" => native_bridge::TV_INT,
-                    other => Self::native_tag_for_elem(other),
+                    "array" | "ArrayList" | "HashMap" => {
+                        i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
+                    }
+                    "Variant" | "unknown" => {
+                        // Erased type: decide from the payload at runtime. A
+                        // real container has a non-null data word that is not
+                        // the numeric marker and whose first word is a
+                        // plausible TitrateValue tag.
+                        let sv = value.into_struct_value();
+                        let data = self
+                            .builder
+                            .build_extract_value(sv, 1, "slot.tag.data")
+                            .map_err(|e| format!("slot tag data extract failed: {:?}", e))?
+                            .into_pointer_value();
+                        let has_data = self
+                            .builder
+                            .build_is_null(data, "slot.tag.null")
+                            .map_err(|e| format!("slot tag null check failed: {:?}", e))?;
+                        let has_data = self
+                            .builder
+                            .build_not(has_data, "slot.tag.hasdata")
+                            .map_err(|e| format!("slot tag not-null failed: {:?}", e))?;
+                        let marker = self.numeric_box_marker();
+                        let not_marker = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                data,
+                                marker,
+                                "slot.tag.marker",
+                            )
+                            .map_err(|e| format!("slot tag marker compare failed: {:?}", e))?;
+                        let safe = self
+                            .builder
+                            .build_select(has_data, data, marker, "slot.tag.safe")
+                            .map_err(|e| format!("slot tag safe select failed: {:?}", e))?;
+                        let first = self
+                            .builder
+                            .build_load(i32_ty, safe.into_pointer_value(), "slot.tag.first")
+                            .map_err(|e| format!("slot tag first load failed: {:?}", e))?
+                            .into_int_value();
+                        let known = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::ULE,
+                                first,
+                                i32_ty.const_int(native_bridge::TV_QUAD as u64, false),
+                                "slot.tag.known",
+                            )
+                            .map_err(|e| format!("slot tag bound compare failed: {:?}", e))?;
+                        let shape = self
+                            .builder
+                            .build_and(has_data, not_marker, "slot.tag.shape")
+                            .map_err(|e| format!("slot tag shape and failed: {:?}", e))?;
+                        let is_container = self
+                            .builder
+                            .build_and(shape, known, "slot.tag.container")
+                            .map_err(|e| format!("slot tag container and failed: {:?}", e))?;
+                        self.builder
+                            .build_select(
+                                is_container,
+                                i32_ty.const_int(native_bridge::TV_ARRAY as u64, false),
+                                i32_ty.const_int(native_bridge::TV_INT as u64, false),
+                                "slot.tag.select",
+                            )
+                            .map_err(|e| format!("slot tag select failed: {:?}", e))?
+                            .into_int_value()
+                    }
+                    other => i32_ty.const_int(Self::native_tag_for_elem(other) as u64, false),
                 }
             } else {
-                native_bridge::TV_INT
+                i32_ty.const_int(native_bridge::TV_INT as u64, false)
             };
             (value, tag)
         } else {
             let want = super::types::llvm_type(self.context, &elem_ty)?;
             let value = self.cast_value_to_type(raw, want)?;
-            (value, Self::native_tag_for_elem(elem_ty.name()))
+            let tag = self
+                .context
+                .i32_type()
+                .const_int(Self::native_tag_for_elem(elem_ty.name()) as u64, false);
+            (value, tag)
         };
         let i64_ty = self.context.i64_type();
         let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
@@ -2148,9 +2219,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         container: StructValue<'ctx>,
         index: IntValue<'ctx>,
         value: BasicValueEnum<'ctx>,
-        tag: i32,
+        tag: IntValue<'ctx>,
     ) -> Result<(), String> {
-        let i32_ty = self.context.i32_type();
         let i64_ty = self.context.i64_type();
         let byte_ty = self.context.i8_type();
         let data = self
@@ -2165,7 +2235,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let elem_ptr = unsafe { self.builder.build_gep(byte_ty, data, &[offset], "slot.elem") }
             .map_err(|e| format!("slot element gep failed: {:?}", e))?;
         self.builder
-            .build_store(elem_ptr, i32_ty.const_int(tag as u64, false))
+            .build_store(elem_ptr, tag)
             .map_err(|e| format!("slot tag store failed: {:?}", e))?;
         let payload_ptr = unsafe {
             self.builder.build_gep(byte_ty, elem_ptr, &[i64_ty.const_int(8, false)], "slot.payload")
@@ -2455,7 +2525,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
             _ => return Err("codegen: ArrayList insert slot is not a struct".to_string()),
         };
-        self.store_slot_element(new_slot, index, value, native_bridge::TV_INT)?;
+        self.store_slot_element(
+            new_slot,
+            index,
+            value,
+            self.context
+                .i32_type()
+                .const_int(native_bridge::TV_INT as u64, false),
+        )?;
         self.store_back_member_container(obj, new_slot.into())?;
         Ok(Some(new_slot.into()))
     }
