@@ -656,6 +656,57 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_ptr_to_int(data, len.get_type(), "is.container.bits")
                         .map_err(|e| format!("is container data bits failed: {:?}", e))?;
+                    // The runtime kind tag resolves what the shape heuristic
+                    // cannot: class-backed containers carry a handle id in
+                    // `len` and a type tag in `data`, array-backed ones a
+                    // backing store in `data`. 0 = unknown falls back to shape.
+                    let tv_len = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        len.into(),
+                        &Type::simple("long"),
+                    )?;
+                    let tv_data = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        data_bits.into(),
+                        &Type::simple("long"),
+                    )?;
+                    let kind_tv = native_bridge::emit_native_call_tv(
+                        self.context,
+                        &self.builder,
+                        &self.module,
+                        "Container_kind",
+                        &[tv_len, tv_data],
+                    )?;
+                    let kind = native_bridge::unmarshal_from_titrate_declared(
+                        self.context,
+                        &self.builder,
+                        kind_tv,
+                        &Type::simple("int"),
+                        Some(&Type::simple("int")),
+                    )?
+                    .into_int_value();
+                    let i32_ty = self.context.i32_type();
+                    let expected = if type_name == "HashMap" { 2 } else { 1 };
+                    let kind_match = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            kind,
+                            i32_ty.const_int(expected, false),
+                            "is.container.kind.match",
+                        )
+                        .map_err(|e| format!("is container kind match failed: {:?}", e))?;
+                    let kind_known = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            kind,
+                            i32_ty.const_zero(),
+                            "is.container.kind.known",
+                        )
+                        .map_err(|e| format!("is container kind known failed: {:?}", e))?;
                     let not_marker = self
                         .builder
                         .build_int_compare(
@@ -682,18 +733,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_not(has_data, "is.container.hasdata")
                         .map_err(|e| format!("is container not-null failed: {:?}", e))?;
-                    let both = self
+                    let shaped = self
                         .builder
-                        .build_and(not_marker, has_data, "is.container.real")
-                        .map_err(|e| format!("is container and failed: {:?}", e))?;
+                        .build_and(has_data, nonempty, "is.container.shaped")
+                        .map_err(|e| format!("is container shaped and failed: {:?}", e))?;
+                    let real_ok = self
+                        .builder
+                        .build_or(kind_known, shaped, "is.container.real.ok")
+                        .map_err(|e| format!("is container real ok or failed: {:?}", e))?;
+                    let real = self
+                        .builder
+                        .build_and(not_marker, real_ok, "is.container.real.any")
+                        .map_err(|e| format!("is container real and failed: {:?}", e))?;
                     // The first element's TitrateValue tag identifies the
                     // backing store: HashMap bridge values hold `[key, value]`
                     // pair arrays (TV_ARRAY) and a string Variant's data is
                     // UTF-8, whose first bytes are not a small tag. Read
                     // through a safe pointer so a null slot never faults.
+                    // Read the first element only when the kind is unknown: a
+                    // class-backed slot stores a handle id in the pointer word,
+                    // and dereferencing it would fault. The shape heuristic is
+                    // only consulted when the runtime kind is 0 anyway.
+                    let kind_unknown = self
+                        .builder
+                        .build_not(kind_known, "is.container.kind.unknown")
+                        .map_err(|e| format!("is container kind not failed: {:?}", e))?;
+                    let deref = self
+                        .builder
+                        .build_and(has_data, kind_unknown, "is.container.deref")
+                        .map_err(|e| format!("is container deref and failed: {:?}", e))?;
                     let safe = self
                         .builder
-                        .build_select(has_data, data, self.numeric_box_marker(), "is.container.safe")
+                        .build_select(deref, data, self.numeric_box_marker(), "is.container.safe")
                         .map_err(|e| format!("is container safe select failed: {:?}", e))?;
                     let first = self
                         .builder
@@ -745,13 +816,19 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .build_and(shape, known, "is.container.known.shape")
                             .map_err(|e| format!("is container known and failed: {:?}", e))?
                     };
-                    let real = self
+                    // A known runtime kind is authoritative; only an unknown
+                    // kind falls back to the backing-store shape heuristic.
+                    let shape_fallback = self
                         .builder
-                        .build_and(both, nonempty, "is.container.real.shape")
-                        .map_err(|e| format!("is container real and failed: {:?}", e))?;
+                        .build_and(kind_unknown, shape, "is.container.shape.fallback")
+                        .map_err(|e| format!("is container shape fallback failed: {:?}", e))?;
+                    let identified = self
+                        .builder
+                        .build_or(kind_match, shape_fallback, "is.container.identified")
+                        .map_err(|e| format!("is container identified or failed: {:?}", e))?;
                     return Ok(self
                         .builder
-                        .build_and(real, shape, "is.container")
+                        .build_and(real, identified, "is.container")
                         .map_err(|e| format!("is container final and failed: {:?}", e))?
                         .into());
                 }

@@ -719,3 +719,8 @@ pub unsafe extern "C" fn titrate_String_replace(args: *const TitrateValue, arg_c
 pub unsafe extern "C" fn titrate_String_fromCharCode(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("String_fromCharCode", args, arg_count) }
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Container_kind(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Container_kind", args, arg_count) }
+}

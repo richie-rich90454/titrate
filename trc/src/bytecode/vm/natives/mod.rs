@@ -179,6 +179,66 @@ thread_local! {
     // thread cannot overwrite each other's confinement.
     static SANDBOX_ROOT: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
     static ALLOCATION_BUDGET: RefCell<usize> = const { RefCell::new(MAX_IO_BYTES) };
+    // Runtime kind of builtin containers that crossed the native ABI, keyed by
+    // handle id (class-backed) or backing-store pointer (array-backed).
+    // 1 = ArrayList, 2 = HashMap. Lets `value is ArrayList` be unambiguous.
+    static CONTAINER_KINDS: RefCell<std::collections::HashMap<usize, u8>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+/// Record the runtime kind of a container (1 = list, 2 = map) under `word`.
+pub fn register_container(kind: u8, word: usize) {
+    if kind != 0 {
+        CONTAINER_KINDS.with(|k| {
+            k.borrow_mut().insert(word, kind);
+        });
+    }
+}
+
+/// Runtime kind of the container registered under `word`: 0 unknown, 1 list,
+/// 2 map.
+pub fn container_kind(word: usize) -> u8 {
+    if word == 0 {
+        return 0;
+    }
+    CONTAINER_KINDS.with(|k| k.borrow().get(&word).copied().unwrap_or(0))
+}
+
+fn container_word(arg: &Value) -> usize {
+    match arg {
+        Value::Long(n) => *n as usize,
+        Value::Int(n) => *n as usize,
+        _ => 0,
+    }
+}
+
+/// Container_kind(len: long, data: long) -> int
+///
+/// Class-backed containers carry their handle id in `len` and a type tag in
+/// `data`; array-backed containers carry the element count in `len` and the
+/// backing store in `data`. A handle id arrives already resolved to the class
+/// instance (TV_LONG decoding looks handles up), so its class name decides the
+/// kind; otherwise the registry is keyed by the pointer-like word.
+pub(crate) fn native_container_kind(args: &[Value]) -> Result<Value, String> {
+    let mut kind: u8 = 0;
+    for arg in args.iter().take(2) {
+        let word = match arg {
+            Value::ClassInstance { class_name, .. } => {
+                if class_name.starts_with("HashMap") {
+                    kind = 2;
+                } else if class_name.starts_with("ArrayList") {
+                    kind = 1;
+                }
+                continue;
+            }
+            other => container_word(other),
+        };
+        let found = container_kind(word);
+        if found != 0 {
+            kind = found;
+        }
+    }
+    Ok(Value::Int(kind as i32))
 }
 
 /// Per-VM confinement state passed explicitly to native path/allocation helpers.
