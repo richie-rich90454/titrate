@@ -649,6 +649,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
 
         // ArrayList native methods (for LLVM backend)
         "Container_kind" => Some(super::native_container_kind),
+        "Container_tag" => Some(super::native_container_tag),
         "ArrayList_size" => Some(system_containers::native_arraylist_size),
         "ArrayList_get" => Some(system_containers::native_arraylist_get),
         "ArrayList_add" => Some(system_containers::native_arraylist_add),

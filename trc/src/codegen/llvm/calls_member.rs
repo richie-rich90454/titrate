@@ -1991,60 +1991,64 @@ impl<'ctx> LlvmBackend<'ctx> {
                         i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
                     }
                     "Variant" | "unknown" => {
-                        // Erased type: decide from the payload at runtime. A
-                        // real container has a non-null data word that is not
-                        // the numeric marker and whose first word is a
-                        // plausible TitrateValue tag.
+                        // Erased type: decide from the payload at runtime.
+                        // Dereferencing the payload word is not safe here (a
+                        // boxed double's bits look like a non-null pointer),
+                        // so consult the runtime container registry instead:
+                        // it resolves handle ids and backing-store pointers
+                        // without touching memory.
                         let sv = value.into_struct_value();
+                        let len = self
+                            .builder
+                            .build_extract_value(sv, 0, "slot.tag.len")
+                            .map_err(|e| format!("slot tag len extract failed: {:?}", e))?
+                            .into_int_value();
                         let data = self
                             .builder
                             .build_extract_value(sv, 1, "slot.tag.data")
                             .map_err(|e| format!("slot tag data extract failed: {:?}", e))?
                             .into_pointer_value();
-                        let has_data = self
+                        let i64_ty = self.context.i64_type();
+                        let data_bits = self
                             .builder
-                            .build_is_null(data, "slot.tag.null")
-                            .map_err(|e| format!("slot tag null check failed: {:?}", e))?;
-                        let has_data = self
-                            .builder
-                            .build_not(has_data, "slot.tag.hasdata")
-                            .map_err(|e| format!("slot tag not-null failed: {:?}", e))?;
-                        let marker = self.numeric_box_marker();
-                        let not_marker = self
+                            .build_ptr_to_int(data, i64_ty, "slot.tag.bits")
+                            .map_err(|e| format!("slot tag bits failed: {:?}", e))?;
+                        let tv_len = native_bridge::marshal_to_titrate(
+                            self.context,
+                            &self.builder,
+                            len.into(),
+                            &Type::simple("long"),
+                        )?;
+                        let tv_data = native_bridge::marshal_to_titrate(
+                            self.context,
+                            &self.builder,
+                            data_bits.into(),
+                            &Type::simple("long"),
+                        )?;
+                        let kind_tv = native_bridge::emit_native_call_tv(
+                            self.context,
+                            &self.builder,
+                            &self.module,
+                            "Container_kind",
+                            &[tv_len, tv_data],
+                        )?;
+                        let kind = native_bridge::unmarshal_from_titrate_declared(
+                            self.context,
+                            &self.builder,
+                            kind_tv,
+                            &Type::simple("int"),
+                            Some(&Type::simple("int")),
+                        )?
+                        .into_int_value();
+                        let is_container = self
                             .builder
                             .build_int_compare(
                                 inkwell::IntPredicate::NE,
-                                data,
-                                marker,
-                                "slot.tag.marker",
+                                kind,
+                                i32_ty.const_zero(),
+                                "slot.tag.container",
                             )
-                            .map_err(|e| format!("slot tag marker compare failed: {:?}", e))?;
-                        let safe = self
-                            .builder
-                            .build_select(has_data, data, marker, "slot.tag.safe")
-                            .map_err(|e| format!("slot tag safe select failed: {:?}", e))?;
-                        let first = self
-                            .builder
-                            .build_load(i32_ty, safe.into_pointer_value(), "slot.tag.first")
-                            .map_err(|e| format!("slot tag first load failed: {:?}", e))?
-                            .into_int_value();
-                        let known = self
-                            .builder
-                            .build_int_compare(
-                                inkwell::IntPredicate::ULE,
-                                first,
-                                i32_ty.const_int(native_bridge::TV_QUAD as u64, false),
-                                "slot.tag.known",
-                            )
-                            .map_err(|e| format!("slot tag bound compare failed: {:?}", e))?;
-                        let shape = self
-                            .builder
-                            .build_and(has_data, not_marker, "slot.tag.shape")
-                            .map_err(|e| format!("slot tag shape and failed: {:?}", e))?;
-                        let is_container = self
-                            .builder
-                            .build_and(shape, known, "slot.tag.container")
-                            .map_err(|e| format!("slot tag container and failed: {:?}", e))?;
+                            .map_err(|e| format!("slot tag container compare failed: {:?}", e))?;
                         self.builder
                             .build_select(
                                 is_container,

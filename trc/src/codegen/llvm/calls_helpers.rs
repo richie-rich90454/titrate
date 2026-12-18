@@ -784,6 +784,15 @@ impl<'ctx> LlvmBackend<'ctx> {
             if self.is_interface_ty(ty) {
                 return Ok(self.wrap_interface_arg(arg, ty.name())?.into());
             }
+            let container_kind = if ty.name() == "Variant" {
+                match self.infer_expr_type(arg).name() {
+                    "ArrayList" => Some(1u64),
+                    "HashMap" => Some(2u64),
+                    _ => None,
+                }
+            } else {
+                None
+            };
             let v = self.compile_expr(arg)?;
             let llvm_ty = self.user_param_llvm_type(ty)?;
             let v = if v.get_type() != llvm_ty {
@@ -791,6 +800,44 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 v
             };
+            // A container passed into a Variant parameter is erased to a bare
+            // `{ len, ptr }` copy, so a callee's `is ArrayList`/`is HashMap`
+            // would have to guess from the slot shape (a list of containers
+            // looks exactly like a map). Record the statically known kind under
+            // the backing-store pointer before the call.
+            if let (Some(kind), BasicValueEnum::StructValue(sv)) = (container_kind, v) {
+                if sv.get_type().count_fields() == 2 {
+                    let data = self
+                        .builder
+                        .build_extract_value(sv, 1, "tag.container.data")
+                        .map_err(|e| format!("tag container data extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let i64_ty = self.context.i64_type();
+                    let bits = self
+                        .builder
+                        .build_ptr_to_int(data, i64_ty, "tag.container.bits")
+                        .map_err(|e| format!("tag container bits failed: {:?}", e))?;
+                    let tv_kind = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        i64_ty.const_int(kind, false).into(),
+                        &Type::simple("long"),
+                    )?;
+                    let tv_word = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        bits.into(),
+                        &Type::simple("long"),
+                    )?;
+                    native_bridge::emit_native_call_tv(
+                        self.context,
+                        &self.builder,
+                        &self.module,
+                        "Container_tag",
+                        &[tv_kind, tv_word],
+                    )?;
+                }
+            }
             return Ok(v.into());
         }
         // Unknown declaration: keep the legacy LLVM-signature behavior.
@@ -1426,3 +1473,4 @@ mod tests {
         assert_eq!(placeholders, 1);
     }
 }
+

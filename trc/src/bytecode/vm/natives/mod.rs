@@ -241,6 +241,22 @@ pub(crate) fn native_container_kind(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Int(kind as i32))
 }
 
+/// Container_tag(kind: long, word: long) -> int
+///
+/// Records the runtime kind of a container under `word` (a handle id or
+/// backing-store pointer) so later `is ArrayList`/`is HashMap` checks do not
+/// have to guess from the slot shape. Returns 0.
+pub(crate) fn native_container_tag(args: &[Value]) -> Result<Value, String> {
+    let kind = match args.first() {
+        Some(Value::Long(n)) => *n as u8,
+        Some(Value::Int(n)) => *n as u8,
+        _ => 0,
+    };
+    let word = args.get(1).map(container_word).unwrap_or(0);
+    register_container(kind, word);
+    Ok(Value::Int(0))
+}
+
 /// Per-VM confinement state passed explicitly to native path/allocation helpers.
 #[derive(Clone, Debug)]
 pub struct NativeContext {
@@ -635,3 +651,4 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     }
     out
 }
+
