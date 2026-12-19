@@ -828,6 +828,52 @@ use super::compile_to_ir;
         assert!(ir.contains("memcmp"), "expected memcmp for compareTo, got:\n{}", ir);
     }
 
+    /// A module or class receiver (`String.compareTo`) is a static-style call
+    /// with a deliberately null `this`; it must not emit the null-receiver
+    /// abort guard, which would terminate the program before dispatch.
+    #[test]
+    fn static_style_receiver_is_not_null_guarded() {
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let c: int = String.compareTo("a", "b");
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            !ir.contains("cannot invoke"),
+            "a static-style receiver must not take the null-receiver abort path, got:\n{}",
+            ir
+        );
+    }
+
+    /// `Result.isOk()` is a builtin method that may be used without importing
+    /// `tt::lang::Result`. If its return type is unknown, the bool/int equality
+    /// rule answers `isOk() == false` statically and the check silently becomes
+    /// a constant.
+    #[test]
+    fn result_isok_comparison_is_not_constant_folded() {
+        let ir = compile_to_ir(
+            r#"
+            public fn risky(fail: bool): Result<int, string> {
+                if (fail) { return Err("boom"); }
+                return Ok(7);
+            }
+            public fn main(): void {
+                let r: Result<int, string> = Err("boom");
+                if (r.isOk() == false) { io::println("err"); }
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("icmp eq i1"),
+            "isOk() must be compared at runtime, not folded to a constant, got:\n{}",
+            ir
+        );
+    }
+
     /// Enum equality must be lowered inline (tag + payload fields), not routed
     /// through the native bridge: the bridge marshals compiled enums as opaque
     /// object pointers, so its runtime helper can only compare addresses.

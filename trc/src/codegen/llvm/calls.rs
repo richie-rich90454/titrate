@@ -1486,7 +1486,22 @@ impl<'ctx> LlvmBackend<'ctx> {
         let has_pointer_arg = arg_vals
             .iter()
             .any(|v| matches!(v, BasicMetadataValueEnum::PointerValue(_)));
-        if !has_pointer_arg {
+        let caller = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent());
+        let signatures_match = caller.map(|f| f.get_type()) == Some(callee_fn.get_type());
+        let same_cc = caller
+            .map(|f| f.get_call_conventions() == callee_fn.get_call_conventions())
+            .unwrap_or(false);
+        if !has_pointer_arg && signatures_match && same_cc {
+            // musttail guarantees the frame is reused, so direct mutual
+            // recursion stays flat even at -O0. A plain tail marker is only an
+            // optimizer opportunity.
+            call.set_tail_call_kind(
+                inkwell::values::LLVMTailCallKind::LLVMTailCallKindMustTail,
+            );
+        } else if !has_pointer_arg {
             call.set_tail_call(true);
         }
         if callee_fn.get_type().get_return_type().is_some() {
@@ -1915,10 +1930,20 @@ mod self_tail_call_tests {
     use super::compile_to_ir;
 
     fn function_ir<'a>(ir: &'a str, fn_name: &str) -> &'a str {
-        let marker = format!("define i32 @{fn_name}(");
-        let start = ir
-            .find(&marker)
-            .unwrap_or_else(|| panic!("function {fn_name} missing from IR:\n{ir}"));
+        // Monomorphization may add a mangled suffix, and the definition line
+        // carries a linkage ("define internal i32 @name("), so match the
+        // symbol anywhere on a `define` line instead of an exact prefix.
+        let needle = format!("@{fn_name}(");
+        let mut offset = 0usize;
+        let mut start = None;
+        for line in ir.split_inclusive('\n') {
+            if line.starts_with("define ") && line.contains(&needle) {
+                start = Some(offset);
+                break;
+            }
+            offset += line.len();
+        }
+        let start = start.unwrap_or_else(|| panic!("function {fn_name} missing from IR:\n{ir}"));
         let rest = &ir[start..];
         let end = rest.find("\ndefine ").map(|i| start + i).unwrap_or(ir.len());
         &ir[start..end]
@@ -1939,7 +1964,6 @@ mod self_tail_call_tests {
     }
 
     #[test]
-    #[ignore = "IR function names are mangled by monomorphization; assert behavior via integration tests"]
     fn literal_argument_is_trampolined() {
         let src = r#"
             fn literalTail(n: int): int {
@@ -1953,7 +1977,6 @@ mod self_tail_call_tests {
     }
 
     #[test]
-    #[ignore = "IR function names are mangled by monomorphization; assert behavior via integration tests"]
     fn local_variable_read_argument_is_trampolined() {
         let src = r#"
             fn localTail(n: int): int {
@@ -1968,7 +1991,6 @@ mod self_tail_call_tests {
     }
 
     #[test]
-    #[ignore = "IR function names are mangled by monomorphization; assert behavior via integration tests"]
     fn simple_expression_arguments_are_trampolined() {
         let src = r#"
             fn exprTail(n: int, acc: int): int {
@@ -1982,7 +2004,6 @@ mod self_tail_call_tests {
     }
 
     #[test]
-    #[ignore = "IR function names are mangled by monomorphization; assert behavior via integration tests"]
     fn mixed_literal_local_and_expression_arguments_are_trampolined() {
         let src = r#"
             fn mixedTail(limit: int, n: int, acc: int): int {
@@ -2491,3 +2512,4 @@ mod call_arity_regression_tests {
         assert!(ir.contains("@double_it__fnval"), "missing thunk:\n{}", ir);
     }
 }
+

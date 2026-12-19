@@ -25,6 +25,13 @@ public fn test_pty_slave_of(): void {
 
 public fn test_pty_fork(): void {
     let result: ForkResult = Pty.fork();
+    if (result.pid == 0) {
+        // Child: leave silently. The in-process VM loses the child's output
+        // while a native binary shares the parent's stdout, so printing here
+        // would diverge between backends.
+        Sys_exit(0);
+        return;
+    }
     if (result.pid > 0 || result.pid == -1) {
         io::println("PASS: fork returns pid=" + Integer.toString(result.pid));
     } else {
@@ -64,12 +71,21 @@ public fn test_pty_openpty_real_or_fallback(): void {
     }
 }
 
-// True fork() is documented as unsupported on every platform; the result
-// must be the (-1, -1) sentinel rather than a fabricated pid.
+// On Unix fork() is real, so the parent gets a child pid; Windows has no
+// fork and returns the (-1, -1) sentinel.
 public fn test_pty_fork_sentinel(): void {
     let result: ForkResult = Pty.fork();
-    if (result.pid == -1 && result.masterFd == -1) {
-        io::println("PASS: fork returns unsupported sentinel");
+    if (result.pid == 0) {
+        // Child: leave silently (see test_pty_fork).
+        Sys_exit(0);
+        return;
+    }
+    var ok: bool = result.pid > 0 && result.masterFd == -1;
+    if (Os_name() == "windows") {
+        ok = result.pid == -1 && result.masterFd == -1;
+    }
+    if (ok) {
+        io::println("PASS: fork returns the documented result");
     } else {
         io::println("FAIL: fork sentinel");
     }

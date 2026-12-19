@@ -403,7 +403,7 @@ impl Vm {
                 let path = self.pop();
                 match &path {
                     Value::String(p) => {
-                        let resolved = self.resolve_path(p);
+                        let resolved = self.resolve_path(p)?;
                         let bytes = std::fs::File::open(&resolved)
                             .map_err(|e| format!("File_readText: {}", e))
                             .and_then(|f| super::natives::read_bounded(f, "File_readText"));
@@ -420,7 +420,7 @@ impl Vm {
                 let path = self.pop();
                 match (&path, &content) {
                     (Value::String(p), Value::String(c)) => {
-                        let resolved = self.resolve_path(p);
+                        let resolved = self.resolve_path(p)?;
                         let ok = super::natives::file::write_bounded(&self.native_context.borrow(), &resolved, c.as_str(), "File_writeText");
                         self.push(Value::Bool(ok));
                     }
@@ -534,7 +534,7 @@ impl Vm {
                 let val = self.pop();
                 match &val {
                     Value::String(path) => {
-                        let resolved = self.resolve_path(path.as_str());
+                        let resolved = self.resolve_path(path.as_str())?;
                         let bytes = std::fs::File::open(&resolved)
                             .map_err(|e| format!("File_readFile: {}", e))
                             .and_then(|f| super::natives::read_bounded(f, "File_readFile"));
@@ -552,7 +552,7 @@ impl Vm {
                 let path = self.pop();
                 match (&path, &content) {
                     (Value::String(p), Value::String(c)) => {
-                        let resolved = self.resolve_path(p.as_str());
+                        let resolved = self.resolve_path(p.as_str())?;
                         let ok = super::natives::file::write_bounded(&self.native_context.borrow(), &resolved, c.as_str(), "File_writeFile");
                         self.push(Value::Bool(ok));
                     }
@@ -564,7 +564,7 @@ impl Vm {
                 let val = self.pop();
                 match &val {
                     Value::String(path) => {
-                        let resolved = self.resolve_path(path.as_str());
+                        let resolved = self.resolve_path(path.as_str())?;
                         let bytes = std::fs::File::open(&resolved)
                             .map_err(|e| format!("File_readLines: {}", e))
                             .and_then(|f| super::natives::read_bounded(f, "File_readLines"));
@@ -833,3 +833,4 @@ impl Vm {
         Ok(true)
     }
 }
+

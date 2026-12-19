@@ -63,7 +63,7 @@ public fn openpty(): PtyPair {
     if (!_isUnix()) {
         return new PtyPair(_allocFd(), -1);
     }
-    let raw = Pty_openpty();
+    let raw: ArrayList<int> = Pty_openpty();
     let master: int = raw.get(0);
     let slave: int = raw.get(1);
     if (master < 0 || slave < 0) {

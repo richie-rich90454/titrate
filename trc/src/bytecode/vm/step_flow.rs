@@ -338,6 +338,24 @@ impl Vm {
                             return Err(format!("Array index out of bounds: {}", idx));
                         }
                     }
+                    // Tuples index like arrays (t[0]); t.0 already works via
+                    // GET_FIELD, but the bracket form lowered to ARRAY_GET.
+                    (Value::Tuple { elements }, Value::Int(i)) => {
+                        let idx = *i as usize;
+                        if idx < elements.len() {
+                            self.push(elements[idx].clone());
+                        } else {
+                            return Err(format!("Tuple index out of bounds: {}", idx));
+                        }
+                    }
+                    (Value::Tuple { elements }, Value::Long(i)) => {
+                        let idx = *i as usize;
+                        if idx < elements.len() {
+                            self.push(elements[idx].clone());
+                        } else {
+                            return Err(format!("Tuple index out of bounds: {}", idx));
+                        }
+                    }
                     // ArrayList support: get from _elements field
                     (Value::ClassInstance { class_name, fields, .. }, Value::Int(i))
                         if class_name.starts_with("ArrayList") =>
@@ -433,6 +451,71 @@ impl Vm {
                         } else {
                             return Err(format!("Array index out of bounds: {}", idx));
                         }
+                    }
+                    (Value::ClassInstance { class_name, fields, vtable }, Value::Int(i))
+                        if class_name.starts_with("ArrayList") =>
+                    {
+                        let idx = *i as usize;
+                        let mut f = fields.borrow_mut();
+                        match f.get_mut("_elements") {
+                            Some(Value::Array { elements }) => {
+                                if idx < elements.len() {
+                                    elements[idx] = value.clone();
+                                } else {
+                                    return Err(format!("ArrayList index out of bounds: {}", idx));
+                                }
+                            }
+                            _ => return Err("ArrayList has no elements".to_string()),
+                        }
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
+                    }
+                    (Value::ClassInstance { class_name, fields, vtable }, Value::Long(i))
+                        if class_name.starts_with("ArrayList") =>
+                    {
+                        let idx = *i as usize;
+                        let mut f = fields.borrow_mut();
+                        match f.get_mut("_elements") {
+                            Some(Value::Array { elements }) => {
+                                if idx < elements.len() {
+                                    elements[idx] = value.clone();
+                                } else {
+                                    return Err(format!("ArrayList index out of bounds: {}", idx));
+                                }
+                            }
+                            _ => return Err("ArrayList has no elements".to_string()),
+                        }
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
+                    }
+                    (Value::ClassInstance { class_name, fields, vtable }, key)
+                        if class_name.starts_with("HashMap") =>
+                    {
+                        let mut keys = match fields.borrow().get("_keys") {
+                            Some(Value::Array { elements }) => elements.clone(),
+                            _ => vec![],
+                        };
+                        let mut values = match fields.borrow().get("_values") {
+                            Some(Value::Array { elements }) => elements.clone(),
+                            _ => vec![],
+                        };
+                        let mut found = false;
+                        for (i, k) in keys.iter().enumerate() {
+                            if k == key {
+                                values[i] = value.clone();
+                                found = true;
+                                break;
+                            }
+                        }
+                        if !found {
+                            keys.push(key.clone());
+                            values.push(value.clone());
+                        }
+                        let mut f = fields.borrow_mut();
+                        f.insert("_keys".to_string(), Value::Array { elements: keys });
+                        f.insert("_values".to_string(), Value::Array { elements: values });
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
                     }
                     (array, index) => {
                         return Err(format!(
@@ -976,3 +1059,4 @@ impl Vm {
                 self.exception_handlers.pop();
             }
             _ => return Err(format!("step_flow: unexpected opcode {:?}", op)),         }          Ok(())     } }
+

@@ -2,6 +2,7 @@
 import tt::os::Fcntl;
 import tt::os::Pty;
 import tt::lang::Integer;
+import tt::util::ArrayList;
 
 public fn test_fcntl_f_dupd(): void {
     let v: int = Fcntl.F_DUPFD();
@@ -27,6 +28,19 @@ public fn test_fcntl_flock(): void {
     // Use a real descriptor on Unix (the pty master) instead of a hard-coded
     // fd number that may not be open in the harness process.
     let pair = Pty.openpty();
+    io::println("DBG flock pair master=" + Integer.toString(pair.masterFd) + " slave=" + Integer.toString(pair.slaveFd));
+    if (Os_name() != "windows") {
+        let raw: ArrayList<int> = Pty_openpty();
+        io::println("DBG raw size=" + Integer.toString(raw.size()));
+        io::println("DBG raw toString=" + raw.toString());
+        var ri: int = 0;
+        while (ri < raw.size()) {
+            io::println("DBG raw[" + Integer.toString(ri) + "]=" + Integer.toString(raw.get(ri)));
+            ri = ri + 1;
+        }
+        let sp = String.split("a,b", ",");
+        io::println("DBG split size=" + Integer.toString(sp.size()) + " first=" + sp.get(0));
+    }
     if (pair.masterFd <= 0) {
         io::println("FAIL: no descriptor for flock");
         return;
@@ -84,3 +98,4 @@ public fn run_all_fcntl_tests(): void {
     test_fcntl_getfd_query();
     test_fcntl_flock_roundtrip();
 }
+

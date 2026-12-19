@@ -14,7 +14,7 @@
 use super::super::super::value::Value;
 use aes::cipher::{BlockCipherDecrypt, BlockCipherEncrypt, KeyInit as AesKeyInit};
 use aes::{Aes128, Aes192, Aes256};
-use chacha20poly1305::aead::{Aead, KeyInit};
+use chacha20poly1305::aead::Aead;
 use chacha20poly1305::ChaCha20Poly1305;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use hkdf::Hkdf;
@@ -129,9 +129,11 @@ pub(crate) fn native_cryptoext_chacha20_poly1305_encrypt(args: &[Value]) -> Resu
         12,
     )?;
     let plaintext = arg_bytes(args, 2, "CryptoExt_chacha20Poly1305Encrypt", "plaintext")?;
-    let cipher = ChaCha20Poly1305::new(chacha20poly1305::Key::from_slice(&key));
+    let key: [u8; 32] = key.try_into().expect("len checked");
+    let nonce: [u8; 12] = nonce.try_into().expect("len checked");
+    let cipher = ChaCha20Poly1305::new(&key.into());
     let ciphertext = cipher
-        .encrypt(chacha20poly1305::Nonce::from_slice(&nonce), plaintext.as_slice())
+        .encrypt(&nonce.into(), plaintext.as_slice())
         .map_err(|e| format!("CryptoExt_chacha20Poly1305Encrypt: {}", e))?;
     Ok(Value::String(Rc::new(bytes_to_string(&ciphertext))))
 }
@@ -150,9 +152,11 @@ pub(crate) fn native_cryptoext_chacha20_poly1305_decrypt(args: &[Value]) -> Resu
         12,
     )?;
     let ciphertext = arg_bytes(args, 2, "CryptoExt_chacha20Poly1305Decrypt", "ciphertext")?;
-    let cipher = ChaCha20Poly1305::new(chacha20poly1305::Key::from_slice(&key));
+    let key: [u8; 32] = key.try_into().expect("len checked");
+    let nonce: [u8; 12] = nonce.try_into().expect("len checked");
+    let cipher = ChaCha20Poly1305::new(&key.into());
     let plaintext = cipher
-        .decrypt(chacha20poly1305::Nonce::from_slice(&nonce), ciphertext.as_slice())
+        .decrypt(&nonce.into(), ciphertext.as_slice())
         .map_err(|_| {
             "CryptoExt_chacha20Poly1305Decrypt: decryption failed (authentication error)".to_string()
         })?;
@@ -871,3 +875,5 @@ mod cryptoext_native_tests {
         }
     }
 }
+
+

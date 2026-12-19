@@ -796,6 +796,32 @@ impl<'a> WasmBackend<'a> {
         Ok(elem.map(|e| e.wty()).unwrap_or(WTy::I64))
     }
 
+    /// Compile `xs[i] = v` for lists and maps.
+    pub(crate) fn compile_index_assign(
+        &mut self,
+        obj: &Expr,
+        idx: &Expr,
+        value: &Expr,
+    ) -> Result<WTy, String> {
+        match self.dtype_of(obj) {
+            DType::List(_) => {
+                self.compile_expr(obj)?;
+                self.compile_index_expr(idx)?;
+                self.push_boxed_value(value)?;
+                self.call_host("list_set")?;
+                Ok(WTy::Void)
+            }
+            DType::Map(k, _) => {
+                self.compile_expr(obj)?;
+                self.compile_map_key(idx, &k)?;
+                self.push_boxed_value(value)?;
+                self.call_host(&format!("map_put_{}", map_key_kind(&k)))?;
+                Ok(WTy::Void)
+            }
+            _ => Err("wasm: index assignment requires a list or map".to_string()),
+        }
+    }
+
     /// WebAssembly type a Titrate primitive name lowers to, if any.
     fn primitive_wty(name: &str) -> Option<WTy> {
         match name {
@@ -1357,6 +1383,15 @@ impl<'a> WasmBackend<'a> {
 
     /// Lower `for (item in collection)` to an indexed WASM loop.
     pub(crate) fn compile_for_in(&mut self, f: &ForStmt) -> Result<(), String> {
+        // `for (i in a..b)` / `a..=b` counts instead of indexing a collection.
+        let range = match &f.iterable {
+            Expr::Range(start, end, _) => Some((start.as_ref(), end.as_ref(), false)),
+            Expr::RangeInclusive(start, end, _) => Some((start.as_ref(), end.as_ref(), true)),
+            _ => None,
+        };
+        if let Some((start, end, inclusive)) = range {
+            return self.compile_for_range(f, start, end, inclusive);
+        }
         let dt = self.dtype_of(&f.iterable);
         let (elem, source) = match &dt {
             DType::List(e) => ((**e).clone(), None),
@@ -1429,6 +1464,62 @@ impl<'a> WasmBackend<'a> {
         self.i64c(1);
         self.push(I64Add);
         self.push(LocalSet(i));
+        self.br_to(head);
+        self.push(End);
+        self.push(End);
+        self.labels.pop();
+        self.labels.pop();
+        self.loops.pop();
+        Ok(())
+    }
+
+    /// Lower `for (i in start..end)` and `start..=end` to a counting loop.
+    fn compile_for_range(
+        &mut self,
+        f: &ForStmt,
+        start: &Expr,
+        end: &Expr,
+        inclusive: bool,
+    ) -> Result<(), String> {
+        use wasm_encoder::BlockType;
+        use wasm_encoder::Instruction::*;
+
+        let st = self.compile_expr(start)?;
+        self.coerce(st, WTy::I64)?;
+        let cur = self.add_local(WTy::I64);
+        self.push(LocalSet(cur));
+        let et = self.compile_expr(end)?;
+        self.coerce(et, WTy::I64)?;
+        let limit = self.add_local(WTy::I64);
+        self.push(LocalSet(limit));
+
+        let exit = self.labels.len() as u32;
+        self.labels.push(CtrlLabel::Block);
+        self.push(Block(BlockType::Empty));
+        let head = self.labels.len() as u32;
+        self.labels.push(CtrlLabel::LoopHead);
+        self.push(Loop(BlockType::Empty));
+        self.loops.push(LoopCtx {
+            exit_label: exit,
+            head_label: head,
+        });
+
+        self.push(LocalGet(cur));
+        self.push(LocalGet(limit));
+        self.push(if inclusive { I64GtS } else { I64GeS });
+        let d = self.label_depth(exit);
+        self.push(BrIf(d));
+
+        self.push_scope();
+        self.local_map.insert(f.var.clone(), (cur, WTy::I64));
+        self.local_dtypes.insert(f.var.clone(), DType::I64);
+        self.compile_block(&f.body)?;
+        self.pop_scope();
+
+        self.push(LocalGet(cur));
+        self.i64c(1);
+        self.push(I64Add);
+        self.push(LocalSet(cur));
         self.br_to(head);
         self.push(End);
         self.push(End);

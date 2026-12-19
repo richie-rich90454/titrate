@@ -40,8 +40,8 @@ pub(crate) fn native_os_urandom_ctx(ctx: &NativeContext, args: &[Value]) -> Resu
     let n = super::checked_len_ctx(ctx,n, "Os_urandom")?;
     let mut buf = vec![0u8; n];
     // Use the rand crate that's already a dependency
-    use rand::RngCore;
-    rand::thread_rng().fill_bytes(&mut buf);
+    use rand::Rng;
+    rand::rng().fill_bytes(&mut buf);
     let hex: String = buf.iter().map(|b| format!("{:02x}", b)).collect();
     Ok(Value::String(Rc::new(hex)))
 }
@@ -889,4 +889,5 @@ trusted_natives! {
 // ---------------------------------------------------------------------------
 // ArrayList native methods (for LLVM backend)
 // ---------------------------------------------------------------------------
+
 

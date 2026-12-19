@@ -213,6 +213,100 @@ fn untrusted_compiled_file_read_is_confined_to_sandbox_root() {
     std::fs::remove_dir_all(&root).expect("remove sandbox dir");
 }
 
+/// Create a directory link without requiring privileges: a junction on
+/// Windows, a symlink on Unix.
+#[cfg(any(windows, unix))]
+fn make_dir_link(link: &std::path::Path, target: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .status()
+            .expect("run mklink");
+        assert!(status.success(), "mklink /J failed");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).expect("symlink");
+    }
+}
+
+#[cfg(any(windows, unix))]
+fn remove_dir_link(link: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        // rmdir on a junction removes the link, never the target.
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "rmdir"])
+            .arg(link)
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        let _ = std::fs::remove_file(link);
+    }
+}
+
+/// A link inside the sandbox must not redirect reads or writes outside it,
+/// for the native dispatch, the inline File.* statics, or the second argument
+/// of copy/rename.
+#[cfg(any(windows, unix))]
+#[test]
+fn untrusted_file_access_cannot_follow_links_out_of_the_sandbox() {
+    let base = std::env::temp_dir().join(format!("titrate_link_test_{}", std::process::id()));
+    let root = base.join("sandbox");
+    let outside = base.join("outside");
+    std::fs::create_dir_all(&root).expect("root");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::write(outside.join("secret.txt"), "OUTSIDE_SECRET").expect("secret");
+    std::fs::write(root.join("inside.txt"), "INSIDE").expect("inside");
+    make_dir_link(&root.join("link"), &outside);
+
+    let run = |src: &str| -> Result<(), String> {
+        let mut vm = bytecode::Vm::new();
+        vm.set_policy(RuntimePolicy::untrusted(root.clone()));
+        vm.set_working_dir(root.clone());
+        vm.load_program(compile_source(src));
+        vm.run()
+    };
+
+    let err = run("public fn main(): void { println(File_readFile(\"link/secret.txt\")); }")
+        .expect_err("read through a link must be denied");
+    assert!(
+        err.contains("E5001") || err.contains("outside sandbox"),
+        "unexpected error: {}",
+        err
+    );
+    assert!(!err.contains("OUTSIDE_SECRET"));
+
+    let err = run("public fn main(): void { println(File.readFile(\"link/secret.txt\")); }")
+        .expect_err("inline read through a link must be denied");
+    assert!(
+        err.contains("E5001") || err.contains("outside sandbox"),
+        "unexpected error: {}",
+        err
+    );
+
+    let _ = run("public fn main(): void { File_writeFile(\"link/pwned.txt\", \"x\"); }");
+    assert!(
+        !outside.join("pwned.txt").exists(),
+        "write escaped through a link"
+    );
+
+    let _ = run(
+        "public fn main(): void { File_copy(\"inside.txt\", \"link/exfil.txt\"); }",
+    );
+    assert!(
+        !outside.join("exfil.txt").exists(),
+        "copy destination escaped through a link"
+    );
+
+    remove_dir_link(&root.join("link"));
+    std::fs::remove_dir_all(&base).expect("remove test dirs");
+}
+
 #[test]
 fn trusted_mode_compiles_and_loads_denied_native_sources() {
     let sources = [

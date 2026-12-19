@@ -207,7 +207,10 @@ pub(crate) fn native_string_index_of(args: &[Value]) -> Result<Value, String> {
         _ => return Err("String_indexOf: expected String pattern".to_string()),
     };
     match s.find(pattern) {
-        Some(idx) => Ok(Value::Int(idx as i32)),
+        // Indices are character offsets, matching String.charAt and the
+        // pure-Titrate String module; a byte offset would point inside a
+        // multi-byte character.
+        Some(idx) => Ok(Value::Int(s[..idx].chars().count() as i32)),
         None => Ok(Value::Int(-1)),
     }
 }
@@ -220,16 +223,27 @@ pub(crate) fn native_string_substring(args: &[Value]) -> Result<Value, String> {
         Value::String(s) => s.as_str(),
         _ => return Err("String_substring: expected String argument".to_string()),
     };
-    let start = args[1].to_i64().unwrap_or(0) as usize;
-    let end = if args.len() > 2 {
-        args[2].to_i64().unwrap_or(s.len() as i64) as usize
-    } else {
-        s.len()
-    };
-    if start > s.len() || end > s.len() || start > end {
+    let chars: Vec<char> = s.chars().collect();
+    let len = chars.len() as i64;
+    let start = args[1].to_i64().unwrap_or(0);
+    let end = if args.len() > 2 { args[2].to_i64().unwrap_or(len) } else { len };
+    // Character offsets, matching String.charAt and String.length. Slicing
+    // the UTF-8 bytes would panic or return a partial character.
+    //
+    // Out-of-range ends clamp and an inverted range yields the empty string,
+    // exactly like the pure-Titrate String.substring (the VM's reference
+    // implementation, which loops `while i < end && i < length`). A negative
+    // index stays an error: the module would call String.charAt(-1).
+    if start < 0 || end < 0 {
         return Err(format!("String_substring: invalid range {}..{}", start, end));
     }
-    Ok(Value::String(Rc::new(s[start..end].to_string())))
+    let start = start.min(len);
+    let end = end.min(len);
+    if start >= end {
+        return Ok(Value::String(Rc::new(String::new())));
+    }
+    let out: String = chars[start as usize..end as usize].iter().collect();
+    Ok(Value::String(Rc::new(out)))
 }
 
 pub(crate) fn native_string_contains(args: &[Value]) -> Result<Value, String> {
@@ -279,3 +293,52 @@ trusted_natives! {
     native_string_pad_left => native_string_pad_left_ctx,
     native_string_pad_right => native_string_pad_right_ctx,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sv(text: &str) -> Value {
+        Value::String(Rc::new(text.to_string()))
+    }
+
+    fn text_of(v: Value) -> String {
+        match v {
+            Value::String(s) => s.to_string(),
+            other => panic!("expected a string, got {:?}", other),
+        }
+    }
+
+    // Indices are character offsets, like String.charAt and String.length;
+    // byte offsets would cut a multi-byte character in half.
+    #[test]
+    fn substring_uses_character_offsets() {
+        let out = native_string_substring(&[sv("a¬b"), Value::Int(1), Value::Int(2)])
+            .expect("substring");
+        assert_eq!(text_of(out), "¬");
+        let tail =
+            native_string_substring(&[sv("a¬b"), Value::Int(1)]).expect("substring to end");
+        assert_eq!(text_of(tail), "¬b");
+    }
+
+    #[test]
+    fn substring_clamps_out_of_range_like_the_stdlib() {
+        let out = native_string_substring(&[sv("abc"), Value::Int(0), Value::Int(4)])
+            .expect("end past the length clamps");
+        assert_eq!(text_of(out), "abc");
+        let out = native_string_substring(&[sv("abc"), Value::Int(2), Value::Int(1)])
+            .expect("inverted range is empty");
+        assert_eq!(text_of(out), "");
+        assert!(native_string_substring(&[sv("abc"), Value::Int(-1), Value::Int(2)]).is_err());
+    }
+
+    #[test]
+    fn index_of_reports_character_offsets() {
+        let out = native_string_index_of(&[sv("a¬b"), sv("b")]).expect("indexOf");
+        match out {
+            Value::Int(i) => assert_eq!(i, 2),
+            other => panic!("expected an int, got {:?}", other),
+        }
+    }
+}
+

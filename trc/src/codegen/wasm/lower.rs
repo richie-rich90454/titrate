@@ -1001,6 +1001,9 @@ impl<'a> WasmBackend<'a> {
             }
             Expr::Binary(l, op, r, _) => self.compile_binary(l, op, r),
             Expr::Assign(target, value, _) => {
+                if let Expr::Index(obj, idx, _) = target.as_ref() {
+                    return self.compile_index_assign(obj, idx, value);
+                }
                 if let Expr::MemberAccess(obj, field, _) = target.as_ref() {
                     let class = self.class_of_expr(obj).ok_or_else(|| {
                         format!("wasm: cannot resolve field '.{}' for assignment", field)

@@ -304,10 +304,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // Int is never equal to Null. i1 has no spare sentinel.
                     let width = int_val.get_type().get_bit_width();
                     let cmp_val = if width > 1 {
-                        int_val.get_type().const_int(
-                            (i64::MIN >> (64 - width)) as u64,
-                            true,
-                        )
+                        // Minimum signed value of this width, sign-extended.
+                        // Truncate before const_int: inkwell 0.11 asserts that
+                        // the value fits the type instead of silently cutting it.
+                        let raw = (i64::MIN >> (64 - width)) as u64;
+                        let masked = if width >= 64 {
+                            raw
+                        } else {
+                            raw & ((1u64 << width) - 1)
+                        };
+                        int_val.get_type().const_int(masked, false)
                     } else {
                         int_val.get_type().const_zero()
                     };

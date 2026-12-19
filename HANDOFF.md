@@ -28,6 +28,13 @@ Toolchain: rustc/cargo 1.99.1; LLVM at `C:\Program Files\LLVM` reports `23.0.0gi
 and builds because `trc/build.rs` links `LLVM-C` directly. LLVM 22.1 or newer is
 required. On Windows use `--jobs 1`; parallel jobs can exhaust the page file.
 
+`inkwell` is vendored under `vendor/inkwell` (wired in through
+`[patch.crates-io]`). Only two things are patched there: `targets.rs` declares
+the `LLVM_InitializeAll*`/`Native*` wrappers locally because llvm-sys is built
+with `disable-alltargets-init`, and `IntType::const_int` sign-extends signed
+values before handing them to LLVM. Re-check both hunks whenever inkwell is
+bumped.
+
 ---
 
 ## 1. Architecture
@@ -78,9 +85,12 @@ is not compared, so "byte parity" is an overstatement.
 
 Runtime trust-mode separation now exists via `RuntimePolicy` (`trc/src/runtime_policy.rs`):
 trusted is the default; `--untrusted` enables capability denial and resource
-budgets, with native dispatch gated centrally in `call_native_fn`. Confinement
-is lexical, so symlink escapes are not blocked, and general VM heap growth is
-bounded only indirectly. What also exists:
+budgets, with native dispatch gated centrally in `call_native_fn`. Path
+confinement is canonical: every path argument of `File_`/`Dir_`/`Path_` natives
+(source and destination of copy/rename/move) and the inline `File.*` statics are
+resolved and checked against the sandbox root, so a link inside the root cannot
+redirect access outside it. General VM heap growth is still bounded only
+indirectly. What also exists:
 
 - Strict analysis by default; `--compat` restores the old permissive analysis
   for files with imports. This changes compile-time checking only — it has
@@ -90,8 +100,12 @@ bounded only indirectly. What also exists:
   registries, socket/subprocess timeouts, and OS-seeded `Math.random()`.
 
 Capability denial is centralized rather than per-native, and no external
-security review has been done. Treat untrusted mode as a best-effort barrier,
-not a hardened sandbox.
+security review has been done. An internal review on 2026-12-19 ranked the
+remaining gaps: no VM heap budget (container growth is unbounded), the step cap
+does not bound wall-clock time inside a blocking native, Windows device names
+and NTFS streams are accepted under the root, the sandbox defaults to the
+process CWD, and compiling untrusted input is unbudgeted. Treat untrusted mode
+as a best-effort barrier, not a hardened sandbox.
 
 ---
 
@@ -101,15 +115,18 @@ not a hardened sandbox.
   the OS thread is a no-op preserving the handle API (`natives/thread.rs`).
 - **No tracing garbage collector by design.** Ownership, borrowing, and regions
   are the memory model; `Gc.collect()` is only a hint.
-- **Self-only tail-call optimization.** Bytecode `TAIL_CALL` and LLVM
-  `compile_self_tail_call` cover direct self recursion; virtual, indirect, and
-  native calls are not optimized.
+- **Tail-call optimization is partial.** Bytecode `TAIL_CALL` reuses the frame
+  for any direct callee, so direct mutual recursion is stack-flat in the VM.
+  Virtual, static, closure and native calls still push a frame. Native lowers
+  self-recursion to a trampoline loop and marks eligible direct calls
+  `musttail` (identical signature, calling convention, no pointer arguments);
+  ineligible calls only get a best-effort `tail` hint.
 - **WASM unsupported constructs** are documented in `docs/guide/wasm-backend.md`.
-- **Ignored unit tests in the green gate:** one explicit-type-arg codegen test
-  (analyzer does not propagate call type args yet), four IR-shape TCO tests
-  (function names are mangled; integration TCO tests still pass), one JSON-parse
-  codegen test (iterator `this.hasNext` dispatch not fully lowered), and one
-  pipette benchmark dispatch test. Each has an `#[ignore]` reason.
+- **No `#[ignore]`d tests remain.** The long-running ones run behind runtime
+  gates instead: `stdlib_runtest_native` when `TITRATE_STDLIB_SHARD` or
+  `TITRATE_NATIVE_PARITY` is set, `stdlib_runtest_one` when
+  `STDLIB_RUNTEST_ONE` is set, and the pipette native benchmark skips only when
+  `trc` or the native library is missing (it fails in CI, where both exist).
 - **Native generics gap** (section 6).
 - **OS readiness:** the native backend is hosted only. There is no `no_std`
   runtime, freestanding target, cross-compilation, volatile/inline asm/MMIO, or
@@ -118,34 +135,24 @@ not a hardened sandbox.
 
 ---
 
-## 6. Active gap — native stdlib parity
+## 6. Native stdlib parity
 
 `stdlib_runtest_native` compiles and runs 610 stdlib test files through the
 LLVM backend (the corpus grew from the 598 measured at G1). G1 reduced native
-hard crashes to **65 → 0**. As of 2026-12-15 the latest complete 4-shard run
-(p27) passes **607/610**, and `lang/test_functools_lang` was fixed afterwards
-(`a1ff4f39`), so the effective count is **608/610**. The progression was
-207/598 at the pre-G1 baseline → 437 → 492 → 526 → 548 → 561 → 579 → 581 →
-587 → 598 → 601 → 607. Full native stdlib parity (610/610) is the G2 gate,
-not G1. Two failures remain, both from the untyped inline container layout:
+hard crashes to **65 → 0**. The progression was 207/598 at the pre-G1 baseline
+→ 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608.
 
-- `lang/test_iterator` (`backInserter`/`frontInserter`): a builtin container
-  is an inline `{ length, data }` value struct. Stored in a class field,
-  growing it rebinds only the field copy, so the caller's header never updates.
-- `lang/test_copy_ext` (`deepCopy` inner content): `is ArrayList` vs
-  `is HashMap` must be decided from the same untyped two-word layout, so a
-  list of containers can be misclassified.
+**As of 2026-12-19 the full 4-shard run reports 0 failures in every shard
+(610/610).** The last two blockers were closed by the runtime container-kind
+registry (`Container_kind`/`Container_tag`, `57662e04`, `26429211`) and by
+insert iterators capturing their target list by closure
+(`lib/tt/lang/Iterator.tr`, `c6fd2482`) instead of holding a by-value copy.
+A native hard crash is a failure, so keep this gate green: it is no longer a
+report-only step.
 
-Closing them needs a container representation change (shared heap header
-and/or runtime type tag) across the VM, the LLVM ABI and `titrate_native`.
-Two earlier broad attempts at this area were reverted after regression storms
-(`41aa2d79`, `0ea0cdeb`, and `1354ff61` → `41aa2d79` for the same reason).
-
-Do not claim native stdlib parity.
-
-The test is `#[ignore]`d with this status and runs in CI as a **report-only**
-step (`continue-on-error`), so the gap stays visible without making the gate red.
-It is tracked as the next major work item (G2).
+The separate `native_samples_parity` gate (examples + demos, normalized
+stdout) must also stay at full parity; a VM/native divergence there is a
+regression even when the stdlib corpus is clean.
 
 ---
 

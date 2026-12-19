@@ -3,7 +3,7 @@
 
 use super::super::super::value::Value;
 use base64::{engine::general_purpose, Engine as _};
-use rand::RngCore;
+use rand::Rng;
 use sha1::{Digest, Sha1};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -52,7 +52,7 @@ fn parse_ws_url(url: &str) -> Result<(String, u16, String), String> {
 /// Random 16-byte nonce, base64 encoded, for `Sec-WebSocket-Key`.
 fn generate_key() -> String {
     let mut nonce = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut nonce);
+    rand::rng().fill_bytes(&mut nonce);
     general_purpose::STANDARD.encode(nonce)
 }
 
@@ -199,7 +199,7 @@ pub(crate) fn native_ws_connect(args: &[Value]) -> Result<Value, String> {
 
 fn write_frame(url: &str, what: &str, opcode: u8, payload: &[u8], fin: bool) -> Result<Value, String> {
     let mut mask_key = [0u8; 4];
-    rand::thread_rng().fill_bytes(&mut mask_key);
+    rand::rng().fill_bytes(&mut mask_key);
     // Clients must mask (RFC 6455 §5.3), so every frame we send is masked.
     let frame = encode_frame(opcode, payload, fin, Some(mask_key));
     WS_STREAMS.with(|streams| {
@@ -353,3 +353,4 @@ mod tests {
         assert!(native_ws_close(&[url]).is_ok());
     }
 }
+

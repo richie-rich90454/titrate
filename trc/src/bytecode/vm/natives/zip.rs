@@ -71,7 +71,10 @@ pub(crate) fn native_zipfile_entry_name(args: &[Value]) -> Result<Value, String>
     let entry = archive.by_index(index)
         .map_err(|e| format!("ZipFile_entryName: invalid index {}: {}", index, e))?;
 
-    Ok(Value::String(std::rc::Rc::new(entry.name().to_string())))
+    let name = entry
+        .name()
+        .map_err(|e| format!("ZipFile_entryName: cannot read entry {} name: {}", index, e))?;
+    Ok(Value::String(std::rc::Rc::new(name.to_string())))
 }
 
 pub(crate) fn native_zipfile_read_entry_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
@@ -124,9 +127,13 @@ pub(crate) fn native_zipfile_extract_all_ctx(ctx: &NativeContext, args: &[Value]
         let enclosed = match file.enclosed_name() {
             Some(p) => p,
             None => {
+                let name = file
+                    .name()
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|_| format!("<entry {}>", i));
                 return Err(format!(
                     "ZipFile_extractAll: unsafe entry name '{}'",
-                    file.name()
+                    name
                 ))
             }
         };
@@ -136,9 +143,13 @@ pub(crate) fn native_zipfile_extract_all_ctx(ctx: &NativeContext, args: &[Value]
             Err(_) => dest_dir_resolved.clone(),
         };
         if !outpath.starts_with(&dest_root) {
+            let name = file
+                .name()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|_| format!("<entry {}>", i));
             return Err(format!(
                 "ZipFile_extractAll: entry '{}' escapes destination",
-                file.name()
+                name
             ));
         }
 
@@ -182,9 +193,11 @@ pub(crate) fn native_zipfile_entries(args: &[Value]) -> Result<Value, String> {
     let archive = registry.get(&handle)
         .ok_or_else(|| format!("ZipFile_entries: invalid handle {}", handle))?;
 
-    let names: Vec<Value> = archive.file_names()
-        .map(|n| Value::String(std::rc::Rc::new(n.to_string())))
+    let names: Result<Vec<Value>, _> = archive
+        .file_names()
+        .map(|n| n.map(|n| Value::String(std::rc::Rc::new(n.to_string()))))
         .collect();
+    let names = names.map_err(|e| format!("ZipFile_entries: cannot read entry name: {}", e))?;
 
     Ok(Value::Array { elements: names })
 }

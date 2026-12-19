@@ -19,6 +19,8 @@ pub enum PathEscape {
     ParentTraversal,
     /// The joined path could not be resolved.
     Unresolved(PathBuf),
+    /// A component names a Windows device or an alternate data stream.
+    ReservedComponent(OsString),
     /// The canonical path resolved outside the sandbox root.
     OutsideRoot {
         canonical: PathBuf,
@@ -34,6 +36,11 @@ impl fmt::Display for PathEscape {
             PathEscape::Unresolved(path) => {
                 write!(f, "path could not be resolved: {}", path.display())
             }
+            PathEscape::ReservedComponent(name) => write!(
+                f,
+                "path component '{}' is a reserved device name or stream",
+                name.to_string_lossy()
+            ),
             PathEscape::OutsideRoot { canonical, root } => write!(
                 f,
                 "path '{}' resolves outside sandbox root '{}'",
@@ -67,6 +74,26 @@ pub fn confine_path(root: &Path, requested: &Path) -> Result<PathBuf, PathEscape
     }
 }
 
+/// Confine a path that has already been resolved against the sandbox's
+/// working directory.
+///
+/// Unlike [`confine_path`], the path is not re-rooted: after canonicalization
+/// it must already sit inside `root`. Use this when the caller has joined a
+/// working directory onto the request and only containment remains to check.
+pub fn confine_resolved(root: &Path, resolved: &Path) -> Result<PathBuf, PathEscape> {
+    let root_real = std::fs::canonicalize(root).map_err(|_| PathEscape::InvalidRoot)?;
+    let canonical = canonicalize_with_missing(resolved)
+        .map_err(|_| PathEscape::Unresolved(resolved.to_path_buf()))?;
+    if canonical.starts_with(&root_real) {
+        Ok(canonical)
+    } else {
+        Err(PathEscape::OutsideRoot {
+            canonical,
+            root: root_real,
+        })
+    }
+}
+
 /// Drop drive/root prefixes and fold `.`/`..` lexically. A `..` that would pop
 /// past the first segment is an escape rather than something to pass through
 /// to the filesystem.
@@ -80,7 +107,10 @@ fn normalize_relative(requested: &Path) -> Result<PathBuf, PathEscape> {
                     return Err(PathEscape::ParentTraversal);
                 }
             }
-            Component::Normal(segment) => parts.push(segment.to_os_string()),
+            Component::Normal(segment) => {
+                check_portable_component(segment)?;
+                parts.push(segment.to_os_string());
+            }
         }
     }
     let mut normalized = PathBuf::new();
@@ -88,6 +118,31 @@ fn normalize_relative(requested: &Path) -> Result<PathBuf, PathEscape> {
         normalized.push(part);
     }
     Ok(normalized)
+}
+
+/// Windows resolves device names in every directory and `:` opens an
+/// alternate data stream, so those components never mean "a file under the
+/// sandbox root". Other platforms have no such names.
+#[cfg(windows)]
+fn check_portable_component(segment: &std::ffi::OsStr) -> Result<(), PathEscape> {
+    let text = segment.to_string_lossy();
+    let reserved = text.contains(':') || {
+        let stem = text.split('.').next().unwrap_or("").to_ascii_uppercase();
+        matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem[3..].chars().all(|c| c.is_ascii_digit()))
+    };
+    if reserved {
+        Err(PathEscape::ReservedComponent(segment.to_os_string()))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn check_portable_component(_segment: &std::ffi::OsStr) -> Result<(), PathEscape> {
+    Ok(())
 }
 
 /// Canonicalize a path whose leaf (or trailing components) may not exist yet.
@@ -109,5 +164,34 @@ fn canonicalize_with_missing(path: &Path) -> io::Result<PathBuf> {
             }
         }
         Err(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn device_names_and_streams_are_rejected() {
+        let root = std::env::temp_dir();
+        for bad in ["CON", "con.txt", "NUL", "COM1", "lpt9.log", "file.txt:stream"] {
+            assert!(
+                matches!(confine_path(&root, Path::new(bad)), Err(PathEscape::ReservedComponent(_))),
+                "{} must be rejected",
+                bad
+            );
+        }
+        assert!(confine_path(&root, Path::new("console.txt")).is_ok());
+        assert!(confine_path(&root, Path::new("com10")).is_ok());
+    }
+
+    #[test]
+    fn parent_traversal_is_rejected() {
+        let root = std::env::temp_dir();
+        assert_eq!(
+            confine_path(&root, Path::new("../escape")).unwrap_err(),
+            PathEscape::ParentTraversal
+        );
     }
 }

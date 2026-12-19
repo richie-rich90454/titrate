@@ -565,16 +565,25 @@ impl Vm {
     /// Dispatch a registered native with this VM's confinement context.
     pub(super) fn invoke_native(&self, idx: u16, args: &[Value]) -> Result<Value, String> {
         // Every dispatch path (CALL_NATIVE, STATIC_CALL, direct lookup) funnels
-        // through here, so a relative path escape is denied once, with E5001.
-        // Absolute paths keep the legacy re-rooting done by NativeContext.
-        if !self.policy.is_trusted() && !args.is_empty() {
+        // through here, so path escapes are denied once, with E5001. The check
+        // canonicalizes, so links inside the sandbox cannot redirect a path
+        // out of it, and absolute requests are re-rooted like relative ones.
+        if !self.policy.is_trusted() {
             if let Some(name) = self.native_name_by_idx.get(idx as usize) {
-                if name.starts_with("File_") || name.starts_with("Dir_") || name.starts_with("Path_") {
-                    if let Some(Value::String(path)) = args.first() {
-                        let requested = std::path::Path::new(path.as_str());
-                        if !requested.is_absolute() {
+                let family = name.starts_with("File_")
+                    || name.starts_with("Dir_")
+                    || name.starts_with("Path_");
+                if family {
+                    // Copy/rename/move take a source and a destination; both
+                    // must be confined or the destination escapes.
+                    let positions: &[usize] = match name.as_str() {
+                        "File_copy" | "File_rename" | "Dir_copy" | "Dir_move" => &[0, 1],
+                        _ => &[0],
+                    };
+                    for &pos in positions {
+                        if let Some(Value::String(path)) = args.get(pos) {
                             self.policy
-                                .enforce_path(name, requested)
+                                .enforce_path(name, std::path::Path::new(path.as_str()))
                                 .map_err(|denial| denial.to_string())?;
                         }
                     }
@@ -705,19 +714,34 @@ impl Vm {
     }
 
     /// Resolve a file path, applying the same confinement as the natives so
-    /// File object methods cannot bypass the sandbox root.
-    fn resolve_path(&self, path: &str) -> std::path::PathBuf {
+    /// File object methods cannot bypass the sandbox root. Containment is
+    /// checked after canonicalization, so a link inside the root cannot
+    /// redirect a read or write outside it.
+    fn resolve_path(&self, path: &str) -> Result<std::path::PathBuf, String> {
         let p = std::path::Path::new(path);
-        let resolved = if p.is_absolute() {
-            p.to_path_buf()
-        } else if let Some(ref dir) = self.working_dir {
-            dir.join(path)
-        } else {
-            p.to_path_buf()
-        };
         match self.policy.sandbox_root() {
-            Some(root) => natives::confine_to_root(resolved, root),
-            None => resolved,
+            Some(root) => {
+                let confined = if p.has_root() {
+                    // A rooted request ("/etc/passwd", also on Windows where
+                    // it is not `is_absolute`) is re-rooted inside the
+                    // sandbox, matching the natives, then checked canonically.
+                    crate::security::path::confine_path(root, p)
+                } else {
+                    let resolved = match &self.working_dir {
+                        Some(dir) => dir.join(p),
+                        None => p.to_path_buf(),
+                    };
+                    crate::security::path::confine_resolved(root, &resolved)
+                };
+                confined.map_err(|escape| format!("E5001: {}", escape))
+            }
+            None => Ok(if p.is_absolute() {
+                p.to_path_buf()
+            } else if let Some(ref dir) = self.working_dir {
+                dir.join(path)
+            } else {
+                p.to_path_buf()
+            }),
         }
     }
 

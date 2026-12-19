@@ -18,15 +18,15 @@
 //   block codec; the acceleration argument is validated (>= 1) and otherwise
 //   has no effect on the output.
 // - `versionNumber` reports the `lz4_flex` crate version as
-//   major*10000+minor*100+patch (0.11.6 → 1106); keep in sync with Cargo.toml.
+//   major*10000+minor*100+patch (0.14.2 → 1402); keep in sync with Cargo.toml.
 
 use super::super::super::value::Value;
 use super::NativeContext;
 use std::io::Write;
 use std::rc::Rc;
 
-/// lz4_flex 0.11.6 → 0*10000 + 11*100 + 6. Keep in sync with Cargo.toml.
-const LZ4_FLEX_VERSION_NUMBER: i32 = 1106;
+/// lz4_flex 0.14.2 → 0*10000 + 14*100 + 2. Keep in sync with Cargo.toml.
+const LZ4_FLEX_VERSION_NUMBER: i32 = 1402;
 
 /// Upper bound for a single block/frame decompression allocation (512 MiB).
 /// Guards the VM against corrupt size prefixes requesting huge allocations.
@@ -403,7 +403,7 @@ mod lz4_native_tests {
     fn version_number_pinned() {
         assert_eq!(
             native_lz4_version_number(&[]).expect("version"),
-            Value::Int(1106)
+            Value::Int(1402)
         );
     }
 
@@ -486,3 +486,5 @@ mod lz4_native_tests {
         assert!(native_lz4_xxhash32(&[s("x")]).is_err());
     }
 }
+
+
