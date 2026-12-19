@@ -177,7 +177,7 @@ public fn getrlimit(resource: int): Rlimit {
     if (!_isUnix()) {
         return new Rlimit(RLIM_INFINITY(), RLIM_INFINITY());
     }
-    let raw = Resource_getrlimit(resource);
+    let raw: ArrayList<int> = Resource_getrlimit(resource);
     return new Rlimit(raw.get(0), raw.get(1));
 }
 

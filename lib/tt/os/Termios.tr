@@ -215,7 +215,7 @@ public fn tcgetattr(fd: int): TermiosAttr {
     if (!_isUnix()) {
         return attr;
     }
-    let raw = Termios_tcgetattr(fd);
+    let raw: ArrayList<int> = Termios_tcgetattr(fd);
     attr.iflag = raw.get(0);
     attr.oflag = raw.get(1);
     attr.cflag = raw.get(2);

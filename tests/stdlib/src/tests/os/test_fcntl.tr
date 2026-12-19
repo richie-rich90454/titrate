@@ -2,6 +2,7 @@
 import tt::os::Fcntl;
 import tt::os::Pty;
 import tt::lang::Integer;
+import tt::util::ArrayList;
 
 public fn test_fcntl_f_dupd(): void {
     let v: int = Fcntl.F_DUPFD();
@@ -29,7 +30,7 @@ public fn test_fcntl_flock(): void {
     let pair = Pty.openpty();
     io::println("DBG flock pair master=" + Integer.toString(pair.masterFd) + " slave=" + Integer.toString(pair.slaveFd));
     if (Os_name() != "windows") {
-        let raw = Pty_openpty();
+        let raw: ArrayList<int> = Pty_openpty();
         io::println("DBG raw size=" + Integer.toString(raw.size()));
         io::println("DBG raw toString=" + raw.toString());
         var ri: int = 0;

@@ -1,9 +1,10 @@
 # WebAssembly backend
 
 The `wasm` backend lowers a typed Titrate AST to a WebAssembly module. It is
-exposed as `trc::codegen::wasm::compile_to_wasm(&Program) -> Result<Vec<u8>, String>`;
-the returned bytes are a complete `.wasm` binary and export `main`, `memory`
-and `heap_ptr`.
+exposed as `trc::codegen::wasm::compile_to_wasm(&Program) -> Result<Vec<u8>, String>`
+and on the command line as `trc program.tr --wasm`, which writes
+`<stem>.wasm` beside the source; the returned bytes are a complete `.wasm`
+binary and export `main`, `memory` and `heap_ptr`.
 
 The backend now covers the feature set exercised by the tests below.
 Remaining limitations are listed in
