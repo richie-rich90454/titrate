@@ -28,6 +28,13 @@ Toolchain: rustc/cargo 1.99.1; LLVM at `C:\Program Files\LLVM` reports `23.0.0gi
 and builds because `trc/build.rs` links `LLVM-C` directly. LLVM 22.1 or newer is
 required. On Windows use `--jobs 1`; parallel jobs can exhaust the page file.
 
+`inkwell` is vendored under `vendor/inkwell` (wired in through
+`[patch.crates-io]`). Only two things are patched there: `targets.rs` declares
+the `LLVM_InitializeAll*`/`Native*` wrappers locally because llvm-sys is built
+with `disable-alltargets-init`, and `IntType::const_int` sign-extends signed
+values before handing them to LLVM. Re-check both hunks whenever inkwell is
+bumped.
+
 ---
 
 ## 1. Architecture

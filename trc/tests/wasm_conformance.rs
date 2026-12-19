@@ -239,11 +239,10 @@ public fn main(): void {
 }
 
 #[test]
-fn wasm_string_substring_uses_byte_offsets() {
-    // The VM's source-level String.substring dispatch is char-indexed, while
-    // its native String_substring entry point and LLVM use byte offsets; WASM
-    // follows the latter, so this case cannot be a VM parity assertion.
-    assert_wasm_output(
+fn wasm_string_substring_matches_vm() {
+    // Character offsets with clamping at the end, exactly like the stdlib
+    // String.substring the VM dispatches to.
+    wasm_common::assert_parity(
         r#"
 public fn main(): void {
     io::println(String.substring("aéb", 1, 3));
@@ -252,14 +251,13 @@ public fn main(): void {
     io::println(String.substring("aéb", 1));
 }
 "#,
-        &["é", "a", "b", "éb"],
     );
 }
 
 #[test]
-#[should_panic(expected = "String_substring: invalid range 1..99")]
-fn wasm_string_substring_rejects_out_of_range() {
+#[should_panic(expected = "String_substring: invalid range -1..2")]
+fn wasm_string_substring_rejects_negative_range() {
     wasm_common::run_wasm(&compile_wasm(
-        "public fn main(): void { io::println(String.substring(\"abc\", 1, 99)); }",
+        "public fn main(): void { io::println(String.substring(\"abc\", -1, 2)); }",
     ));
 }

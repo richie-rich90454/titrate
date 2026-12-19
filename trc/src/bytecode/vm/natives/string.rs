@@ -229,8 +229,18 @@ pub(crate) fn native_string_substring(args: &[Value]) -> Result<Value, String> {
     let end = if args.len() > 2 { args[2].to_i64().unwrap_or(len) } else { len };
     // Character offsets, matching String.charAt and String.length. Slicing
     // the UTF-8 bytes would panic or return a partial character.
-    if start < 0 || end < 0 || start > len || end > len || start > end {
+    //
+    // Out-of-range ends clamp and an inverted range yields the empty string,
+    // exactly like the pure-Titrate String.substring (the VM's reference
+    // implementation, which loops `while i < end && i < length`). A negative
+    // index stays an error: the module would call String.charAt(-1).
+    if start < 0 || end < 0 {
         return Err(format!("String_substring: invalid range {}..{}", start, end));
+    }
+    let start = start.min(len);
+    let end = end.min(len);
+    if start >= end {
+        return Ok(Value::String(Rc::new(String::new())));
     }
     let out: String = chars[start as usize..end as usize].iter().collect();
     Ok(Value::String(Rc::new(out)))
@@ -312,9 +322,14 @@ mod tests {
     }
 
     #[test]
-    fn substring_rejects_out_of_range() {
-        assert!(native_string_substring(&[sv("abc"), Value::Int(0), Value::Int(4)]).is_err());
-        assert!(native_string_substring(&[sv("abc"), Value::Int(2), Value::Int(1)]).is_err());
+    fn substring_clamps_out_of_range_like_the_stdlib() {
+        let out = native_string_substring(&[sv("abc"), Value::Int(0), Value::Int(4)])
+            .expect("end past the length clamps");
+        assert_eq!(text_of(out), "abc");
+        let out = native_string_substring(&[sv("abc"), Value::Int(2), Value::Int(1)])
+            .expect("inverted range is empty");
+        assert_eq!(text_of(out), "");
+        assert!(native_string_substring(&[sv("abc"), Value::Int(-1), Value::Int(2)]).is_err());
     }
 
     #[test]

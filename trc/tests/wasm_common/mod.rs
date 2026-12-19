@@ -397,27 +397,50 @@ pub fn register_host(linker: &mut Linker<Host>) {
     });
     reg!(
         "str_substring",
-        |mut c: Caller<'_, Host>, a: i32, start: i32, end: i32| -> i32 {
+        |mut c: Caller<'_, Host>, a: i32, start: i32, end: i32| -> Result<i32, wasmi::Error> {
             let s = read_str(&c, a);
-            let len = s.len() as i32;
-            if start < 0 || end < 0 || start > len || end > len || start > end {
-                panic!("String_substring: invalid range {}..{}", start, end);
+            let chars: Vec<char> = s.chars().collect();
+            // Character offsets, matching String.charAt and String.length.
+            // Out-of-range ends clamp, like the stdlib String.substring.
+            if start < 0 || end < 0 {
+                // A host function must not panic: wasmi calls it through a
+                // non-unwinding boundary. Return a trap the test can observe.
+                return Err(wasmi::Error::new(format!(
+                    "String_substring: invalid range {}..{}",
+                    start, end
+                )));
             }
-            let out = s[start as usize..end as usize].to_string();
-            alloc_str(&mut c, &out)
+            let start = (start as usize).min(chars.len());
+            let end = (end as usize).min(chars.len());
+            let out: String = if start < end {
+                chars[start..end].iter().collect()
+            } else {
+                String::new()
+            };
+            Ok(alloc_str(&mut c, &out))
         }
     );
-    reg!("str_substring_to_end", |mut c: Caller<'_, Host>, a: i32, start: i32| -> i32 {
+    reg!("str_substring_to_end", |mut c: Caller<'_, Host>, a: i32, start: i32| -> Result<i32, wasmi::Error> {
         let s = read_str(&c, a);
-        let len = s.len() as i32;
-        if start < 0 || start > len {
-            panic!("String_substring: invalid range {}..{}", start, len);
+        let chars: Vec<char> = s.chars().collect();
+        let len = chars.len() as i32;
+        if start < 0 {
+            return Err(wasmi::Error::new(format!(
+                "String_substring: invalid range {}..{}",
+                start, len
+            )));
         }
-        let out = s[start as usize..].to_string();
-        alloc_str(&mut c, &out)
+        let start = (start as usize).min(chars.len());
+        let out: String = chars[start..].iter().collect();
+        Ok(alloc_str(&mut c, &out))
     });
     reg!("str_index_of", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
-        read_str(&c, a).find(&read_str(&c, b)).map(|i| i as i32).unwrap_or(-1)
+        let hay = read_str(&c, a);
+        match hay.find(&read_str(&c, b)) {
+            // Character offset, matching the VM native.
+            Some(byte) => hay[..byte].chars().count() as i32,
+            None => -1,
+        }
     });
     reg!("str_upper", |mut c: Caller<'_, Host>, a: i32| -> i32 {
         let s = read_str(&c, a).to_uppercase();
@@ -1859,3 +1882,4 @@ pub fn assert_compile_error(src: &str, needle: &str) {
         err
     );
 }
+
