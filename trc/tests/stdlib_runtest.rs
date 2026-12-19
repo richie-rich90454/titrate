@@ -725,8 +725,18 @@ fn maybe_write_failure_log(failures: &[NativeFailure]) {
 /// a warning when LLVM dev files or the debug `titrate_native` library are
 /// absent.
 #[test]
-#[ignore = "native stdlib parity is incomplete (207/598); see HANDOFF.md section 6. Run with --ignored for a report."]
 fn stdlib_runtest_native() {
+    // The native corpus takes about ten minutes. It runs in CI's sharded
+    // native-parity job (TITRATE_STDLIB_SHARD) and on demand with
+    // TITRATE_NATIVE_PARITY=1; a plain `cargo test` stays fast.
+    if std::env::var_os("TITRATE_STDLIB_SHARD").is_none()
+        && std::env::var_os("TITRATE_NATIVE_PARITY").is_none()
+    {
+        eprintln!(
+            "stdlib_runtest_native: skipping; set TITRATE_STDLIB_SHARD or TITRATE_NATIVE_PARITY=1 to run"
+        );
+        return;
+    }
     if !native_capability::native_ready(native_capability::LibProfile::Debug) {
         return;
     }
@@ -944,10 +954,11 @@ fn stdlib_runtest_native() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "requires STDLIB_RUNTEST_ONE env var to be set"]
 fn stdlib_runtest_one() {
-    let path_str = std::env::var("STDLIB_RUNTEST_ONE")
-        .expect("set STDLIB_RUNTEST_ONE to a .tr path relative to stdlib_test/src/tests");
+    let Ok(path_str) = std::env::var("STDLIB_RUNTEST_ONE") else {
+        eprintln!("stdlib_runtest_one: set STDLIB_RUNTEST_ONE to a .tr path relative to stdlib_test/src/tests");
+        return;
+    };
     let path = PathBuf::from(TESTS_DIR).join(&path_str);
     eprintln!("Running single file: {}", path.display());
     match run_test_file_with_timeout(&path) {

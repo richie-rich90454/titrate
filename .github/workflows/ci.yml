@@ -167,6 +167,8 @@ jobs:
       TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
       TITRATE_STDLIB_SHARD: ${{ matrix.shard }}/4
       TITRATE_NATIVE_FAILURE_LOG: native-parity-failures.log
+      # Full native stdout per file, so a crash point is visible in the log.
+      STDLIB_NATIVE_DUMP: native-parity-dump.log
     strategy:
       fail-fast: false
       matrix:
@@ -219,12 +221,16 @@ jobs:
 
       - name: Run native parity shard
         shell: bash
-        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --ignored --exact
+        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --exact
 
       - name: Upload native parity failure log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-parity-failures-${{ matrix.os }}-${{ matrix.shard }}
-          path: native-parity-failures.log
+          # The test process runs from trc/, so relative log paths land there.
+          path: |
+            trc/native-parity-failures.log
+            trc/native-parity-dump.log
           if-no-files-found: ignore
+

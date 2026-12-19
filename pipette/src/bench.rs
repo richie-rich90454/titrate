@@ -347,17 +347,13 @@ public fn main(): void {
     /// both the bytecode VM (in-process) and the native LLVM backend
     /// (`trc --native --release`, subprocess).
     ///
-    /// The test is `#[ignore]`'d because a full run requires:
-    ///   1. LLVM development files (LLVM-C.lib) for the native backend.
-    ///   2. A working system linker.
-    ///   3. The `titrate_native` static library built
-    ///      (`cargo build -p titrate_native`).
-    ///   4. The `trc` binary present in `target/{debug,release}/`.
+    /// Requires a built `trc` binary and the `titrate_native` static library.
+    /// Locally the test skips with a warning when they are missing; in CI it
+    /// fails, because CI builds both.
     ///
     /// Run with:
-    ///   cargo test -p pipette --lib bench -- --ignored --nocapture
+    ///   cargo test -p pipette --lib bench -- --nocapture
     #[test]
-    #[ignore = "requires LLVM dev files, a system linker, and titrate_native built"]
     fn bench_native_vs_bytecode_path_dispatches_arbitrary_program() {
         // Locate the workspace root via CARGO_MANIFEST_DIR (pipette's own dir).
         let manifest_dir = PathBuf::from(
@@ -367,6 +363,31 @@ public fn main(): void {
             .parent()
             .expect("pipette should be nested inside the workspace")
             .to_path_buf();
+
+        let native_lib_name = if cfg!(windows) {
+            "titrate_native.lib"
+        } else {
+            "libtitrate_native.a"
+        };
+        let native_lib = ["release", "debug"].iter().any(|profile| {
+            workspace_root
+                .join("target")
+                .join(profile)
+                .join(native_lib_name)
+                .is_file()
+        });
+        let has_trc = find_trc_binary().is_some();
+        if !has_trc || !native_lib {
+            let msg = format!(
+                "bench_native_vs_bytecode_path: missing prerequisites (trc binary: {}, {}: {})",
+                has_trc, native_lib_name, native_lib
+            );
+            if std::env::var_os("CI").is_some() {
+                panic!("{}", msg);
+            }
+            eprintln!("{}; skipping", msg);
+            return;
+        }
 
         // Create a throwaway Titrate project under target/ (gitignored) so
         // that both `find_project()` (Titrate.toml) and `find_trc_binary()`
