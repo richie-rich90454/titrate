@@ -1486,7 +1486,22 @@ impl<'ctx> LlvmBackend<'ctx> {
         let has_pointer_arg = arg_vals
             .iter()
             .any(|v| matches!(v, BasicMetadataValueEnum::PointerValue(_)));
-        if !has_pointer_arg {
+        let caller = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent());
+        let signatures_match = caller.map(|f| f.get_type()) == Some(callee_fn.get_type());
+        let same_cc = caller
+            .map(|f| f.get_call_conventions() == callee_fn.get_call_conventions())
+            .unwrap_or(false);
+        if !has_pointer_arg && signatures_match && same_cc {
+            // musttail guarantees the frame is reused, so direct mutual
+            // recursion stays flat even at -O0. A plain tail marker is only an
+            // optimizer opportunity.
+            call.set_tail_call_kind(
+                inkwell::values::LLVMTailCallKind::LLVMTailCallKindMustTail,
+            );
+        } else if !has_pointer_arg {
             call.set_tail_call(true);
         }
         if callee_fn.get_type().get_return_type().is_some() {
