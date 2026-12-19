@@ -349,7 +349,7 @@ mod winreg_impl {
         let value = arg_string(args, 3, "SetValue value")?;
         let (vtype, bytes) = encode_value(vtype, &value)?;
         let key = open_path(root, &sub, winreg::enums::KEY_SET_VALUE)?;
-        key.set_raw_value("", &winreg::RegValue { vtype: winreg_type_from_u32(vtype)?, bytes })
+        key.set_raw_value("", &winreg::RegValue { vtype: winreg_type_from_u32(vtype)?, bytes: bytes.into() })
             .map_err(|e| format!("WinReg_SetValue: cannot write: {}", e))?;
         Ok(Value::Null)
     }
@@ -365,7 +365,7 @@ mod winreg_impl {
         let value = arg_string(args, 4, "SetValueEx value")?;
         let (vtype, bytes) = encode_value(vtype, &value)?;
         with_open_key(handle, |key| {
-            key.set_raw_value(&name, &winreg::RegValue { vtype: winreg_type_from_u32(vtype)?, bytes })
+            key.set_raw_value(&name, &winreg::RegValue { vtype: winreg_type_from_u32(vtype)?, bytes: bytes.into() })
                 .map_err(|e| format!("WinReg_SetValueEx: cannot write '{}': {}", name, e))?;
             Ok(Value::Null)
         })
@@ -965,3 +965,4 @@ pub(crate) fn native_resource_getrusage(args: &[Value]) -> Result<Value, String>
         Err("Resource_getrusage: Unix resource limits are only available on Unix".to_string())
     }
 }
+

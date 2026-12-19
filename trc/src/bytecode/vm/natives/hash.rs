@@ -17,6 +17,12 @@ use sha3::Sha3_512;
 use blake2::{Blake2b512, Blake2s256};
 use crc32fast::Hasher as Crc32Hasher;
 
+// Lowercase hex of a digest. digest 0.11 returns hybrid_array::Array, which has
+// no LowerHex impl (generic-array's was zero-padded, so keep that exact format).
+fn hex<T: AsRef<[u8]>>(bytes: T) -> String {
+    bytes.as_ref().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
 // ---------------------------------------------------------------------------
 // One-shot hash functions
 // ---------------------------------------------------------------------------
@@ -27,7 +33,7 @@ pub(crate) fn native_hash_md5(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Md5::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_md5: expected a String argument".to_string()),
     }
@@ -39,7 +45,7 @@ pub(crate) fn native_hash_sha1(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha1::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha1: expected a String argument".to_string()),
     }
@@ -51,7 +57,7 @@ pub(crate) fn native_hash_sha256(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha256::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha256: expected a String argument".to_string()),
     }
@@ -63,7 +69,7 @@ pub(crate) fn native_hash_sha384(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha384::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha384: expected a String argument".to_string()),
     }
@@ -75,7 +81,7 @@ pub(crate) fn native_hash_sha512(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha512::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha512: expected a String argument".to_string()),
     }
@@ -87,7 +93,7 @@ pub(crate) fn native_hash_sha3_256(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha3_256::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha3_256: expected a String argument".to_string()),
     }
@@ -99,7 +105,7 @@ pub(crate) fn native_hash_sha3_384(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha3_384::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha3_384: expected a String argument".to_string()),
     }
@@ -111,7 +117,7 @@ pub(crate) fn native_hash_sha3_512(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha3_512::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha3_512: expected a String argument".to_string()),
     }
@@ -123,7 +129,7 @@ pub(crate) fn native_hash_blake2b(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Blake2b512::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_blake2b: expected a String argument".to_string()),
     }
@@ -135,7 +141,7 @@ pub(crate) fn native_hash_blake2s(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Blake2s256::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_blake2s: expected a String argument".to_string()),
     }
@@ -159,7 +165,7 @@ pub(crate) fn native_hash_sha224(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha224::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha224: expected a String argument".to_string()),
     }
@@ -171,7 +177,7 @@ pub(crate) fn native_hash_sha3_224(args: &[Value]) -> Result<Value, String> {
             let mut hasher = Sha3_224::new();
             hasher.update(s.as_bytes());
             let result = hasher.finalize();
-            Ok(Value::String(Rc::new(format!("{:x}", result))))
+            Ok(Value::String(Rc::new(hex(result))))
         }
         _ => Err("Hash_sha3_224: expected a String argument".to_string()),
     }
@@ -338,51 +344,51 @@ impl HasherState {
         match self {
             HasherState::Md5(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha1(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha224(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha256(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha384(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha512(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha3_224(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha3_256(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha3_384(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Sha3_512(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Blake2b(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
             HasherState::Blake2s(h) => {
                 let result = h.finalize_reset();
-                format!("{:x}", result)
+                hex(result)
             }
         }
     }
@@ -597,3 +603,5 @@ mod hash_native_tests {
         assert_eq!(native_hmac_compare_digest(&[a, c]).expect("ne"), Value::Bool(false));
     }
 }
+
+

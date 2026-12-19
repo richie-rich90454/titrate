@@ -50,3 +50,9 @@ codegen-units = 1
 
 [profile.pgo]
 inherits = "release"
+# inkwell 0.11 references llvm-sys's LLVM_InitializeAll*/Native* wrappers
+# unconditionally; llvm-sys is built with `disable-alltargets-init` here so
+# trc can link LLVM-C directly. The one patched import lives in
+# vendor/inkwell/src/targets.rs.
+[patch.crates-io]
+inkwell = { path = "vendor/inkwell" }
