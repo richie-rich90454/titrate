@@ -261,3 +261,4 @@ fn wasm_string_substring_rejects_negative_range() {
         "public fn main(): void { io::println(String.substring(\"abc\", -1, 2)); }",
     ));
 }
+
