@@ -376,7 +376,7 @@ public fn main(): void {
                 .join(native_lib_name)
                 .is_file()
         });
-        let has_trc = find_trc_binary().is_some();
+        let has_trc = super::find_trc_binary().is_some();
         if !has_trc || !native_lib {
             let msg = format!(
                 "bench_native_vs_bytecode_path: missing prerequisites (trc binary: {}, {}: {})",
@@ -435,3 +435,4 @@ public fn main(): void {
         );
     }
 }
+

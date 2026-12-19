@@ -2,7 +2,7 @@
 
 mod wasm_common;
 
-use wasm_common::{assert_parity, assert_wasm_output};
+use wasm_common::assert_parity;
 
 #[test]
 fn tuple_literal_and_display() {
@@ -45,3 +45,4 @@ public fn main(): void {
 "#,
     );
 }
+
