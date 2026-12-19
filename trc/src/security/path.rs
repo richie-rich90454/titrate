@@ -67,6 +67,26 @@ pub fn confine_path(root: &Path, requested: &Path) -> Result<PathBuf, PathEscape
     }
 }
 
+/// Confine a path that has already been resolved against the sandbox's
+/// working directory.
+///
+/// Unlike [`confine_path`], the path is not re-rooted: after canonicalization
+/// it must already sit inside `root`. Use this when the caller has joined a
+/// working directory onto the request and only containment remains to check.
+pub fn confine_resolved(root: &Path, resolved: &Path) -> Result<PathBuf, PathEscape> {
+    let root_real = std::fs::canonicalize(root).map_err(|_| PathEscape::InvalidRoot)?;
+    let canonical = canonicalize_with_missing(resolved)
+        .map_err(|_| PathEscape::Unresolved(resolved.to_path_buf()))?;
+    if canonical.starts_with(&root_real) {
+        Ok(canonical)
+    } else {
+        Err(PathEscape::OutsideRoot {
+            canonical,
+            root: root_real,
+        })
+    }
+}
+
 /// Drop drive/root prefixes and fold `.`/`..` lexically. A `..` that would pop
 /// past the first segment is an escape rather than something to pass through
 /// to the filesystem.
