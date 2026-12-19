@@ -50,11 +50,15 @@ public fn test_ownership_unsafe_multiple_borrows(): void {
 }
 
 public fn test_ownership_unsafe_block(): void {
-    var v: int = 3;
-    unsafe {
-        v = v + 4;
+    var caught: bool = false;
+    try {
+        unsafe {
+            throw "unsafe ran";
+        }
+    } catch (e: string) {
+        caught = true;
     }
-    check(v == 7, "unsafe block executes its body");
+    check(caught, "unsafe block executes its body");
 }
 
 public fn test_ownership_region_block(): void {
@@ -78,6 +82,14 @@ public fn test_ownership_nested_regions(): void {
     check(depth == 11, "nested region blocks execute");
 }
 
+public fn test_ownership_unsafe_assignment(): void {
+    var v: int = 3;
+    unsafe {
+        v = v + 4;
+    }
+    check(v == 7, "unsafe block writes an outer local");
+}
+
 public fn run_all_conformance_ownership_tests(): void {
     io::println("=== Conformance: ownership (AGENTS.md 14) ===");
     test_ownership_immutable_ref();
@@ -87,4 +99,5 @@ public fn run_all_conformance_ownership_tests(): void {
     test_ownership_unsafe_block();
     test_ownership_region_block();
     test_ownership_nested_regions();
+    test_ownership_unsafe_assignment();
 }

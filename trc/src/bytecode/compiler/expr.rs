@@ -86,12 +86,19 @@ impl Compiler {
                     ast::RefKind::Mutable => self.emit_opcode(OpCode::REF_MUTABLE, span.line),
                 }
             }
-            ast::Expr::UnsafeBlock(block, _span) => {
+            ast::Expr::UnsafeBlock(block, span) => {
                 self.begin_scope();
                 self.compile_block(block)?;
                 self.end_scope();
+                // A block expression must leave one value for the enclosing
+                // expression statement's POP, even when its body ends without
+                // an expression.
+                // A block expression must leave one value for the enclosing
+                // expression statement's POP: the statements inside are
+                // stack-balanced, so the block itself yields void.
+                self.emit_opcode(OpCode::PUSH_VOID, span.line);
             }
-            ast::Expr::RegionBlock(block, _span) => {
+            ast::Expr::RegionBlock(block, span) => {
                 // Region blocks free their allocations at scope end; a return
                 // inside cannot reuse the frame or that cleanup is skipped.
                 self.begin_scope();
@@ -99,6 +106,10 @@ impl Compiler {
                 self.compile_block(block)?;
                 self.cleanup_scope_depth -= 1;
                 self.end_scope();
+                // A block expression must leave one value for the enclosing
+                // expression statement's POP: the statements inside are
+                // stack-balanced, so the block itself yields void.
+                self.emit_opcode(OpCode::PUSH_VOID, span.line);
             }
             ast::Expr::ErrorPropagation(inner, span) => {
                 self.compile_expr(inner)?;
@@ -738,3 +749,4 @@ pub(super) fn find_free_variables(
     }
     analyzer.free
 }
+
