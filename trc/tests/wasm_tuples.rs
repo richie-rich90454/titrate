@@ -31,9 +31,9 @@ public fn main(): void {
 
 #[test]
 fn heterogeneous_tuple_index_uses_element_type() {
-    // The bytecode VM rejects indexing a tuple; WASM selects the accessor by
-    // the element at the requested index, as LLVM does.
-    assert_wasm_output(
+    // Bracket indexing on a tuple selects the element by index on all three
+    // backends.
+    assert_parity(
         r#"
 public fn main(): void {
     let t = (1, "a", 2.5, true);
@@ -43,6 +43,5 @@ public fn main(): void {
     io::println(Boolean.toString(t[3]));
 }
 "#,
-        &["1", "a", "2.5", "true"],
     );
 }
