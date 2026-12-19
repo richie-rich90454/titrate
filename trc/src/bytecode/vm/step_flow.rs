@@ -338,6 +338,24 @@ impl Vm {
                             return Err(format!("Array index out of bounds: {}", idx));
                         }
                     }
+                    // Tuples index like arrays (t[0]); t.0 already works via
+                    // GET_FIELD, but the bracket form lowered to ARRAY_GET.
+                    (Value::Tuple { elements }, Value::Int(i)) => {
+                        let idx = *i as usize;
+                        if idx < elements.len() {
+                            self.push(elements[idx].clone());
+                        } else {
+                            return Err(format!("Tuple index out of bounds: {}", idx));
+                        }
+                    }
+                    (Value::Tuple { elements }, Value::Long(i)) => {
+                        let idx = *i as usize;
+                        if idx < elements.len() {
+                            self.push(elements[idx].clone());
+                        } else {
+                            return Err(format!("Tuple index out of bounds: {}", idx));
+                        }
+                    }
                     // ArrayList support: get from _elements field
                     (Value::ClassInstance { class_name, fields, .. }, Value::Int(i))
                         if class_name.starts_with("ArrayList") =>
