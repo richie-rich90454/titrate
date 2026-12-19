@@ -95,3 +95,4 @@ pub unsafe extern "C" fn titrate_Imap_write(args: *const TitrateValue, arg_count
 pub unsafe extern "C" fn titrate_Imap_close(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Imap_close", args, arg_count) }
 }
+
