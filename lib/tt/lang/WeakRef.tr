@@ -5,22 +5,34 @@
 // and usable in scenarios where manual collection is acceptable.
 import tt::util::ArrayList;
 
-// Global registry of all live WeakRef instances.
-private var _registry: ArrayList<WeakRef> = new ArrayList<WeakRef>();
+// Non-generic holder shared between a WeakRef and the registry. The registry
+// must not store WeakRef<T> directly: generic class instances are
+// monomorphized, and calling methods on a raw WeakRef would dispatch through
+// the wrong layout (clearing a copy instead of the original).
+public class WeakRefSlot {
+    public bool cleared;
+
+    public fn init() {
+        this.cleared = false;
+    }
+}
+
+// Global registry of all live WeakRef slots.
+private var _registry: ArrayList<WeakRefSlot> = new ArrayList<WeakRefSlot>();
 
 public class WeakRef<T> {
     private T _ref;
-    private bool _cleared;
+    private WeakRefSlot _slot;
 
     public fn init(ref: T) {
         this._ref = ref;
-        this._cleared = false;
-        _registry.add(this);
+        this._slot = new WeakRefSlot();
+        _registry.add(this._slot);
     }
 
     // Returns the referenced object, or null if it has been cleared or collected.
     public fn get(): T {
-        if (this._cleared) {
+        if (this._slot.cleared) {
             return null;
         }
         return this._ref;
@@ -29,12 +41,12 @@ public class WeakRef<T> {
     // Clear the weak reference manually.
     public fn clear(): void {
         this._ref = null;
-        this._cleared = true;
+        this._slot.cleared = true;
     }
 
     // Returns true if the reference has been cleared.
     public fn isCleared(): bool {
-        return this._cleared;
+        return this._slot.cleared;
     }
 }
 
@@ -50,9 +62,9 @@ public fn collect(): int {
     let count: int = 0;
     var i: int = 0;
     while (i < _registry.size()) {
-        let ref: WeakRef = _registry.get(i);
-        if (!ref.isCleared()) {
-            ref.clear();
+        let slot: WeakRefSlot = _registry.get(i);
+        if (!slot.cleared) {
+            slot.cleared = true;
             count = count + 1;
         }
         i = i + 1;
@@ -65,7 +77,7 @@ public fn liveCount(): int {
     let count: int = 0;
     var i: int = 0;
     while (i < _registry.size()) {
-        if (!_registry.get(i).isCleared()) {
+        if (!_registry.get(i).cleared) {
             count = count + 1;
         }
         i = i + 1;

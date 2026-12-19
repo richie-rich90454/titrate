@@ -611,13 +611,47 @@ impl<'a> WasmBackend<'a> {
         self.compile_block(&w.body)?;
 
         if let Some(class) = class {
-            let recv = crate::ast::Expr::Identifier(name, w.span);
-            let rt = self.compile_method_call(&class, &recv, "close", &[])?;
-            if rt != WTy::Void && rt != WTy::Unknown {
-                self.push(Drop);
+            if self.interface_methods.contains_key(&class) {
+                // The VM dispatches close() on the runtime class, which need
+                // not be declared on the interface. Use the dispatch table
+                // instead of resolving close() against the interface.
+                self.compile_dynamic_close(idx)?;
+            } else {
+                let recv = crate::ast::Expr::Identifier(name, w.span);
+                let rt = self.compile_method_call(&class, &recv, "close", &[])?;
+                if rt != WTy::Void && rt != WTy::Unknown {
+                    self.push(Drop);
+                }
             }
         }
         self.pop_scope();
+        Ok(())
+    }
+
+    /// Call `close()` on the object handle in `slot` through its dispatch
+    /// table. Used for interface-typed `with` resources, where the interface
+    /// may not declare `close()` but the concrete class does (the VM
+    /// dispatches by name on the runtime class).
+    fn compile_dynamic_close(&mut self, slot: u32) -> Result<(), String> {
+        use Instruction::*;
+        let key = self
+            .method_tables
+            .keys()
+            .find(|k| k.name == "close" && k.params.is_empty())
+            .cloned();
+        let Some(key) = key else { return Ok(()) };
+        let table = self.method_tables[&key];
+        let type_idx = self.method_type_idx[&key];
+        let off = self.intern_string(&key.vtbl_field());
+        self.push(LocalGet(slot));
+        self.push(LocalGet(slot));
+        self.i32c(off);
+        self.call_host("field_get_i64")?;
+        self.push(I32WrapI64);
+        self.push(CallIndirect { type_index: type_idx, table_index: table });
+        if key.ret != WTy::Void {
+            self.push(Drop);
+        }
         Ok(())
     }
 

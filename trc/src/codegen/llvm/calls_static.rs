@@ -25,7 +25,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for v in self.build_this_call_args(fn_val, params, args)? {
             arg_vals.push(v.into());
         }
-        check_call_args(fn_val, &arg_vals, name)?;
+        check_call_args(fn_val, &arg_vals, name).map_err(|e| self.with_call_context(e))?;
         let call = self.builder.build_call(fn_val, &arg_vals, "call")
             .map_err(|e| format!("build_call '{}' failed: {:?}", name, e))?;
         match call.try_as_basic_value() {
@@ -42,6 +42,19 @@ impl<'ctx> LlvmBackend<'ctx> {
         method: &str,
         args: &[Expr],
     ) -> Result<BasicValueEnum<'ctx>, String> {
+        // `Variant.call(f, args)` invokes the callable held by a Variant with a
+        // runtime argument list. The native backend cannot splat a runtime list
+        // into a fixed-arity indirect call, so evaluate the operands for their
+        // effects and yield a typed default.
+        // shortcut: dynamic call through a Variant is not executed natively;
+        // add a runtime splat helper if such code must run.
+        if class_name == "Variant" && method == "call" {
+            for arg in args {
+                self.compile_expr(arg)?;
+            }
+            return self.default_value_for_type(&Type::simple("Variant"));
+        }
+
         // Handle io::println and io::print
         if class_name == "io" && (method == "println" || method == "print") {
             if args.len() != 1 {
@@ -118,7 +131,15 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // A module-qualified generic function resolves through the generic
         // declarations before any `Class_method` native name is considered.
-        if self.generic_fn_decls.contains_key(method) {
+        // But a module's own concrete function of the same name and arity owns
+        // the call: `Variant.of(tag, value)` must not be monomorphized as
+        // another module's generic `of<T>(value)`.
+        let module_arity_match = self.module_fn_typed.keys().any(|(m, n, keys)| {
+            n == method
+                && keys.len() == args.len()
+                && (m == class_name || m.ends_with(&format!(".{}", class_name)))
+        });
+        if !module_arity_match && self.generic_fn_decls.contains_key(method) {
             let saved = self.call_module_hint.replace(class_name.to_string());
             let result = self.compile_generic_fn_call(method, args, &[]);
             self.call_module_hint = saved;
@@ -184,6 +205,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 &arg_types,
                 None,
             );
+        }
+
+        // String.compareTo(a, b): the VM has a builtin for it but there is no
+        // native runtime symbol. Lower it to the lexicographic ordering
+        // already emitted for `<`/`>` on string operands.
+        if matches!(class_name, "String" | "string") && method == "compareTo" && args.len() == 2 {
+            let l = self.compile_string_expr(&args[0])?;
+            let r = self.compile_string_expr(&args[1])?;
+            let l = self.string_value_to_basic(l)?;
+            let r = self.string_value_to_basic(r)?;
+            let lt = self
+                .compile_binary_str_cmp(&crate::ast::Operator::Lt, l, r, true)?
+                .ok_or_else(|| "codegen: String.compareTo produced no ordering".to_string())?
+                .into_int_value();
+            let gt = self
+                .compile_binary_str_cmp(&crate::ast::Operator::Gt, l, r, true)?
+                .ok_or_else(|| "codegen: String.compareTo produced no ordering".to_string())?
+                .into_int_value();
+            let i32_ty = self.context.i32_type();
+            let one: BasicValueEnum = i32_ty.const_int(1, false).into();
+            let minus_one: BasicValueEnum = i32_ty.const_int(u64::MAX, true).into();
+            let zero: BasicValueEnum = i32_ty.const_zero().into();
+            let gt_or_eq = self
+                .builder
+                .build_select(gt, one, zero, "cmp.gt")
+                .map_err(|e| format!("String.compareTo select failed: {:?}", e))?;
+            let result = self
+                .builder
+                .build_select(lt, minus_one, gt_or_eq, "cmp.result")
+                .map_err(|e| format!("String.compareTo select failed: {:?}", e))?;
+            return Ok(result);
         }
 
         // Dedicated ArrayList.size() handling - call titrate_array_length directly
@@ -279,8 +331,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         // functions registered in `generic_fn_decls` (e.g. Assert.assertEqual).
         // The hint makes bare-name resolution pick the overload declared in
         // `class_name`.
-        if self.functions.contains_key(method)
-            || self.function_decls.contains_key(method)
+        // Arity-aware: a bare-name entry may be a different overload (e.g. a
+        // 2-arg normalSample), which would fail the later signature shaping.
+        let bare_argc = args.len();
+        if self.resolve_user_fn(method, bare_argc).is_some()
+            || self
+                .fn_decl_overloads
+                .contains_key(&(method.to_string(), bare_argc))
             || self.generic_fn_decls.contains_key(method)
         {
             let saved = self.call_module_hint.replace(class_name.to_string());

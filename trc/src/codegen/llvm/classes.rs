@@ -1,7 +1,7 @@
 // Class and interface declaration lowering
 
 use super::types as llvm_types;
-use super::vtable::{build_class_struct_type, build_interface_fat_ptr_type, create_vtable_global, ClassInfo, InterfaceInfo};
+use super::vtable::{build_class_struct_type, build_interface_fat_ptr_type, collect_transitive_interfaces, create_interface_vtable, create_vtable_global, pre_register_interface_vtable, ClassInfo, InterfaceInfo};
 use super::{IfaceMethodSig, LlvmBackend};
 use crate::ast::{ClassDecl, ClassMember, InterfaceDecl, Stmt, Type};
 use inkwell::AddressSpace;
@@ -10,6 +10,16 @@ use inkwell::values::{BasicValueEnum, FunctionValue};
 use std::collections::HashMap;
 
 impl<'ctx> LlvmBackend<'ctx> {
+    /// LLVM type of a class field. Interface-typed fields must hold the same
+    /// fat pointer `{ object, vtable }` that locals and returns use; lowering
+    /// them to an opaque pointer would truncate the value and lose its vtable.
+    pub(super) fn class_field_llvm_type(&self, typ: &Type) -> Result<BasicTypeEnum<'ctx>, String> {
+        if self.is_interface_ty(typ) {
+            return Ok(build_interface_fat_ptr_type(self.context).into());
+        }
+        llvm_types::llvm_type(self.context, typ)
+    }
+
     /// Build the LLVM struct type for a class declaration, recursively
     /// embedding parent fields. Used when the parent class is declared after
     /// the child and its ClassInfo is not yet available.
@@ -18,7 +28,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
         for member in &class_decl.members {
             if let ClassMember::Field(field) = member {
-                let ft = llvm_types::llvm_type(self.context, &field.typ)?;
+                let ft = self.class_field_llvm_type(&field.typ)?;
                 field_types.insert(field.name.clone(), ft);
                 field_decls.push(field.clone());
             }
@@ -44,6 +54,68 @@ impl<'ctx> LlvmBackend<'ctx> {
         ))
     }
 
+    /// Full vtable method-name order for a class: root-most ancestor methods
+    /// first, then this class's own. Both the skeleton `ClassInfo` and the
+    /// final vtable use it, so a virtual call made while the class is still
+    /// compiling indexes the same slots as the finished vtable.
+    fn class_vtable_names(&self, class_decl: &ClassDecl) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        let mut chain: Vec<String> = Vec::new();
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cur = class_decl.parent.as_ref().map(|t| t.name().to_string());
+        while let Some(pname) = cur {
+            if visited.contains(&pname) {
+                break;
+            }
+            visited.insert(pname.clone());
+            chain.push(pname.clone());
+            cur = self
+                .class_decls
+                .get(&pname)
+                .and_then(|cd| cd.parent.as_ref().map(|t| t.name().to_string()));
+        }
+        for pname in chain.iter().rev() {
+            let parent_order: Vec<String> = if let Some(pi) = self.class_infos.get(pname) {
+                pi.method_names.clone()
+            } else if let Some(pd) = self.class_decls.get(pname) {
+                pd.members
+                    .iter()
+                    .filter_map(|m| match m {
+                        ClassMember::Method(mm) => Some(mm.name.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            for mname in parent_order {
+                if !all.contains(&mname) {
+                    all.push(mname);
+                }
+            }
+            if let Some(pd) = self.class_decls.get(pname) {
+                for m in &pd.members {
+                    if let ClassMember::Method(mm) = m {
+                        if !all.contains(&mm.name) {
+                            all.push(mm.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for m in &class_decl.members {
+            match m {
+                ClassMember::Method(mm) | ClassMember::Constructor(mm)
+                    if !all.contains(&mm.name) =>
+                {
+                    all.push(mm.name.clone());
+                }
+                _ => {}
+            }
+        }
+        all
+    }
+
     /// Register a class skeleton (struct type and fields) before any method
     /// body is compiled, so `new OtherClass(...)` inside an earlier class's
     /// methods resolves even when that class is declared later.
@@ -54,20 +126,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         let mut field_types: HashMap<String, BasicTypeEnum<'ctx>> = HashMap::new();
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
-        let mut method_names: Vec<String> = Vec::new();
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    field_types.insert(field.name.clone(), llvm_types::llvm_type(self.context, &field.typ)?);
+                    field_types.insert(field.name.clone(), self.class_field_llvm_type(&field.typ)?);
                     field_decls.push(field.clone());
                     self.field_titrate_type_names.insert(
                         format!("{}_{}", class_name, field.name),
                         field.typ.clone(),
                     );
                 }
-                ClassMember::Method(m) | ClassMember::Constructor(m) => {
-                    method_names.push(m.name.clone());
-                }
+                ClassMember::Method(_) | ClassMember::Constructor(_) => {}
             }
         }
         let struct_type = self.build_class_struct_type_for(class_decl)?;
@@ -83,7 +152,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             name: class_name,
             struct_type,
             fields,
-            method_names,
+            // Full prefix-stable order, not just this class's own methods: a
+            // virtual call made before the class finishes compiling must index
+            // the same slots as the final vtable.
+            method_names: self.class_vtable_names(class_decl),
             constructor: None,
             vtable_global: None,
             parent: class_decl.parent.as_ref().map(|t| t.name().to_string()),
@@ -132,6 +204,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         let _type_id = self.next_type_id;
         self.next_type_id += 1;
 
+        // Interfaces inherited through `extends` need their own vtables for
+        // this class, and their default bodies must be visible to the derived
+        // interface's slot fill. Register provisional tables before any method
+        // body compiles: an `as` cast inside a method would otherwise recurse
+        // into this same build while the class is still incomplete.
+        self.prepare_interface_vtables_for_class(class_decl);
+
         // Collect field types.
         let mut field_types: HashMap<String, BasicTypeEnum<'ctx>> = HashMap::new();
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
@@ -141,7 +220,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    let ft = llvm_types::llvm_type(self.context, &field.typ)?;
+                    let ft = self.class_field_llvm_type(&field.typ)?;
                     field_types.insert(field.name.clone(), ft);
                     field_decls.push(field.clone());
                     // Cache the Titrate type name for this field so that
@@ -210,7 +289,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if let Some(pc) = self.class_decls.get(pname) {
                     for m in &pc.members {
                         if let ClassMember::Field(f) = m {
-                            let ft = llvm_types::llvm_type(self.context, &f.typ)?;
+                            let ft = self.class_field_llvm_type(&f.typ)?;
                             fields.push((f.name.clone(), ft));
                         }
                     }
@@ -232,7 +311,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 name: class_name.clone(),
                 struct_type,
                 fields: fields.clone(),
-                method_names: method_names.clone(),
+                method_names: self.class_vtable_names(class_decl),
                 constructor: None,
                 vtable_global: None,
                 parent: class_decl.parent.as_ref().map(|t| t.name().to_string()),
@@ -310,7 +389,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // right slot. Overrides keep the ancestor's slot: `method_functions`
         // already holds this class's implementations, and the loops below
         // only fill names the class itself does not define.
-        let mut all_method_names: Vec<String> = Vec::new();
+        let mut all_method_names: Vec<String> = self.class_vtable_names(class_decl);
         let mut all_method_functions: HashMap<String, FunctionValue<'ctx>> = method_functions;
         let own_names: std::collections::HashSet<String> =
             method_names.iter().cloned().collect();
@@ -414,6 +493,184 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.class_infos.insert(class_name.clone(), final_class_info);
         self.classes_compiling.remove(&class_name);
         self.classes_compiled.insert(class_name);
+
+        // Fill the interface tables now that every method body exists. The
+        // provisional tables installed before method compilation were built
+        // while later methods were still bodyless.
+        let saved_block = self.builder.get_insert_block();
+        let result = self.finalize_interface_vtables_for_class(class_decl);
+        if let Some(block) = saved_block {
+            self.builder.position_at_end(block);
+        }
+        result?;
+        Ok(())
+    }
+
+    /// Compile a class on demand when its `ClassInfo` is not ready yet.
+    ///
+    /// A field access can name a class whose declaration comes later in the
+    /// merged declaration order (or in another module loaded after the
+    /// accessing class). `class_decls` already holds its declaration, so the
+    /// layout and methods can be compiled right here instead of failing.
+    pub(super) fn ensure_class_compiled(&mut self, name: &str) -> Result<(), String> {
+        if self.class_infos.contains_key(name) || self.classes_compiled.contains(name) {
+            return Ok(());
+        }
+        if self.classes_compiling.contains(name) {
+            // Re-entrant request from inside this class's own body: nothing
+            // more can be compiled until the outer frame finishes.
+            return Ok(());
+        }
+        if let Some(decl) = self.class_decls.get(name).cloned() {
+            self.compile_class_decl(&decl)?;
+            self.compile_remaining_constructors(&decl)?;
+        }
+        Ok(())
+    }
+
+    /// Merge inherited interface defaults into each interface's info and
+    /// install provisional interface vtables for every interface this class
+    /// implements, directly or through `Interface extends` chains.
+    fn prepare_interface_vtables_for_class(&mut self, class_decl: &ClassDecl) {
+        // A derived interface's vtable holds its parents' methods, so its
+        // default-method map must contain the parents' defaults too.
+        let mut defaults: Vec<(String, String, FunctionValue<'ctx>)> = Vec::new();
+        for decl in &self.interface_decls {
+            if !self.interface_infos.contains_key(&decl.name) {
+                continue;
+            }
+            let mut queue: Vec<String> = decl.parents.iter().map(|t| t.name().to_string()).collect();
+            let mut seen = std::collections::HashSet::new();
+            while let Some(parent) = queue.pop() {
+                if !seen.insert(parent.clone()) {
+                    continue;
+                }
+                if let Some(pd) = self.interface_decls.iter().find(|d| d.name == parent) {
+                    for m in &pd.methods {
+                        if m.body.is_none() {
+                            continue;
+                        }
+                        if let Some(f) = self
+                            .module
+                            .get_function(&format!("{}_default_{}", parent, m.name))
+                            .filter(|f| f.count_basic_blocks() > 0)
+                        {
+                            defaults.push((decl.name.clone(), m.name.clone(), f));
+                        }
+                    }
+                    queue.extend(pd.parents.iter().map(|t| t.name().to_string()));
+                }
+            }
+        }
+        for (iface, method, f) in defaults {
+            if let Some(info) = self.interface_infos.get_mut(&iface) {
+                info.default_methods.entry(method).or_insert(f);
+            }
+        }
+
+        let class_name = class_decl.name.clone();
+        for iface in collect_transitive_interfaces(class_decl, &self.interface_decls) {
+            let method_count = match self.interface_infos.get(&iface) {
+                Some(info) => info.method_names.len(),
+                None => continue,
+            };
+            let key = (iface.clone(), class_name.clone());
+            if self.interface_vtables.contains_key(&key) {
+                continue;
+            }
+            if let Some(vt) = pre_register_interface_vtable(
+                self.context,
+                &self.module,
+                &class_name,
+                &iface,
+                method_count,
+            ) {
+                self.interface_vtables.insert(key, vt);
+            }
+        }
+    }
+
+    /// Rebuild this class's interface vtables (including inherited ones) with
+    /// the real method bodies now that the whole class has compiled.
+    ///
+    /// The class's most-derived interface wins: `IntegralNumber` overrides
+    /// `RationalNumber.numerator`, so a `RationalNumber` view of the same
+    /// object must dispatch to the `IntegralNumber` body. Interfaces are
+    /// therefore filled child-first and each clone is fed to its parents.
+    fn finalize_interface_vtables_for_class(&mut self, class_decl: &ClassDecl) -> Result<(), String> {
+        let iface_decls = self.interface_decls.clone();
+        let order = collect_transitive_interfaces(class_decl, &iface_decls);
+        let iface_args = class_iface_type_args(class_decl, &iface_decls);
+        let class_name = class_decl.name.clone();
+
+        let mut class_methods: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
+        for member in &class_decl.members {
+            if let ClassMember::Method(m) | ClassMember::Constructor(m) = member {
+                let fn_name = format!("{}_{}", class_name, m.name);
+                if let Some(f) = self.module.get_function(&fn_name) {
+                    class_methods.insert(m.name.clone(), f);
+                }
+            }
+        }
+
+        let mut effective: HashMap<String, FunctionValue<'ctx>> = HashMap::new();
+        for iface in order.iter().rev() {
+            let Some(info) = self.interface_infos.get(iface) else {
+                continue;
+            };
+            let method_names = info.method_names.clone();
+            let mut defaults = info.default_methods.clone();
+            // A more-derived interface's implementation overrides this one's.
+            for (m, f) in &effective {
+                defaults.insert(m.clone(), *f);
+            }
+            if let Some(idecl) = iface_decls.iter().find(|d| d.name == *iface) {
+                for sig in &idecl.methods {
+                    let Some(body) = sig.body.as_ref() else {
+                        continue;
+                    };
+                    if class_methods.contains_key(&sig.name) || effective.contains_key(&sig.name) {
+                        continue;
+                    }
+                    let args = iface_args.get(iface).cloned().unwrap_or_default();
+                    let specialized = iface_method_sig_for_class(idecl, &args, sig);
+                    // Specializing an interface-returning default can build
+                    // the same iterator family again (`enumerate` creates an
+                    // `EnumeratedIterator<E>`), growing the type without bound.
+                    // Specialize them only at the outermost level; nested
+                    // classes keep the shared body.
+                    if specialized
+                        .return_type
+                        .as_ref()
+                        .is_some_and(|t| self.is_interface_ty(t))
+                        && self.default_clone_depth > 0
+                    {
+                        continue;
+                    }
+                    let body = specialized.body.as_deref().unwrap_or(body);
+                    self.default_clone_depth += 1;
+                    let cloned = self.ensure_default_clone(&class_name, &specialized, body);
+                    self.default_clone_depth -= 1;
+                    let clone_fn = cloned?;
+                    defaults.insert(sig.name.clone(), clone_fn);
+                }
+            }
+            for (m, f) in &defaults {
+                effective.entry(m.clone()).or_insert(*f);
+            }
+            if let Some(vt) = create_interface_vtable(
+                self.context,
+                &self.module,
+                &class_name,
+                iface,
+                &method_names,
+                &class_methods,
+                &defaults,
+            ) {
+                self.interface_vtables
+                    .insert((iface.clone(), class_name.clone()), vt);
+            }
+        }
         Ok(())
     }
 
@@ -445,11 +702,31 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         let base_fn_name = format!("{}_{}", class_name, method.name);
         let arity = method.params.iter().filter(|p| p.name != "self").count() + 1; // includes `this`
-        let fn_name = match self.module.get_function(&base_fn_name) {
-            Some(existing) if existing.get_type().get_param_types().len() != arity => {
-                format!("{}__a{}", base_fn_name, arity)
-            }
-            _ => base_fn_name.clone(),
+        // Same name and arity can still be different overloads (e.g. an i32
+        // vs a ptr parameter). Reusing the first one makes `this` an i32 and
+        // panics, so disambiguate by the full LLVM signature. Prefer the
+        // symbol the predeclaration pass already registered for this exact
+        // signature: recomputing from module state can pick a different name
+        // and leave the predeclared one as an unresolved external.
+        let fn_name = match self
+            .fn_overloads
+            .get(&(base_fn_name.clone(), arity))
+            .copied()
+            .filter(|f| {
+                f.get_type().print_to_string().to_string()
+                    == fn_type.print_to_string().to_string()
+            }) {
+            Some(f) => f
+                .get_name()
+                .to_str()
+                .map(|s| s.to_string())
+                .unwrap_or_else(|_| base_fn_name.clone()),
+            None => super::LlvmBackend::overload_symbol(
+                &self.module,
+                &base_fn_name,
+                arity,
+                fn_type,
+            ),
         };
         let fn_val = if let Some(existing) = self.module.get_function(&fn_name) {
             existing
@@ -467,6 +744,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Save locals and current_this.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -547,6 +825,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Restore locals and this.
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -594,7 +873,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut param_types: Vec<inkwell::types::BasicMetadataTypeEnum> = Vec::new();
         param_types.push(i8_ptr.into());
         for p in &method_sig.params {
-            let ty = self.user_param_llvm_type(&p.typ)?;
+            let ty = self
+                .user_param_llvm_type(&p.typ)
+                .map_err(|e| format!("param '{}' of '{}': {}", p.name, fn_name, e))?;
             param_types.push(ty.into());
         }
         let return_type = self.sig_ret_llvm_type(method_sig.return_type.as_ref())?;
@@ -613,6 +894,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let entry = self.context.append_basic_block(fn_val, "entry");
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -673,6 +955,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -703,6 +986,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let entry = self.context.append_basic_block(*fn_val, "entry");
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -753,6 +1037,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -820,6 +1105,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 default_methods.insert(method_sig.name.clone(), fn_val);
             }
         }
+        // An interface inherits its parents' methods into the same vtable: a
+        // call through `List` must find `insert` declared by a parent
+        // interface. Names are sorted when the vtable is created, so the
+        // merge order does not affect slot layout.
+        let mut queue: Vec<String> = iface_decl.parents.iter().map(|t| t.name().to_string()).collect();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        while let Some(parent) = queue.pop() {
+            if !seen.insert(parent.clone()) {
+                continue;
+            }
+            let parent_decl = self
+                .interface_decls
+                .iter()
+                .find(|d| d.name == parent)
+                .cloned();
+            let Some(pd) = parent_decl else { continue };
+            for ms in &pd.methods {
+                if !method_names.iter().any(|m| m == &ms.name) {
+                    method_names.push(ms.name.clone());
+                }
+                self.iface_method_sigs
+                    .entry((iface_name.clone(), ms.name.clone()))
+                    .or_insert(IfaceMethodSig {
+                        params: ms.params.iter().map(|p| p.typ.clone()).collect(),
+                        ret: ms.return_type.clone(),
+                    });
+            }
+            for p in &pd.parents {
+                queue.push(p.name().to_string());
+            }
+        }
 
         let iface_info = InterfaceInfo {
             name: iface_name.clone(),
@@ -831,6 +1147,89 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.interface_infos.insert(iface_name, iface_info);
         Ok(())
+    }
+}
+
+/// Type arguments a class supplies for each interface it implements,
+/// directly or through an interface's `extends` chain, keyed by bare
+/// interface name.
+pub(super) fn class_iface_type_args(
+    class_decl: &ClassDecl,
+    iface_decls: &[InterfaceDecl],
+) -> HashMap<String, Vec<Type>> {
+    use crate::bytecode::compiler::Compiler as BcCompiler;
+    let mut out: HashMap<String, Vec<Type>> = HashMap::new();
+    for t in &class_decl.ifaces {
+        out.insert(t.name().to_string(), t.params().to_vec());
+    }
+    loop {
+        let mut changed = false;
+        for d in iface_decls {
+            let Some(args) = out.get(&d.name).cloned() else {
+                continue;
+            };
+            if args.len() != d.type_params.len() {
+                continue;
+            }
+            let map: HashMap<String, Type> = d
+                .type_params
+                .iter()
+                .map(|tp| tp.name.clone())
+                .zip(args)
+                .collect();
+            for parent in &d.parents {
+                let resolved = BcCompiler::substitute_type(parent, &map);
+                let key = resolved.name().to_string();
+                if let std::collections::hash_map::Entry::Vacant(e) = out.entry(key) {
+                    e.insert(resolved.params().to_vec());
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    out
+}
+
+/// Substitute an interface's type parameters in a default-method signature
+/// and body with the arguments the implementing class supplies, so the
+/// per-class clone has the concrete types its body actually produces.
+pub(super) fn iface_method_sig_for_class(
+    idecl: &InterfaceDecl,
+    args: &[Type],
+    sig: &crate::ast::MethodSig,
+) -> crate::ast::MethodSig {
+    use crate::bytecode::compiler::Compiler as BcCompiler;
+    if args.len() != idecl.type_params.len() {
+        return sig.clone();
+    }
+    let map: HashMap<String, Type> = idecl
+        .type_params
+        .iter()
+        .map(|tp| tp.name.clone())
+        .zip(args.iter().cloned())
+        .collect();
+    crate::ast::MethodSig {
+        name: sig.name.clone(),
+        params: sig
+            .params
+            .iter()
+            .map(|p| crate::ast::Param {
+                name: p.name.clone(),
+                typ: BcCompiler::substitute_type(&p.typ, &map),
+            })
+            .collect(),
+        return_type: sig
+            .return_type
+            .as_ref()
+            .map(|t| BcCompiler::substitute_type(t, &map)),
+        body: sig.body.as_ref().map(|b| {
+            b.iter()
+                .map(|s| BcCompiler::substitute_stmt(s, &map))
+                .collect()
+        }),
     }
 }
 
@@ -921,5 +1320,33 @@ mod tests {
             }
         }
         assert_eq!(seen, 3, "expected three default method bodies");
+    }
+
+    #[test]
+    fn interface_typed_field_uses_fat_pointer() {
+        let source = r#"
+            interface Sink { fn put(x: int): void; }
+            class Box implements Sink {
+                private Sink inner;
+                public fn init(s: Sink) { this.inner = s; }
+                public fn put(x: int): void { this.inner.put(x); }
+            }
+            public fn main(): void {}
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let program = crate::analyzer::analyze(&ast).unwrap_or(ast);
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "iface_field");
+        backend.declare_natives();
+        let ir = backend
+            .compile_program_to_ir_text(&program, std::path::Path::new("."))
+            .expect("compile");
+        // vtable pointer + interface fat pointer {object, vtable}
+        assert!(
+            ir.contains("getelementptr inbounds nuw { ptr, { ptr, ptr } }"),
+            "{}",
+            ir
+        );
     }
 }

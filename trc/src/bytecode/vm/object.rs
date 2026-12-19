@@ -1,6 +1,17 @@
 // Titrate Alpha 0.2 – bytecode virtual machine: object instantiation
 // Precision in every step – richie-rich90454, 2026
 
+//! Object construction and static-call dispatch (`NEW`, `STATIC_CALL`).
+//!
+//! Invariants:
+//! - Operands are fixed-width and read from the current chunk: class/method
+//!   names and function indices are `u16`, argument counts are `u8`.
+//! - `NEW` leaves exactly one instance on the stack, then optionally pushes a
+//!   constructor frame whose base points at the instance (`this`).
+//! - A failed static-call resolution returns `Err`; the caller's run loop turns
+//!   that into `fatal_error`. Capability denials set `fatal_error` here as well
+//!   so untrusted mode cannot escape through the dispatch paths.
+
 use super::super::frame::{Frame, FunctionDef};
 use super::super::chunk::Chunk;
 use super::super::value::Value;
@@ -10,6 +21,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 impl Vm {
+    /// Instantiate class `class_idx` with `arg_count` constructor arguments.
+    ///
+    /// The arguments are already on the stack. Built-in pseudo-classes
+    /// (`ArrayList`, `HashMap`) are synthesized directly; other classes get
+    /// their fields initialized, their field initializer chunks executed, and
+    /// (if present) a constructor frame pushed with the instance as `this`.
     pub(super) fn exec_new(&mut self, class_idx: u16, arg_count: u8) -> Result<(), String> {
         let ci = class_idx as usize;
         if ci >= self.classes.len() {
@@ -137,6 +154,21 @@ impl Vm {
     // Static calls
     // -----------------------------------------------------------------------
 
+    /// Resolve and invoke a static call `class_name.method_name(args)`.
+    ///
+    /// `class_name_idx` and `method_name_idx` are `u16` string-table indices in
+    /// the current chunk; `arg_count` is a `u8` count of arguments already on
+    /// the stack.
+    ///
+    /// Resolution order (first match wins):
+    /// 1. Inlined method natives handled by `exec_static_part_a`/`_b`, after a
+    ///    capability check on `ClassName_method`.
+    /// 2. A registered native named `ClassName_method`.
+    /// 3. `lookup_builtin_native` for the same name (lazily registered).
+    /// 4. A module-level function matched by mangled-name suffix, preferring an
+    ///    exact `tt.lang.` match and arity-matched, non-method functions.
+    /// 5. A class method found across every class sharing the simple name,
+    ///    called with a null `this` placeholder.
     pub(super) fn exec_static_call(
         &mut self,
         class_name_idx: u16,
@@ -356,7 +388,10 @@ impl Vm {
 // -----------------------------------------------------------------------
 
 /// Simple HMAC implementation using sha2.
-/// Returns hex-encoded digest.
+///
+/// `algo` selects the hash ("sha512", anything else = sha256). The key is
+/// hashed first when it exceeds the hash block size, then padded per RFC 2104.
+/// Returns the hex-encoded digest.
 pub(super) fn simple_hmac(key: &[u8], msg: &[u8], algo: &str) -> String {
     use sha2::{Sha256, Sha512, Digest};
     match algo {
@@ -417,6 +452,7 @@ pub(super) fn simple_hmac(key: &[u8], msg: &[u8], algo: &str) -> String {
     }
 }
 
+/// Lowercase hex encoding of `bytes` (two chars per byte).
 fn hex_encode(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -427,9 +463,11 @@ fn hex_encode(bytes: &[u8]) -> String {
     s
 }
 
-// Parse a struct format string like "<3b2i" into (little_endian, fields).
-// fields is a Vec of (format_char, repeat_count).
-// Byte order prefixes: @ = native, < = little, > ! = big.
+/// Parse a struct format string like `"<3b2i"` into `(little_endian, fields)`.
+///
+/// `fields` is a `Vec` of `(format_char, repeat_count)`. Byte-order prefixes:
+/// `@`/`=` native, `<` little, `>`/`!` big. Repeat counts are clamped to
+/// `MAX_REPEAT` so a huge count cannot overflow `usize` or request gigabytes.
 pub(super) fn parse_struct_format(format: &str) -> (bool, Vec<(char, usize)>) {
     let mut chars = format.chars().peekable();
     let mut little_endian = cfg!(target_endian = "little");
@@ -479,6 +517,10 @@ pub(super) fn parse_struct_format(format: &str) -> (bool, Vec<(char, usize)>) {
     (little_endian, fields)
 }
 
+/// Best-effort conversion of a numeric-ish `Value` to `i64`.
+///
+/// Numeric types, bools and parseable strings convert; anything else yields
+/// `None`, letting callers fall back to a type-mismatch error.
 pub(super) fn value_to_i64(v: &Value) -> Option<i64> {
     match v {
         Value::Byte(b) => Some(*b as i64),
@@ -495,6 +537,10 @@ pub(super) fn value_to_i64(v: &Value) -> Option<i64> {
     }
 }
 
+/// Best-effort conversion of a numeric-ish `Value` to `f64`.
+///
+/// Mirrors [`value_to_i64`] but keeps floating-point precision; `None` signals
+/// a value that cannot be treated as a number.
 pub(super) fn value_to_f64(v: &Value) -> Option<f64> {
     match v {
         Value::Byte(b) => Some(*b as f64),
@@ -519,14 +565,20 @@ pub(super) fn value_to_f64(v: &Value) -> Option<f64> {
 // serialization "name|size|mode|mtime|isDir|isLink|linkTarget|data;..."
 // and emits a real ustar archive; Tar_parse does the inverse.
  
+/// Reinterpret a Latin-1 string as raw bytes (one char per byte).
 fn tar_bytes(s: &str) -> Vec<u8> {
     s.chars().map(|c| c as u8).collect()
 }
  
+/// Encode raw bytes as a Latin-1 string, the inverse of [`tar_bytes`].
 fn tar_latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| b as char).collect()
 }
  
+/// Decode a NUL/space-padded octal header field into an integer.
+///
+/// Both NUL and space padding appear in real archives, so leading padding is
+/// skipped and digits are read until the next NUL/space. An empty field is 0.
 fn tar_octal(field: &[u8]) -> Result<u64, String> {
     // Skip leading NULs/spaces (both appear in the wild), then read
     // octal digits up to the first NUL/space.
@@ -550,11 +602,13 @@ fn tar_octal(field: &[u8]) -> Result<u64, String> {
         .map_err(|_| format!("Tar: invalid octal field {:?}", s))
 }
  
+/// Read a NUL-terminated name field as a UTF-8 (lossy) string.
 fn tar_name(field: &[u8]) -> String {
     let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
     String::from_utf8_lossy(&field[..end]).into_owned()
 }
  
+/// Write `value` into `buf` as a POSIX ustar octal field (zero-padded, NUL-terminated).
 fn tar_write_octal(buf: &mut [u8], value: u64) {
     // POSIX ustar: ASCII '0'-padded digits, NUL-terminated.
     for b in buf.iter_mut() {
@@ -567,6 +621,12 @@ fn tar_write_octal(buf: &mut [u8], value: u64) {
     buf[buf.len() - 1] = 0;
 }
  
+/// Build a ustar archive from the stdlib serialization
+/// `name|size|mode|mtime|isDir|isLink|linkTarget|data;...`.
+///
+/// Data travels as Latin-1 strings (one char per byte) and is validated against
+/// the declared size; names and link targets must fit the 100-byte ustar
+/// fields. The archive is terminated with two zero blocks.
 pub(super) fn tar_build_archive(serialized: &str) -> Result<String, String> {
     let mut out: Vec<u8> = Vec::new();
     if !serialized.is_empty() {
@@ -643,6 +703,12 @@ pub(super) fn tar_build_archive(serialized: &str) -> Result<String, String> {
     Ok(tar_latin1(&out))
 }
  
+/// Parse a ustar archive back into the serialization consumed by
+/// [`tar_build_archive`].
+///
+/// Verifies the header checksum and magic, rejects truncated entries and
+/// unsupported type flags, and stops at the first all-zero (end-of-archive)
+/// block.
 pub(super) fn tar_parse_archive(data: &str) -> Result<String, String> {
     let bytes = tar_bytes(data);
     if !bytes.len().is_multiple_of(512) {

@@ -640,7 +640,7 @@ mod parity_tests {
         result
     }
 
-    fn section<'a, 'b>(sections: &'b [(u8, &'a [u8])], id: u8) -> &'a [u8] {
+    fn section<'a>(sections: &[(u8, &'a [u8])], id: u8) -> &'a [u8] {
         sections
             .iter()
             .find(|(candidate, _)| *candidate == id)

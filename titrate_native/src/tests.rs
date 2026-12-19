@@ -368,6 +368,18 @@ use super::*;
     }
 
     #[test]
+    fn native_error_message_materializes_catch_payload() {
+        let id = register_handle(Value::ResultErr(Box::new(Value::String(
+            std::rc::Rc::new("boom".to_string()),
+        ))));
+        let slot = unsafe { titrate_error_message(id) } as *mut TitrateString;
+        assert!(!slot.is_null(), "an error handle must yield a payload slot");
+        let s = unsafe { *slot };
+        let msg = unsafe { std::slice::from_raw_parts(s.ptr, s.len as usize) };
+        assert_eq!(msg, b"boom");
+    }
+
+    #[test]
     fn titrate_value_size_matches_llvm() {
         // LLVM defines TitrateValue as { i32, i32, [16 x i8] } = 24 bytes.
         assert_eq!(
@@ -380,4 +392,137 @@ use super::*;
             8,
             "TitrateValue alignment must be 8"
         );
+    }
+
+    #[test]
+    fn dir_remove_native_wrapper_reports_true_on_success() {
+        // The native itself returns Bool(true); this checks the whole
+        // TitrateValue -> Value -> native -> TitrateValue round trip the
+        // compiled caller sees.
+        let dir = std::env::temp_dir().join(format!(
+            "titrate_native_dir_remove_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create test dir");
+        let arg = value_to_titrate(&Value::String(Rc::new(dir.to_string_lossy().into_owned())));
+        let result = unsafe { wrappers::native_wrapper("Dir_remove", &arg, 1) };
+        assert_eq!(result.tag, TV_BOOL, "Dir_remove must return a Bool");
+        match titrate_to_value(&result) {
+            Value::Bool(b) => assert!(b, "Dir_remove must report success"),
+            other => panic!("expected Bool, got {:?}", other),
+        }
+        assert!(!dir.exists(), "directory should be gone");
+    }
+
+    #[test]
+    fn handle_ids_are_nonzero_and_round_trip() {
+        // Generated IR carries a handle as an opaque pointer; id 0 would
+        // become a null pointer and a valid object would compare equal to null.
+        let id = register_handle(Value::Int(7));
+        assert!(id > 0, "handle ids must not be zero");
+        assert!(matches!(lookup_handle(id), Some(Value::Int(7))));
+        assert!(lookup_handle(0).is_none());
+    }
+
+    #[test]
+    fn nested_hashmap_through_arraylist_bridge() {
+        use trc::bytecode::vm::natives::lookup_builtin_native;
+        let pair = |k: &str, v: &str| Value::Array {
+            elements: vec![
+                Value::String(Rc::new(k.to_string())),
+                Value::String(Rc::new(v.to_string())),
+            ],
+        };
+        let inner = Value::Array { elements: vec![pair("a", "1"), pair("b", "2")] };
+        let list = Value::Array { elements: vec![inner.clone()] };
+        // HashMap_get return -> TV_ARRAY
+        let tv_list = value_to_titrate(&list);
+        // inlined ArrayList_get reads element 0 payload
+        let arr = unsafe { tv_list.payload.array };
+        let elem0 = unsafe { std::ptr::read_unaligned(arr.data.add(0)) };
+        assert_eq!(elem0.tag, TV_ARRAY, "element 0 tag");
+        let inner_arr = unsafe { elem0.payload.array };
+        // HashMap_size(inner_arr)
+        let arg = TitrateValue {
+            tag: TV_ARRAY,
+            _pad: 0,
+            payload: TitratePayload { array: inner_arr },
+        };
+        let size = unsafe { wrappers::native_wrapper("HashMap_size", &arg, 1) };
+        let back = titrate_to_value(&size);
+        match back {
+            Value::Int(n) => assert_eq!(n, 2, "inner map size"),
+            other => panic!("expected Int, got {:?}", other),
+        }
+        // And the full path: titrate_to_value of the list then ArrayList_get native
+        let back_list = titrate_to_value(&tv_list);
+        let al_get = lookup_builtin_native("ArrayList_get").unwrap();
+        let el = al_get(&[back_list, Value::Int(0)]).unwrap();
+        let hm_size = lookup_builtin_native("HashMap_size").unwrap();
+        match hm_size(&[el]).unwrap() {
+            Value::Int(n) => assert_eq!(n, 2, "full path inner map size"),
+            other => panic!("expected Int, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn integer_parse_or_wrapper_returns_default_on_invalid() {
+        let invalid = [
+            value_to_titrate(&Value::String(Rc::new("abc".to_string()))),
+            value_to_titrate(&Value::Int(-1)),
+        ];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseOr", invalid.as_ptr(), 2) };
+        assert!(
+            matches!(titrate_to_value(&tv), Value::Int(-1)),
+            "an invalid string must yield the default, not a garbage int"
+        );
+
+        let valid = [
+            value_to_titrate(&Value::String(Rc::new("42".to_string()))),
+            value_to_titrate(&Value::Int(-1)),
+        ];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseOr", valid.as_ptr(), 2) };
+        assert!(matches!(titrate_to_value(&tv), Value::Int(42)));
+    }
+
+    #[test]
+    fn failed_parse_int_surfaces_as_result_err() {
+        // A native failure crosses the ABI as TV_RESULT_ERR so the compiled
+        // caller can raise it; unmarshalling it as an int would hand back the
+        // handle id as if it were the parsed value.
+        let args = [value_to_titrate(&Value::String(Rc::new("not a number".to_string())))];
+        let tv = unsafe { wrappers::native_wrapper("Integer_parseInt", args.as_ptr(), 1) };
+        assert_eq!(tv.tag, TV_RESULT_ERR, "a failed parse must not look like a value");
+        match titrate_to_value(&tv) {
+            Value::ResultErr(inner) => match *inner {
+                Value::String(msg) => assert!(msg.contains("not a number")),
+                other => panic!("expected string error, got {:?}", other),
+            },
+            other => panic!("expected ResultErr, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn atomic_ref_wrapper_keeps_exact_value_across_get_set() {
+        let arg = value_to_titrate(&Value::String(Rc::new("hello".to_string())));
+        let handle = unsafe { wrappers::native_wrapper("AtomicRef_new", &arg, 1) };
+        assert_eq!(handle.tag, TV_LONG, "AtomicRef_new returns a handle");
+
+        let got = unsafe { wrappers::native_wrapper("AtomicRef_get", &handle, 1) };
+        match titrate_to_value(&got) {
+            Value::String(s) => assert_eq!(*s, "hello"),
+            other => panic!("expected stored string, got {:?}", other),
+        }
+
+        let set_args = [
+            handle,
+            value_to_titrate(&Value::String(Rc::new("world".to_string()))),
+        ];
+        unsafe { wrappers::native_wrapper("AtomicRef_set", set_args.as_ptr(), 2) };
+        let got = unsafe { wrappers::native_wrapper("AtomicRef_get", &handle, 1) };
+        match titrate_to_value(&got) {
+            Value::String(s) => assert_eq!(*s, "world"),
+            other => panic!("expected updated string, got {:?}", other),
+        }
     }

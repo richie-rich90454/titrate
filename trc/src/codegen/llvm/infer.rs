@@ -5,8 +5,8 @@ use super::types as llvm_types;
 use super::LlvmBackend;
 use crate::ast::{ClassMember, Expr, Literal, Operator, Type, UnOp};
 use inkwell::AddressSpace;
-use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::values::{BasicValueEnum, PointerValue};
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Infer the type of an expression. This is a simple local inference
@@ -63,7 +63,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Literal::Bool(_) => Type::simple("bool"),
                 Literal::Char(_) => Type::simple("char"),
                 Literal::String(_) => Type::simple("string"),
-                Literal::Null => Type::simple("void"),
+                Literal::Null => Type::simple("null"),
             },
             Expr::Identifier(name, _) => {
                 // A Rust-style `self` receiver has the enclosing class type.
@@ -200,6 +200,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 return ret;
                             }
                         }
+                        // HashMap.get yields the dynamic value: the declared
+                        // value type when known, else the Variant slot. The
+                        // class declaration's erased return type ("string")
+                        // must not shadow this.
+                        if type_name == "HashMap" && method == "get" {
+                            return match obj_ty.params().get(1) {
+                                Some(t) if t.name() != "unknown" => t.clone(),
+                                _ => native_bridge::infer_native_return_type("HashMap_get"),
+                            };
+                        }
                         if let Some(ret) = self.resolve_method_return(type_name, method) {
                             return ret;
                         }
@@ -293,13 +303,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 Some(elem) => elem,
                                 None => native_bridge::infer_native_return_type(&native_name),
                             };
-                        }
-                        if native_prefix == "HashMap" && method == "get" {
-                            return obj_ty
-                                .params()
-                                .get(1)
-                                .cloned()
-                                .unwrap_or_else(|| native_bridge::infer_native_return_type(&native_name));
                         }
                         native_bridge::infer_native_return_type(&native_name)
                     }
@@ -495,6 +498,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if obj_ty.name() == "string" {
                     return Type::simple("string");
                 }
+                // A dynamic container's element type is not a class field: its
+                // elements are TitrateValues, so the static result is unknown
+                // and the cast/index lowering reads the runtime tag.
+                if super::arrays::is_container_layout_name(obj_ty.name()) {
+                    return Type::simple("unknown");
+                }
                 // A numeric slot of a class instance uses the declared field
                 // type (field 0 in the LLVM struct is the vtable pointer).
                 if let Expr::Literal(Literal::Int(n), _) = index.as_ref() {
@@ -516,15 +525,27 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Resolve the declared return type of a class method, walking the parent
     /// chain for inherited methods.
     pub(super) fn resolve_method_return(&self, class_name: &str, method: &str) -> Option<Type> {
-        let mut cur = Some(class_name.to_string());
+        let mut cur = Some(self.resolve_class_name(class_name));
         let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
         while let Some(cname) = cur {
             if !visited.insert(cname.clone()) {
                 break;
             }
-            if let Some(methods) = self.class_method_returns.get(&cname) {
-                if let Some(ret) = methods.get(method) {
+            // A source reference may be module-qualified (`ValArray.GSlice`)
+            // while declarations are registered under the bare class name
+            // (`GSlice`). Try the name and every trailing suffix.
+            let mut candidate = cname.as_str();
+            loop {
+                if let Some(ret) = self
+                    .class_method_returns
+                    .get(candidate)
+                    .and_then(|methods| methods.get(method))
+                {
                     return Some(ret.clone());
+                }
+                match candidate.split_once('.').or_else(|| candidate.split_once("::")) {
+                    Some((_, suffix)) => candidate = suffix,
+                    None => break,
                 }
             }
             cur = self
@@ -577,10 +598,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // to i64 in that case so the full value survives.
                     BasicTypeEnum::IntType(it) => {
                         let bits = it.get_bit_width();
+                        // A positive literal must fit the *signed* range of a
+                        // signed hint: 4000000000 is not a valid i32 even
+                        // though it fits in 32 unsigned bits, and const_int
+                        // would silently truncate it to -294967296.
+                        let unsigned = Self::is_unsigned_type(&ty);
                         let too_wide = if *v < 0 {
                             bits < 64 && *v < -(1i64 << (bits - 1))
-                        } else {
+                        } else if unsigned {
                             bits < 64 && (*v as u64) >= (1u64 << bits)
+                        } else {
+                            bits < 64 && (*v as u64) >= (1u64 << (bits - 1))
                         };
                         let target = if too_wide {
                             self.context.i64_type()
@@ -683,8 +711,60 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Build (once) a trampoline that matches the closure calling convention
+    /// `(capture, params...)` and forwards to the plain function `f`. A bare
+    /// function name used as a value is stored as `{trampoline, null}`, so the
+    /// indirect call site's extra capture argument is absorbed here instead of
+    /// being passed as the function's first real parameter.
+    fn ensure_fn_value_thunk(
+        &mut self,
+        f: inkwell::values::FunctionValue<'ctx>,
+    ) -> Result<PointerValue<'ctx>, String> {
+        let real_name = f.get_name().to_string_lossy().into_owned();
+        let thunk_name = format!("{}__fnval", real_name);
+        if let Some(existing) = self.module.get_function(&thunk_name) {
+            return Ok(existing.as_global_value().as_pointer_value());
+        }
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let real_ty = f.get_type();
+        let mut param_tys: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> = vec![i8_ptr.into()];
+        param_tys.extend(real_ty.get_param_types());
+        let thunk_ty = match real_ty.get_return_type() {
+            Some(ret) => ret.fn_type(&param_tys, false),
+            None => self.context.void_type().fn_type(&param_tys, false),
+        };
+        let thunk = self.module.add_function(&thunk_name, thunk_ty, None);
+        thunk.set_linkage(inkwell::module::Linkage::Internal);
+
+        let saved = self.builder.get_insert_block();
+        let entry = self.context.append_basic_block(thunk, "entry");
+        self.builder.position_at_end(entry);
+        let args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> =
+            thunk.get_params().into_iter().skip(1).map(|p| p.into()).collect();
+        let call = self
+            .builder
+            .build_call(f, &args, "fnval.call")
+            .map_err(|e| format!("fn value thunk call failed: {:?}", e))?;
+        match call.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => {
+                self.builder
+                    .build_return(Some(&v))
+                    .map_err(|e| format!("fn value thunk return failed: {:?}", e))?;
+            }
+            inkwell::values::ValueKind::Instruction(_) => {
+                self.builder
+                    .build_return(None)
+                    .map_err(|e| format!("fn value thunk void return failed: {:?}", e))?;
+            }
+        }
+        if let Some(block) = saved {
+            self.builder.position_at_end(block);
+        }
+        Ok(thunk.as_global_value().as_pointer_value())
+    }
+
     /// Compile an identifier reference to a loaded value.
-    pub(super) fn compile_identifier_load(&self, name: &str) -> Result<BasicValueEnum<'ctx>, String> {
+    pub(super) fn compile_identifier_load(&mut self, name: &str) -> Result<BasicValueEnum<'ctx>, String> {
         // A Rust-style `self` receiver aliases the implicit `this` pointer.
         if name == "self" {
             if let Some(this_ptr) = self.current_this {
@@ -704,6 +784,34 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_load(g.ty, g.ptr, name)
                 .map_err(|e| format!("build_load global '{}' failed: {:?}", name, e));
+        }
+        // A bare function name used as a value (`bootstrapCI(meanStat, ...)`):
+        // build the closure `{fn_ptr, null capture}` the indirect call path
+        // expects. Only when no local/global shadows the name.
+        if let Some(arity) = self.function_decls.get(name).map(|d| d.params.len()) {
+            if let Some(f) = self.resolve_user_fn(name, arity) {
+                let thunk_ptr = self.ensure_fn_value_thunk(f)?;
+                let i8_ptr = self.context.ptr_type(AddressSpace::default());
+                let st = self
+                    .context
+                    .struct_type(&[i8_ptr.into(), i8_ptr.into()], false);
+                let fn_i8 = self
+                    .builder
+                    .build_bit_cast(thunk_ptr, i8_ptr, "fnref.cast")
+                    .map_err(|e| format!("bit_cast fn reference '{}' failed: {:?}", name, e))?;
+                let with_fn = self
+                    .builder
+                    .build_insert_value(st.get_undef(), fn_i8, 0, "fnref.fn")
+                    .map_err(|e| format!("insert fn reference '{}' failed: {:?}", name, e))?;
+                let full = self
+                    .builder
+                    .build_insert_value(with_fn, i8_ptr.const_null(), 1, "fnref.capture")
+                    .map_err(|e| format!("insert fn capture '{}' failed: {:?}", name, e))?;
+                return match full {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+                    inkwell::values::AggregateValueEnum::ArrayValue(av) => Ok(av.into()),
+                };
+            }
         }
         // Check if this is a known class type name (e.g., JsonValue, Regex).
         // In that case, return a null pointer of the appropriate type.
@@ -1003,6 +1111,22 @@ mod tests {
             .compile_literal(&Literal::Int(42), Some(&Type::simple("vast")))
             .expect("vast literals should compile");
         assert_eq!(vast.into_int_value().get_type(), context.i128_type());
+
+        // A positive literal above i32::MAX does not fit a *signed* i32 hint.
+        let over_i32 = backend
+            .compile_literal(&Literal::Int(4_000_000_000), Some(&Type::simple("int")))
+            .expect("a positive literal above i32::MAX must widen");
+        assert_eq!(over_i32.into_int_value().get_type(), context.i64_type());
+        assert_eq!(
+            over_i32.into_int_value().get_zero_extended_constant(),
+            Some(4_000_000_000)
+        );
+
+        // An unsigned hint keeps 32 bits up to u32::MAX.
+        let u32_max = backend
+            .compile_literal(&Literal::Int(4_294_967_295), Some(&Type::simple("u32")))
+            .expect("u32 literals should compile");
+        assert_eq!(u32_max.into_int_value().get_type(), context.i32_type());
     }
 
     #[test]
@@ -1070,8 +1194,7 @@ mod tests {
         let mut backend = LlvmBackend::new(&context, "index-error-test");
         let err = backend
             .compile_index_expr(&int_arg(), &int_arg())
-            .err()
-            .expect("scalars must not be indexed");
+            .expect_err("scalars must not be indexed");
         assert!(
             err.contains("unsupported index target type 'int'"),
             "{}",

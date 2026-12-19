@@ -12,7 +12,7 @@
 
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -116,7 +116,7 @@ fn prepare_root(root: &PathBuf) {
     .expect("write glob module b");
 }
 
-fn write_graph(root: &PathBuf, files: &[(String, String)]) {
+fn write_graph(root: &Path, files: &[(String, String)]) {
     for (name, source) in files {
         fs::write(root.join(name), source)
             .unwrap_or_else(|error| panic!("write module '{}': {}", name, error));

@@ -40,6 +40,19 @@ fn float_box_code_for_bits(bits: u32) -> Option<u64> {
     }
 }
 
+/// Bit width of an LLVM floating type from its printed name. Used to decide
+/// between fpext and fptrunc for every pair, including fp128 and x86_fp80.
+fn float_type_bits(name: &str) -> Option<u32> {
+    match name {
+        "half" => Some(16),
+        "float" => Some(32),
+        "double" => Some(64),
+        "x86_fp80" => Some(80),
+        "fp128" | "ppc_fp128" => Some(128),
+        _ => None,
+    }
+}
+
 fn float_box_width_for_code(code: u64) -> Option<u32> {
     match code {
         FLOAT_BOX_HALF => Some(16),
@@ -112,7 +125,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .unwrap_or(false)
                 || matches!(
                     var.titrate_type.as_deref(),
-                    Some("ArrayList" | "HashMap" | "array")
+                    Some("ArrayList" | "HashMap" | "array" | "Variant")
                 );
             // String assignment. Containers share the `{ i64, ptr }` LLVM
             // layout with strings, so use the declared type, not the layout,
@@ -176,7 +189,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // Do this after the RHS is compiled: `x = f(x)` passes the old
                 // slot to f, so repointing x first would hand f an empty slot.
                 if var.shared && var_is_container {
-                    let fresh = self.build_entry_alloca(var.ty, name)?;
+                    let fresh = match self.detached_slots.get(name).copied() {
+                        Some(slot) => slot,
+                        None => {
+                            let slot = self.build_entry_alloca(var.ty, name)?;
+                            self.detached_slots.insert(name.clone(), slot);
+                            slot
+                        }
+                    };
                     var.ptr = fresh;
                     var.shared = false;
                 }
@@ -220,7 +240,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             if let Some(obj_ptr) = obj_ptr {
                 let obj_type = self.infer_expr_type(obj);
-                let class_name = self.resolve_mono_class(&obj_type)?;
+                let resolved = self.resolve_mono_class(&obj_type)?;
+                let class_name = self.resolve_class_name(&resolved);
                 let class_info = self.class_infos.get(&class_name).cloned().ok_or_else(|| {
                     format!("codegen: class '{}' not found for field store", class_name)
                 })?;
@@ -235,6 +256,41 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .ok_or_else(|| format!("field '{}' has no type slot", field))?;
                 let v = self.cast_value_to_type(v, field_ty)?;
                 emit_field_store(self.context, &self.builder, &class_info, obj_ptr, field, v)?;
+                // The stdlib `Result` class stores its instance pointer in the
+                // builtin Result payload while the tag stays 0, so `isOk()`
+                // read from the tag would report Ok for every Err value.
+                // Mirror the class's `isOk` field into the tag of the struct
+                // slot the instance was reached through.
+                if field == "isOk"
+                    && v.is_int_value()
+                    && (class_name == "Result" || class_name.starts_with("Result__"))
+                {
+                    if let Expr::Identifier(name, _) = &**obj {
+                        if let Some(var) = self.locals.get(name).cloned() {
+                            if var.ty.is_struct_type()
+                                && var.ty.into_struct_type().count_fields() == 2
+                            {
+                                let i32_ty = self.context.i32_type();
+                                // Tag 0 = Ok, 1 = Err: the inverse of isOk.
+                                let is_err = self
+                                    .builder
+                                    .build_not(v.into_int_value(), "result.tag.err")
+                                    .map_err(|e| format!("result tag not failed: {:?}", e))?;
+                                let tag = self
+                                    .builder
+                                    .build_int_z_extend(is_err, i32_ty, "result.tag.zext")
+                                    .map_err(|e| format!("result tag zext failed: {:?}", e))?;
+                                let tag_ptr = self
+                                    .builder
+                                    .build_struct_gep(var.ty.into_struct_type(), var.ptr, 0, "result.tag.gep")
+                                    .map_err(|e| format!("result tag gep failed: {:?}", e))?;
+                                self.builder
+                                    .build_store(tag_ptr, tag)
+                                    .map_err(|e| format!("result tag store failed: {:?}", e))?;
+                            }
+                        }
+                    }
+                }
                 return Ok(v);
             }
         }
@@ -302,6 +358,27 @@ impl<'ctx> LlvmBackend<'ctx> {
         g.as_pointer_value()
     }
 
+    /// True when every field of `from` has a field-wise cast to `to` that
+    /// `cast_value_to_type` already knows how to perform. Used to allow
+    /// struct-to-struct rebuilding without reinterpreting unrelated layouts.
+    fn struct_fields_castable(
+        &self,
+        from: inkwell::types::StructType<'ctx>,
+        to: inkwell::types::StructType<'ctx>,
+    ) -> bool {
+        (0..to.count_fields()).all(|i| {
+            match (
+                from.get_field_type_at_index(i),
+                to.get_field_type_at_index(i),
+            ) {
+                (Some(f), Some(t)) if f == t => true,
+                (Some(f), Some(t)) if f.is_pointer_type() && t.is_struct_type() => true,
+                (Some(f), Some(t)) if f.is_struct_type() && t.is_struct_type() => true,
+                _ => false,
+            }
+        })
+    }
+
     pub(super) fn cast_value_to_type(
         &self,
         v: BasicValueEnum<'ctx>,
@@ -317,9 +394,18 @@ impl<'ctx> LlvmBackend<'ctx> {
             let from_bits = from.get_type().get_bit_width();
             let to_bits = to_ty.get_bit_width();
             let result = if from_bits < to_bits {
-                self.builder
-                    .build_int_s_extend(from, to_ty, "cast.sext")
-                    .map_err(|e| format!("build_int_s_extend failed: {:?}", e))?
+                // A bool widens as 0/1, never as all-ones: the native runtime
+                // writes TV_BOOL as 1 and a Variant round trip would otherwise
+                // turn `true` into -1.
+                if from_bits == 1 {
+                    self.builder
+                        .build_int_z_extend(from, to_ty, "cast.bool.zext")
+                        .map_err(|e| format!("build_int_z_extend bool failed: {:?}", e))?
+                } else {
+                    self.builder
+                        .build_int_s_extend(from, to_ty, "cast.sext")
+                        .map_err(|e| format!("build_int_s_extend failed: {:?}", e))?
+                }
             } else if from_bits > to_bits {
                 self.builder
                     .build_int_truncate(from, to_ty, "cast.trunc")
@@ -329,38 +415,24 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             return Ok(result.into());
         }
-        // float -> float (different widths)
+        // float -> float (different widths). Rank by LLVM bit width so every
+        // pair (half/float/double/x86_fp80/fp128) goes through fpext/fptrunc
+        // instead of silently keeping the source type.
         if v.is_float_value() && target_ty.is_float_type() {
             let from = v.into_float_value();
             let to_ty = target_ty.into_float_type();
-            let from_str = from.get_type().print_to_string().to_string();
-            let to_str = to_ty.print_to_string().to_string();
-            let result = if from_str == "half" && to_str == "float" {
-                self.builder
+            let from_bits = float_type_bits(&from.get_type().print_to_string().to_string());
+            let to_bits = float_type_bits(&to_ty.print_to_string().to_string());
+            let result = match (from_bits, to_bits) {
+                (Some(f), Some(t)) if f < t => self
+                    .builder
                     .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "half" && to_str == "double" {
-                self.builder
-                    .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "float" && to_str == "double" {
-                self.builder
-                    .build_float_ext(from, to_ty, "cast.ext")
-                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?
-            } else if from_str == "double" && to_str == "float" {
-                self.builder
+                    .map_err(|e| format!("build_float_ext failed: {:?}", e))?,
+                (Some(f), Some(t)) if f > t => self
+                    .builder
                     .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else if from_str == "double" && to_str == "half" {
-                self.builder
-                    .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else if from_str == "float" && to_str == "half" {
-                self.builder
-                    .build_float_trunc(from, to_ty, "cast.trunc")
-                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?
-            } else {
-                from
+                    .map_err(|e| format!("build_float_trunc failed: {:?}", e))?,
+                _ => from,
             };
             return Ok(result.into());
         }
@@ -378,11 +450,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         if v.is_float_value() && target_ty.is_int_type() {
             let from = v.into_float_value();
             let to_ty = target_ty.into_int_type();
-            let result = self
+            // Saturating conversion: a plain fptosi is poison for values
+            // outside the range (and NaN), while the VM clamps to the type's
+            // bounds (9223372036854775807.0 as long is i64::MAX, not i64::MIN).
+            let name = format!(
+                "llvm.fptosi.sat.i{}.f{}",
+                to_ty.get_bit_width(),
+                from.get_type().get_bit_width()
+            );
+            let f = match self.module.get_function(&name) {
+                Some(f) => f,
+                None => self.module.add_function(
+                    &name,
+                    to_ty.fn_type(&[from.get_type().into()], false),
+                    None,
+                ),
+            };
+            let call = self
                 .builder
-                .build_float_to_signed_int(from, to_ty, "cast.ftoi")
-                .map_err(|e| format!("build_float_to_signed_int failed: {:?}", e))?;
-            return Ok(result.into());
+                .build_call(f, &[from.into()], "cast.ftoi.sat")
+                .map_err(|e| format!("build_call fptosi.sat failed: {:?}", e))?;
+            return match call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(v) => Ok(v),
+                _ => Err("fptosi.sat did not return a value".to_string()),
+            };
         }
         // string struct { i64 len, ptr data } -> int: decode the Unicode
         // scalar of a one-character string (String.charAt returns a 1-4 byte
@@ -593,10 +684,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_int_to_ptr failed: {:?}", e))?;
             return Ok(cast.into());
         }
-        // pointer -> int: ptrtoint.
+        // pointer -> int: ptrtoint. A null pointer becomes the signed minimum
+        // sentinel (matching native_bridge's null unmarshal) so null survives
+        // in an integer slot without colliding with a real 0.
         if v.is_pointer_value() && target_ty.is_int_type() {
             let ptr_val = v.into_pointer_value();
             let to_ty = target_ty.into_int_type();
+            let width = to_ty.get_bit_width();
+            if ptr_val.is_null() && width > 1 {
+                return Ok(to_ty.const_int((i64::MIN >> (64 - width)) as u64, true).into());
+            }
             let cast = self
                 .builder
                 .build_ptr_to_int(ptr_val, to_ty, "cast.ptoi")
@@ -817,6 +914,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
+        // struct -> struct with matching arity but differing field shapes:
+        // rebuild field by field (e.g. a tuple literal `("", null)` whose null
+        // element is a raw pointer returned where the declared tuple holds a
+        // container slot). Only pairs that already cast today are accepted, so
+        // unrelated structs are never silently reinterpreted.
+        if v.is_struct_value() && target_ty.is_struct_type() {
+            if let BasicValueEnum::StructValue(sv) = v {
+                let from_st = sv.get_type();
+                let to_st = target_ty.into_struct_type();
+                if from_st.count_fields() == to_st.count_fields()
+                    && self.struct_fields_castable(from_st, to_st)
+                {
+                    let mut rebuilt = to_st.const_zero();
+                    for idx in 0..to_st.count_fields() {
+                        let field = self
+                            .builder
+                            .build_extract_value(sv, idx, "cast.struct.field")
+                            .map_err(|e| format!("cast struct field extract failed: {:?}", e))?;
+                        let field_ty = to_st
+                            .get_field_type_at_index(idx)
+                            .ok_or_else(|| "codegen: struct field vanished".to_string())?;
+                        let cast = self.cast_value_to_type(field, field_ty)?;
+                        rebuilt = self
+                            .builder
+                            .build_insert_value(rebuilt, cast, idx, "cast.struct.rebuild")
+                            .map_err(|e| format!("cast struct field insert failed: {:?}", e))?
+                            .into_struct_value();
+                    }
+                    return Ok(rebuilt.into());
+                }
+            }
+        }
         // A `null` literal in a struct slot (e.g. `return null` from a
         // tuple-returning function) carries no fields. Zero the slot instead
         // of rejecting the cast; a non-null pointer is never discarded here.
@@ -854,13 +983,39 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("build_int_to_ptr failed: {:?}", e))?;
             return Ok(cast.into());
         }
+        // A compound generic value (a tuple specialized for an erased type
+        // parameter) cast to a number: the VM cast is dynamic and may fail at
+        // runtime, but the method must still lower. Use the first word, which
+        // is what the erased pointer path effectively reinterpreted. A float
+        // first word is left to the precise error below: reading it as an int
+        // would silently change the value.
+        if v.is_struct_value() && (target_ty.is_int_type() || target_ty.is_float_type()) {
+            if let BasicValueEnum::StructValue(sv) = v {
+                if sv.get_type().count_fields() > 0 {
+                    let f0 = self
+                        .builder
+                        .build_extract_value(sv, 0, "cast.agg.word")
+                        .map_err(|e| format!("cast aggregate word extract failed: {:?}", e))?;
+                    if f0.is_int_value() || f0.is_struct_value() {
+                        return self.cast_value_to_type(f0, target_ty);
+                    }
+                }
+            }
+        }
         // No conversion exists: fail honestly with both types named.
         // Returning the value as-is would trip an LLVM C++ assertion
         // inside build_call and abort the compiler without a message.
+        let func = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .map(|f| f.get_name().to_str().map(|s| s.to_string()).unwrap_or_default())
+            .unwrap_or_default();
         Err(format!(
-            "codegen: cannot convert value of type '{}' to '{}'",
+            "codegen: cannot convert value of type '{}' to '{}' in function {}",
             v.get_type().print_to_string().to_string(),
-            target_ty.print_to_string().to_string()
+            target_ty.print_to_string().to_string(),
+            func
         ))
     }
 
@@ -1525,6 +1680,35 @@ mod tests {
     }
 
     #[test]
+    fn tuple_struct_cast_rebuilds_pointer_element_into_container_slot() {
+        // A tuple literal `("", null)` has a raw pointer for the null element,
+        // while the declared tuple return holds a `{i64, ptr}` container slot.
+        // The field-wise rebuild must convert it instead of rejecting the cast.
+        let context = Context::create();
+        let backend = LlvmBackend::new(&context, "assign_test");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let str_ty = context.struct_type(&[context.i64_type().into(), ptr_ty.into()], false);
+        let from_ty = context.struct_type(&[str_ty.into(), ptr_ty.into()], false);
+        let to_ty = context.struct_type(&[str_ty.into(), str_ty.into()], false);
+        // A parameter keeps the extracts and inserts as real instructions.
+        let f = backend.module.add_function(
+            "cast_tuple",
+            to_ty.fn_type(&[from_ty.into()], false),
+            None,
+        );
+        backend.builder.position_at_end(context.append_basic_block(f, "entry"));
+        let value = f.get_nth_param(0).expect("tuple param");
+        let casted = backend
+            .cast_value_to_type(value, to_ty.into())
+            .expect("tuple with a null pointer element should cast to a container slot");
+        assert_eq!(casted.get_type(), to_ty.into());
+        backend.builder.build_return(Some(&casted)).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("cast.struct.rebuild"), "{}", ir);
+        assert!(backend.module.verify().is_ok(), "{}", ir);
+    }
+
+    #[test]
     fn null_ptr_zeroes_struct_return_slot() {
         let context = Context::create();
         let backend = backend_with_block(&context);
@@ -1862,5 +2046,42 @@ mod tests {
         let unbox: JitFunction<UnboxFn> = unsafe { engine.get_function("numeric_marker_unbox_fn") }
             .expect("JIT function");
         assert_eq!(unsafe { unbox.call() }, 42, "unboxed number must survive");
+    }
+
+    /// Assigning a scalar to a `Variant`-typed local must box it as
+    /// `{ value, marker }`, not render it through `toString`. The rendered
+    /// form stored the decimal string length (10 -> 2), so reading the
+    /// Variant back as an int returned 2 instead of 10.
+    #[test]
+    fn variant_assignment_boxes_scalar_without_rendering() {
+        let source = r#"
+            public fn main(): void {
+                let items: ArrayList<Variant> = new ArrayList<Variant>();
+                let v: Variant = items.get(0);
+                if (v == null) { io::println("null"); }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "variant_assign_test");
+        backend.declare_natives();
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("compile");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("boxed.numeric"),
+            "Variant assignment must not render the scalar through toString: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

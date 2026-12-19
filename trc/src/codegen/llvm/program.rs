@@ -1,6 +1,7 @@
 // Program assembly, modules, and object emission
 
 use super::enum_codegen::{compile_enum_decl};
+use super::classes::{class_iface_type_args, iface_method_sig_for_class};
 use super::types as llvm_types;
 use super::vtable::{create_interface_vtable};
 use super::target_wrappers;
@@ -14,6 +15,15 @@ use inkwell::AddressSpace;
 use inkwell::OptimizationLevel;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+/// Declarations plus the parallel module tables: file stems, module identities
+/// and each module's direct imports.
+type LoadedDeclarations = (
+    Vec<Declaration>,
+    Vec<String>,
+    Vec<String>,
+    HashMap<String, Vec<String>>,
+);
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Record a non-fatal overload-ambiguity warning. The message is always
@@ -62,7 +72,6 @@ impl<'ctx> LlvmBackend<'ctx> {
         class_decl: &ClassDecl,
     ) -> Result<(), String> {
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
-        let mut first_arity: HashMap<String, usize> = HashMap::new();
         for member in &class_decl.members {
             let method = match member {
                 ClassMember::Method(m) | ClassMember::Constructor(m) => m,
@@ -70,23 +79,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             };
             let base = format!("{}_{}", class_decl.name, method.name);
             let arity = method.params.iter().filter(|p| p.name != "self").count() + 1;
-            let llvm_name = if first_arity.insert(base.clone(), arity).is_some() {
-                format!("{}__a{}", base, arity)
-            } else {
-                base.clone()
-            };
-            if self.module.get_function(&llvm_name).is_none() {
-                let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
-                    vec![i8_ptr.into()];
-                for p in &method.params {
-                    if p.name != "self" {
-                        params.push(self.user_param_llvm_type(&p.typ)?.into());
-                    }
+            let mut params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+                vec![i8_ptr.into()];
+            for p in &method.params {
+                if p.name != "self" {
+                    params.push(self.user_param_llvm_type(&p.typ)?.into());
                 }
-                let fn_type = match self.sig_ret_llvm_type(method.return_type.as_ref())? {
-                    Some(ret) => ret.fn_type(&params, false),
-                    None => self.context.void_type().fn_type(&params, false),
-                };
+            }
+            let fn_type = match self.sig_ret_llvm_type(method.return_type.as_ref())? {
+                Some(ret) => ret.fn_type(&params, false),
+                None => self.context.void_type().fn_type(&params, false),
+            };
+            let llvm_name =
+                super::LlvmBackend::overload_symbol(&self.module, &base, arity, fn_type);
+            if self.module.get_function(&llvm_name).is_none() {
                 self.module.add_function(&llvm_name, fn_type, None);
             }
             if let Some(f) = self.module.get_function(&llvm_name) {
@@ -279,6 +285,12 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Save and clear locals.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
+        // Catch handlers belong to the function being compiled. A generic
+        // function instantiated from inside a caller's `try` must not branch
+        // to that caller's catch block: exceptions cross function boundaries
+        // through the throw flag, not a cross-function branch.
+        let saved_catch_stack = std::mem::take(&mut self.catch_stack);
         let saved_ret_ty = self.current_ret_ty.clone();
         let saved_tco = self.tco_trampoline.take();
         self.current_ret_ty = fn_decl.return_type.clone();
@@ -378,6 +390,8 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Restore locals.
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
+        self.catch_stack = saved_catch_stack;
         self.current_ret_ty = saved_ret_ty;
         self.tco_trampoline = saved_tco;
 
@@ -396,6 +410,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Reset locals for this function scope.
         let saved_locals = std::mem::take(&mut self.locals);
+        let saved_detached = std::mem::take(&mut self.detached_slots);
         let saved_ret_ty = self.current_ret_ty.clone();
         self.current_ret_ty = None;
 
@@ -412,6 +427,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("build_return failed: {:?}", e))?;
 
         self.locals = saved_locals;
+        self.detached_slots = saved_detached;
         self.current_ret_ty = saved_ret_ty;
 
         Ok(main_fn)
@@ -466,15 +482,35 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Load every transitively imported module's declarations so classes,
     /// enums, interfaces, and functions from sibling modules (e.g.
     /// `import forcefield;` -> `forcefield.tr`) are available during codegen.
+    /// Declarations plus the parallel module tables produced by
+    /// [`Self::load_module_declarations`].
     fn load_module_declarations(
         &mut self,
         program: &Program,
         root_dir: &std::path::Path,
-    ) -> Result<(Vec<Declaration>, Vec<String>), String> {
+    ) -> Result<LoadedDeclarations, String> {
         let mut all = program.declarations.clone();
         // Parallel to `all`: the module file stem each declaration came from.
         // Program declarations use a sentinel that cannot match a real module.
         let mut modules = vec!["\0program".to_string(); all.len()];
+        // Parallel to `all`: a unique module identity (the import path) used to
+        // disambiguate same-named classes from different modules.
+        let mut module_ids = vec!["\0program".to_string(); all.len()];
+        // Direct imports of each module, by module identity.
+        let mut module_imports: HashMap<String, Vec<String>> = HashMap::new();
+        let normalize_imports = |imports: &[crate::ast::Import]| -> Vec<String> {
+            imports
+                .iter()
+                .map(|i| {
+                    let mut path = i.path.clone();
+                    if i.glob && path.last().is_some_and(|s| s == "*") {
+                        path.pop();
+                    }
+                    path.join("::")
+                })
+                .collect()
+        };
+        module_imports.insert("\0program".to_string(), normalize_imports(&program.imports));
         let mut loaded: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         let mut queue: Vec<Vec<String>> = program
             .imports
@@ -517,6 +553,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Err(_) => ast,
             };
             modules.extend(std::iter::repeat_n(module, mod_ast.declarations.len()));
+            module_ids.extend(std::iter::repeat_n(
+                import_path.join("::"),
+                mod_ast.declarations.len(),
+            ));
+            module_imports.insert(import_path.join("::"), normalize_imports(&mod_ast.imports));
             all.extend(mod_ast.declarations);
             for inner in &mod_ast.imports {
                 let mut path = inner.path.clone();
@@ -528,7 +569,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
-        Ok((all, modules))
+        rewrite_duplicate_class_names(&mut all, &module_ids, &module_imports);
+        Ok((all, modules, module_ids, module_imports))
     }
 
     /// Create LLVM globals for module-level var/const declarations. Their
@@ -557,16 +599,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                 titrate_ty,
                 init,
             });
+            self.global_order.push(name.clone());
         }
         Ok(())
     }
 
-    /// Emit global initializer expressions at the start of main.
+    /// Emit global initializer expressions at the start of main, in
+    /// declaration order.
     fn init_globals(&mut self) -> Result<(), String> {
         let inits: Vec<(String, crate::ast::Expr, BasicTypeEnum<'ctx>)> = self
-            .globals
+            .global_order
             .iter()
-            .filter_map(|(name, g)| g.init.clone().map(|e| (name.clone(), e, g.ty)))
+            .filter_map(|name| {
+                self.globals
+                    .get(name)
+                    .and_then(|g| g.init.clone().map(|e| (name.clone(), e, g.ty)))
+            })
             .collect();
         for (name, init, ty) in inits {
             let value = self.compile_expr(&init)?;
@@ -595,6 +643,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         iface_decls: &[InterfaceDecl],
     ) -> Result<(), String> {
         let class_name = class_decl.name.clone();
+        let iface_args = class_iface_type_args(class_decl, iface_decls);
         for iface_type in &class_decl.ifaces {
             let iface_name = iface_type.name();
             let Some(iface_info) = self.interface_infos.get(iface_name).cloned() else {
@@ -639,7 +688,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if class_methods.contains_key(&sig.name) {
                         continue;
                     }
-                    let clone_fn = self.ensure_default_clone(&class_name, sig, body)?;
+                    let args = iface_args.get(iface_name).cloned().unwrap_or_default();
+                    let specialized = iface_method_sig_for_class(idecl, &args, sig);
+                    // See finalize_interface_vtables_for_class: interface-
+                    // returning defaults recurse into the same iterator
+                    // family, so their erased shared body is kept.
+                    if specialized
+                        .return_type
+                        .as_ref()
+                        .is_some_and(|t| self.is_interface_ty(t))
+                    {
+                        continue;
+                    }
+                    let body = specialized.body.as_deref().unwrap_or(body);
+                    let clone_fn = self.ensure_default_clone(&class_name, &specialized, body)?;
                     class_methods.insert(sig.name.clone(), clone_fn);
                 }
             }
@@ -672,7 +734,9 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Merge declarations from imported modules so classes from sibling
         // files (e.g. `import forcefield;` -> forcefield.tr) are compiled.
-        let (all_declarations, decl_modules) = self.load_module_declarations(program, root_dir)?;
+        let (all_declarations, decl_modules, decl_module_ids, module_imports) =
+            self.load_module_declarations(program, root_dir)?;
+        self.module_imports = module_imports;
 
         self.register_globals(&all_declarations)?;
 
@@ -781,9 +845,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Second pass: compile all class declarations (build struct types, vtables, methods).
         // Generic classes compile on demand via monomorphization instead.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_class_decl(class_decl)?;
                     self.compile_remaining_constructors(class_decl)?;
                 }
@@ -809,9 +874,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Compile all non-generic, non-main functions first.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Function(f) = decl {
                 if f.name != "main" && f.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_function(f)?;
                 }
             }
@@ -827,6 +893,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             })
             .ok_or("codegen: no `main` function found")?;
 
+        // `main` is a program declaration, so bare calls inside it resolve
+        // against the program's own imports.
+        self.current_module = Some("\0program".to_string());
         self.compile_main(main_decl)?;
 
         // Verify the module.
@@ -854,7 +923,9 @@ impl<'ctx> LlvmBackend<'ctx> {
     ) -> Result<String, String> {
         self.declare_natives();
 
-        let (all_declarations, decl_modules) = self.load_module_declarations(program, root_dir)?;
+        let (all_declarations, decl_modules, decl_module_ids, module_imports) =
+            self.load_module_declarations(program, root_dir)?;
+        self.module_imports = module_imports;
 
         self.register_globals(&all_declarations)?;
 
@@ -960,9 +1031,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Second pass: compile all class declarations. Generic classes
         // compile on demand via monomorphization instead.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Class(class_decl) = decl {
                 if class_decl.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_class_decl(class_decl)?;
                     self.compile_remaining_constructors(class_decl)?;
                 }
@@ -970,23 +1042,26 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Compile all non-generic, non-main functions first.
-        for decl in &all_declarations {
+        for (decl, module) in all_declarations.iter().zip(decl_module_ids.iter()) {
             if let Declaration::Function(f) = decl {
                 if f.name != "main" && f.type_params.is_empty() {
+                    self.current_module = Some(module.clone());
                     self.compile_function(f)?;
                 }
             }
         }
 
         // Find and compile main.
-        let main_decl = all_declarations
+        let main_idx = all_declarations
             .iter()
-            .find_map(|d| match d {
-                Declaration::Function(f) if f.name == "main" => Some(f),
-                _ => None,
-            })
+            .position(|d| matches!(d, Declaration::Function(f) if f.name == "main"))
             .ok_or("codegen: no `main` function found")?;
+        let main_decl = match &all_declarations[main_idx] {
+            Declaration::Function(f) => f,
+            _ => unreachable!("position matched a function declaration"),
+        };
 
+        self.current_module = decl_module_ids.get(main_idx).cloned();
         self.compile_main(main_decl)?;
 
         // Verify the module.
@@ -1169,6 +1244,460 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("failed to write object file: {}", e))?;
 
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate class-name disambiguation
+// ---------------------------------------------------------------------------
+
+/// Give every duplicate class declaration after the first a unique alias and
+/// rewrite references to the alias each declaration's own module resolves to.
+///
+/// `class_infos`, `class_decls` and `classes_compiled` are keyed by bare class
+/// name, so a second class with the same name is silently dropped: its methods
+/// are predeclared but never compiled, leaving unresolved externals. Aliasing
+/// keeps every declaration compiled under a distinct symbol while each module
+/// still binds to the class it actually imports.
+fn rewrite_duplicate_class_names(
+    all: &mut [Declaration],
+    module_ids: &[String],
+    module_imports: &HashMap<String, Vec<String>>,
+) {
+    let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, decl) in all.iter().enumerate() {
+        if let Declaration::Class(c) = decl {
+            by_name.entry(c.name.clone()).or_default().push(i);
+        }
+    }
+    // alias_of[i] is declaration i's final class name; absent means unchanged.
+    let mut alias_of: HashMap<usize, String> = HashMap::new();
+    let mut used: std::collections::HashSet<String> = all
+        .iter()
+        .filter_map(|d| match d {
+            Declaration::Class(c) => Some(c.name.clone()),
+            _ => None,
+        })
+        .collect();
+    for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+        for (n, &i) in indices.iter().enumerate().skip(1) {
+            let mut alias = format!("{}__du{}", name, n + 1);
+            while !used.insert(alias.clone()) {
+                alias.push('_');
+            }
+            alias_of.insert(i, alias);
+        }
+    }
+    if alias_of.is_empty() {
+        return;
+    }
+    // Constructor parameter counts per class declaration, used to pick the
+    // right duplicate for `new Name(args)`.
+    let ctor_arities: HashMap<usize, Vec<usize>> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| match d {
+            Declaration::Class(c) => {
+                let arities: Vec<usize> = c
+                    .members
+                    .iter()
+                    .filter_map(|m| match m {
+                        ClassMember::Constructor(ctor) => Some(
+                            ctor.params.iter().filter(|p| p.name != "self").count(),
+                        ),
+                        _ => None,
+                    })
+                    .collect();
+                if arities.is_empty() {
+                    None
+                } else {
+                    Some((i, arities))
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    for (i, decl) in all.iter_mut().enumerate() {
+        let module = module_ids.get(i).map(String::as_str).unwrap_or("");
+        let imports = module_imports.get(module);
+        let mut rename: HashMap<String, String> = HashMap::new();
+        for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+            // A class always resolves its own name to itself; anything else in
+            // the module takes that module's imported/primary declaration.
+            let chosen = if indices.contains(&i) {
+                i
+            } else {
+                resolve_duplicate_class(indices, module, imports, module_ids)
+            };
+            let target = alias_of.get(&chosen).cloned().unwrap_or_else(|| name.clone());
+            if target != *name {
+                rename.insert(name.clone(), target);
+            }
+        }
+        // Constructor-arity disambiguation only among this module's own
+        // declarations: a class imported from elsewhere keeps normal module
+        // resolution (applying arity globally once mis-bound an imported
+        // HashMap and regressed test_copy).
+        let mut arity_alias: HashMap<usize, Option<String>> = HashMap::new();
+        for (name, indices) in by_name.iter().filter(|(_, v)| v.len() > 1) {
+            let own: Vec<usize> = indices
+                .iter()
+                .copied()
+                .filter(|idx| module_ids.get(*idx).map(String::as_str) == Some(module))
+                .collect();
+            if own.len() < 2 {
+                continue;
+            }
+            for idx in own {
+                if let Some(arities) = ctor_arities.get(&idx) {
+                    for &arity in arities {
+                        let alias = alias_of
+                            .get(&idx)
+                            .cloned()
+                            .unwrap_or_else(|| name.clone());
+                        match arity_alias.get_mut(&arity) {
+                            // Two classes with the same ctor arity: no choice.
+                            Some(slot) => *slot = None,
+                            None => {
+                                arity_alias.insert(arity, Some(alias));
+                            }
+                        }
+                    }
+                }
+            }
+            for (arity, alias) in arity_alias.drain() {
+                if let Some(alias) = alias {
+                    rename.insert(format!("{}#{}", name, arity), alias);
+                }
+            }
+        }
+        if !rename.is_empty() {
+            rewrite_declaration(decl, &rename);
+        }
+    }
+}
+
+/// Pick the declaration a bare class reference in `module` means: the module's
+/// own class first, then a directly imported one, then the sole candidate, and
+/// finally the first declaration. First-wins matches the VM's runtime class
+/// lookup (it scans the class list and stops at the first name match).
+fn resolve_duplicate_class(
+    indices: &[usize],
+    module: &str,
+    imports: Option<&Vec<String>>,
+    module_ids: &[String],
+) -> usize {
+    if let Some(own) = indices
+        .iter()
+        .find(|&&i| module_ids.get(i).map(String::as_str) == Some(module))
+    {
+        return *own;
+    }
+    if let Some(imps) = imports {
+        if let Some(imported) = indices
+            .iter()
+            .find(|&&i| imps.iter().any(|imp| module_ids.get(i) == Some(imp)))
+        {
+            return *imported;
+        }
+    }
+    if indices.len() == 1 {
+        return indices[0];
+    }
+    indices[0]
+}
+
+fn rewrite_declaration(decl: &mut Declaration, map: &HashMap<String, String>) {
+    match decl {
+        Declaration::Function(f) => {
+            for p in &mut f.params {
+                rewrite_type(&mut p.typ, map);
+            }
+            if let Some(r) = &mut f.return_type {
+                rewrite_type(r, map);
+            }
+            rewrite_block(&mut f.body, map);
+        }
+        Declaration::Class(c) => {
+            if let Some(alias) = map.get(&c.name).cloned() {
+                let old = std::mem::replace(&mut c.name, alias.clone());
+                for member in &mut c.members {
+                    if let ClassMember::Constructor(m) | ClassMember::Method(m) = member {
+                        if m.name == old {
+                            m.name = alias.clone();
+                        }
+                    }
+                }
+            }
+            if let Some(parent) = &mut c.parent {
+                rewrite_type(parent, map);
+            }
+            for iface in &mut c.ifaces {
+                rewrite_type(iface, map);
+            }
+            for member in &mut c.members {
+                match member {
+                    ClassMember::Field(f) => {
+                        rewrite_type(&mut f.typ, map);
+                        if let Some(init) = &mut f.init {
+                            rewrite_expr(init, map);
+                        }
+                    }
+                    ClassMember::Method(m) | ClassMember::Constructor(m) => {
+                        for p in &mut m.params {
+                            rewrite_type(&mut p.typ, map);
+                        }
+                        if let Some(r) = &mut m.return_type {
+                            rewrite_type(r, map);
+                        }
+                        rewrite_block(&mut m.body, map);
+                    }
+                }
+            }
+        }
+        Declaration::Interface(i) => {
+            for parent in &mut i.parents {
+                rewrite_type(parent, map);
+            }
+            for m in &mut i.methods {
+                for p in &mut m.params {
+                    rewrite_type(&mut p.typ, map);
+                }
+                if let Some(r) = &mut m.return_type {
+                    rewrite_type(r, map);
+                }
+                if let Some(body) = &mut m.body {
+                    rewrite_block(body, map);
+                }
+            }
+        }
+        Declaration::Enum(e) => {
+            for v in &mut e.variants {
+                for f in &mut v.fields {
+                    rewrite_type(&mut f.typ, map);
+                }
+            }
+        }
+        Declaration::VarDecl(v) | Declaration::ConstDecl(v) => {
+            if let Some(t) = &mut v.typ {
+                rewrite_type(t, map);
+            }
+            if let Some(init) = &mut v.init {
+                rewrite_expr(init, map);
+            }
+        }
+    }
+}
+
+fn rewrite_type(ty: &mut Type, map: &HashMap<String, String>) {
+    match ty {
+        Type::Named { name, params } => {
+            if let Some(alias) = map.get(name) {
+                *name = alias.clone();
+            } else if let Some((prefix, last)) = split_qualified(name) {
+                if let Some(alias) = map.get(last) {
+                    *name = format!("{}{}", prefix, alias);
+                }
+            }
+            for p in params {
+                rewrite_type(p, map);
+            }
+        }
+        Type::Ref(inner) | Type::MutRef(inner) => rewrite_type(inner, map),
+        Type::Tuple(items) => {
+            for item in items {
+                rewrite_type(item, map);
+            }
+        }
+    }
+}
+
+/// Split `Module.Class` / `Module::Class` into (prefix including separator, last).
+fn split_qualified(name: &str) -> Option<(&str, &str)> {
+    if let Some(pos) = name.rfind("::") {
+        return Some((&name[..pos + 2], &name[pos + 2..]));
+    }
+    name.rfind('.').map(|pos| (&name[..pos + 1], &name[pos + 1..]))
+}
+
+fn rewrite_block(block: &mut [crate::ast::Stmt], map: &HashMap<String, String>) {
+    for stmt in block {
+        rewrite_stmt(stmt, map);
+    }
+}
+
+fn rewrite_stmt(stmt: &mut crate::ast::Stmt, map: &HashMap<String, String>) {
+    use crate::ast::Stmt;
+    match stmt {
+        Stmt::Block(b) => rewrite_block(b, map),
+        Stmt::Expr(e) => rewrite_expr(e, map),
+        Stmt::If(s) => {
+            rewrite_expr(&mut s.condition, map);
+            rewrite_block(&mut s.then_branch, map);
+            if let Some(b) = &mut s.else_branch {
+                rewrite_block(b, map);
+            }
+        }
+        Stmt::While(s) => {
+            rewrite_expr(&mut s.condition, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::DoWhile(s) => {
+            rewrite_block(&mut s.body, map);
+            rewrite_expr(&mut s.condition, map);
+        }
+        Stmt::WhileLet(s) => {
+            rewrite_expr(&mut s.expr, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::For(s) => {
+            rewrite_expr(&mut s.iterable, map);
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::CFor(s) => {
+            if let Some(init) = &mut s.init {
+                rewrite_stmt(init, map);
+            }
+            if let Some(cond) = &mut s.condition {
+                rewrite_expr(cond, map);
+            }
+            if let Some(inc) = &mut s.increment {
+                rewrite_expr(inc, map);
+            }
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::Return(e) => {
+            if let Some(e) = e {
+                rewrite_expr(e, map);
+            }
+        }
+        Stmt::Break | Stmt::Continue => {}
+        Stmt::Switch(s) => {
+            rewrite_expr(&mut s.expr, map);
+            for case in &mut s.cases {
+                rewrite_block(&mut case.body, map);
+            }
+            if let Some(b) = &mut s.default {
+                rewrite_block(b, map);
+            }
+        }
+        Stmt::With(s) => {
+            rewrite_expr(&mut s.resource_expr, map);
+            if let Some(t) = &mut s.var_type {
+                rewrite_type(t, map);
+            }
+            rewrite_block(&mut s.body, map);
+        }
+        Stmt::VarDecl(v) | Stmt::ConstDecl(v) => {
+            if let Some(t) = &mut v.typ {
+                rewrite_type(t, map);
+            }
+            if let Some(init) = &mut v.init {
+                rewrite_expr(init, map);
+            }
+        }
+        Stmt::TupleDestructure { expr, .. } => rewrite_expr(expr, map),
+        Stmt::Throw(e, _) => rewrite_expr(e, map),
+        Stmt::TryCatch { try_block, catch_var_type, catch_block, .. } => {
+            rewrite_block(try_block, map);
+            if let Some(t) = catch_var_type {
+                rewrite_type(t, map);
+            }
+            rewrite_block(catch_block, map);
+        }
+    }
+}
+
+fn rewrite_expr(expr: &mut crate::ast::Expr, map: &HashMap<String, String>) {
+    use crate::ast::Expr;
+    match expr {
+        Expr::Literal(..) | Expr::Identifier(..) | Expr::This(_) | Expr::Super(_) | Expr::Unit(_) => {}
+        Expr::Binary(a, _, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::ErrorPropagation(a, _) => {
+            rewrite_expr(a, map)
+        }
+        Expr::Call(f, args, type_args, _) => {
+            rewrite_expr(f, map);
+            for a in args {
+                rewrite_expr(a, map);
+            }
+            for t in type_args {
+                rewrite_type(t, map);
+            }
+        }
+        Expr::MemberAccess(obj, _, _) => {
+            if let Expr::Identifier(name, _) = &mut **obj {
+                if let Some(alias) = map.get(name) {
+                    *name = alias.clone();
+                }
+            }
+            rewrite_expr(obj, map);
+        }
+        Expr::Index(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::New(t, args, _) => {
+            // Constructor-arity alias wins over the plain type rename.
+            if let Type::Named { name, .. } = t {
+                if let Some(alias) = map.get(&format!("{}#{}", name, args.len())) {
+                    *name = alias.clone();
+                }
+            }
+            rewrite_type(t, map);
+            for a in args {
+                rewrite_expr(a, map);
+            }
+        }
+        Expr::RegionAlloc(t, a, _) => {
+            rewrite_type(t, map);
+            rewrite_expr(a, map);
+        }
+        Expr::RefExpr(a, _, _) => rewrite_expr(a, map),
+        Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => rewrite_block(b, map),
+        Expr::Cast(a, t, _) | Expr::Is(a, t, _) => {
+            rewrite_expr(a, map);
+            rewrite_type(t, map);
+        }
+        Expr::StaticCall { class_name, args, .. } => {
+            if let Some(alias) = map.get(class_name) {
+                *class_name = alias.clone();
+            }
+            for a in args {
+                rewrite_expr(a, map);
+            }
+        }
+        Expr::Assign(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Ternary { condition, then_expr, else_expr, .. } => {
+            rewrite_expr(condition, map);
+            rewrite_expr(then_expr, map);
+            rewrite_expr(else_expr, map);
+        }
+        Expr::Range(a, b, _) | Expr::RangeInclusive(a, b, _) => {
+            rewrite_expr(a, map);
+            rewrite_expr(b, map);
+        }
+        Expr::Tuple(items, _) => {
+            for item in items {
+                rewrite_expr(item, map);
+            }
+        }
+        Expr::Closure { params, return_type, body, expr, .. } => {
+            for (_, t) in params {
+                rewrite_type(t, map);
+            }
+            rewrite_type(return_type, map);
+            rewrite_block(body, map);
+            if let Some(e) = expr {
+                rewrite_expr(e, map);
+            }
+        }
     }
 }
 
@@ -1398,5 +1927,50 @@ mod tests {
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("_ivtable_Runner_Idle"), "{}", ir);
         assert!(!ir.contains("Runner_default_run"), "{}", ir);
+    }
+
+    #[test]
+    fn duplicate_class_names_get_distinct_aliases_and_module_scoped_references() {
+        let source = r#"
+            public class Dup {
+                public int x;
+                public fn get(): int { return 1; }
+            }
+            public class Dup {
+                public string y;
+                public fn get(): string { return "s"; }
+            }
+            public fn useA(): Dup { return new Dup(); }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let program = crate::parser::parse(tokens).expect("parse");
+        let mut all = program.declarations;
+        // First two declarations belong to module "a", the function to "b".
+        let module_ids = vec!["a".to_string(), "a".to_string(), "b".to_string()];
+        let mut imports: HashMap<String, Vec<String>> = HashMap::new();
+        imports.insert("b".to_string(), vec!["a".to_string()]);
+
+        rewrite_duplicate_class_names(&mut all, &module_ids, &imports);
+
+        let class_names: Vec<String> = all
+            .iter()
+            .filter_map(|d| match d {
+                Declaration::Class(c) => Some(c.name.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(class_names, vec!["Dup".to_string(), "Dup__du2".to_string()]);
+        // `useA` lives in module "b", which imports "a"; with two same-named
+        // classes there it binds to the first one, matching the VM's runtime
+        // class lookup while both declarations still compile under distinct
+        // symbols.
+        let ret = all
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "useA" => f.return_type.clone(),
+                _ => None,
+            })
+            .expect("useA return type");
+        assert_eq!(ret.name(), "Dup");
     }
 }

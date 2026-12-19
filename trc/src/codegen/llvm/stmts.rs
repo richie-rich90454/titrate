@@ -75,7 +75,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 for s in block {
                     self.compile_stmt(s)?;
                 }
-                restore_shadowed(&mut self.locals, &saved_block_locals);
+                restore_shadowed(&mut self.locals, &saved_block_locals, &self.detached_slots);
                 self.emit_scope_cleanup()?;
                 Ok(())
             }
@@ -207,8 +207,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // the value must be compiled exactly once.
                 let expr_ty = self.infer_expr_type(e);
                 let mut v = self.compile_expr(e)?;
-                // An object returned where an interface is declared becomes a
-                // fat pointer; values already of that interface pass through.
+                // A callee without a local catch returns a placeholder after
+                // setting the shared throw flag. A `return` in the try body
+                // must not skip the flag check that ordinary statements get:
+                // redirect to this function's catch block instead of
+                // returning the placeholder.
+                let local_catch = self.catch_stack.last().and_then(|c| {
+                    let same_function = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        == c.catch_block.get_parent();
+                    if same_function { Some(c.catch_block) } else { None }
+                });
+                if let Some(catch_block) = local_catch {
+                    let i1_ty = self.context.bool_type();
+                    let flag = self.get_exception_flag();
+                    let thrown = self
+                        .builder
+                        .build_load(i1_ty, flag, "ret.thrown")
+                        .map_err(|e| format!("load throw flag failed: {:?}", e))?
+                        .into_int_value();
+                    let parent = self
+                        .builder
+                        .get_insert_block()
+                        .and_then(|b| b.get_parent())
+                        .ok_or("codegen: return outside a function")?;
+                    let cont = self.context.append_basic_block(parent, "ret.cont");
+                    self.builder
+                        .build_conditional_branch(thrown, catch_block, cont)
+                        .map_err(|e| format!("branch on throw flag failed: {:?}", e))?;
+                    self.builder.position_at_end(cont);
+                }
                 if let Some(rt) = self.current_ret_ty.clone() {
                     if self.is_interface_ty(&rt) && v.is_pointer_value() {
                         if expr_ty.name() == rt.name() {
@@ -217,10 +247,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 rt.name()
                             ));
                         }
+                        // The vtable is keyed by the monomorphized class name
+                        // (`MappedIterator__int__Variant`), not the bare one.
+                        let resolved = self.resolve_mono_class(&expr_ty)?;
+                        let concrete = self.resolve_class_name(&resolved);
                         v = self.wrap_object_ptr_in_interface(
                             v.into_pointer_value(),
                             rt.name(),
-                            expr_ty.name(),
+                            &concrete,
                         )?;
                     }
                 }
@@ -235,9 +269,31 @@ impl<'ctx> LlvmBackend<'ctx> {
                     }
                     // Cast the return value to match the function's declared return type.
                     let ret_ty = fn_val.get_type().get_return_type().unwrap();
-                    let v = self
-                        .cast_value_to_type(v, ret_ty)
-                        .map_err(|e| format!("return type cast failed: {:?}", e))?;
+                    // A stdlib `Result` class method returning `this` hands back
+                    // the instance pointer where the builtin `{ tag, payload }`
+                    // struct is declared. The tag must come from the instance's
+                    // `isOk` field, otherwise every Err reports as Ok.
+                    let from_result_instance = self.current_class_name.clone().is_some_and(|cn| {
+                        (cn == "Result" || cn.starts_with("Result__"))
+                            && self
+                                .current_ret_ty
+                                .as_ref()
+                                .is_some_and(llvm_types::is_result)
+                            && v.is_pointer_value()
+                            && ret_ty.is_struct_type()
+                            && ret_ty.into_struct_type().count_fields() == 2
+                    });
+                    let v = if from_result_instance {
+                        let cn = self.current_class_name.clone().unwrap();
+                        self.build_result_struct_from_instance(
+                            v.into_pointer_value(),
+                            &cn,
+                            ret_ty.into_struct_type(),
+                        )?
+                    } else {
+                        self.cast_value_to_type(v, ret_ty)
+                            .map_err(|e| format!("return type cast failed: {:?}", e))?
+                    };
                     self.builder
                         .build_return(Some(&v))
                         .map_err(|e| format!("build_return failed: {:?}", e))?;
@@ -249,6 +305,56 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         Ok(())
+    }
+
+    /// Build the builtin `Result` struct `{ i32 tag, ptr payload }` from a
+    /// stdlib `Result` class instance, deriving the tag from its `isOk` field.
+    /// Tag 0 = Ok, 1 = Err.
+    fn build_result_struct_from_instance(
+        &mut self,
+        obj: inkwell::values::PointerValue<'ctx>,
+        class_name: &str,
+        struct_ty: inkwell::types::StructType<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let info = self
+            .class_infos
+            .get(class_name)
+            .cloned()
+            .ok_or_else(|| format!("codegen: Result class '{}' not compiled", class_name))?;
+        let field_idx = info
+            .fields
+            .iter()
+            .position(|(n, _)| n == "isOk")
+            .ok_or_else(|| format!("codegen: Result class '{}' has no isOk field", class_name))?;
+        let is_ok_ptr = self
+            .builder
+            .build_struct_gep(info.struct_type, obj, (field_idx + 1) as u32, "result.isok.gep")
+            .map_err(|e| format!("result isOk gep failed: {:?}", e))?;
+        let is_ok = self
+            .builder
+            .build_load(self.context.bool_type(), is_ok_ptr, "result.isok")
+            .map_err(|e| format!("result isOk load failed: {:?}", e))?
+            .into_int_value();
+        let is_err = self
+            .builder
+            .build_not(is_ok, "result.iserr")
+            .map_err(|e| format!("result isErr not failed: {:?}", e))?;
+        let tag = self
+            .builder
+            .build_int_z_extend(is_err, self.context.i32_type(), "result.tag")
+            .map_err(|e| format!("result tag zext failed: {:?}", e))?;
+        let with_ptr = self
+            .builder
+            .build_insert_value(struct_ty.const_zero(), obj, 1, "result.obj")
+            .map_err(|e| format!("result payload insert failed: {:?}", e))?;
+        let with_tag = self
+            .builder
+            .build_insert_value(with_ptr, tag, 0, "result.tag.insert")
+            .map_err(|e| format!("result tag insert failed: {:?}", e))?;
+        match with_tag {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+            _ => Err("codegen: Result struct insert produced a non-struct".to_string()),
+        }
     }
 
     /// Compile a `let`/`var`/`const` declaration.
@@ -348,9 +454,25 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Whole-value rebinding later detaches to a private copy.
         // The analyzer pre-fills unresolvable `let` types as `unknown`;
         // treat those as uninferred and fall back to codegen inference.
-        let effective_declared: Option<&Type> = match declared_ty {
-            Some(t) if t.name() == "unknown" => None,
-            other => other,
+        // A container bound to `Iterable` keeps its container slot instead of a
+        // `{ptr, ptr}` fat pointer. Reshaping `{len, data}` moved the length word
+        // into the object slot, so an empty container looked null and
+        // `iterator()` dispatched through a null vtable. `Iterable` declares
+        // only `iterator()`, which the container path fully lowers, and an empty
+        // container's data word is non-null, so null checks stay correct.
+        let container_iface: Option<Type> = match declared_ty {
+            Some(t) if t.name() == "Iterable" && self.is_interface_ty(t) => {
+                let inferred = self.infer_expr_type(init);
+                Self::is_shared_container_ty(&inferred).then_some(inferred)
+            }
+            _ => None,
+        };
+        let effective_declared: Option<&Type> = match &container_iface {
+            Some(t) => Some(t),
+            None => match declared_ty {
+                Some(t) if t.name() == "unknown" => None,
+                other => other,
+            },
         };
         let alias_ty: Option<Type> = match effective_declared {
             Some(t) if Self::is_shared_container_ty(t) => Some(t.clone()),
@@ -415,12 +537,31 @@ impl<'ctx> LlvmBackend<'ctx> {
                     closure_sig: None,
                 },
             );
+            // A shared binding may later be rebound. Keep a private, stable
+            // slot initialized with the aliased value so a rebind inside a
+            // loop or branch survives the scope restore, and a path that never
+            // rebinds still reads the original value.
+            if shared {
+                let shadow = self.build_entry_alloca(struct_ty, &format!("{}.detach", decl.name))?;
+                let current = self
+                    .builder
+                    .build_load(struct_ty, slot, "detach.init")
+                    .map_err(|e| format!("detach init load failed: {:?}", e))?;
+                self.builder
+                    .build_store(shadow, current)
+                    .map_err(|e| format!("detach init store failed: {:?}", e))?;
+                self.detached_slots.insert(decl.name.clone(), shadow);
+            }
             return Ok(());
         }
         // A closure literal always materializes as the {fn_ptr, capture}
         // struct, regardless of the declared `fn` type (which lowers to an
         // opaque pointer and cannot hold the struct).
         let is_closure_init = matches!(init, Expr::Closure { .. });
+        // When the declared type is absent, compile the initializer once here
+        // and reuse the value: compiling it again to read its LLVM type would
+        // run call side effects twice (e.g. `let h = noopCoroutine()`).
+        let mut precompiled: Option<BasicValueEnum<'ctx>> = None;
         let ty = if is_closure_init {
             let i8_ptr = self.context.ptr_type(AddressSpace::default());
             self.context
@@ -443,7 +584,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                 None => {
                     // Infer from the initializer.
                     let v = self.compile_expr(init)?;
-                    v.get_type()
+                    let t = v.get_type();
+                    precompiled = Some(v);
+                    t
                 }
             }
         };
@@ -453,7 +596,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Compile the initializer with a type hint for literals.
         let init_val = match init {
             Expr::Literal(lit, _) => self.compile_literal(lit, declared_ty)?,
-            _ => self.compile_expr(init)?,
+            _ => match precompiled {
+                Some(v) => v,
+                None => self.compile_expr(init)?,
+            },
         };
 
         // Interface bindings wrap a raw object pointer with its vtable.
@@ -461,7 +607,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         let init_val = match declared_ty {
             Some(t) if self.is_interface_ty(t) && init_val.is_pointer_value() => {
                 let obj_ptr = init_val.into_pointer_value();
-                let class_name = self.infer_expr_type(init).name().to_string();
+                let obj_ty = self.infer_expr_type(init);
+                // A generic class's real vtable is registered under its
+                // specialized name, so resolve the instantiation first.
+                let class_name = self
+                    .mono_mangled_for(&obj_ty)
+                    .unwrap_or_else(|| obj_ty.name().to_string());
                 self.wrap_object_ptr_in_interface(obj_ptr, t.name(), &class_name)?
             }
             _ => self.cast_value_to_type(init_val, ty)?,
@@ -603,7 +754,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for s in &if_stmt.then_branch {
             self.compile_stmt(s)?;
         }
-        restore_shadowed(&mut self.locals, &saved_locals);
+        restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
         // Only add the branch to end if the current block doesn't already
         // have a terminator (e.g. from a return statement).
         if self
@@ -623,7 +774,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             for s in else_branch {
                 self.compile_stmt(s)?;
             }
-            restore_shadowed(&mut self.locals, &saved_locals);
+            restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
             if self
                 .builder
                 .get_insert_block()
@@ -636,7 +787,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
-        restore_shadowed(&mut self.locals, &saved_locals);
+        restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
         self.builder.position_at_end(end_block);
         Ok(())
     }
@@ -724,7 +875,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for s in &while_stmt.body {
             self.compile_stmt(s)?;
         }
-        restore_shadowed(&mut self.locals, &saved_body_locals);
+        restore_shadowed(&mut self.locals, &saved_body_locals, &self.detached_slots);
         self.loop_stack.pop();
         if self
             .builder
@@ -1087,8 +1238,16 @@ impl<'ctx> LlvmBackend<'ctx> {
 fn restore_shadowed<'ctx>(
     locals: &mut std::collections::HashMap<String, LocalVar<'ctx>>,
     saved: &std::collections::HashMap<String, LocalVar<'ctx>>,
+    detached: &std::collections::HashMap<String, inkwell::values::PointerValue<'ctx>>,
 ) {
     for (name, var) in saved {
+        // A rebinding detached the local into its private slot; that slot is
+        // the live value after the block and must not be rolled back to the
+        // original alias. Genuine shadowing (a `let` with the same name) uses a
+        // different slot and is restored.
+        if detached.get(name) == locals.get(name).map(|v| &v.ptr) {
+            continue;
+        }
         locals.insert(name.clone(), var.clone());
     }
 }

@@ -374,20 +374,20 @@ public fn parseMode(s: string): int {
         return -1;
     }
     var mode: int = 0;
-    if (String.charAt(s, 0) == 'r') { mode = mode | 0o400; }
-    if (String.charAt(s, 1) == 'w') { mode = mode | 0o200; }
-    if (String.charAt(s, 2) == 'x') { mode = mode | 0o100; }
-    if (String.charAt(s, 2) == 's') { mode = mode | 0o100 | 0o4000; }
-    if (String.charAt(s, 2) == 'S') { mode = mode | 0o4000; }
-    if (String.charAt(s, 3) == 'r') { mode = mode | 0o040; }
-    if (String.charAt(s, 4) == 'w') { mode = mode | 0o020; }
-    if (String.charAt(s, 5) == 'x') { mode = mode | 0o010; }
-    if (String.charAt(s, 5) == 's') { mode = mode | 0o010 | 0o2000; }
-    if (String.charAt(s, 5) == 'S') { mode = mode | 0o2000; }
-    if (String.charAt(s, 6) == 'r') { mode = mode | 0o004; }
-    if (String.charAt(s, 7) == 'w') { mode = mode | 0o002; }
-    if (String.charAt(s, 8) == 'x') { mode = mode | 0o001; }
-    if (String.charAt(s, 8) == 't') { mode = mode | 0o001 | 0o1000; }
-    if (String.charAt(s, 8) == 'T') { mode = mode | 0o1000; }
+    if (String.charAt(s, 0) == "r") { mode = mode | 0o400; }
+    if (String.charAt(s, 1) == "w") { mode = mode | 0o200; }
+    if (String.charAt(s, 2) == "x") { mode = mode | 0o100; }
+    if (String.charAt(s, 2) == "s") { mode = mode | 0o100 | 0o4000; }
+    if (String.charAt(s, 2) == "S") { mode = mode | 0o4000; }
+    if (String.charAt(s, 3) == "r") { mode = mode | 0o040; }
+    if (String.charAt(s, 4) == "w") { mode = mode | 0o020; }
+    if (String.charAt(s, 5) == "x") { mode = mode | 0o010; }
+    if (String.charAt(s, 5) == "s") { mode = mode | 0o010 | 0o2000; }
+    if (String.charAt(s, 5) == "S") { mode = mode | 0o2000; }
+    if (String.charAt(s, 6) == "r") { mode = mode | 0o004; }
+    if (String.charAt(s, 7) == "w") { mode = mode | 0o002; }
+    if (String.charAt(s, 8) == "x") { mode = mode | 0o001; }
+    if (String.charAt(s, 8) == "t") { mode = mode | 0o001 | 0o1000; }
+    if (String.charAt(s, 8) == "T") { mode = mode | 0o1000; }
     return mode;
 }

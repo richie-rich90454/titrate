@@ -77,9 +77,9 @@ public class Random {
         }
     }
 
-    public fn sample(arr: ArrayList): Variant {
+    public fn sample<T>(arr: ArrayList<T>): T {
         let idx: int = this.nextInt(arr.size());
-        return arr.get(idx) as Variant;
+        return arr.get(idx);
     }
 
     // Box-Muller transform for Gaussian (normal) distribution with mean 0, stddev 1

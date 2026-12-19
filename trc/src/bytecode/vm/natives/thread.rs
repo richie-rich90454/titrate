@@ -20,17 +20,48 @@ pub(crate) fn active_vm_threads() -> i64 {
     ACTIVE_VM_THREADS.load(Ordering::SeqCst)
 }
 
+/// Run a task closure synchronously on the calling thread.
+///
+/// In the bytecode VM the closure is executed by `call.rs` after this native
+/// returns (its `func_idx` is a small bytecode index, and `Value` is not
+/// Send-safe). In the LLVM-compiled runtime the closure arrives as
+/// `{fn_ptr, capture}`: `func_idx` is the real code address of the trampoline
+/// `extern "C" fn(capture: *mut u8) -> ret` and the single upvalue holds the
+/// capture buffer pointer as a `Long`. Only that native shape is invoked here;
+/// bytecode closures are left to the VM caller.
+fn run_closure_sync(closure: Option<&Value>) {
+    let (fn_ptr, capture) = match closure {
+        Some(Value::Closure { func_idx, upvalues }) if *func_idx > u16::MAX as usize => {
+            let capture = match upvalues.first().map(|u| u.borrow().clone()) {
+                Some(Value::Long(c)) => c as *mut u8,
+                _ => std::ptr::null_mut(),
+            };
+            (*func_idx, capture)
+        }
+        // A non-capturing closure marshals as a bare Long: the capture word is
+        // zero, so the ABI cannot distinguish it from the function address.
+        Some(Value::Long(fn_ptr)) if *fn_ptr > u16::MAX as i64 => {
+            (*fn_ptr as usize, std::ptr::null_mut())
+        }
+        _ => return,
+    };
+    // The task is declared `fn(): void`, so the trampoline has no sret param.
+    let task: unsafe extern "C" fn(*mut u8) = unsafe { std::mem::transmute(fn_ptr) };
+    unsafe { task(capture) };
+}
+
 pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
-    // The closure argument (args[0]) is executed synchronously by call_native_fn
-    // in call.rs because Value contains Rc<> which is not Send-safe across
-    // threads. This native spawns a no-op thread to preserve the handle-based
-    // join/detach API; the actual task runs on the calling thread before
-    // Thread_spawn returns.
-    let _ = args;
+    // In the bytecode VM the closure argument (args[0]) is executed by
+    // call_native_fn in call.rs because Value contains Rc<> which is not
+    // Send-safe across threads. The LLVM-compiled runtime has no such hook,
+    // so run the compiled task here. Either way this native also spawns a
+    // no-op thread to preserve the handle-based join/detach API.
+    run_closure_sync(args.first());
     let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     ACTIVE_VM_THREADS.fetch_add(1, Ordering::SeqCst);
     let join_handle = thread::spawn(|| {
-        // No-op: the task is executed synchronously by the VM caller.
+        // No-op: the task already ran synchronously (run_closure_sync here,
+        // or call.rs in the bytecode VM).
     });
     let mut registry = super::lock_registry(&THREAD_REGISTRY)?;
     registry.insert(handle, Some(join_handle));
@@ -124,4 +155,60 @@ pub(crate) fn native_thread_detach(args: &[Value]) -> Result<Value, String> {
         }
     }
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    // Per-test-thread counter so parallel tests cannot observe each other.
+    thread_local! {
+        static CALLS: Cell<i64> = const { Cell::new(0) };
+    }
+
+    fn calls() -> i64 {
+        CALLS.with(Cell::get)
+    }
+
+    unsafe extern "C" fn counting_task(capture: *mut u8) {
+        CALLS.with(|c| c.set(c.get() + 1));
+        if !capture.is_null() {
+            let cell = capture as *mut i64;
+            unsafe { *cell += 1 };
+        }
+    }
+
+    fn native_closure(fn_ptr: usize, capture: i64) -> Value {
+        Value::Closure {
+            func_idx: fn_ptr,
+            upvalues: vec![Rc::new(RefCell::new(Value::Long(capture)))],
+        }
+    }
+
+    #[test]
+    fn runs_native_closure_with_capture() {
+        let mut cell = 41i64;
+        let closure = native_closure(counting_task as *const () as usize, &mut cell as *mut i64 as i64);
+        run_closure_sync(Some(&closure));
+        assert_eq!(cell, 42);
+        assert_eq!(calls(), 1);
+    }
+
+    #[test]
+    fn runs_non_capturing_closure_marshalled_as_long() {
+        let before = calls();
+        run_closure_sync(Some(&Value::Long(counting_task as *const () as usize as i64)));
+        assert_eq!(calls(), before + 1);
+    }
+
+    #[test]
+    fn ignores_bytecode_closure() {
+        // The VM executes closures itself; a small func_idx is a bytecode
+        // index, not a code address, and must not be called here.
+        let before = calls();
+        run_closure_sync(Some(&native_closure(3, 7)));
+        assert_eq!(calls(), before);
+    }
 }

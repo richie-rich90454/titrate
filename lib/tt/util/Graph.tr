@@ -41,6 +41,9 @@ public class Graph<V> {
         let fromList: ArrayList<V> = this.adj.get(from);
         if (!this._containsNeighbor(fromList, to)) {
             fromList.add(to);
+            // Native containers cross the bridge by value: put the mutated
+            // list back so the adjacency map keeps the new edge.
+            this.adj.put(from, fromList);
             this.weights.put(this._edgeKey(from, to), weight);
             this._edgeCount = this._edgeCount + 1;
         }
@@ -48,6 +51,7 @@ public class Graph<V> {
             let toList: ArrayList<V> = this.adj.get(to);
             if (!this._containsNeighbor(toList, from)) {
                 toList.add(from);
+                this.adj.put(to, toList);
                 this.weights.put(this._edgeKey(to, from), weight);
             }
         }
@@ -67,6 +71,7 @@ public class Graph<V> {
             if (v != vertex) {
                 let neighbors: ArrayList<V> = this.adj.get(v);
                 if (this._removeNeighbor(neighbors, vertex)) {
+                    this.adj.put(v, neighbors);
                     incoming = incoming + 1;
                 }
             }
@@ -85,13 +90,16 @@ public class Graph<V> {
         if (this.adj.containsKey(from)) {
             let fromList: ArrayList<V> = this.adj.get(from);
             if (this._removeNeighbor(fromList, to)) {
+                this.adj.put(from, fromList);
                 this._edgeCount = this._edgeCount - 1;
             }
         }
         if (!this.directed) {
             if (this.adj.containsKey(to)) {
                 let toList: ArrayList<V> = this.adj.get(to);
-                this._removeNeighbor(toList, from);
+                if (this._removeNeighbor(toList, from)) {
+                    this.adj.put(to, toList);
+                }
             }
         }
     }

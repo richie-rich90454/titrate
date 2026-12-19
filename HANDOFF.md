@@ -120,20 +120,26 @@ not a hardened sandbox.
 
 ## 6. Active gap — native stdlib parity
 
-`stdlib_runtest_native` compiles and runs 598 stdlib test programs through the
-LLVM backend. G1 reduced native hard crashes to **65 → 0**; the remaining
-failures are wrong-output and unsupported-construct issues measured earlier
-(the pre-G1 baseline was 207 pass / 391 fail, including 65 hard crashes).
-Full native stdlib parity (598/598) is the G2 gate, not G1. Remaining known
-causes include:
+`stdlib_runtest_native` compiles and runs 610 stdlib test files through the
+LLVM backend (the corpus grew from the 598 measured at G1). G1 reduced native
+hard crashes to **65 → 0**. As of 2026-12-15 the latest complete 4-shard run
+(p27) passes **607/610**, and `lang/test_functools_lang` was fixed afterwards
+(`a1ff4f39`), so the effective count is **608/610**. The progression was
+207/598 at the pre-G1 baseline → 437 → 492 → 526 → 548 → 561 → 579 → 581 →
+587 → 598 → 601 → 607. Full native stdlib parity (610/610) is the G2 gate,
+not G1. Two failures remain, both from the untyped inline container layout:
 
-- declared return types are now threaded at many call sites but some paths
-  still use name-table inference from `native_bridge.rs`
-- monomorphized classes use retained interface declarations, but default
-  method bodies for specialized classes are still a known risk
-- some container/interface conversions between `{ i64, ptr }` and
-  `{ ptr, ptr }` remain incomplete
-- recursion and mangling collisions can still overflow the native stack
+- `lang/test_iterator` (`backInserter`/`frontInserter`): a builtin container
+  is an inline `{ length, data }` value struct. Stored in a class field,
+  growing it rebinds only the field copy, so the caller's header never updates.
+- `lang/test_copy_ext` (`deepCopy` inner content): `is ArrayList` vs
+  `is HashMap` must be decided from the same untyped two-word layout, so a
+  list of containers can be misclassified.
+
+Closing them needs a container representation change (shared heap header
+and/or runtime type tag) across the VM, the LLVM ABI and `titrate_native`.
+Two earlier broad attempts at this area were reverted after regression storms
+(`41aa2d79`, `0ea0cdeb`, and `1354ff61` → `41aa2d79` for the same reason).
 
 Do not claim native stdlib parity.
 

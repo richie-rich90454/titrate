@@ -88,8 +88,14 @@ public class namedTuple {
     }
 
     public fn clone(): namedTuple {
-        let vals: ArrayList<Variant> = this.values();
-        return new namedTuple(this._fieldNames, vals);
+        let result: namedTuple = new namedTuple(this._fieldNames, new ArrayList<Variant>());
+        var i: int = 0;
+        while (i < this._fieldNames.size()) {
+            let name: string = this._fieldNames.get(i);
+            result.set(name, this._fields.get(name));
+            i = i + 1;
+        }
+        return result;
     }
 
     public fn asMap(): HashMap<string, Variant> {

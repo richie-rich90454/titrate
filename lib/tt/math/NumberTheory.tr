@@ -211,7 +211,10 @@ public fn primeFactorization(n: int): HashMap<string, int> {
     while (i < factors.size()) {
         let p: int = factors.get(i);
         let key: string = Integer.toString(p);
-        let current: int = result.getOrDefault(key, 0);
+        var current: int = 0;
+        if (result.containsKey(key)) {
+            current = result.get(key);
+        }
         result.put(key, current + 1);
         i = i + 1;
     }

@@ -24,6 +24,7 @@ pub mod system;
 pub mod system_os;
 pub mod system_containers;
 pub mod net;
+pub mod websocket;
 pub(crate) mod ftp;
 pub(crate) mod graphics_audio;
 pub(crate) mod graphics_audio_ext;
@@ -53,6 +54,7 @@ pub mod lzma;
 pub mod lz4;
 pub mod zstd;
 pub mod zip;
+pub mod tar;
 pub mod cryptoext;
 pub mod multiprocessing;
 pub mod ctypes;
@@ -177,6 +179,82 @@ thread_local! {
     // thread cannot overwrite each other's confinement.
     static SANDBOX_ROOT: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
     static ALLOCATION_BUDGET: RefCell<usize> = const { RefCell::new(MAX_IO_BYTES) };
+    // Runtime kind of builtin containers that crossed the native ABI, keyed by
+    // handle id (class-backed) or backing-store pointer (array-backed).
+    // 1 = ArrayList, 2 = HashMap. Lets `value is ArrayList` be unambiguous.
+    static CONTAINER_KINDS: RefCell<std::collections::HashMap<usize, u8>> =
+        RefCell::new(std::collections::HashMap::new());
+}
+
+/// Record the runtime kind of a container (1 = list, 2 = map) under `word`.
+pub fn register_container(kind: u8, word: usize) {
+    if kind != 0 {
+        CONTAINER_KINDS.with(|k| {
+            k.borrow_mut().insert(word, kind);
+        });
+    }
+}
+
+/// Runtime kind of the container registered under `word`: 0 unknown, 1 list,
+/// 2 map.
+pub fn container_kind(word: usize) -> u8 {
+    if word == 0 {
+        return 0;
+    }
+    CONTAINER_KINDS.with(|k| k.borrow().get(&word).copied().unwrap_or(0))
+}
+
+fn container_word(arg: &Value) -> usize {
+    match arg {
+        Value::Long(n) => *n as usize,
+        Value::Int(n) => *n as usize,
+        _ => 0,
+    }
+}
+
+/// Container_kind(len: long, data: long) -> int
+///
+/// Class-backed containers carry their handle id in `len` and a type tag in
+/// `data`; array-backed containers carry the element count in `len` and the
+/// backing store in `data`. A handle id arrives already resolved to the class
+/// instance (TV_LONG decoding looks handles up), so its class name decides the
+/// kind; otherwise the registry is keyed by the pointer-like word.
+pub(crate) fn native_container_kind(args: &[Value]) -> Result<Value, String> {
+    let mut kind: u8 = 0;
+    for arg in args.iter().take(2) {
+        let word = match arg {
+            Value::ClassInstance { class_name, .. } => {
+                if class_name.starts_with("HashMap") {
+                    kind = 2;
+                } else if class_name.starts_with("ArrayList") {
+                    kind = 1;
+                }
+                continue;
+            }
+            other => container_word(other),
+        };
+        let found = container_kind(word);
+        if found != 0 {
+            kind = found;
+        }
+    }
+    Ok(Value::Int(kind as i32))
+}
+
+/// Container_tag(kind: long, word: long) -> int
+///
+/// Records the runtime kind of a container under `word` (a handle id or
+/// backing-store pointer) so later `is ArrayList`/`is HashMap` checks do not
+/// have to guess from the slot shape. Returns 0.
+pub(crate) fn native_container_tag(args: &[Value]) -> Result<Value, String> {
+    let kind = match args.first() {
+        Some(Value::Long(n)) => *n as u8,
+        Some(Value::Int(n)) => *n as u8,
+        _ => 0,
+    };
+    let word = args.get(1).map(container_word).unwrap_or(0);
+    register_container(kind, word);
+    Ok(Value::Int(0))
 }
 
 /// Per-VM confinement state passed explicitly to native path/allocation helpers.
@@ -383,7 +461,7 @@ mod safety_tests {
             &[s("x"), negative.clone(), Value::Char(' ')]
         )
         .is_err());
-        assert!(super::system_os::native_os_urandom(&[negative.clone()]).is_err());
+        assert!(super::system_os::native_os_urandom(std::slice::from_ref(&negative)).is_err());
         assert!(super::ssl::native_ssl_recv(&[Value::Long(1), negative.clone()]).is_err());
         assert!(super::socket::native_socket_recv(&[Value::Long(1), negative.clone()]).is_err());
         assert!(super::ftp::native_ftp_read_data(&[Value::Long(1), negative.clone()]).is_err());
@@ -483,6 +561,9 @@ mod safety_tests {
 }
 
 /// Reject environment variable names that would make `std::env` panic.
+// The public path/env helpers below intentionally follow the test module; they
+// are part of the native context API, not test-only code.
+#[allow(clippy::items_after_test_module)]
 pub fn validate_env_key(key: &str, op: &str) -> Result<(), String> {
     if key.is_empty() || key.contains('=') || key.contains('\0') {
         return Err(format!("{}: invalid environment variable name", op));
@@ -570,3 +651,4 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     }
     out
 }
+

@@ -1,4 +1,28 @@
-// Module resolution – resolves import paths to file paths and caches results
+//! Module resolution and the module-loading pipeline for the bytecode compiler.
+//!
+//! This file owns two concerns:
+//!
+//! 1. [`ModuleResolver`] – maps a dotted import path (`tt::lang::Integer`) to a
+//!    concrete `.tr` file on disk, and glob imports (`tt::io::*`) to a list of
+//!    files. Resolved paths are cached per dotted name.
+//! 2. The module-system methods on [`Compiler`] that drive multi-file builds:
+//!    `process_imports` -> `topological_sort` -> `register_module_declarations`
+//!    -> per-module symbol scope (`register_imported_symbols`) -> `compile_module_program`.
+//!
+//! Loading flow (see `compile_with_modules` in `mod.rs`):
+//! - Imports are resolved and parsed into `Module`s until no new ones appear.
+//! - Modules are ordered so dependencies precede dependents (cycles are broken).
+//! - Every module's declarations are registered with mangled names first, so
+//!   cross-module and circular references resolve during code generation.
+//! - Each module is compiled in order, with its `symbol_table` rebuilt from
+//!   only its own imports.
+//!
+//! Invariants:
+//! - Names inside a module are mangled as `<module>.<name>` to keep modules
+//!   isolated; the symbol table maps the *short* name used in source to the
+//!   mangled entity.
+//! - Function/class/enum/global indices are `u16`, matching the 16-bit operands
+//!   the bytecode format encodes.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -16,6 +40,7 @@ pub(in crate::bytecode) struct ModuleResolver {
 }
 
 impl ModuleResolver {
+    /// Create an empty resolver with an empty path cache.
     pub fn new() -> Self {
         ModuleResolver {
             cache: HashMap::new(),
@@ -102,6 +127,10 @@ impl ModuleResolver {
 
     /// Resolve a glob import like `import tt::io::*` to all .tr files in the
     /// directory corresponding to the import path.
+    ///
+    /// `import_path` is the directory path (without the trailing `*`). The
+    /// first search directory that contains it with at least one `.tr` file
+    /// wins; results are sorted for deterministic module ordering.
     pub fn resolve_glob(
         &mut self,
         import_path: &[String],
@@ -183,6 +212,8 @@ impl Compiler {
                 vec![resolver.resolve(&path, root_dir)?]
             };
             for file in files {
+                // Canonicalize so the same file reached via different paths
+                // (e.g. `tt/...` vs `lib/tt/...`) is only parsed once.
                 let key = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
                 if !seen.insert(key) {
                     continue;
@@ -421,6 +452,7 @@ impl Compiler {
                     // Register ALL functions (public and private) with mangled names.
                     // Private functions are needed for internal calls within the module.
                     let mangled = format!("{}.{}", module_name, fn_decl.name);
+                    // u16 index: the bytecode encodes function indices as 16-bit operands.
                     let idx = self.functions.len() as u16;
                     self.function_map.insert(mangled.clone(), idx);
                     let param_types: Vec<String> = fn_decl.params.iter()
@@ -908,6 +940,12 @@ impl Compiler {
         Ok(order)
     }
 
+    /// Depth-first visit used by [`topological_sort`](Self::topological_sort).
+    ///
+    /// Marks `node` in the recursion stack, recurses into its imports, then
+    /// pushes it onto `order` after its dependencies (post-order), so
+    /// dependencies appear first. Back-edges (cycles) are skipped rather than
+    /// reported as errors.
     fn topo_visit(
         &self,
         node: usize,

@@ -8,7 +8,7 @@ public class Pair<F, S> {
     }
 
     public fn toString(): string {
-        return "(" + (this.first as string) + ", " + (this.second as string) + ")";
+        return "(" + toString(this.first) + ", " + toString(this.second) + ")";
     }
 
     public fn equals(other: Pair<F, S>): bool {

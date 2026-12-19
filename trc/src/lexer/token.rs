@@ -154,6 +154,9 @@ pub enum Token {
 
     // Literals
     IntLiteral(i64),
+    /// Integer literal written with the `L`/`l` suffix. The parser keeps the
+    /// wide type by wrapping the value in a cast to `long`.
+    LongLiteral(i64),
     FloatLiteral { value: f64, suffix: Option<FloatSuffix> },
     StringLiteral(String),
     RawStringLiteral(String),
@@ -293,6 +296,7 @@ impl fmt::Display for Token {
             Token::TripleGreater => write!(f, ">>>"),
             Token::TripleGreaterEqual => write!(f, ">>>="),
             Token::IntLiteral(v) => write!(f, "{}", v),
+            Token::LongLiteral(v) => write!(f, "{}L", v),
             Token::FloatLiteral { value, suffix } => {
                 write!(f, "{}", value)?;
                 match suffix {

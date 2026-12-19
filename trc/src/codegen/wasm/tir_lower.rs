@@ -1258,10 +1258,9 @@ impl<'a> Emitter<'a> {
                 self.i32c(0);
                 return Ok(WTy::Bool);
             }
-            self.call_host("obj_class")?;
             let offset = self.intern_string(&class);
             self.i32c(offset);
-            self.call_host("str_eq")?;
+            self.call_host("class_is")?;
             return Ok(WTy::Bool);
         }
         if from != WTy::Void {

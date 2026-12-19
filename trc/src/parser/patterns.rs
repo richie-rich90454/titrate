@@ -16,6 +16,15 @@ impl Parser {
                     _ => Err("Expected int literal".to_string()),
                 }
             }
+            lexer::Token::LongLiteral(_) => {
+                let tok = self.advance();
+                match tok {
+                    lexer::Token::LongLiteral(v) => {
+                        Ok(ast::Pattern::Literal(ast::Literal::Int(v)))
+                    }
+                    _ => Err("Expected long literal".to_string()),
+                }
+            }
             lexer::Token::FloatLiteral { .. } => {
                 let tok = self.advance();
                 match tok {

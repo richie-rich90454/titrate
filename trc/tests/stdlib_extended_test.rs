@@ -1,3 +1,20 @@
+//! Extended stdlib coverage executed directly on the bytecode VM.
+//!
+//! Two kinds of tests live here:
+//! - self-contained programs (`run_source`) that exercise language features and
+//!   small stdlib-backed classes without touching the filesystem;
+//! - module-resolution tests (`run_source_with_modules`) that import real
+//!   `tt::` modules from `lib/` and check their public API end to end.
+//!
+//! `test_stdlib_expansion_aggregators` is the broad one: it imports every
+//! module that exposes a `run_all_*_tests()` aggregator and runs them all in a
+//! single VM. That pays compile/startup cost once, but a failure anywhere
+//! aborts the whole test, which is why `run_source_with_modules` appends the
+//! tail of the output to its error (each aggregator prints a module header
+//! before its tests).
+//!
+//! Run with `cargo test -p trc --test stdlib_extended_test`.
+
 use std::path::PathBuf;
 use trc::lexer;
 use trc::parser;
@@ -6,6 +23,7 @@ use trc::bytecode::value::Value;
 
 /// Helper: compile and run a Titrate source string.
 /// Uses `compile` (single-file, no module resolution) for self-contained programs.
+/// Anything that `import`s `tt::` must use `run_source_with_modules` instead.
 fn run_source(source: &str) -> Result<Vec<String>, String> {
     let tokens = lexer::tokenize(source).map_err(|e| format!("tokenize: {}", e))?;
     let ast = parser::parse(tokens).map_err(|e| format!("parse: {}", e))?;
@@ -23,6 +41,11 @@ fn run_source(source: &str) -> Result<Vec<String>, String> {
 /// Helper: compile and run a Titrate source string with module resolution.
 /// Uses `compile_with_modules` so that `import tt::...` statements resolve
 /// against the project's `lib/` directory.
+///
+/// `root_dir` is the project root (the parent of `trc/`), not the crate root:
+/// imports are looked up as `<root_dir>/lib/tt/...`. The VM working directory is
+/// set to the same root so stdlib code that opens relative paths behaves as it
+/// would at the real project root.
 fn run_source_with_modules(source: &str, root_dir: &str) -> Result<Vec<String>, String> {
     let tokens = lexer::tokenize(source).map_err(|e| format!("tokenize: {}", e))?;
     let ast = parser::parse(tokens).map_err(|e| format!("parse: {}", e))?;
@@ -51,6 +74,9 @@ fn run_source_with_modules(source: &str, root_dir: &str) -> Result<Vec<String>, 
 }
 
 /// Join output lines and compare against an expected string.
+///
+/// Trailing whitespace is trimmed and CRLF is folded to LF so expectations stay
+/// readable and the same literal works on Windows and Unix.
 fn assert_output(output: &[String], expected: &str) {
     let actual: String = output.join("\n");
     let expected_trimmed = expected.trim_end().replace("\r\n", "\n");
@@ -991,8 +1017,27 @@ public fn main(): void {
 //     stdlib_runtest_all; this test covers the bytecode VM path in one pass.
 // ---------------------------------------------------------------------------
 
+/// Runs every self-contained `run_all_*_tests()` aggregator registered below in
+/// one VM pass, as the bytecode counterpart to the per-file wrappers used by
+/// `stdlib_runtest_all`.
+///
+/// The imports cover, roughly in registration order: core util/lang/math
+/// (collections, ranges, lazy views, strings), math (optimization,
+/// interpolation, linalg, ndarray, signal processing), machine learning
+/// (activation, loss, tensors, optimizers, metrics), graphics and audio,
+/// networking plus async/sys/os/concurrency, serialization and logging, the
+/// large `datastruct` collection library, `foundation` monads/typeclasses,
+/// `datascience` statistics and `platform` runtime services. Later groups are
+/// second-wave modules across encoding, compression, json, text, time, io,
+/// html, xml, csv, mail, db, hft, image, nlp, random, secrets and tooling,
+/// followed by the bundle facades.
+///
+/// `main()` calls each aggregator; each one prints its own PASS/FAIL lines.
 #[test]
 fn test_stdlib_expansion_aggregators() {
+    // One compile + one VM for all aggregators. Keep the import list and the
+    // calls in main() in sync: an aggregator that is imported but never called
+    // is silently untested.
     let source = r#"
 import tt::util::Pair;
 import tt::util::Vec;
@@ -2281,8 +2326,11 @@ public fn main(): void {
 }
 "#;
 
+    // root_dir is ".." (project root) because the test's cwd is trc/.
     let output = run_source_with_modules(source, "..")
         .expect("stdlib-expansion aggregators should compile and run");
+    // Aggregators print their own PASS/FAIL lines; require that none failed and
+    // that at least one actually ran (an empty main would otherwise pass).
     assert!(
         !output.iter().any(|line| line.contains("FAIL:")),
         "stdlib-expansion aggregators reported FAIL:\n{}",

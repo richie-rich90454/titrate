@@ -330,7 +330,7 @@ fn _findSecondDot(s: string): int {
     var dotCount: int = 0;
     var i: int = 0;
     while (i < String.length(s)) {
-        if (String.charAt(s, i) == '.') {
+        if (String.charAt(s, i) == ".") {
             dotCount = dotCount + 1;
             if (dotCount == 2) {
                 return i;

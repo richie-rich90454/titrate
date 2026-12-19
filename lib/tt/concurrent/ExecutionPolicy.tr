@@ -68,8 +68,8 @@ public class ExecutionPolicy {
     // Compare two policies for equality by kind.
     public fn equals(other: Variant): bool {
         if (other == null) { return false; }
-        if (!(other is ExecutionPolicy)) { return false; }
         let o: ExecutionPolicy = other as ExecutionPolicy;
+        if (o == null) { return false; }
         return this.kind == o.kind;
     }
 

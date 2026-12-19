@@ -112,8 +112,7 @@ public class SourceLocation {
 
     public fn equals(other: SourceLocation): bool {
         if (other == null) { return false; }
-        if (!(other is SourceLocation)) { return false; }
-        let o: SourceLocation = other as SourceLocation;
+        let o: SourceLocation = other;
         if (this.line != o.line) { return false; }
         if (this.column != o.column) { return false; }
         if (this.fileName != o.fileName) { return false; }

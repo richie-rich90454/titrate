@@ -579,7 +579,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return Ok(None);
             }
             let base_ty = self.infer_expr_type(obj);
-            (base_val.into_pointer_value(), base_ty.name().to_string())
+            (base_val.into_pointer_value(), self.resolve_class_name(base_ty.name()))
         };
         let class_info = match self.class_infos.get(&class_name).cloned() {
             Some(info) => info,
@@ -746,6 +746,25 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // must decay to a slot holding a zeroed container, never a raw
                 // null pointer: the callee loads `{ i64, ptr }` from that slot
                 // and dereferencing address zero faults.
+                if Self::is_shared_container_ty(ty) {
+                    // The callee reads a full `{ i64, ptr }` container from the
+                    // slot, so the slot must be that wide. An 8-byte pointer
+                    // slot leaves the callee reading the pointer's neighbour as
+                    // the payload word (a non-null garbage pointer).
+                    let struct_ty = native_bridge::titrate_array_type(self.context);
+                    let slot = self
+                        .builder
+                        .build_alloca(struct_ty, "null.container.slot")
+                        .map_err(|e| {
+                            format!("build_alloca null container slot failed: {:?}", e)
+                        })?;
+                    self.builder
+                        .build_store(slot, struct_ty.const_zero())
+                        .map_err(|e| {
+                            format!("build_store null container slot failed: {:?}", e)
+                        })?;
+                    return Ok(slot.into());
+                }
                 let llvm_ty = self.user_param_llvm_type(ty)?;
                 let slot = self
                     .builder
@@ -765,6 +784,15 @@ impl<'ctx> LlvmBackend<'ctx> {
             if self.is_interface_ty(ty) {
                 return Ok(self.wrap_interface_arg(arg, ty.name())?.into());
             }
+            let container_kind = if ty.name() == "Variant" {
+                match self.infer_expr_type(arg).name() {
+                    "ArrayList" => Some(1u64),
+                    "HashMap" => Some(2u64),
+                    _ => None,
+                }
+            } else {
+                None
+            };
             let v = self.compile_expr(arg)?;
             let llvm_ty = self.user_param_llvm_type(ty)?;
             let v = if v.get_type() != llvm_ty {
@@ -772,6 +800,44 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 v
             };
+            // A container passed into a Variant parameter is erased to a bare
+            // `{ len, ptr }` copy, so a callee's `is ArrayList`/`is HashMap`
+            // would have to guess from the slot shape (a list of containers
+            // looks exactly like a map). Record the statically known kind under
+            // the backing-store pointer before the call.
+            if let (Some(kind), BasicValueEnum::StructValue(sv)) = (container_kind, v) {
+                if sv.get_type().count_fields() == 2 {
+                    let data = self
+                        .builder
+                        .build_extract_value(sv, 1, "tag.container.data")
+                        .map_err(|e| format!("tag container data extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let i64_ty = self.context.i64_type();
+                    let bits = self
+                        .builder
+                        .build_ptr_to_int(data, i64_ty, "tag.container.bits")
+                        .map_err(|e| format!("tag container bits failed: {:?}", e))?;
+                    let tv_kind = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        i64_ty.const_int(kind, false).into(),
+                        &Type::simple("long"),
+                    )?;
+                    let tv_word = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        bits.into(),
+                        &Type::simple("long"),
+                    )?;
+                    native_bridge::emit_native_call_tv(
+                        self.context,
+                        &self.builder,
+                        &self.module,
+                        "Container_tag",
+                        &[tv_kind, tv_word],
+                    )?;
+                }
+            }
             return Ok(v.into());
         }
         // Unknown declaration: keep the legacy LLVM-signature behavior.
@@ -868,12 +934,147 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Call a closure produced by an arbitrary expression (`f().g()`,
+    /// `list[i]()`): evaluate the callee once to a closure value, then
+    /// indirect-call through its fn pointer with the captured environment as
+    /// the first argument. Returns `None` when the callee is not a closure, so
+    /// the caller can report its own unresolved-target error.
+    pub(super) fn try_compile_dynamic_closure_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let callee_ty = self.infer_expr_type(callee);
+        if callee_ty.name() != "fn" {
+            return Ok(None);
+        }
+        let val = self.compile_expr(callee)?;
+        let BasicValueEnum::StructValue(sv) = val else {
+            return Ok(None);
+        };
+        if sv.get_type().count_fields() != 2 {
+            return Ok(None);
+        }
+        let fn_i8 = self
+            .builder
+            .build_extract_value(sv, 0, "dynclos.fn")
+            .map_err(|e| format!("extract dynamic closure.fn failed: {:?}", e))?;
+        // A closure stored in a container arrives as `{i64, ptr}` (the
+        // TitrateValue payload shape): the fn pointer is carried as an i64
+        // bit pattern. A direct closure value is `{ptr, ptr}`.
+        let fn_i8 = if fn_i8.is_int_value() {
+            self.builder
+                .build_int_to_ptr(
+                    fn_i8.into_int_value(),
+                    self.context.ptr_type(AddressSpace::default()),
+                    "dynclos.fn.ptr",
+                )
+                .map_err(|e| format!("inttoptr dynamic closure.fn failed: {:?}", e))?
+        } else {
+            fn_i8.into_pointer_value()
+        };
+        let capture = match self
+            .builder
+            .build_extract_value(sv, 1, "dynclos.capture")
+            .map_err(|e| format!("extract dynamic closure.capture failed: {:?}", e))?
+        {
+            BasicValueEnum::PointerValue(p) => p,
+            _ => self.context.ptr_type(AddressSpace::default()).const_null(),
+        };
+        let params = callee_ty.params();
+        let declared_params: Vec<Type> = params[..params.len().saturating_sub(1)].to_vec();
+        let ret = params.last().cloned();
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let mut param_tys: Vec<inkwell::types::BasicMetadataTypeEnum> = Vec::new();
+        param_tys.push(i8_ptr.into());
+        let mut call_args: Vec<inkwell::values::BasicMetadataValueEnum<'ctx>> = Vec::new();
+        call_args.push(capture.into());
+        for (i, arg) in args.iter().enumerate() {
+            let coerced = self.coerce_user_call_arg(arg, declared_params.get(i), None)?;
+            param_tys.push(match coerced {
+                inkwell::values::BasicMetadataValueEnum::ArrayValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::IntValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::FloatValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::PointerValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::StructValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::VectorValue(v) => v.get_type().into(),
+                inkwell::values::BasicMetadataValueEnum::ScalableVectorValue(_) => {
+                    return Err("codegen: scalable vector cannot be a call argument".to_string())
+                }
+                inkwell::values::BasicMetadataValueEnum::MetadataValue(_) => {
+                    return Err("codegen: metadata cannot be a call argument".to_string())
+                }
+            });
+            call_args.push(coerced);
+        }
+        let ret_ty = match &ret {
+            Some(t) if super::fn_sig_has_type_param(t) => Some(self.context.i64_type().into()),
+            Some(t) => self.sig_ret_llvm_type(Some(t))?,
+            None => None,
+        };
+        let fn_ty = match ret_ty {
+            Some(r) => r.fn_type(&param_tys, false),
+            None => self.context.void_type().fn_type(&param_tys, false),
+        };
+        let callee_ptr = self
+            .builder
+            .build_bit_cast(fn_i8, i8_ptr, "dynclos.callee")
+            .map_err(|e| format!("bit_cast dynamic closure callee failed: {:?}", e))?
+            .into_pointer_value();
+        let call = self
+            .builder
+            .build_indirect_call(fn_ty, callee_ptr, &call_args, "dynclos.call")
+            .map_err(|e| format!("build_indirect_call dynamic closure failed: {:?}", e))?;
+        if ret_ty.is_some() {
+            match call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(v) => Ok(Some(v)),
+                _ => Err("dynamic closure did not return a value".to_string()),
+            }
+        } else {
+            Ok(Some(self.context.i32_type().const_int(0, false).into()))
+        }
+    }
+
+    /// LLVM symbol for an overload of `base`. The first overload keeps the
+    /// bare name; later ones are suffixed by arity (`__aN`) when the arity
+    /// differs, or by the sanitized LLVM signature (`__t...`) when only the
+    /// parameter types differ. Shared by predeclaration, definition, and call
+    /// resolution so they cannot disagree.
+    pub(super) fn overload_symbol<'c>(
+        module: &inkwell::module::Module<'c>,
+        base: &str,
+        arity: usize,
+        fn_type: inkwell::types::FunctionType<'c>,
+    ) -> String {
+        match module.get_function(base) {
+            Some(existing) if existing.get_type().get_param_types().len() != arity => {
+                format!("{}__a{}", base, arity)
+            }
+            Some(existing)
+                if existing.get_type().print_to_string().to_string()
+                    != fn_type.print_to_string().to_string() =>
+            {
+                let sig: String = fn_type
+                    .get_param_types()
+                    .iter()
+                    .map(|t| t.print_to_string().to_string())
+                    .collect::<Vec<_>>()
+                    .join("_");
+                let sanitized: String = sig
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                format!("{}__t{}", base, sanitized)
+            }
+            _ => base.to_string(),
+        }
+    }
+
     /// Declared parameter types of `class_name.method` (walking the parent
     /// chain like virtual dispatch), or `None` when unresolvable. Used to
     /// shape calls whose callee LLVM signature alone cannot distinguish
     /// container slots from plain values or objects from fat pointers.
-    pub(super) fn method_decl_params(&self, class_name: &str, method: &str) -> Option<Vec<Type>> {
-        let mut current = Some(class_name.to_string());
+    pub(super) fn method_decl_params(&self, class_name: &str, method: &str) -> Option<Vec<Type>> {        let mut current = Some(class_name.to_string());
         let mut visited = std::collections::HashSet::new();
         while let Some(name) = current {
             if !visited.insert(name.clone()) {
@@ -1022,7 +1223,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Ok(());
                     }
                     let base_ty = self.infer_expr_type(obj);
-                    (base_val.into_pointer_value(), base_ty.name().to_string())
+                    (base_val.into_pointer_value(), self.resolve_class_name(base_ty.name()))
                 };
                 if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                     return emit_field_store(
@@ -1152,6 +1353,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overload_symbol_distinguishes_same_arity_signatures() {
+        let context = inkwell::context::Context::create();
+        let module = context.create_module("overload_symbols");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let first_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), context.f64_type().into()], false);
+        // First overload keeps the bare name.
+        assert_eq!(
+            LlvmBackend::overload_symbol(&module, "M_times", 2, first_ty),
+            "M_times"
+        );
+        module.add_function("M_times", first_ty, None);
+        // Same arity, different parameter type: must not reuse the first symbol.
+        let second_ty = context
+            .void_type()
+            .fn_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let name = LlvmBackend::overload_symbol(&module, "M_times", 2, second_ty);
+        assert_ne!(name, "M_times");
+        assert!(name.starts_with("M_times__t"), "{}", name);
+    }
+
+    #[test]
     fn coerce_call_arg_reshapes_container_to_fat_pointer() {
         let context = inkwell::context::Context::create();
         let module = context.create_module("coerce_reshape");
@@ -1249,3 +1473,4 @@ mod tests {
         assert_eq!(placeholders, 1);
     }
 }
+

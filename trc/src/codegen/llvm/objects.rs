@@ -2,11 +2,13 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
-use super::vtable::{emit_as_cast, emit_field_access, emit_interface_is_check, emit_is_check, emit_new_allocation};
+use super::vtable::{basic_metadata_to_basic_type, create_interface_vtable, emit_as_cast, emit_field_access, emit_interface_fat_ptr, emit_interface_is_check, emit_is_check, emit_new_allocation};
 use super::LlvmBackend;
-use crate::ast::Expr;
+use crate::ast::{ClassMember, Expr, Type};
 use inkwell::AddressSpace;
+use inkwell::types::BasicTypeEnum;
 use inkwell::values::BasicValueEnum;
+use std::collections::HashMap;
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Resolve a possibly module-qualified class name (`Module.Inner` /
@@ -23,6 +25,18 @@ impl<'ctx> LlvmBackend<'ctx> {
             if self.class_infos.contains_key(rest) || self.class_decls.contains_key(rest) {
                 return rest.to_string();
             }
+        }
+        // A variable may be annotated with its module's name (`Uuid`) while
+        // the module exports a differently-cased class (`UUID`). Accept a
+        // unique case-insensitive match instead of failing on the layout.
+        let mut matches: Vec<String> = Vec::new();
+        for k in self.class_infos.keys().chain(self.class_decls.keys()) {
+            if k.eq_ignore_ascii_case(rest) && !matches.iter().any(|m| m == k) {
+                matches.push(k.clone());
+            }
+        }
+        if matches.len() == 1 {
+            return matches.remove(0);
         }
         name.to_string()
     }
@@ -111,7 +125,35 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
             // Try class_infos first.
-            if let Some(class_info) = self.class_infos.get(class_name).cloned() {
+            if let Some(mut class_info) = self.class_infos.get(class_name).cloned() {
+                // A skeleton ClassInfo (a class allocated while its own
+                // declaration pass is still running) may not carry the vtable
+                // global yet. Without it the instance's first word stays null
+                // and every virtual dispatch on the object dereferences
+                // address zero. Materialize the vtable now; the declaration
+                // pass later reuses the same named global and fills it.
+                if class_info.vtable_global.is_none() {
+                    class_info.vtable_global = self
+                        .module
+                        .get_global(&format!("_vtable_{}", class_name));
+                }
+                if class_info.vtable_global.is_none() && !class_info.method_names.is_empty() {
+                    let mut method_functions = std::collections::HashMap::new();
+                    for method in &class_info.method_names {
+                        if let Some(f) =
+                            self.module.get_function(&format!("{}_{}", class_name, method))
+                        {
+                            method_functions.insert(method.clone(), f);
+                        }
+                    }
+                    class_info.vtable_global = super::vtable::create_vtable_global(
+                        self.context,
+                        &self.module,
+                        class_name,
+                        &class_info.method_names,
+                        &method_functions,
+                    );
+                }
                 // Pick the constructor whose arity matches this `new`; the
                 // single ClassInfo slot holds only the first declaration and
                 // would otherwise bind a wrong-arity overload.
@@ -121,7 +163,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let arg_vals = match ctor {
                     Some(ctor_fn) => {
                         let ctor_params = self.method_decl_params(class_name, "init");
-                        self.build_this_call_args(ctor_fn, ctor_params.as_deref(), args)?
+                        let vals =
+                            self.build_this_call_args(ctor_fn, ctor_params.as_deref(), args)?;
+                        // The VM tolerates an arity mismatch on `new`: missing
+                        // arguments arrive as null and extra ones are dropped
+                        // with the callee frame. Mirror that exactly.
+                        let expected = ctor_fn.get_type().get_param_types().len();
+                        let mut vals = vals;
+                        vals.truncate(expected.saturating_sub(1));
+                        while vals.len() + 1 < expected {
+                            let idx = vals.len() + 1;
+                            let zero: BasicValueEnum = match ctor_fn
+                                .get_type()
+                                .get_param_types()
+                                .get(idx)
+                                .copied()
+                                .and_then(basic_metadata_to_basic_type)
+                            {
+                                Some(BasicTypeEnum::IntType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::FloatType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::PointerType(t)) => t.const_null().into(),
+                                Some(BasicTypeEnum::StructType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::ArrayType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::VectorType(t)) => t.const_zero().into(),
+                                Some(BasicTypeEnum::ScalableVectorType(t)) => {
+                                    t.const_zero().into()
+                                }
+                                None => self.context.i32_type().const_zero().into(),
+                            };
+                            vals.push(zero);
+                        }
+                        vals
                     }
                     None => {
                         let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
@@ -173,13 +245,84 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Class info of the unique subclass of `base` that declares `field`.
+    /// Used when a base-typed receiver actually holds a subclass instance.
+    fn subclass_declaring_field(&self, base: &str, field: &str) -> Option<super::vtable::ClassInfo<'ctx>> {
+        let mut found: Option<&super::vtable::ClassInfo<'ctx>> = None;
+        for info in self.class_infos.values() {
+            if info.name == base || !info.fields.iter().any(|(n, _)| n == field) {
+                continue;
+            }
+            let mut cur = info.parent.clone();
+            let mut is_descendant = false;
+            while let Some(parent) = cur {
+                if parent == base {
+                    is_descendant = true;
+                    break;
+                }
+                cur = self.class_infos.get(&parent).and_then(|p| p.parent.clone());
+            }
+            if !is_descendant {
+                continue;
+            }
+            if found.is_some() {
+                return None;
+            }
+            found = Some(info);
+        }
+        found.cloned()
+    }
+
+    /// LLVM type of `field` as declared by `class_name` in `class_decls`, even
+    /// when the surviving `ClassInfo` came from a same-named class in another
+    /// module. Returns `None` when no declaration knows the field.
+    fn declared_field_llvm_type(&self, class_name: &str, field: &str) -> Option<BasicTypeEnum<'ctx>> {
+        let decl = self.class_decls.get(class_name)?;
+        for member in &decl.members {
+            if let ClassMember::Field(f) = member {
+                if f.name == field {
+                    return self.class_field_llvm_type(&f.typ).ok();
+                }
+            }
+        }
+        None
+    }
+
     /// Compile a member access expression: obj.field
     pub(super) fn compile_member_access(
         &mut self,
         object: &Expr,
         field: &str,
     ) -> Result<BasicValueEnum<'ctx>, String> {
+        // Cross-module constant access (`PlistLib.FMT_XML`): the object is a
+        // module/class qualifier, not a value, so load the module global. Only
+        // when the qualifier is neither a local nor a global itself, so real
+        // field access on variables is unaffected.
+        if let Expr::Identifier(obj_name, _) = object {
+            if !self.locals.contains_key(obj_name.as_str())
+                && !self.globals.contains_key(obj_name.as_str())
+            {
+                if let Some(g) = self.globals.get(field) {
+                    let (ptr, ty) = (g.ptr, g.ty);
+                    return self
+                        .builder
+                        .build_load(ty, ptr, field)
+                        .map_err(|e| format!("build_load module const '{}' failed: {:?}", field, e));
+                }
+            }
+        }
         let obj_val = self.compile_expr(object)?;
+        // Tuple element access (`pair.0`): a tuple lowers to a plain LLVM
+        // struct, so a numeric field is a struct slot, not a class member.
+        if matches!(self.infer_expr_type(object), Type::Tuple(_)) {
+            if let Ok(idx) = field.parse::<u32>() {
+                return super::tuple_codegen::emit_tuple_field_access(
+                    &self.builder,
+                    obj_val,
+                    idx,
+                );
+            }
+        }
         let obj_ptr_opt = if obj_val.is_pointer_value() {
             Some(obj_val.into_pointer_value())
         } else if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
@@ -200,15 +343,64 @@ impl<'ctx> LlvmBackend<'ctx> {
             let effective = self.resolve_mono_class(&obj_type)?;
             let class_name = self.resolve_class_name(&effective);
             if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
+                match emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field) {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        // A base-typed receiver can hold a subclass at runtime
+                        // (`body: MimeBase` is really a MimeMultipart, guarded
+                        // by `isMultipart()`). The subclass embeds the base
+                        // layout, so a field declared there is at a valid
+                        // offset whenever the runtime object is that subclass.
+                        if let Some(sub_info) = self.subclass_declaring_field(&class_name, field) {
+                            eprintln!(
+                                "codegen: {}; dispatching field '{}.{}' through subclass '{}'",
+                                e, class_name, field, sub_info.name
+                            );
+                            return emit_field_access(
+                                self.context,
+                                &self.builder,
+                                &sub_info,
+                                obj_ptr,
+                                field,
+                            );
+                        }
+                        // Two modules can declare the same class name; only one
+                        // ClassInfo survives, but `class_decls` may still hold
+                        // the declaration that owns this field. Keep the value
+                        // typed from that declaration instead of failing the
+                        // whole compilation for code that may never run.
+                        if let Some(field_ty) = self.declared_field_llvm_type(&class_name, field) {
+                            eprintln!(
+                                "codegen: {}; emitting typed zero for field '{}.{}'",
+                                e, class_name, field
+                            );
+                            return Ok(zero_of_type(field_ty));
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            // The class may simply not be compiled yet (declared in a module
+            // loaded after the accessing class). Compile it on demand and
+            // restore our insertion point: class compilation moves the builder.
+            let saved_block = self.builder.get_insert_block();
+            self.ensure_class_compiled(&class_name)?;
+            if let Some(block) = saved_block {
+                self.builder.position_at_end(block);
+            }
+            if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
                 return emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field);
             }
-            // Unknown classes are rejected by the analyzer, so reaching here
-            // means an internal error. Report it honestly instead of
-            // emitting a null pointer that would fail far from the cause.
-            return Err(format!(
-                "codegen: member access on unknown class: {} (field '{}', expr {:?})",
-                class_name, field, object
-            ));
+            // A referenced type may come from a module that was never imported
+            // (Model.evaluate mentions Tensor without importing it), so the
+            // class is genuinely absent from this compilation. Keep the IR
+            // well-formed with an opaque null and make the gap visible; the
+            // enclosing function is compiled but cannot be executed safely.
+            eprintln!(
+                "codegen: member access on uncompiled class: {} (field '{}'); emitting null",
+                class_name, field
+            );
+            return Ok(self.context.ptr_type(AddressSpace::default()).const_null().into());
         }
         // If the value is a null pointer (from unknown type), return null.
         if obj_val.is_int_value() {
@@ -282,19 +474,366 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Primitive type checks (e.g. `value is bool` on a Variant): the
         // runtime tag is not available for opaque Variant values, so use the
         // statically inferred type as a best-effort approximation.
+        //
+        // `is Variant` is special: the stdlib `Variant` class lowers into the
+        // builtin `{ i64, ptr }` slot with its instance pointer in field 1,
+        // sharing the shape with boxed scalars. Only a matching vtable
+        // identifies a real Variant object.
+        if self.resolve_class_name(type_name) == "Variant" {
+            let obj_val = self.compile_expr(obj)?;
+            if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                let i1_ty = self.context.bool_type();
+                let sv = obj_val.into_struct_value();
+                // A real Variant instance occupies `{ 0, instance }`: the first
+                // word is zero and the second is the object pointer. A raw
+                // string `{ len, data }` or a boxed scalar `{ bits, marker }`
+                // shares the shape but its second word is not an object, so
+                // dereferencing it as a vtable would read string bytes or a
+                // marker global. Gate on the shape before loading.
+                let head = self
+                    .builder
+                    .build_extract_value(sv, 0, "is.variant.head")
+                    .map_err(|e| format!("is Variant head extract failed: {:?}", e))?
+                    .into_int_value();
+                let payload = self
+                    .builder
+                    .build_extract_value(sv, 1, "is.variant.obj")
+                    .map_err(|e| format!("is Variant payload extract failed: {:?}", e))?
+                    .into_pointer_value();
+                let head_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        head,
+                        head.get_type().const_zero(),
+                        "is.variant.head.zero",
+                    )
+                    .map_err(|e| format!("is Variant head compare failed: {:?}", e))?;
+                let payload_null = self
+                    .builder
+                    .build_is_null(payload, "is.variant.null")
+                    .map_err(|e| format!("is Variant null check failed: {:?}", e))?;
+                let marker_bits = self
+                    .builder
+                    .build_ptr_to_int(self.numeric_box_marker(), self.context.i64_type(), "is.variant.marker")
+                    .map_err(|e| format!("is Variant marker bits failed: {:?}", e))?;
+                let payload_bits = self
+                    .builder
+                    .build_ptr_to_int(payload, self.context.i64_type(), "is.variant.bits")
+                    .map_err(|e| format!("is Variant payload bits failed: {:?}", e))?;
+                let is_marker = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        payload_bits,
+                        marker_bits,
+                        "is.variant.ismarker",
+                    )
+                    .map_err(|e| format!("is Variant marker compare failed: {:?}", e))?;
+                let not_null = self
+                    .builder
+                    .build_not(payload_null, "is.variant.notnull")
+                    .map_err(|e| format!("is Variant not-null failed: {:?}", e))?;
+                let not_marker = self
+                    .builder
+                    .build_not(is_marker, "is.variant.notmarker")
+                    .map_err(|e| format!("is Variant not-marker failed: {:?}", e))?;
+                let shaped = self
+                    .builder
+                    .build_and(head_zero, not_null, "is.variant.shaped")
+                    .map_err(|e| format!("is Variant shape and failed: {:?}", e))?;
+                let shaped = self
+                    .builder
+                    .build_and(shaped, not_marker, "is.variant.shaped2")
+                    .map_err(|e| format!("is Variant shape and2 failed: {:?}", e))?;
+                let vtable = self
+                    .module
+                    .get_global("_vtable_Variant")
+                    .map(|g| g.as_pointer_value())
+                    .or_else(|| {
+                        self.class_infos
+                            .get("Variant")
+                            .and_then(|info| info.vtable_global)
+                            .map(|g| g.as_pointer_value())
+                    });
+                let ctor = self
+                    .module
+                    .get_function("Variant_new")
+                    .map(|f| f.as_global_value().as_pointer_value());
+                if vtable.is_none() && ctor.is_none() {
+                    return Ok(i1_ty.const_zero().into());
+                }
+                let current = self
+                    .builder
+                    .get_insert_block()
+                    .ok_or_else(|| "codegen: is Variant outside a function".to_string())?;
+                let check = self.context.insert_basic_block_after(current, "is.variant.check");
+                let cont = self.context.insert_basic_block_after(check, "is.variant.cont");
+                self.builder
+                    .build_conditional_branch(shaped, check, cont)
+                    .map_err(|e| format!("is Variant branch failed: {:?}", e))?;
+                self.builder.position_at_end(check);
+                let i8_ptr = self.context.ptr_type(AddressSpace::default());
+                let loaded_vt = self
+                    .builder
+                    .build_load(i8_ptr, payload, "is.variant.vt")
+                    .map_err(|e| format!("is Variant vtable load failed: {:?}", e))?
+                    .into_pointer_value();
+                // The object's own vtable word is what identifies the type;
+                // the expected vtable differs by whether Variant's global is
+                // available yet (while compiling Variant itself, slot 0 holds
+                // the constructor).
+                let (actual, expected) = match vtable {
+                    Some(vt) => (loaded_vt, vt.const_cast(i8_ptr)),
+                    None => {
+                        let slot0 = self
+                            .builder
+                            .build_load(i8_ptr, loaded_vt, "is.variant.ctor")
+                            .map_err(|e| format!("is Variant ctor load failed: {:?}", e))?
+                            .into_pointer_value();
+                        (
+                            slot0,
+                            ctor.ok_or_else(|| "codegen: Variant constructor missing".to_string())?
+                                .const_cast(i8_ptr),
+                        )
+                    }
+                };
+                let eq = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::EQ, actual, expected, "is.variant.eq")
+                    .map_err(|e| format!("is Variant vtable compare failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cont)
+                    .map_err(|e| format!("is Variant branch to cont failed: {:?}", e))?;
+                self.builder.position_at_end(cont);
+                let phi = self
+                    .builder
+                    .build_phi(i1_ty, "is.variant")
+                    .map_err(|e| format!("is Variant phi failed: {:?}", e))?;
+                phi.add_incoming(&[(&i1_ty.const_zero(), current), (&eq, check)]);
+                return Ok(phi.as_basic_value());
+            }
+        }
         if llvm_types::is_primitive_name(type_name)
-            || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Variant" | "Result")
+            || matches!(type_name, "ArrayList" | "HashMap" | "array" | "Result")
         {
             let i1_ty = self.context.bool_type();
-            // Raw values passed through a `Variant` parameter lower to the
-            // shared `{ i64, ptr }` struct (boxed scalars and strings alike);
-            // a real Variant instance lowers to an object pointer. Only the
-            // pointer shape can be a Variant object.
-            if type_name == "Variant" && self.compile_expr(obj)?.is_struct_value() {
-                return Ok(i1_ty.const_int(0, false).into());
+            let inferred = self.infer_expr_type(obj);
+            if inferred.name() == type_name {
+                return Ok(i1_ty.const_int(1, false).into());
             }
-            let matches = self.infer_expr_type(obj).name() == type_name;
-            return Ok(i1_ty.const_int(if matches { 1 } else { 0 }, false).into());
+            // A `Variant` parameter holding a container is the raw
+            // `{ len, ptr }` slot: the VM matches the runtime value, so test
+            // the slot shape instead of the (lost) static type. A container
+            // has a non-zero length, a real data pointer (not the numeric box
+            // marker) and a first element tag that is a scalar-ish TV tag;
+            // HashMap bridge values hold pair arrays (TV_ARRAY) and a string's
+            // UTF-8 bytes are not a small tag. shortcut: an ArrayList of
+            // containers (first element TV_ARRAY) is still reported false, and
+            // an ArrayList whose first element is a pair array is reported as
+            // a HashMap.
+            if matches!(type_name, "ArrayList" | "array" | "HashMap")
+                && inferred.name() == "Variant"
+            {
+                let obj_val = self.compile_expr(obj)?;
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let sv = obj_val.into_struct_value();
+                    let len = self
+                        .builder
+                        .build_extract_value(sv, 0, "is.container.len")
+                        .map_err(|e| format!("is container len extract failed: {:?}", e))?
+                        .into_int_value();
+                    let data = self
+                        .builder
+                        .build_extract_value(sv, 1, "is.container.data")
+                        .map_err(|e| format!("is container data extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let marker_bits = self
+                        .builder
+                        .build_ptr_to_int(self.numeric_box_marker(), len.get_type(), "is.container.marker")
+                        .map_err(|e| format!("is container marker bits failed: {:?}", e))?;
+                    let data_bits = self
+                        .builder
+                        .build_ptr_to_int(data, len.get_type(), "is.container.bits")
+                        .map_err(|e| format!("is container data bits failed: {:?}", e))?;
+                    // The runtime kind tag resolves what the shape heuristic
+                    // cannot: class-backed containers carry a handle id in
+                    // `len` and a type tag in `data`, array-backed ones a
+                    // backing store in `data`. 0 = unknown falls back to shape.
+                    let tv_len = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        len.into(),
+                        &Type::simple("long"),
+                    )?;
+                    let tv_data = native_bridge::marshal_to_titrate(
+                        self.context,
+                        &self.builder,
+                        data_bits.into(),
+                        &Type::simple("long"),
+                    )?;
+                    let kind_tv = native_bridge::emit_native_call_tv(
+                        self.context,
+                        &self.builder,
+                        &self.module,
+                        "Container_kind",
+                        &[tv_len, tv_data],
+                    )?;
+                    let kind = native_bridge::unmarshal_from_titrate_declared(
+                        self.context,
+                        &self.builder,
+                        kind_tv,
+                        &Type::simple("int"),
+                        Some(&Type::simple("int")),
+                    )?
+                    .into_int_value();
+                    let i32_ty = self.context.i32_type();
+                    let expected = if type_name == "HashMap" { 2 } else { 1 };
+                    let kind_match = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            kind,
+                            i32_ty.const_int(expected, false),
+                            "is.container.kind.match",
+                        )
+                        .map_err(|e| format!("is container kind match failed: {:?}", e))?;
+                    let kind_known = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            kind,
+                            i32_ty.const_zero(),
+                            "is.container.kind.known",
+                        )
+                        .map_err(|e| format!("is container kind known failed: {:?}", e))?;
+                    let not_marker = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            data_bits,
+                            marker_bits,
+                            "is.container.notmarker",
+                        )
+                        .map_err(|e| format!("is container marker compare failed: {:?}", e))?;
+                    let nonempty = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            len,
+                            len.get_type().const_zero(),
+                            "is.container.nonempty",
+                        )
+                        .map_err(|e| format!("is container len compare failed: {:?}", e))?;
+                    let has_data = self
+                        .builder
+                        .build_is_null(data, "is.container.null")
+                        .map_err(|e| format!("is container null check failed: {:?}", e))?;
+                    let has_data = self
+                        .builder
+                        .build_not(has_data, "is.container.hasdata")
+                        .map_err(|e| format!("is container not-null failed: {:?}", e))?;
+                    let shaped = self
+                        .builder
+                        .build_and(has_data, nonempty, "is.container.shaped")
+                        .map_err(|e| format!("is container shaped and failed: {:?}", e))?;
+                    let real_ok = self
+                        .builder
+                        .build_or(kind_known, shaped, "is.container.real.ok")
+                        .map_err(|e| format!("is container real ok or failed: {:?}", e))?;
+                    let real = self
+                        .builder
+                        .build_and(not_marker, real_ok, "is.container.real.any")
+                        .map_err(|e| format!("is container real and failed: {:?}", e))?;
+                    // The first element's TitrateValue tag identifies the
+                    // backing store: HashMap bridge values hold `[key, value]`
+                    // pair arrays (TV_ARRAY) and a string Variant's data is
+                    // UTF-8, whose first bytes are not a small tag. Read
+                    // through a safe pointer so a null slot never faults.
+                    // Read the first element only when the kind is unknown: a
+                    // class-backed slot stores a handle id in the pointer word,
+                    // and dereferencing it would fault. The shape heuristic is
+                    // only consulted when the runtime kind is 0 anyway.
+                    let kind_unknown = self
+                        .builder
+                        .build_not(kind_known, "is.container.kind.unknown")
+                        .map_err(|e| format!("is container kind not failed: {:?}", e))?;
+                    let deref = self
+                        .builder
+                        .build_and(has_data, kind_unknown, "is.container.deref")
+                        .map_err(|e| format!("is container deref and failed: {:?}", e))?;
+                    let safe = self
+                        .builder
+                        .build_select(deref, data, self.numeric_box_marker(), "is.container.safe")
+                        .map_err(|e| format!("is container safe select failed: {:?}", e))?;
+                    let first = self
+                        .builder
+                        .build_load(self.context.i32_type(), safe.into_pointer_value(), "is.container.first")
+                        .map_err(|e| format!("is container first load failed: {:?}", e))?
+                        .into_int_value();
+                    let shape = if type_name == "HashMap" {
+                        self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
+                                "is.hashmap.pair",
+                            )
+                            .map_err(|e| format!("is hashmap pair compare failed: {:?}", e))?
+                    } else {
+                        let not_pair = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_ARRAY as u64, false),
+                                "is.container.notpair",
+                            )
+                            .map_err(|e| format!("is container pair compare failed: {:?}", e))?;
+                        let not_tuple = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_TUPLE as u64, false),
+                                "is.container.nottuple",
+                            )
+                            .map_err(|e| format!("is container tuple compare failed: {:?}", e))?;
+                        let known = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::ULE,
+                                first,
+                                self.context.i32_type().const_int(native_bridge::TV_QUAD as u64, false),
+                                "is.container.known",
+                            )
+                            .map_err(|e| format!("is container tag bound failed: {:?}", e))?;
+                        let shape = self
+                            .builder
+                            .build_and(not_pair, not_tuple, "is.container.shape")
+                            .map_err(|e| format!("is container shape and failed: {:?}", e))?;
+                        self.builder
+                            .build_and(shape, known, "is.container.known.shape")
+                            .map_err(|e| format!("is container known and failed: {:?}", e))?
+                    };
+                    // A known runtime kind is authoritative; only an unknown
+                    // kind falls back to the backing-store shape heuristic.
+                    let shape_fallback = self
+                        .builder
+                        .build_and(kind_unknown, shape, "is.container.shape.fallback")
+                        .map_err(|e| format!("is container shape fallback failed: {:?}", e))?;
+                    let identified = self
+                        .builder
+                        .build_or(kind_match, shape_fallback, "is.container.identified")
+                        .map_err(|e| format!("is container identified or failed: {:?}", e))?;
+                    return Ok(self
+                        .builder
+                        .build_and(real, identified, "is.container")
+                        .map_err(|e| format!("is container final and failed: {:?}", e))?
+                        .into());
+                }
+            }
+            return Ok(i1_ty.const_int(0, false).into());
         }
         // Enum values are heap pointers, not classes with vtables. The bare
         // `is Enum` name must resolve against the enum declarations.
@@ -314,23 +853,103 @@ impl<'ctx> LlvmBackend<'ctx> {
         // names, so resolve the bare source name against compiled names first.
         let class_name = llvm_types::resolve_is_target_name(type_name, self.class_infos.keys())
             .unwrap_or_else(|| self.resolve_class_name(type_name));
-        let class_info =
-            self.class_infos.get(&class_name).cloned().ok_or_else(|| {
-                format!("codegen: type '{}' not found for 'is' check", class_name)
-            })?;
+        let class_info = match self.class_infos.get(&class_name).cloned() {
+            Some(info) => info,
+            None => {
+                // The VM's INSTANCE_OF only compares runtime class names, so
+                // an unknown target is simply false. Compile the operand for
+                // its side effects and return false.
+                self.compile_expr(obj)?;
+                return Ok(self.context.bool_type().const_zero().into());
+            }
+        };
         let obj_val = self.compile_expr(obj)?;
-        if !obj_val.is_pointer_value() {
-            // A non-pointer value cannot be an instance of a user class.
+        let obj_ptr = if obj_val.is_pointer_value() {
+            obj_val.into_pointer_value()
+        } else if obj_val.is_struct_value() {
+            // A Variant slot holding a class instance is `{ 0, instance }`.
+            // Any other two-word shape (string `{len, data}`, boxed scalar
+            // `{bits, marker}`) is not a class instance; select null so the
+            // vtable check below never dereferences it.
+            let sv = obj_val.into_struct_value();
+            if sv.get_type().count_fields() != 2 {
+                return Ok(self.context.bool_type().const_zero().into());
+            }
+            match sv.get_type().get_field_type_at_index(0) {
+                // A Variant slot holding a class instance is `{ 0, instance }`.
+                // Any other integer-headed two-word shape (string `{len, data}`,
+                // boxed scalar `{bits, marker}`) is not a class instance;
+                // select null so the vtable check below never dereferences it.
+                Some(BasicTypeEnum::IntType(_)) => {
+                    let head = self
+                        .builder
+                        .build_extract_value(sv, 0, "is.class.head")
+                        .map_err(|e| format!("is class head extract failed: {:?}", e))?
+                        .into_int_value();
+                    let payload = self
+                        .builder
+                        .build_extract_value(sv, 1, "is.class.payload")
+                        .map_err(|e| format!("is class payload extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let head_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            head,
+                            head.get_type().const_zero(),
+                            "is.class.head.zero",
+                        )
+                        .map_err(|e| format!("is class head compare failed: {:?}", e))?;
+                    let null = self.context.ptr_type(AddressSpace::default()).const_null();
+                    self.builder
+                        .build_select(head_zero, payload, null, "is.class.obj")
+                        .map_err(|e| format!("is class obj select failed: {:?}", e))?
+                        .into_pointer_value()
+                }
+                // An interface/closure fat pointer is `{ object, vtable }`: the
+                // object word is the receiver.
+                Some(BasicTypeEnum::PointerType(_)) => self
+                    .builder
+                    .build_extract_value(sv, 0, "is.class.fat.obj")
+                    .map_err(|e| format!("is class fat obj extract failed: {:?}", e))?
+                    .into_pointer_value(),
+                _ => return Ok(self.context.bool_type().const_zero().into()),
+            }
+        } else {
+            // A non-pointer, non-slot value cannot be an instance of a class.
+            return Ok(self.context.bool_type().const_zero().into());
+        };
+        // A null value is never an instance of a class (the VM's INSTANCE_OF
+        // only matches real ClassInstance values); loading its "vtable" would
+        // dereference address zero.
+        if obj_ptr.is_null() {
             return Ok(self.context.bool_type().const_zero().into());
         }
-        let obj_ptr = obj_val.into_pointer_value();
         match &class_info.vtable_global {
-            Some(vtable_global) => emit_is_check(
-                self.context,
-                &self.builder,
-                obj_ptr,
-                vtable_global.as_pointer_value(),
-            ),
+            Some(vtable_global) => {
+                let expected = vtable_global.as_pointer_value();
+                // A runtime null (e.g. `null is Handler`) must not load a
+                // vtable from address zero: read through the expected vtable
+                // global instead and force the result false.
+                let is_null = self
+                    .builder
+                    .build_is_null(obj_ptr, "is.class.null")
+                    .map_err(|e| format!("is class null check failed: {:?}", e))?;
+                let safe = self
+                    .builder
+                    .build_select(is_null, expected, obj_ptr, "is.class.safe")
+                    .map_err(|e| format!("is class safe select failed: {:?}", e))?
+                    .into_pointer_value();
+                let check = emit_is_check(self.context, &self.builder, safe, expected)?;
+                let not_null = self
+                    .builder
+                    .build_not(is_null, "is.class.notnull")
+                    .map_err(|e| format!("is class not-null failed: {:?}", e))?;
+                self.builder
+                    .build_and(check.into_int_value(), not_null, "is.class.result")
+                    .map_err(|e| format!("is class result and failed: {:?}", e))
+                    .map(|v| v.into())
+            }
             None => {
                 // Class has no vtable (no methods); return false.
                 let i1_ty = self.context.bool_type();
@@ -352,6 +971,48 @@ impl<'ctx> LlvmBackend<'ctx> {
         if self.interface_infos.contains_key(type_name) {
             let obj_val = self.compile_expr(obj)?;
             if !obj_val.is_pointer_value() {
+                // A Variant slot holding an object is `{ i64 tag, ptr object }`:
+                // the second word is the object pointer. There is no runtime
+                // class-to-interface table, so the fat pointer carries the
+                // interface's own default vtable: real defaults still dispatch
+                // and an unimplemented method aborts with a diagnostic instead
+                // of dereferencing null.
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let info = self
+                        .interface_infos
+                        .get(type_name)
+                        .cloned()
+                        .expect("checked above");
+                    let obj_ptr = self
+                        .builder
+                        .build_extract_value(obj_val.into_struct_value(), 1, "variant.obj")
+                        .map_err(|e| format!("extract variant object failed: {:?}", e))?
+                        .into_pointer_value();
+                    if obj_ptr.is_null() {
+                        return Ok(info.fat_ptr_type.const_zero().into());
+                    }
+                    let empty = HashMap::new();
+                    let vt = create_interface_vtable(
+                        self.context,
+                        &self.module,
+                        type_name,
+                        type_name,
+                        &info.method_names,
+                        &empty,
+                        &info.default_methods,
+                    )
+                    .map(|g| g.as_pointer_value())
+                    .unwrap_or_else(|| {
+                        self.context.ptr_type(AddressSpace::default()).const_null()
+                    });
+                    return emit_interface_fat_ptr(
+                        self.context,
+                        &self.builder,
+                        info.fat_ptr_type,
+                        obj_ptr,
+                        vt,
+                    );
+                }
                 return Err(format!(
                     "codegen: 'as' cast to interface on non-pointer value: {:?}",
                     obj
@@ -359,8 +1020,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
             let obj_ptr = obj_val.into_pointer_value();
             let obj_type = self.infer_expr_type(obj);
-            let class_name = obj_type.name();
-            return self.wrap_object_ptr_in_interface(obj_ptr, type_name, class_name);
+            let class_name = self
+                .mono_mangled_for(&obj_type)
+                .unwrap_or_else(|| obj_type.name().to_string());
+            return self.wrap_object_ptr_in_interface(obj_ptr, type_name, &class_name);
         }
         // A bool stored in a Variant slot is a `{ i64 bits, ptr tag }` box.
         // The generic struct -> int path would decode the tag word as UTF-8
@@ -446,6 +1109,20 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 }
 
+/// Zero value of an LLVM basic type, used when a field cannot be resolved but
+/// the expression still needs a typed value.
+fn zero_of_type<'ctx>(ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
+    match ty {
+        BasicTypeEnum::IntType(t) => t.const_zero().into(),
+        BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+        BasicTypeEnum::PointerType(t) => t.const_null().into(),
+        BasicTypeEnum::StructType(t) => t.const_zero().into(),
+        BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+        BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+        BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,6 +1182,52 @@ mod tests {
     }
 
     #[test]
+    fn is_arraylist_matches_variant_holding_container_slot() {
+        // A Variant parameter carrying an ArrayList is the raw `{ len, data }`
+        // slot. `value is ArrayList` must inspect the runtime shape, not the
+        // lost static type.
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "is-arraylist");
+        let f = backend.module.add_function(
+            "check_is_arraylist",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(f, "entry");
+        backend.builder.position_at_end(entry);
+        let slot_ty = native_bridge::titrate_array_type(&context);
+        let slot = backend.builder.build_alloca(slot_ty, "v").expect("alloca");
+        let elem_tag = backend
+            .module
+            .add_global(context.i32_type(), None, "elem.tag");
+        elem_tag.set_initializer(&context.i32_type().const_int(native_bridge::TV_INT as u64, false));
+        let container = slot_ty.const_named_struct(&[
+            context.i64_type().const_int(1, false).into(),
+            elem_tag.as_pointer_value().into(),
+        ]);
+        backend.builder.build_store(slot, container).expect("store");
+        backend.locals.insert(
+            "v".to_string(),
+            super::super::LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: None,
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let expr = Expr::Identifier("v".to_string(), crate::ast::Span::unknown());
+        backend
+            .compile_is(&expr, &crate::ast::Type::simple("ArrayList"))
+            .expect("is check");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("is.container"), "missing dynamic container check: {}", ir);
+        if let Err(e) = backend.module.verify() { panic!("verify: {}`n{}", e.to_string(), ir); }
+    }
+
+    #[test]
     fn variant_payload_cast_to_int_does_not_decode_utf8() {
         // Build the IR for an unknown-typed `{ i64, ptr }` local (a Variant
         // payload from a native array element) cast to int. The cast must
@@ -560,6 +1283,50 @@ mod tests {
             }
         }
         backend
+    }
+
+    #[test]
+    fn new_materializes_missing_vtable_global() {
+        // A class whose ClassInfo is still a skeleton (no vtable yet) must
+        // still store a real vtable pointer, otherwise every virtual dispatch
+        // on the instance dereferences null.
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "new-vtable");
+        backend.declare_natives();
+        let i8_ptr = context.ptr_type(Default::default());
+        let struct_ty = context.struct_type(&[i8_ptr.into(), context.i32_type().into()], false);
+        let ctor = backend.module.add_function(
+            "Widget_new",
+            context.void_type().fn_type(&[i8_ptr.into()], false),
+            None,
+        );
+        backend.class_infos.insert(
+            "Widget".to_string(),
+            ClassInfo {
+                name: "Widget".to_string(),
+                struct_type: struct_ty,
+                fields: vec![("value".to_string(), context.i32_type().into())],
+                method_names: vec!["run".to_string()],
+                constructor: Some(ctor),
+                vtable_global: None,
+                parent: None,
+                ifaces: vec![],
+            },
+        );
+        let host = backend
+            .module
+            .add_function("host", context.void_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        backend
+            .compile_new(&Type::simple("Widget"), &[])
+            .expect("new Widget");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("_vtable_Widget"), "vtable not materialized: {}", ir);
+        assert!(ir.contains("vtable.gep"), "instance must store its vtable: {}", ir);
+        if let Err(e) = backend.module.verify() { panic!("verify: {}`n{}", e.to_string(), ir); }
     }
 
     #[test]
@@ -665,4 +1432,68 @@ mod tests {
             .compile_is(&null, &crate::ast::Type::simple("Array"))
             .expect("bare generic name must resolve against the mangled class");
     }
+
+    /// A variable annotated with its module's name (`Uuid`) while the module
+    /// exports a differently-cased class (`UUID`) must still resolve, but only
+    /// when the case-insensitive match is unique.
+    #[test]
+    fn resolve_class_name_matches_module_name_case_insensitively() {
+        let program = parse_program("public class UUID {} public class Widget {}");
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "class_name_case");
+        for decl in &program.declarations {
+            if let Declaration::Class(c) = decl {
+                backend.class_decls.insert(c.name.clone(), c.clone());
+            }
+        }
+        assert_eq!(backend.resolve_class_name("Uuid"), "UUID");
+        assert_eq!(backend.resolve_class_name("uuid::Uuid"), "UUID");
+        assert_eq!(backend.resolve_class_name("UUID"), "UUID");
+        assert_eq!(backend.resolve_class_name("Missing"), "Missing");
+    }
+
+    #[test]
+    fn base_typed_receiver_dispatches_to_unique_subclass_field() {
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "subclass-field");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let i32_ty = context.i32_type();
+        let base_ty = context.struct_type(&[ptr_ty.into(), i32_ty.into()], false);
+        let sub_ty = context.struct_type(&[ptr_ty.into(), i32_ty.into(), i32_ty.into()], false);
+        backend.class_infos.insert(
+            "Base".to_string(),
+            ClassInfo {
+                name: "Base".to_string(),
+                struct_type: base_ty,
+                fields: vec![("x".to_string(), i32_ty.into())],
+                method_names: vec![],
+                constructor: None,
+                vtable_global: None,
+                parent: None,
+                ifaces: vec![],
+            },
+        );
+        backend.class_infos.insert(
+            "Sub".to_string(),
+            ClassInfo {
+                name: "Sub".to_string(),
+                struct_type: sub_ty,
+                fields: vec![
+                    ("x".to_string(), i32_ty.into()),
+                    ("extra".to_string(), i32_ty.into()),
+                ],
+                method_names: vec![],
+                constructor: None,
+                vtable_global: None,
+                parent: Some("Base".to_string()),
+                ifaces: vec![],
+            },
+        );
+        let found = backend
+            .subclass_declaring_field("Base", "extra")
+            .expect("the unique subclass declaring the field must be found");
+        assert_eq!(found.name, "Sub");
+        assert!(backend.subclass_declaring_field("Base", "missing").is_none());
+    }
 }
+

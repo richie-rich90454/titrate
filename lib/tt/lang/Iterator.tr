@@ -353,10 +353,12 @@ public fn prev<E>(list: ArrayList<E>, index: int, n: int): E {
 
 // BackInsertIterator: an output iterator that appends elements to a list.
 class BackInsertIterator<E> implements Iterator<E> {
-    public ArrayList<E> target;
+    // Capture the list by reference. A by-value `ArrayList<E>` field would
+    // hold a stale `{len, data}` header once the list grows.
+    public fn(E): void insertFn;
 
     public fn init(list: ArrayList<E>) {
-        this.target = list;
+        this.insertFn = fn(value: E): void { list.add(value); };
     }
 
     fn next(): E {
@@ -369,16 +371,17 @@ class BackInsertIterator<E> implements Iterator<E> {
 
     // Insert value at the back of the target list.
     public fn insert(value: E): void {
-        this.target.add(value);
+        this.insertFn(value);
     }
 }
 
 // FrontInsertIterator: an output iterator that prepends elements to a list.
 class FrontInsertIterator<E> implements Iterator<E> {
-    public ArrayList<E> target;
+    // Capture the list by reference; see BackInsertIterator.
+    public fn(E): void insertFn;
 
     public fn init(list: ArrayList<E>) {
-        this.target = list;
+        this.insertFn = fn(value: E): void { list.add(0, value); };
     }
 
     fn next(): E {
@@ -391,7 +394,7 @@ class FrontInsertIterator<E> implements Iterator<E> {
 
     // Insert value at the front of the target list.
     public fn insert(value: E): void {
-        this.target.add(0, value);
+        this.insertFn(value);
     }
 }
 

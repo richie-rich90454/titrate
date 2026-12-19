@@ -198,6 +198,23 @@ pub(crate) fn native_hashmap_new(_args: &[Value]) -> Result<Value, String> {
 fn hashmap_pairs(map: &Value) -> Result<Vec<Value>, String> {
     match map {
         Value::Array { elements } => Ok(elements.clone()),
+        // Json_parse builds a class-style map with parallel key/value arrays;
+        // treat it as the same flat list of [key, value] pairs.
+        Value::ClassInstance { fields, .. } => {
+            let fields = fields.borrow();
+            match (fields.get("_keys"), fields.get("_values")) {
+                (
+                    Some(Value::Array { elements: keys }),
+                    Some(Value::Array { elements: values }),
+                ) => Ok(keys
+                    .iter()
+                    .cloned()
+                    .zip(values.iter().cloned())
+                    .map(|(k, v)| Value::Array { elements: vec![k, v] })
+                    .collect()),
+                _ => Err("HashMap: expected array or _keys/_values fields".to_string()),
+            }
+        }
         other => Err(format!("HashMap: expected array, got {:?}", other)),
     }
 }
@@ -224,7 +241,8 @@ pub(crate) fn native_hashmap_get(args: &[Value]) -> Result<Value, String> {
             }
         }
     }
-    Ok(Value::Void)
+    // Missing keys read back as null, matching the VM's built-in HashMap.get.
+    Ok(Value::Null)
 }
 
 /// HashMap_put(map, key, value) -> map
@@ -369,7 +387,13 @@ pub(crate) fn native_hashmap_to_string(args: &[Value]) -> Result<Value, String> 
     for p in &pairs {
         if let Value::Array { elements } = p {
             if elements.len() >= 2 {
-                parts.push(format!("{:?}={:?}", elements[0], elements[1]));
+                // Mirror the stdlib HashMap.toString: `{key: value, ...}` with
+                // plain display text (Debug formatting added quotes).
+                parts.push(format!(
+                    "{}: {}",
+                    elements[0].display_string(),
+                    elements[1].display_string()
+                ));
             }
         }
     }
@@ -379,6 +403,37 @@ pub(crate) fn native_hashmap_to_string(args: &[Value]) -> Result<Value, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashmap_get_missing_key_returns_null() {
+        // The VM's built-in HashMap.get yields null for an absent key; the
+        // native shim used to yield Void, so `map.get(k) == null` differed.
+        let map = Value::Array { elements: vec![] };
+        let result = native_hashmap_get(&[map, Value::String(Rc::new("missing".to_string()))])
+            .expect("get should succeed");
+        assert_eq!(result, Value::Null);
+    }
+
+    #[test]
+    fn hashmap_to_string_matches_stdlib_format() {
+        // The stdlib HashMap.toString renders `{key: value, ...}` with plain
+        // display text; Debug formatting produced `{"a"=1}`.
+        let map = Value::Array {
+            elements: vec![
+                Value::Array {
+                    elements: vec![Value::String(Rc::new("a".to_string())), Value::Int(1)],
+                },
+                Value::Array {
+                    elements: vec![Value::String(Rc::new("b".to_string())), Value::Int(2)],
+                },
+            ],
+        };
+        let result = native_hashmap_to_string(&[map]).expect("toString should succeed");
+        match result {
+            Value::String(s) => assert_eq!(s.as_str(), "{a: 1, b: 2}"),
+            other => panic!("expected string, got {:?}", other),
+        }
+    }
 
     #[test]
     fn hashmap_entries_returns_tuple_pairs() {

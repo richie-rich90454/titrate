@@ -241,6 +241,41 @@ pub(crate) fn native_hmac_compare_digest(args: &[Value]) -> Result<Value, String
     Ok(Value::Bool(result == 0))
 }
 
+/// HMAC-SHA256 over (key, message), returned as an ArrayList<int> of bytes.
+pub(crate) fn native_hmac_compute(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 2 {
+        return Err("Hmac_compute: expected 2 arguments (key, message)".to_string());
+    }
+    let to_bytes = |v: &Value| -> Vec<u8> {
+        match v {
+            Value::String(s) => s.as_bytes().to_vec(),
+            other => other.display_string().into_bytes(),
+        }
+    };
+    let key = to_bytes(&args[0]);
+    let message = to_bytes(&args[1]);
+    const BLOCK: usize = 64;
+    let mut key_block = if key.len() > BLOCK {
+        Sha256::digest(&key).to_vec()
+    } else {
+        key
+    };
+    key_block.resize(BLOCK, 0);
+    let mut inner = Sha256::new();
+    let ipad: Vec<u8> = key_block.iter().map(|b| b ^ 0x36).collect();
+    inner.update(&ipad);
+    inner.update(&message);
+    let inner_digest = inner.finalize();
+    let mut outer = Sha256::new();
+    let opad: Vec<u8> = key_block.iter().map(|b| b ^ 0x5c).collect();
+    outer.update(&opad);
+    outer.update(inner_digest);
+    let digest = outer.finalize();
+    Ok(Value::Array {
+        elements: digest.iter().map(|b| Value::Int(*b as i32)).collect(),
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Incremental Hasher – handle-based registry with enum dispatch
 // ---------------------------------------------------------------------------
@@ -504,4 +539,61 @@ pub(crate) fn native_hasher_close(args: &[Value]) -> Result<Value, String> {
 trusted_natives! {
     native_hash_shake128 => native_hash_shake128_ctx,
     native_hash_shake256 => native_hash_shake256_ctx,
+}
+
+#[cfg(test)]
+mod hash_native_tests {
+    use super::*;
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    }
+
+    fn hmac_bytes(key: &str, message: &str) -> Vec<u8> {
+        match native_hmac_compute(&[
+            Value::String(Rc::new(key.to_string())),
+            Value::String(Rc::new(message.to_string())),
+        ])
+        .expect("hmac")
+        {
+            Value::Array { elements } => elements
+                .iter()
+                .map(|e| e.to_i64().expect("byte") as u8)
+                .collect(),
+            other => panic!("expected array, got {}", other.type_name()),
+        }
+    }
+
+    #[test]
+    fn hmac_sha256_rfc4231_vectors() {
+        // RFC 4231 test cases 1 and 2.
+        assert_eq!(
+            hex(&hmac_bytes(
+                &"\x0b".repeat(20),
+                "Hi There"
+            )),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+        assert_eq!(
+            hex(&hmac_bytes("Jefe", "what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+
+    #[test]
+    fn hmac_sha256_known_answer() {
+        assert_eq!(
+            hex(&hmac_bytes("key", "The quick brown fox jumps over the lazy dog")),
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+        );
+    }
+
+    #[test]
+    fn hmac_compare_digest_is_constant_time_equal() {
+        let a = Value::String(Rc::new("abcdef".to_string()));
+        let b = Value::String(Rc::new("abcdef".to_string()));
+        let c = Value::String(Rc::new("abcdeg".to_string()));
+        assert_eq!(native_hmac_compare_digest(&[a.clone(), b]).expect("eq"), Value::Bool(true));
+        assert_eq!(native_hmac_compare_digest(&[a, c]).expect("ne"), Value::Bool(false));
+    }
 }

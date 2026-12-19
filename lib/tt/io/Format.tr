@@ -770,6 +770,14 @@ public class FormatArgs {
         this._positional.add(value);
     }
 
+    // Adopt an existing positional list instead of copying it element by
+    // element: copying a Variant read back out of a container loses its value
+    // in the native backend (the returned Variant is a reference, not an inline
+    // value), so formatStd would see 0 for every numeric argument.
+    fn adoptPositional(list: ArrayList<Variant>): void {
+        this._positional = list;
+    }
+
     public fn addNamed(name: string, value: Variant): void {
         this._named.put(name, value);
     }
@@ -797,11 +805,7 @@ public class FormatArgs {
 public fn makeFormatArgs(args: ArrayList<Variant>): FormatArgs {
     let fa: FormatArgs = new FormatArgs();
     if (args == null) { return fa; }
-    var i: int = 0;
-    while (i < args.size()) {
-        fa.addPositional(args.get(i));
-        i = i + 1;
-    }
+    fa.adoptPositional(args);
     return fa;
 }
 

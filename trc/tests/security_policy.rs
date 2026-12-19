@@ -183,7 +183,7 @@ fn vm_dispatch_confines_relative_paths_only_when_untrusted() {
 
     let escape = Value::String(Rc::new("../../secret.txt".to_string()));
     let err = untrusted
-        .call_native_by_name("File_readFile", &[escape.clone()])
+        .call_native_by_name("File_readFile", std::slice::from_ref(&escape))
         .expect_err("untrusted VM must deny path escape");
     assert!(err.contains(SECURITY_DENIAL_CODE), "{}", err);
     assert!(err.contains("FILESYSTEM_READ"), "{}", err);

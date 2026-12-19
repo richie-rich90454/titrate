@@ -131,3 +131,104 @@ fn on_demand_class_compile_preserves_insert_point() {
     assert!(ir.contains("define void @A_new("), "{}", ir);
     assert!(ir.contains("define void @B_new("), "{}", ir);
 }
+
+/// The VM tolerates arity mismatches on `new` (missing args are null, extra
+/// ones are dropped); native must do the same instead of failing the call.
+#[test]
+fn constructor_arity_mismatch_is_tolerated() {
+    let source = r#"
+        public class C {
+            public string v;
+            public fn init(v: string) { this.v = v; }
+        }
+
+        public fn main(): void {
+            let a = new C();
+            let b = new C("x", 1);
+            if (a == null || b == null) { io::println("null"); }
+        }
+    "#;
+    let ir = compile_with_class_passes(source).expect("compile");
+    assert!(ir.contains("define void @C_new("), "{}", ir);
+}
+
+/// Same-arity overloads with different parameter types must get distinct
+/// LLVM symbols; reusing the first one makes `this` an i32 and panics.
+#[test]
+fn same_arity_overloads_get_distinct_symbols() {
+    let source = r#"
+        public class O {
+            public fn set(v: int): int { return v; }
+            public fn set(v: string): int { return 0; }
+        }
+
+        public fn main(): void {
+            let o = new O();
+            if (o == null) { io::println("null"); }
+        }
+    "#;
+    let ir = compile_with_class_passes(source).expect("compile");
+    assert!(ir.contains("define i32 @O_set("), "{}", ir);
+    assert!(ir.contains("define i32 @O_set__t"), "{}", ir);
+}
+
+/// A skeleton's method order must already be the final vtable order, or a
+/// virtual call made through a not-yet-compiled class indexes the wrong slot.
+#[test]
+fn skeleton_method_order_matches_final_vtable() {
+    let source = r#"
+        public class Base {
+            public fn a(): int { return 1; }
+            public fn b(): int { return 2; }
+        }
+        public class Mid extends Base {
+            public fn c(): int { return 3; }
+        }
+        public class Leaf extends Mid {
+            public fn d(): int { return 4; }
+        }
+        public fn main(): void { io::println("ok"); }
+    "#;
+    let tokens = lexer::tokenize(source).expect("tokenize");
+    let ast = parser::parse(tokens).expect("parse");
+    let typed = analyzer::analyze(&ast).expect("analyze");
+    let context = Context::create();
+    let mut backend = LlvmBackend::new(&context, "test");
+    let classes: Vec<_> = typed
+        .declarations
+        .iter()
+        .filter_map(|d| match d {
+            Declaration::Class(c) if c.type_params.is_empty() => Some(c.clone()),
+            _ => None,
+        })
+        .collect();
+    for c in &classes {
+        backend.class_decls.insert(c.name.clone(), c.clone());
+    }
+    // Mirror the real compiler: every declaration is known before the first
+    // skeleton is registered.
+    for c in &classes {
+        backend.register_class_skeleton(c).expect("skeleton");
+    }
+    // Every skeleton must agree with the order the finished vtable will use.
+    let skeleton_orders: Vec<(String, Vec<String>)> = classes
+        .iter()
+        .map(|c| {
+            (
+                c.name.clone(),
+                backend.class_infos[&c.name].method_names.clone(),
+            )
+        })
+        .collect();
+    for c in &classes {
+        backend.compile_class_decl(c).expect("compile class");
+    }
+    for (name, skeleton) in skeleton_orders {
+        let final_order = backend.class_infos[&name].method_names.clone();
+        assert_eq!(
+            skeleton, final_order,
+            "skeleton vtable order for '{}' drifted from the final order",
+            name
+        );
+    }
+}

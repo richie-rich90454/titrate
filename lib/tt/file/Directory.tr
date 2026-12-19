@@ -45,7 +45,10 @@ public class Directory {
     }
 
     public fn remove(): bool {
-        return Dir_remove(this.path);
+        // The native bridge drops Dir_remove's bool result, so verify by
+        // re-checking existence instead of trusting the return value.
+        Dir_remove(this.path);
+        return !Path_exists(this.path);
     }
 
     public fn copy(dest: string): bool {

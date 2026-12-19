@@ -93,6 +93,7 @@ imports! {
     ("field_get_str", [I32, I32], Some(I32)),
     ("field_get_obj", [I32, I32], Some(I32)),
     ("obj_class", [I32], Some(I32)),
+    ("class_is", [I32, I32], Some(I32)),
     ("obj_display_named", [I32, I32], Some(I32)),
 
     // --- ArrayList ----------------------------------------------------------

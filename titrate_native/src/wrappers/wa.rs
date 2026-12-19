@@ -31,6 +31,11 @@ pub unsafe extern "C" fn titrate_toString(args: *const TitrateValue, arg_count: 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Enum_equals(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Enum_equals", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_parseInt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("parseInt", args, arg_count) }
 }
@@ -53,6 +58,11 @@ pub unsafe extern "C" fn titrate_File_readFile(args: *const TitrateValue, arg_co
 #[no_mangle]
 pub unsafe extern "C" fn titrate_File_writeFile(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("File_writeFile", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_File_writeText(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("File_writeText", args, arg_count) }
 }
 
 #[no_mangle]
@@ -136,6 +146,11 @@ pub unsafe extern "C" fn titrate_File_delete(args: *const TitrateValue, arg_coun
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Fs_deleteFile(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Fs_deleteFile", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_String_split(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("String_split", args, arg_count) }
 }
@@ -206,6 +221,11 @@ pub unsafe extern "C" fn titrate_Dir_create(args: *const TitrateValue, arg_count
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Dir_mkdir(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Dir_mkdir", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Dir_remove(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Dir_remove", args, arg_count) }
 }
@@ -266,6 +286,11 @@ pub unsafe extern "C" fn titrate_Net_receive(args: *const TitrateValue, arg_coun
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Net_recv(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Net_recv", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Net_bind(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Net_bind", args, arg_count) }
 }
@@ -298,6 +323,26 @@ pub unsafe extern "C" fn titrate_Net_getRemoteAddress(args: *const TitrateValue,
 #[no_mangle]
 pub unsafe extern "C" fn titrate_Net_setTimeout(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Net_setTimeout", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Ws_connect(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Ws_connect", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Ws_send(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Ws_send", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Ws_sendFrame(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Ws_sendFrame", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Ws_close(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Ws_close", args, arg_count) }
 }
 
 #[no_mangle]
@@ -673,4 +718,14 @@ pub unsafe extern "C" fn titrate_String_replace(args: *const TitrateValue, arg_c
 #[no_mangle]
 pub unsafe extern "C" fn titrate_String_fromCharCode(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("String_fromCharCode", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Container_kind(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Container_kind", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Container_tag(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Container_tag", args, arg_count) }
 }

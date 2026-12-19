@@ -1,7 +1,7 @@
 // Binary operator lowering
 
 use super::types as llvm_types;
-use super::LlvmBackend;
+use super::{native_bridge, LlvmBackend};
 use crate::ast::{Expr, Operator, Type};
 use inkwell::values::BasicValueEnum;
 
@@ -103,6 +103,53 @@ impl<'ctx> LlvmBackend<'ctx> {
         // String concatenation.
         let left_ty = self.infer_expr_type(left);
         let right_ty = self.infer_expr_type(right);
+        // The VM's values are tagged, so a Bool never equals an Int
+        // (`true != 1`, `false != 0`). Native compares them numerically;
+        // answer statically instead.
+        if matches!(op, Operator::Eq | Operator::Ne) {
+            let is_bool = |t: &Type| t.name() == "bool";
+            let is_int = |t: &Type| llvm_types::INTEGER_TYPES.contains(&t.name());
+            if (is_bool(&left_ty) && is_int(&right_ty))
+                || (is_int(&left_ty) && is_bool(&right_ty))
+            {
+                let result = matches!(op, Operator::Ne);
+                return Ok(self
+                    .context
+                    .bool_type()
+                    .const_int(result as u64, false)
+                    .into());
+            }
+        }
+        // Char literal vs string: the VM compares the char's one-character
+        // string form against the string (`"a" == 'a'` is true), while the raw
+        // lowering compared the string's length field to the code point. Widen
+        // the literal so both sides go through the memcmp path.
+        if matches!(op, Operator::Eq | Operator::Ne) {
+            let char_text = |e: &Expr| match e {
+                Expr::Literal(crate::ast::Literal::Char(c), _) => Some(c.to_string()),
+                _ => None,
+            };
+            if let Some(text) = char_text(left) {
+                if llvm_types::is_string(&right_ty) {
+                    let sv = self.make_string_global(&text);
+                    let lv = self.string_value_to_basic(sv)?;
+                    let rv = self.compile_expr(right)?;
+                    if let Some(v) = self.compile_binary_str_cmp(op, lv, rv, true)? {
+                        return Ok(v);
+                    }
+                }
+            }
+            if let Some(text) = char_text(right) {
+                if llvm_types::is_string(&left_ty) {
+                    let lv = self.compile_expr(left)?;
+                    let sv = self.make_string_global(&text);
+                    let rv = self.string_value_to_basic(sv)?;
+                    if let Some(v) = self.compile_binary_str_cmp(op, lv, rv, true)? {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
         if *op == Operator::Add
             && (llvm_types::is_string(&left_ty) || llvm_types::is_string(&right_ty))
         {
@@ -113,8 +160,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Class operator overloading: `a + b` dispatches to `A.operator+`.
+        // A `null` literal never dispatches: the VM resolves operators on the
+        // runtime receiver, and null has none, so `x == null` is a plain null
+        // check (an overload that tests `other == null` would otherwise recurse).
+        let is_null_literal =
+            |e: &Expr| matches!(e, Expr::Literal(crate::ast::Literal::Null, _));
         let class_name = left_ty.name();
-        if self.class_infos.contains_key(class_name) || self.class_decls.contains_key(class_name) {
+        if !is_null_literal(left)
+            && !is_null_literal(right)
+            && (self.class_infos.contains_key(class_name)
+                || self.class_decls.contains_key(class_name))
+        {
             let sym = match op {
                 Operator::Add => "+",
                 Operator::Sub => "-",
@@ -242,10 +298,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                         Operator::Eq => inkwell::IntPredicate::EQ,
                         _ => inkwell::IntPredicate::NE,
                     };
-                    let zero = int_val.get_type().const_zero();
+                    // Unmarshalled nulls become the signed minimum sentinel
+                    // (see native_bridge::unmarshal_from_titrate_declared), so a
+                    // concrete integer 0 is not null, matching the VM where an
+                    // Int is never equal to Null. i1 has no spare sentinel.
+                    let width = int_val.get_type().get_bit_width();
+                    let cmp_val = if width > 1 {
+                        int_val.get_type().const_int(
+                            (i64::MIN >> (64 - width)) as u64,
+                            true,
+                        )
+                    } else {
+                        int_val.get_type().const_zero()
+                    };
                     return Ok(self
                         .builder
-                        .build_int_compare(pred, int_val, zero, "null.cmp")
+                        .build_int_compare(pred, int_val, cmp_val, "null.cmp")
                         .map_err(|e| format!("icmp null failed: {:?}", e))?
                         .into());
                 }
@@ -282,6 +350,53 @@ impl<'ctx> LlvmBackend<'ctx> {
             let l = lv.into_int_value();
             let r = rv.into_int_value();
             return Ok(self.compile_int_binary(op, l, r, &left_ty)?.into());
+        }
+
+        // Enum values are heap pointers, but the VM compares their enum name,
+        // variant and fields. Dispatch Eq/Ne to the structural runtime helper
+        // instead of comparing addresses.
+        if matches!(op, Operator::Eq | Operator::Ne)
+            && lv.is_pointer_value()
+            && rv.is_pointer_value()
+            && (self.enum_infos.contains_key(left_ty.name())
+                || self.enum_infos.contains_key(right_ty.name()))
+        {
+            let info = if left_ty.name() == right_ty.name() {
+                self.enum_infos.get(left_ty.name()).cloned()
+            } else {
+                None
+            };
+            let non_null = !lv.into_pointer_value().is_null() && !rv.into_pointer_value().is_null();
+            if let Some(info) = info {
+                if non_null {
+                    let equals = self.compile_enum_structural_eq(lv, rv, &info)?;
+                    if *op == Operator::Eq {
+                        return Ok(equals.into());
+                    }
+                    let ne = self
+                        .builder
+                        .build_not(equals, "enum.ne")
+                        .map_err(|e| format!("build_not enum.ne failed: {:?}", e))?;
+                    return Ok(ne.into());
+                }
+            }
+            let equals = native_bridge::emit_native_call(
+                self.context,
+                &self.builder,
+                &self.module,
+                "Enum_equals",
+                &[lv, rv],
+                &[left_ty.clone(), right_ty.clone()],
+                Some(&Type::simple("bool")),
+            )?;
+            if *op == Operator::Eq {
+                return Ok(equals);
+            }
+            let ne = self
+                .builder
+                .build_not(equals.into_int_value(), "enum.ne")
+                .map_err(|e| format!("build_not enum.ne failed: {:?}", e))?;
+            return Ok(ne.into());
         }
 
         // Pointer comparison (e.g., entries == null, entries != null)
@@ -521,6 +636,42 @@ mod tests {
             "concatenation must not add the scalar to the string length: {}",
             ir
         );
+    }
+
+    #[test]
+    fn string_equals_char_literal_compares_text() {
+        // The VM compares `"a" == 'a'` as text (true). Lowering the char
+        // literal as an i32 and comparing it with the string's length field
+        // made every such check false, which broke e.g. Uuid.isValid.
+        let source = r#"
+            public fn main(): void {
+                if ("a" == 'a') {
+                    io::println("y");
+                }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "char-cmp-test");
+        backend.declare_natives();
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("compile");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("memcmp"),
+            "string vs char must compare content, not length: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
     #[test]

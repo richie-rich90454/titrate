@@ -120,6 +120,11 @@ foreach ($id in $domainConfig.Keys) {
 $declaration = [regex]'^\s*public\s+(?<kind>fn|class|interface|enum)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)'
 $totalApis = 0
 
+# NumPy reference resolution only looks at math/ and ml/. Declarations are keyed
+# "<file-stem>.<name>" so Math.sqrt and MathAdvanced.sqrt stay distinct.
+$numpySourceDirectories = @("math", "ml")
+$numpyDeclarations = @{}
+
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($sourceRoot.Length + 1).Replace("\", "/")
     $directory = $relative.Split("/")[0]
@@ -130,11 +135,20 @@ foreach ($file in $files) {
     $stats[$domainId].ModuleCount++
 
     $moduleName = "tt::" + $relative.Substring(0, $relative.Length - 3).Replace("/", "::")
+    $numpyModule = [System.IO.Path]::GetFileNameWithoutExtension($relative)
+    $isNumpySource = $numpySourceDirectories -contains $directory
     $lineNumber = 0
     foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
         $lineNumber++
         $match = $declaration.Match($line)
         if (-not $match.Success) { continue }
+
+        if ($isNumpySource) {
+            $numpyKey = "$numpyModule.$($match.Groups["name"].Value)"
+            if (-not $numpyDeclarations.ContainsKey($numpyKey)) {
+                $numpyDeclarations[$numpyKey] = "lib/tt/$relative"
+            }
+        }
 
         $api = [ordered]@{
             name         = $match.Groups["name"].Value
@@ -188,3 +202,186 @@ Write-Host "  apis:    $totalApis"
 foreach ($id in $domainConfig.Keys) {
     Write-Host ("  {0,-14} modules={1,-4} apis={2}" -f $id, $stats[$id].ModuleCount, $stats[$id].Apis.Count)
 }
+
+# NumPy top-level reference coverage (PLAN.md Phase E). Separate output file so
+# the general inventory schema above stays unchanged.
+$numpyReferencePath = Join-Path $workspaceRoot "docs/numpy-top-level.json"
+$numpyOutputPath = Join-Path $workspaceRoot "docs/numpy-coverage.json"
+
+# Deterministic alias table: NumPy top-level name = "<file-stem>.<declaration>".
+# A target must be a public declaration under lib/tt/math or lib/tt/ml.
+# Names absent from this table are reported as "missing" with reason
+# "no Titrate counterpart"; they are never silently excluded.
+$numpyAlias = @{
+    "abs"          = "Math.abs"
+    "add"          = "NDArrayUfuncs.add"
+    "all"          = "NDArrayReduce.all"
+    "any"          = "NDArrayReduce.any"
+    "arange"       = "NDArrayGen.arange"
+    "arccos"       = "MathTrig.acos"
+    "arcsin"       = "MathTrig.asin"
+    "arctan"       = "MathTrig.atan"
+    "arctan2"      = "MathTrig.atan2"
+    "argmax"       = "NDArrayReduce.argMax"
+    "argmin"       = "NDArrayReduce.argMin"
+    "argsort"      = "NDArraySort.argsort"
+    "array"        = "NDArray.fromData"
+    "cbrt"         = "MathAdvanced.cbrt"
+    "ceil"         = "Math.ceil"
+    "clip"         = "NDArraySlice.clip"
+    "concatenate"  = "NDArraySlice.concat"
+    "cos"          = "MathTrig.cos"
+    "cosh"         = "MathTrig.cosh"
+    "cross"        = "MatrixOps.cross"
+    "cumprod"      = "NDArrayReduce.cumprod"
+    "cumsum"       = "NDArrayReduce.cumsum"
+    "det"          = "MatrixProps.determinant"
+    "diag"         = "MatrixOps.diagFromList"
+    "diff"         = "NDArrayReduce.diff"
+    "divide"       = "NDArrayUfuncs.divide"
+    "dot"          = "NDArrayLinalg.dot"
+    "eig"          = "MatrixDecomp.eig"
+    "einsum"       = "Einsum.einsum"
+    "exp"          = "MathAdvanced.exp"
+    "exp2"         = "Math.exp2"
+    "expm1"        = "MathAdvanced.expm1"
+    "eye"          = "Matrix.identity"
+    "fft"          = "FFT.fft"
+    "fftfreq"      = "FFT.fftfreq"
+    "floor"        = "Math.floor"
+    "fmod"         = "Math.fmod"
+    "full"         = "NDArray.filled"
+    "hypot"        = "Math.hypot"
+    "identity"     = "Matrix.identity"
+    "ifft"         = "FFT.ifft"
+    "intersect1d"  = "SearchSort.intersect1d"
+    "inv"          = "MatrixDecomp.inverse"
+    "isclose"      = "Math.isclose"
+    "isfinite"     = "Math.isfinite"
+    "isinf"        = "Math.isinf"
+    "isnan"        = "Math.isnan"
+    "kron"         = "MatrixDecomp.kron"
+    "linspace"     = "NDArrayGen.linspace"
+    "log"          = "MathAdvanced.ln"
+    "log10"        = "MathAdvanced.log10"
+    "log1p"        = "MathAdvanced.log1p"
+    "log2"         = "MathAdvanced.log2"
+    "logspace"     = "NDArrayGen.logspace"
+    "matmul"       = "NDArrayLinalg.matmul"
+    "max"          = "NDArrayReduce.max"
+    "maximum"      = "NDArrayMath.ndMaximum"
+    "mean"         = "NDArrayReduce.mean"
+    "median"       = "NDArrayReduce.ndMedian"
+    "meshgrid"     = "NDArrayGen.meshgrid"
+    "min"          = "NDArrayReduce.min"
+    "minimum"      = "NDArrayMath.ndMinimum"
+    "mod"          = "NDArrayMath.ndMod"
+    "multiply"     = "NDArrayUfuncs.multiply"
+    "negative"     = "NDArrayMath.ndNegative"
+    "nonzero"      = "NDArraySort.nonzero"
+    "norm"         = "NDArrayMath.norm"
+    "ones"         = "NDArray.ones"
+    "pad"          = "NDArrayManip.ndPad"
+    "power"        = "NDArrayMath.ndPower"
+    "prod"         = "NDArrayStats.prod"
+    "qr"           = "MatrixDecomp.qrDecompose"
+    "random"       = "Math.random"
+    "randint"      = "RandomExt2.lcgInt"
+    "reciprocal"   = "NDArrayMath.ndReciprocal"
+    "remainder"    = "Math.remainder"
+    "repeat"       = "NDArrayShape.repeat"
+    "reshape"      = "NDArray.reshape"
+    "roll"         = "NDArrayManip.ndRoll"
+    "rot90"        = "Manipulation.rot90"
+    "round"        = "Math.round"
+    "searchsorted" = "NDArrayAnalysis.searchsorted"
+    "setdiff1d"    = "SearchSort.setdiff1d"
+    "sign"         = "Math.sign"
+    "sin"          = "MathTrig.sin"
+    "sinh"         = "MathTrig.sinh"
+    "solve"        = "MatrixDecomp.solve"
+    "sort"         = "NDArraySort.sort"
+    "sqrt"         = "MathAdvanced.sqrt"
+    "square"       = "NDArrayMath.ndSquare"
+    "squeeze"      = "NDArrayShape.squeeze"
+    "stack"        = "NDArraySlice.stack"
+    "std"          = "NDArrayReduce.stddev"
+    "subtract"     = "NDArrayUfuncs.subtract"
+    "sum"          = "NDArrayReduce.sum"
+    "svd"          = "MatrixDecomp.svd"
+    "take"         = "NDArrayIndexing.take"
+    "tan"          = "MathTrig.tan"
+    "tanh"         = "MathTrig.tanh"
+    "trace"        = "NDArrayLinalg.trace"
+    "transpose"    = "NDArray.transpose"
+    "trunc"        = "Math.trunc"
+    "union1d"      = "SearchSort.union1d"
+    "unique"       = "NDArraySort.unique"
+    "var"          = "NDArrayReduce.variance"
+    "where"        = "NDArrayIndexing.where"
+    "zeros"        = "NDArray.zeros"
+}
+
+$numpyData = Get-Content -LiteralPath $numpyReferencePath -Raw | ConvertFrom-Json
+$numpyEntries = [System.Collections.Generic.List[object]]::new()
+$numpyStatusCounts = [ordered]@{ implemented = 0; partial = 0; missing = 0 }
+
+foreach ($entry in $numpyData.entries) {
+    $name = $entry.name
+    $target = ""
+    if ($numpyAlias.ContainsKey($name)) {
+        $target = $numpyAlias[$name]
+        if ($numpyDeclarations.ContainsKey($target)) {
+            $status = "implemented"
+            $file = $numpyDeclarations[$target]
+            $reason = "alias: $name represented by Titrate declaration $target"
+        } else {
+            $status = "missing"
+            $file = ""
+            $reason = "no public declaration '$target' under lib/tt/math or lib/tt/ml"
+        }
+    } else {
+        $status = "missing"
+        $file = ""
+        $reason = "no Titrate counterpart"
+    }
+    $numpyStatusCounts[$status]++
+    $numpyEntries.Add([ordered]@{
+        name     = $name
+        category = $entry.category
+        status   = $status
+        target   = $target
+        file     = $file
+        reason   = $reason
+    })
+}
+
+$numpyReport = [ordered]@{
+    generated      = "scripts/gen-stdlib-coverage.ps1"
+    reference_list = [ordered]@{
+        source = $numpyData.source
+        file   = "docs/numpy-top-level.json"
+        count  = @($numpyData.entries).Count
+    }
+    summary        = [ordered]@{
+        total       = $numpyEntries.Count
+        implemented = $numpyStatusCounts["implemented"]
+        partial     = $numpyStatusCounts["partial"]
+        missing     = $numpyStatusCounts["missing"]
+    }
+    entries        = $numpyEntries
+}
+
+$numpyJson = $numpyReport | ConvertTo-Json -Depth 6
+[System.IO.File]::WriteAllText(
+    $numpyOutputPath,
+    $numpyJson + "`n",
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+Write-Host "Wrote $numpyOutputPath"
+Write-Host "  reference entries: $($numpyEntries.Count)"
+Write-Host "  implemented:       $($numpyStatusCounts["implemented"])"
+Write-Host "  partial:           $($numpyStatusCounts["partial"])"
+Write-Host "  missing:           $($numpyStatusCounts["missing"])"
+

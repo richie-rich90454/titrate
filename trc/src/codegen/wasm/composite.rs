@@ -796,27 +796,61 @@ impl<'a> WasmBackend<'a> {
         Ok(elem.map(|e| e.wty()).unwrap_or(WTy::I64))
     }
 
+    /// WebAssembly type a Titrate primitive name lowers to, if any.
+    fn primitive_wty(name: &str) -> Option<WTy> {
+        match name {
+            "bool" => Some(WTy::Bool),
+            "char" => Some(WTy::Char),
+            "string" | "String" => Some(WTy::Str),
+            "double" | "float" | "half" | "quad" => Some(WTy::F64),
+            "int" | "long" | "byte" | "short" | "vast" | "uvast" | "size" | "u8" | "u16"
+            | "u32" | "u64" => Some(WTy::I64),
+            _ => None,
+        }
+    }
+
     /// Compile the logical-type check `value is Type`.
+    ///
+    /// Mirrors the bytecode VM's `TYPE_CHECK`/`INSTANCE_OF`: a primitive target
+    /// only matches a value already represented as that primitive, and an
+    /// object target only matches a handle. A value that is statically a
+    /// primitive can never be an object at runtime, so the check is decided
+    /// statically instead of assuming the operand is a handle.
     pub(crate) fn compile_is(&mut self, expr: &Expr, typ: &crate::ast::Type) -> Result<WTy, String> {
-        let dt = self.dtype_of(expr);
+        let from = self.compile_expr(expr)?;
         let name = typ.name().to_string();
-        let is_iface = self.iface_impls.contains_key(&name);
-        self.compile_expr(expr)?;
+        if let Some(prim) = Self::primitive_wty(&name) {
+            if from != WTy::Void {
+                self.push(Drop);
+            }
+            self.i32c(if from == prim { 1 } else { 0 });
+            return Ok(WTy::Bool);
+        }
+        if from != WTy::Handle {
+            if from != WTy::Void {
+                self.push(Drop);
+            }
+            self.i32c(0);
+            return Ok(WTy::Bool);
+        }
         let h = self.add_local(WTy::Handle);
         self.push(LocalSet(h));
-        if is_iface {
+        if self.iface_impls.contains_key(&name) {
+            // Interface markers are set at construction (`set_vtbl_fields`).
+            // The bytecode VM does not model interface implementation in
+            // INSTANCE_OF (it degrades to class-name matching and reports
+            // false here); that VM limitation is recorded rather than
+            // reproduced, since the interface declaration is the intent.
             let off = self.intern_string(&format!("__iface_{}", name));
             self.push(LocalGet(h));
             self.i32c(off);
             self.call_host("field_get_bool")?;
         } else {
             self.push(LocalGet(h));
-            self.call_host("obj_class")?;
             let off = self.intern_string(&name);
             self.i32c(off);
-            self.call_host("str_eq")?;
+            self.call_host("class_is")?;
         }
-        let _ = dt;
         Ok(WTy::Bool)
     }
 
@@ -1432,5 +1466,52 @@ impl<'a> WasmBackend<'a> {
             self.local_dtypes.insert(name.clone(), edt);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn compile(src: &str) -> Result<Vec<u8>, String> {
+        let tokens = crate::lexer::tokenize(src)?;
+        let ast = crate::parser::parse(tokens)?;
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        crate::codegen::wasm::compile_to_wasm(&typed)
+    }
+
+    fn assert_valid(src: &str) {
+        let bytes = compile(src).expect("compile to wasm");
+        let engine = wasmi::Engine::default();
+        wasmi::Module::new(&engine, &bytes).expect("valid wasm module");
+    }
+
+    /// `is` on a generic operand: the monomorphized `int` instantiation has a
+    /// primitive physical type, so the class check must not be emitted as if
+    /// the operand were a handle (which produced an invalid module).
+    #[test]
+    fn is_on_primitive_operand_is_decided_statically() {
+        assert_valid(
+            r#"
+public class Foo { public int a; public fn init() { this.a = 1; } }
+public fn check<T>(x: T): bool { return x is Foo; }
+public fn main(): void {
+    io::println(Boolean.toString(check<Foo>(new Foo())));
+    io::println(Boolean.toString(check<int>(3)));
+}
+"#,
+        );
+    }
+
+    /// `is` against a primitive target never assumes the operand is a handle.
+    #[test]
+    fn is_against_primitive_target_does_not_emit_invalid_module() {
+        assert_valid(
+            r#"
+public fn main(): void {
+    let x: int = 3;
+    io::println(Boolean.toString(x is int));
+    io::println(Boolean.toString(x is string));
+}
+"#,
+        );
     }
 }

@@ -1,6 +1,26 @@
-// Titrate Alpha 0.2 – bytecode compiler
-// Lowers the AST to bytecode chunks for the VM.
-// Precision in every step – richie-rich90454, 2026
+//! Titrate Alpha 0.2 – bytecode compiler.
+//!
+//! Lowers the AST to bytecode chunks for the VM. This file defines the shared
+//! [`Compiler`] state, the [`CompiledProgram`] output, and the two entry points
+//! ([`Compiler::compile`] for a single file, [`Compiler::compile_with_modules`]
+//! for a project with imports). Submodules implement expressions, statements,
+//! generics, inference, optimization, symbols and module resolution.
+//!
+//! Multi-file loading flow (`compile_with_modules`):
+//! 1. `process_imports` resolves and loads the root program's imports.
+//! 2. The loop repeats step 1 for every newly loaded module until stable.
+//! 3. `topological_sort` orders modules so dependencies come first.
+//! 4. `register_module_declarations` registers every module's declarations
+//!    with mangled names, so circular imports still resolve.
+//! 5. Each module is compiled with a fresh symbol scope built from only its
+//!    own imports, then the root program is compiled last.
+//!
+//! Invariants:
+//! - `functions[0]` is reserved for the top-level `<main>` chunk.
+//! - Function/class/enum/global indices are `u16`, matching the 16-bit operands
+//!   the bytecode format encodes.
+//! - `symbol_table` holds only the *current* module's imports; it is cleared and
+//!   rebuilt per module so names never leak between modules.
 
 mod chunk;
 mod expr;
@@ -230,6 +250,8 @@ impl Compiler {
     // Construction
     // -----------------------------------------------------------------------
 
+    /// Create a compiler with empty tables and the reserved `<main>` function
+    /// at index 0.
     pub fn new() -> Self {
         // Slot 0 is reserved for the main chunk.
         let main_chunk = FunctionDef {
@@ -295,6 +317,13 @@ impl Compiler {
         self.global_map.get(name).copied()
     }
 
+    /// Compile a single program (no imports) into a [`CompiledProgram`].
+    ///
+    /// Runs a two-pass strategy: first register all classes, enums, interfaces
+    /// and function signatures, then compile bodies. Generic declarations are
+    /// skipped here and instantiated on demand. Finally a `CALL` to `main` (if
+    /// present) and a terminating `RET` are emitted into the top-level chunk,
+    /// and the constant-folding / dead-code passes run.
     pub fn compile(&mut self, program: &ast::Program) -> Result<CompiledProgram, String> {
         self.current_module = "<main>".to_string();
         // Register built-in native functions so bare calls (println, toString, parseInt) work.

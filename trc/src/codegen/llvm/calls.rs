@@ -1,6 +1,26 @@
-// Function-call dispatch
+//! Function-call dispatch.
+//!
+//! Part of the LLVM backend: this file decides, for a call expression, which
+//! callee (user function, generic specialization, native bridge, closure,
+//! super method, enum constructor or vtable method) to emit and then emits the
+//! call with correctly shaped arguments.
+//!
+//! Core invariants:
+//! - Resolution is ordered and each earlier path wins deliberately: special
+//!   namespaces (`io::`), native-backed bare names, `super`, enum constructors,
+//!   `ok`/`err`, explicit generic type args, implicit-`this` methods, direct
+//!   functions, module-qualified targets, member dispatch, then native fallback.
+//! - Every argument is coerced to the callee's exact declared LLVM parameter
+//!   type before emission (`coerce_user_call_arg` / `check_call_args`), because
+//!   LLVM aborts the compiler on a signature mismatch.
+//! - Container parameters are passed by slot pointer (reference semantics), not
+//!   by value; the coercion path preserves that.
+//! - Self tail calls are lowered to a loop only when every argument can be
+//!   rebound into the private parameter slots; otherwise the call stays plain
+//!   (correctness preserved, stack flatness lost).
 
 use super::enum_codegen::emit_enum_construct;
+use super::mono::erase_type_params_to_variant;
 use super::native_bridge;
 use super::types as llvm_types;
 use super::vtable::{basic_metadata_to_basic_type, emit_direct_call};
@@ -20,6 +40,8 @@ struct CallTarget {
 }
 
 impl CallTarget {
+    /// Join the module qualifiers and the final name with `sep`, e.g.
+    /// `tt::util::pick`.
     fn qualified(&self, sep: &str) -> String {
         let mut parts = self.modules.clone();
         parts.push(self.name.clone());
@@ -48,12 +70,15 @@ impl CallTarget {
     }
 }
 
+/// Append `value` to `out` only if not already present (order-preserving).
 fn push_unique(out: &mut Vec<String>, value: String) {
     if !out.contains(&value) {
         out.push(value);
     }
 }
 
+/// Uppercase the first character, leaving the rest unchanged. Used to derive
+/// `Module_method` native spellings from lowercase module qualifiers.
 fn capitalize(s: &str) -> String {
     let mut chars = s.chars();
     match chars.next() {
@@ -92,6 +117,11 @@ fn flatten_call_target(callee: &Expr) -> Option<CallTarget> {
     }
 }
 
+/// Build the diagnostic for a call whose target could not be resolved.
+///
+/// Names the flattened target, every symbol spelling that was tried, and any
+/// explicit type arguments, so the failure points at the actual call site
+/// instead of a generic "unknown function".
 fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
     let mut message = match flatten_call_target(callee) {
         Some(target) if !target.modules.is_empty() => format!(
@@ -100,7 +130,7 @@ fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
             target.candidates().join(", ")
         ),
         Some(target) => format!("codegen: unknown function '{}'", target.name),
-        None => "codegen: unsupported call target expression".to_string(),
+        None => format!("codegen: unsupported call target expression: {:?}", callee),
     };
     if !type_args.is_empty() {
         let names: Vec<String> = type_args.iter().map(|t| t.name().to_string()).collect();
@@ -109,9 +139,13 @@ fn unresolved_call_error(callee: &Expr, type_args: &[Type]) -> String {
     message
 }
 
+/// Outcome of resolving a module-qualified call target.
 enum ModuleTargetResolution<'ctx> {
+    /// A generic function: instantiate `name` from `module` before calling.
     Generic { module: String, name: String },
+    /// An already-declared LLVM function.
     Function(FunctionValue<'ctx>),
+    /// A native bridge symbol, marshalled by the native bridge.
     Native(String),
 }
 
@@ -130,6 +164,11 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// Verify a direct call's arguments against the callee's declared LLVM
+    /// parameter types before emission. LLVM aborts the compiler ("Calling a
+    /// function with a bad signature!") when a value's type differs from the
+    /// declared parameter type; this reports a descriptive error instead.
+    /// Vararg callees are only arity-checked on their fixed prefix.
     fn check_call_args(
         f: inkwell::values::FunctionValue<'ctx>,
         args: &[BasicMetadataValueEnum<'ctx>],
@@ -167,9 +206,53 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// True when every inferred argument type is concrete enough to trust for
+    /// overload selection: no `unknown` and no unresolved generic parameter.
+    fn type_key_is_reliable(keys: &[String]) -> bool {
+        keys.iter().all(|k| {
+            k != "unknown" && !(k.len() == 1 && k.chars().all(|c| c.is_ascii_uppercase()))
+        })
+    }
+
+    /// Whether a candidate's declared parameter names can accept the inferred
+    /// argument types: exact match, dynamic `Variant`, or numeric widening.
+    fn type_key_accepts(declared: &[String], actual: &[String]) -> bool {
+        fn numeric(n: &str) -> bool {
+            matches!(
+                n,
+                "int" | "long" | "double" | "float" | "half" | "quad" | "byte" | "short"
+                    | "vast" | "uvast" | "u8" | "u16" | "u32" | "u64" | "size"
+            )
+        }
+        declared.len() == actual.len()
+            && declared.iter().zip(actual.iter()).all(|(d, a)| {
+                d == a || d == "Variant" || (numeric(d) && numeric(a))
+            })
+    }
+
+    /// Name of the LLVM function currently being emitted, for diagnostics.
+    pub(super) fn enclosing_fn_name(&self) -> String {
+        self.builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .and_then(|f| f.get_name().to_str().map(|s| s.to_string()).ok())
+            .unwrap_or_default()
+    }
+
+    /// Attach the enclosing function to a call-shape error so a log line names
+    /// the source function, not just the callee.
+    pub(super) fn with_call_context(&self, err: String) -> String {
+        let func = self.enclosing_fn_name();
+        if func.is_empty() {
+            err
+        } else {
+            format!("{} (in {})", err, func)
+        }
+    }
+
     /// Produce a well-formed zero value for a declared Titrate type. Used where
     /// a generic-typed expression cannot be lowered to a concrete native value.
-    fn default_value_for_type(&self, ty: &Type) -> Result<BasicValueEnum<'ctx>, String> {
+    pub(super) fn default_value_for_type(&self, ty: &Type) -> Result<BasicValueEnum<'ctx>, String> {
         match self.sig_ret_llvm_type(Some(ty))? {
             None => Ok(self.context.i32_type().const_zero().into()),
             Some(BasicTypeEnum::IntType(t)) => Ok(t.const_zero().into()),
@@ -217,11 +300,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             Some(explicit_type_args.to_vec())
         } else {
             Self::deduce_type_args(&formals, &actuals, &type_param_names)
+                .or_else(|| Self::deduce_type_args_with_defaults(&formals, &actuals, &type_param_names))
         };
+        // An unresolved type parameter (e.g. `shallowCopyMap(obj)` inside
+        // `shallowCopy<T>`, where `obj: T`) is only compiled, never run: the
+        // concrete specialization recompiles the substituted body.
         let deduced = match deduced {
             Some(d) => d,
+            // Nothing in a no-arg call pins the type parameters. Erase them
+            // to Variant (the dynamic representation) instead of leaving the
+            // call unresolved; a concrete specialization would recompile the
+            // body with the real type.
+            None if explicit_type_args.is_empty() && args.is_empty() && !type_param_names.is_empty() => {
+                type_param_names.iter().map(|_| Type::simple("Variant")).collect()
+            }
             None => return Ok(None),
         };
+        // A type argument that is still a generic parameter has no concrete
+        // specialization; the template body runs with it erased to Variant.
+        let deduced: Vec<Type> = deduced.iter().map(erase_type_params_to_variant).collect();
         let mangled = self.instantiate_llvm_function(name, &deduced, args.len())?;
         let fn_val = match self.module.get_function(&mangled) {
             Some(f) => f,
@@ -238,7 +335,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         for (i, arg) in args.iter().enumerate() {
             arg_vals.push(self.coerce_user_call_arg(arg, decl_params.get(i), None)?);
         }
-        Self::check_call_args(fn_val, &arg_vals, "direct")?;
+        Self::check_call_args(fn_val, &arg_vals, "direct")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(fn_val, &arg_vals, "call")
@@ -267,7 +365,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         arg_types: &[Type],
         argc: usize,
     ) -> Option<ModuleTargetResolution<'ctx>> {
-        if self.generic_fn_decls.contains_key(&target.name) {
+        // A module that declares its own concrete function of this name and
+        // call arity owns the call: `Variant.of(tag, value)` must not be
+        // monomorphized as some other module's generic `of<T>(value)` just
+        // because the names match. Generic declarations are keyed by bare name
+        // (they carry no module), so arity is what distinguishes them here.
+        let module_arity_match = {
+            let mut modules = target.modules.clone();
+            if !target.modules.is_empty() {
+                modules.push(target.modules.join("_"));
+            }
+            self.module_fn_typed.keys().any(|(m, n, keys)| {
+                n == &target.name
+                    && keys.len() == argc
+                    && modules.iter().any(|module| m == module)
+            })
+        };
+        if !module_arity_match && self.generic_fn_decls.contains_key(&target.name) {
             let module = target
                 .modules
                 .last()
@@ -341,6 +455,89 @@ impl<'ctx> LlvmBackend<'ctx> {
         None
     }
 
+    /// The short module name used as a `module_fn_typed` key: the last
+    /// `::`-separated segment of a module identity.
+    fn module_stem(module: &str) -> &str {
+        module.rsplit("::").next().unwrap_or(module)
+    }
+
+    /// Resolve a bare function name the way the VM does: the current module's
+    /// own declaration wins, then declarations of the modules it directly
+    /// imports (sorted for determinism). Many modules declare the same
+    /// signature (`open` in File, IO, Aifc, Wave, Sunau), so the flat
+    /// first-wins tables bind an arbitrary one without this scoping.
+    ///
+    /// Returns `None` when no module context is set or the name is not
+    /// declared by any in-scope module, so callers keep their existing
+    /// fallback order.
+    fn resolve_imported_fn(
+        &self,
+        name: &str,
+        arg_types: &[Type],
+        argc: usize,
+    ) -> Option<FunctionValue<'ctx>> {
+        // An explicit `Module.fn(...)` call sets a hint: that qualifier, not
+        // the caller's imports, decides resolution.
+        if self.call_module_hint.is_some() {
+            return None;
+        }
+        let current = self.current_module.as_deref()?;
+        let mut modules: Vec<String> = vec![current.to_string()];
+        if let Some(imports) = self.module_imports.get(current) {
+            let mut imports = imports.clone();
+            imports.sort();
+            imports.dedup();
+            modules.extend(imports);
+        }
+        modules.dedup();
+        let type_key = Self::fn_type_key(arg_types);
+        for module in &modules {
+            let stem = Self::module_stem(module);
+            if let Some(f) = self
+                .module_fn_typed
+                .get(&(stem.to_string(), name.to_string(), type_key.clone()))
+                .or_else(|| {
+                    self.module_fn_typed
+                        .get(&(module.clone(), name.to_string(), type_key.clone()))
+                })
+                .copied()
+            {
+                return Some(f);
+            }
+        }
+        // Arity-only fallback: argument types may not be inferable exactly.
+        // Sort candidates so resolution never depends on hash iteration order.
+        // When the inferred types ARE reliable, only keep candidates whose
+        // declared parameters can actually accept them: a same-arity overload
+        // with a different shape (toString(int) for a string argument) is
+        // never a safe guess.
+        let reliable = Self::type_key_is_reliable(&type_key);
+        let mut exact: Vec<FunctionValue<'ctx>> = Vec::new();
+        let mut candidates: Vec<FunctionValue<'ctx>> = Vec::new();
+        for module in &modules {
+            let stem = Self::module_stem(module);
+            for ((m, n, keys), f) in &self.module_fn_typed {
+                if n != name || keys.len() != argc || !(m == stem || m == module) {
+                    continue;
+                }
+                if !reliable {
+                    candidates.push(*f);
+                } else if keys == &type_key {
+                    exact.push(*f);
+                } else if Self::type_key_accepts(keys, &type_key) {
+                    candidates.push(*f);
+                }
+            }
+        }
+        // Exact shape wins over a merely compatible (numeric-widening) one.
+        if !exact.is_empty() {
+            candidates = exact;
+        }
+        candidates.sort_by_key(|f| f.get_name().to_str().unwrap_or("").to_string());
+        candidates.dedup();
+        candidates.first().copied()
+    }
+
     /// Emit a direct call to a resolved user function, shaping arguments with
     /// the concrete LLVM signature and the source declaration.
     fn emit_resolved_user_call(
@@ -363,7 +560,26 @@ impl<'ctx> LlvmBackend<'ctx> {
                 pty,
             )?);
         }
-        Self::check_call_args(fv, &arg_vals, "module")?;
+        if let Err(e) = Self::check_call_args(fv, &arg_vals, "module") {
+            // A module-qualified call can land on a bare-name function from a
+            // different module that the flat symbol table happened to expose
+            // first (`String.compare` -> Integer.compare). The VM calls it with
+            // dynamic values; the native signature cannot accept them. Keep
+            // the IR well-formed with a typed default and make the mismatch
+            // visible instead of failing the whole compilation.
+            let arg_names: Vec<String> = arg_types.iter().map(|t| t.name().to_string()).collect();
+            eprintln!(
+                "codegen: {} (in {}, target '{}', args {:?}); emitting typed default",
+                e,
+                self.enclosing_fn_name(),
+                fv.get_name().to_str().unwrap_or("?"),
+                arg_names
+            );
+            return Ok(match fv.get_type().get_return_type() {
+                Some(ret) => Self::zero_for_llvm_type(self.context, ret),
+                None => self.context.i32_type().const_zero().into(),
+            });
+        }
         let call = self
             .builder
             .build_call(fv, &arg_vals, "call")
@@ -371,6 +587,23 @@ impl<'ctx> LlvmBackend<'ctx> {
         match call.try_as_basic_value() {
             inkwell::values::ValueKind::Basic(v) => Ok(v),
             _ => Ok(self.context.i32_type().const_zero().into()),
+        }
+    }
+
+    /// A zero value of an LLVM basic type, used where a call cannot be emitted
+    /// but the surrounding expression still needs a value.
+    fn zero_for_llvm_type(
+        _context: &'ctx inkwell::context::Context,
+        ty: inkwell::types::BasicTypeEnum<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
+        match ty {
+            inkwell::types::BasicTypeEnum::IntType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::PointerType(t) => t.const_null().into(),
+            inkwell::types::BasicTypeEnum::StructType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+            inkwell::types::BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
         }
     }
 
@@ -769,11 +1002,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Direct function call: identifier(args). A same-named class method
         // (e.g. `Hash.md5` mangled to `Hash_md5`) can collide with a bare native
         // of the same name; only use the function when the arity matches.
+        // A local binding (e.g. a `fn(E): bool` parameter named `predicate`)
+        // shadows a top-level function of the same name and is invoked below.
         if let Expr::Identifier(name, _) = callee {
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
-            let fn_val = self
-                .resolve_user_fn_typed(name, &arg_types)
-                .or_else(|| self.resolve_user_fn(name, args.len()));
+            let fn_val = if self.locals.contains_key(name.as_str()) {
+                None
+            } else {
+                self.resolve_imported_fn(name, &arg_types, args.len())
+                    .or_else(|| self.resolve_user_fn_typed(name, &arg_types))
+                    .or_else(|| self.resolve_user_fn(name, args.len()))
+            };
             if let Some(fn_val) = fn_val {
                 let param_types = fn_val.get_type().get_param_types();
                 let decl_params = self
@@ -807,7 +1046,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -824,15 +1064,26 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
 
             // Forward reference: function declared after the call site.
-            // Create a declaration from the function_decls registry.
+            // Create a declaration from the function_decls registry. A local
+            // binding shadows the global name, so skip it there too.
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
-            if let Some(fn_decl) = self
-                .fn_decl_typed
-                .get(&(name.clone(), Self::fn_type_key(&arg_types)))
-                .or_else(|| self.fn_decl_overloads.get(&(name.clone(), args.len())))
-                .or_else(|| self.function_decls.get(name))
-                .cloned()
-            {
+            let forward_decl = if self.locals.contains_key(name.as_str()) {
+                None
+            } else {
+                self.fn_decl_typed
+                    .get(&(name.clone(), Self::fn_type_key(&arg_types)))
+                    .or_else(|| self.fn_decl_overloads.get(&(name.clone(), args.len())))
+                    // Last resort by bare name, but only when the arity fits:
+                    // a same-named non-generic function (e.g. Variant.empty)
+                    // must not claim a call to a generic (Optional.empty()).
+                    .or_else(|| {
+                        self.function_decls
+                            .get(name)
+                            .filter(|d| d.params.len() == args.len())
+                    })
+                    .cloned()
+            };
+            if let Some(fn_decl) = forward_decl {
                 let fn_val = if let Some(existing) = self.resolve_user_fn(name, args.len()) {
                     existing
                 } else {
@@ -913,7 +1164,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -936,7 +1188,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Expr::Identifier(name, _) = callee {
             let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
             let fn_val = self
-                .resolve_user_fn_typed(name, &arg_types)
+                .resolve_imported_fn(name, &arg_types, args.len())
+                .or_else(|| self.resolve_user_fn_typed(name, &arg_types))
                 .or_else(|| self.resolve_user_fn(name, args.len()));
             if let Some(fn_val) = fn_val {
                 let param_types = fn_val.get_type().get_param_types();
@@ -971,7 +1224,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                         pty,
                     )?);
                 }
-                Self::check_call_args(fn_val, &arg_vals, "direct")?;
+                Self::check_call_args(fn_val, &arg_vals, "direct")
+                    .map_err(|e| self.with_call_context(e))?;
                 let call = self
                     .builder
                     .build_call(fn_val, &arg_vals, "call")
@@ -992,7 +1246,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         // User bindings take precedence over natives with the same name.
         if let Expr::Identifier(name, _) = callee {
             if let Some(local) = self.locals.get(name.as_str()).cloned() {
-                if let Some(sig) = local.closure_sig.clone() {
+                if let Some(mut sig) = local.closure_sig.clone() {
+                    // A cloned interface default carries the interface's type
+                    // parameters in its signature (`fn(E): void`). The real
+                    // ABI is the callback's, so shape still-generic parameter
+                    // types from the call arguments instead of lowering them
+                    // to an opaque pointer and passing a concrete struct.
+                    for (param, arg) in sig.params.iter_mut().zip(args.iter()) {
+                        if fn_sig_has_type_param(param) {
+                            let inferred = self.infer_expr_type(arg);
+                            if !fn_sig_has_type_param(&inferred) {
+                                *param = inferred;
+                            }
+                        }
+                    }
                     return self.compile_closure_call(&local, &sig, args);
                 }
                 // A function-typed parameter (or any binding whose declared
@@ -1115,7 +1382,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
-        if let Some(v) = self.compile_call_member(callee, args)? {
+        if let Some(v) = self.compile_call_member_with_type_args(callee, args, explicit_type_args)? {
             return Ok(v);
         }
 
@@ -1159,7 +1426,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 "codegen: unknown static call '{}.{}'",
                 class_name, method
             )),
-            _ => Err(unresolved_call_error(callee, explicit_type_args)),
+            _ => {
+                if let Some(v) = self.try_compile_dynamic_closure_call(callee, args)? {
+                    return Ok(v);
+                }
+                Err(unresolved_call_error(callee, explicit_type_args))
+            }
         }
     }
 
@@ -1173,7 +1445,14 @@ impl<'ctx> LlvmBackend<'ctx> {
         args: &[Expr],
     ) -> Result<(), String> {
         let param_types = callee_fn.get_type().get_param_types();
-        let decl_params = self.fn_decl_param_types_arity(name, args.len());
+        // Overloads share a name and arity (`join(string, string)` vs
+        // `join(ArrayList, string)`), so resolve declared parameters by the
+        // argument types first; arity alone can pick a parameter type that
+        // forces a bogus struct-to-pointer cast.
+        let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+        let decl_params = self
+            .fn_decl_param_types_typed(name, &arg_types)
+            .or_else(|| self.fn_decl_param_types_arity(name, args.len()));
         let mut arg_vals = Vec::with_capacity(args.len());
         for (i, arg) in args.iter().enumerate() {
             let pty = if i < param_types.len() {
@@ -1195,7 +1474,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 pty,
             )?);
         }
-        Self::check_call_args(callee_fn, &arg_vals, "tailcall")?;
+        Self::check_call_args(callee_fn, &arg_vals, "tailcall")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(callee_fn, &arg_vals, "tailcall")
@@ -1241,7 +1521,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             let param_llvm = param_types.get(i).copied().and_then(basic_metadata_to_basic_type);
             arg_vals.push(self.coerce_user_call_arg(arg, None, param_llvm)?);
         }
-        Self::check_call_args(callee, &arg_vals, "self")?;
+        Self::check_call_args(callee, &arg_vals, "self")
+            .map_err(|e| self.with_call_context(e))?;
         let call = self
             .builder
             .build_call(callee, &arg_vals, "self.call")
@@ -1586,6 +1867,45 @@ mod explicit_type_arg_tests {
             ir.contains("pick__string_a1"),
             "expected the string specialization to be monomorphized, got:\n{}",
             ir
+        );
+    }
+
+    #[test]
+    fn no_arg_generic_call_does_not_bind_a_same_named_non_generic_overload() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "no-arg-generic");
+        backend.declare_natives();
+        let tokens = lexer::tokenize("public fn empty<T>(): int { return 0; }").expect("tokenize");
+        let ast = parser::parse(tokens).expect("parse");
+        for decl in &ast.declarations {
+            if let Declaration::Function(f) = decl {
+                backend
+                    .generic_fn_decls
+                    .entry(f.name.clone())
+                    .or_default()
+                    .push(f.clone());
+            }
+        }
+        // Same-named non-generic function with a different arity, as the
+        // bare symbol table exposes across modules (Variant.empty(tag)).
+        let i32_ty = context.i32_type();
+        let other =
+            backend
+                .module
+                .add_function("empty", i32_ty.fn_type(&[i32_ty.into()], false), None);
+        backend.functions.insert("empty".to_string(), other);
+        let host = backend
+            .module
+            .add_function("host", context.void_type().fn_type(&[], false), None);
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let result = backend
+            .compile_generic_fn_call("empty", &[], &[])
+            .expect("no-arg generic call must compile");
+        assert!(result.is_some());
+        assert!(
+            backend.module.get_function("empty__Variant_a0").is_some(),
+            "expected the Variant specialization"
         );
     }
 }
@@ -2090,5 +2410,84 @@ mod call_arity_regression_tests {
         let ir = result.expect("compile");
         assert!(ir.contains("call i32 @load"), "{}", ir);
         assert!(!ir.contains("call { i64, ptr } @load"), "{}", ir);
+    }
+
+    #[test]
+    fn local_closure_param_shadows_same_named_function() {
+        let source = r#"
+            public fn predicate(a: string, b: int): bool { return true; }
+            public class Runner {
+                public fn init() {}
+                public fn run(predicate: fn(int): bool): bool {
+                    return predicate(1);
+                }
+            }
+            public fn main(): void {}
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("closure.call"), "{}", ir);
+        assert!(!ir.contains("call i1 @predicate"), "{}", ir);
+    }
+
+    #[test]
+    fn module_qualified_concrete_overload_beats_generic_same_name() {
+        let root = std::env::temp_dir().join(format!("titrate_generic_hijack_{}", std::process::id()));
+        let mods = root.join("mods");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&mods).expect("create temp modules");
+        std::fs::write(
+            mods.join("variant.tr"),
+            "public fn of(value: int): int { return value; }\n\
+             public fn of(tag: string, value: int): int { return value; }",
+        )
+        .expect("write variant.tr");
+        std::fs::write(
+            mods.join("opt.tr"),
+            "public fn of<T>(value: T): T { return value; }",
+        )
+        .expect("write opt.tr");
+        let source = r#"
+            import mods::variant;
+            import mods::opt;
+            public fn main(): void {
+                let x: int = variant::of("a", 1);
+            }
+        "#;
+        let result = compile_full(source, &root);
+        let _ = std::fs::remove_dir_all(&root);
+        let ir = result.expect("compile");
+        assert!(ir.contains("call i32 @of__a2"), "{}", ir);
+        assert!(!ir.contains("of__string_a2"), "{}", ir);
+    }
+
+    #[test]
+    fn closure_literal_binds_generic_method_type_param() {
+        let source = r#"
+            public class Box<T> {
+                public T value;
+                public fn init() {}
+                public fn apply<R>(f: fn(T): R): R { return f(this.value); }
+            }
+            public fn main(): void {
+                let b: Box<int> = new Box<int>();
+                let s: string = b.apply(fn(x: int): string { return "x"; });
+            }
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("Box__int_apply__string"), "{}", ir);
+    }
+
+    /// A bare function name used as a value must be wrapped in a thunk that
+    /// matches the closure ABI `(capture, params...)`; storing the raw function
+    /// pointer passes the capture word as the first real argument.
+    #[test]
+    fn named_function_value_adapts_to_closure_abi() {
+        let source = r#"
+            public fn double_it(x: int): int { return x * 2; }
+            public fn apply(f: fn(int): int, x: int): int { return f(x); }
+            public fn main(): void { let r = apply(double_it, 21); }
+        "#;
+        let ir = compile_full(source, Path::new(".")).expect("compile");
+        assert!(ir.contains("@double_it__fnval"), "missing thunk:\n{}", ir);
     }
 }

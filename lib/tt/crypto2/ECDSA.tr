@@ -115,7 +115,7 @@ public fn ecdsaVerify(hash: double, signature: ArrayList<double>, publicKey: ECP
     let u1: double = (hash * w) % curve.n;
     let u2: double = (r * w) % curve.n;
     let p1: ECPoint = ecScalarMul(u1, curve.G, curve);
-    let p2: ECPoint = ecScalarMul(u2, publicKey);
+    let p2: ECPoint = ecScalarMul(u2, publicKey, curve);
     let point: ECPoint = ecPointAdd(p1, p2, curve);
     return point.x % curve.n == r;
 }
@@ -145,7 +145,7 @@ fn _simpleHash(s: string): double {
     var h: double = 5381.0;
     var i: int = 0;
     while (i < String.length(s)) {
-        h = ((h << 5) + h + String.charAt(s, i) as int) % 1e15;
+        h = ((h * 32.0) + h + ((String.charAt(s, i) as int) as double)) % 1e15;
         i = i + 1;
     }
     return h;

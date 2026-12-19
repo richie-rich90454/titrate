@@ -55,3 +55,44 @@ pub unsafe extern "C" fn titrate_Subprocess_popenSignal(args: *const TitrateValu
 pub unsafe extern "C" fn titrate_Subprocess_popenWait(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Subprocess_popenWait", args, arg_count) }
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_AES_encrypt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("AES_encrypt", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_AES_decrypt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("AES_decrypt", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_AES_gcm_encrypt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("AES_gcm_encrypt", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_AES_gcm_decrypt(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("AES_gcm_decrypt", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Imap_connect(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Imap_connect", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Imap_readLine(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Imap_readLine", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Imap_write(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Imap_write", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Imap_close(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Imap_close", args, arg_count) }
+}
+

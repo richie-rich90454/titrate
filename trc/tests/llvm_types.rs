@@ -174,9 +174,11 @@ fn half_maps_to_half() {
     assert!(is_float(&ty));
 }
 #[test]
-fn quad_maps_to_fp128() {
+fn quad_maps_to_double() {
+    // The VM and the native runtime both carry quads as f64 (Value::Quad(f64)),
+    // so the LLVM type is double; fp128 arithmetic is unavailable on MSVC.
     let ty = Type::simple("quad");
-    assert_eq!(llvm_type_str(&ty), "fp128");
+    assert_eq!(llvm_type_str(&ty), "double");
     assert!(is_float(&ty));
 }
 // ---- String (Section 3.2: { i64, i8* }) ----

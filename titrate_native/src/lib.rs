@@ -193,6 +193,20 @@ impl DecodeBudget {
     }
 }
 
+/// Decode raw ABI string bytes into the VM's `String` representation.
+///
+/// Binary payloads are carried as Latin-1 strings (one char per byte), which
+/// are valid UTF-8 and decode unchanged. Bytes that are not valid UTF-8 can
+/// only come from a raw buffer (packed structs, file data); map each byte to
+/// its Latin-1 char so no byte is silently replaced with U+FFFD, matching the
+/// convention the stdlib modules use for binary data.
+fn utf8_or_latin1(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
+}
+
 /// Deserialize a `Value` from a byte buffer.
 ///
 /// Returns the value and the number of bytes consumed. String data is
@@ -307,7 +321,7 @@ fn deserialize_value_inner(
             }
             // Reject before copying so the budget bounds allocation, not just reads.
             budget.check(len)?;
-            let s = String::from_utf8_lossy(&buf[offset..offset + len]).into_owned();
+            let s = utf8_or_latin1(&buf[offset..offset + len]);
             offset += len;
             Value::String(Rc::new(s))
         }
@@ -674,19 +688,30 @@ thread_local! {
     static HANDLE_REGISTRY: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Handle ids are offset by this base so a handle id can never be confused
+/// with a small user integer when it travels through a `long`-typed slot
+/// (e.g. TcpServer keeps its Listener handle in a long field).
+const HANDLE_ID_BASE: i64 = 1 << 62;
+
 fn register_handle(v: Value) -> i64 {
     HANDLE_REGISTRY.with(|reg| {
         let mut reg = reg.borrow_mut();
-        let id = reg.len() as i64;
+        // Ids are 1-based and namespaced: generated IR carries a handle as an
+        // opaque pointer, and id 0 would inttoptr to null, making a valid
+        // object compare equal to null.
+        let id = HANDLE_ID_BASE + reg.len() as i64 + 1;
         reg.push(v);
         id
     })
 }
 
 fn lookup_handle(id: i64) -> Option<Value> {
+    if id <= HANDLE_ID_BASE {
+        return None;
+    }
     HANDLE_REGISTRY.with(|reg| {
         let reg = reg.borrow();
-        reg.get(id as usize).cloned()
+        reg.get((id - HANDLE_ID_BASE) as usize - 1).cloned()
     })
 }
 
@@ -934,7 +959,9 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
                     upvalues: vec![Rc::new(RefCell::new(Value::Long(second)))],
                 }
             } else {
-                Value::Long(l)
+                // A handle stored in a long-typed slot (listener, socket, file)
+                // keeps its namespaced id; resolve it back to the real value.
+                lookup_handle(l).unwrap_or(Value::Long(l))
             }
         }
         TV_CLOSURE => {
@@ -976,12 +1003,22 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
                 Value::String(Rc::new(String::new()))
             } else {
                 let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len as usize) };
-                let owned = String::from_utf8_lossy(bytes).into_owned();
+                let owned = utf8_or_latin1(bytes);
                 Value::String(Rc::new(owned))
             }
         }
         TV_ARRAY | TV_TUPLE => {
             let arr = unsafe { t.payload.array };
+            // A container cast through an opaque handle arrives as
+            // { len: 0, data: handle_id } (the handle was inttoptr'd into the
+            // data word). Resolve it back to the registered container. Real
+            // empty arrays carry a null or heap pointer that cannot collide
+            // with the small registry ids.
+            if t.tag == TV_ARRAY && arr.len == 0 && !arr.data.is_null() {
+                if let Some(resolved) = lookup_handle(arr.data as i64) {
+                    return resolved;
+                }
+            }
             if !valid_abi_array(arr.data, arr.len) {
                 if t.tag == TV_TUPLE {
                     Value::Tuple {
@@ -1059,6 +1096,29 @@ pub fn free_titrate_value(t: &mut TitrateValue) {
         }
         _ => {}
     }
+}
+
+/// Materialize the message carried by a native error value for a compiled
+/// `catch` handler. Returns a leaked `{ len, ptr }` string slot (the layout the
+/// catch variable reads) or null when the handle is not an error. The slot and
+/// its bytes are intentionally never freed: the catch handler may use them
+/// after this frame returns.
+#[no_mangle]
+pub unsafe extern "C" fn titrate_error_message(id: i64) -> *mut u8 {
+    let msg = match lookup_handle(id) {
+        Some(Value::ResultErr(inner)) => match *inner {
+            Value::String(ref s) => s.as_str().to_string(),
+            ref other => other.type_name().to_string(),
+        },
+        Some(Value::String(ref s)) => s.as_str().to_string(),
+        _ => "native call failed".to_string(),
+    };
+    let bytes = msg.into_bytes().into_boxed_slice();
+    let len = bytes.len() as i64;
+    let data = bytes.as_ptr() as *mut u8;
+    std::mem::forget(bytes);
+    let slot = Box::new(TitrateString { len, ptr: data });
+    Box::into_raw(slot) as *mut u8
 }
 
 // ---------------------------------------------------------------------------
@@ -1320,6 +1380,84 @@ mod abi_tests {
     use super::*;
 
     #[test]
+    fn tv_string_round_trips_all_byte_values() {
+        // Binary payloads travel as Latin-1 strings (one char per byte), so
+        // every byte value including NUL must survive the ABI unchanged.
+        let original: String = (0u32..=255)
+            .map(|b| char::from_u32(b).expect("valid scalar"))
+            .collect();
+        let mut tv = value_to_titrate(&Value::String(Rc::new(original.clone())));
+        assert_eq!(tv.tag, TV_STRING);
+        assert_eq!(unsafe { tv.payload.string.len }, original.len() as i64);
+        match titrate_to_value(&tv) {
+            Value::String(s) => assert_eq!(*s, original),
+            other => panic!("expected string, got {:?}", other),
+        }
+        free_titrate_value(&mut tv);
+    }
+
+    #[test]
+    fn tv_array_round_trips_nested_values() {
+        let arr = Value::Array {
+            elements: vec![
+                Value::String(Rc::new("a\0b\u{00ff}".to_string())),
+                Value::Int(-7),
+                Value::Long(1i64 << 40),
+            ],
+        };
+        let mut tv = value_to_titrate(&arr);
+        assert_eq!(tv.tag, TV_ARRAY);
+        match titrate_to_value(&tv) {
+            Value::Array { elements } => {
+                assert_eq!(elements.len(), 3);
+                assert!(matches!(&elements[0], Value::String(s) if s.as_str() == "a\0b\u{00ff}"));
+                assert!(matches!(elements[1], Value::Int(-7)));
+                assert!(matches!(elements[2], Value::Long(n) if n == 1i64 << 40));
+            }
+            other => panic!("expected array, got {:?}", other),
+        }
+        free_titrate_value(&mut tv);
+    }
+
+    #[test]
+    fn tv_string_with_invalid_utf8_preserves_every_byte() {
+        // A raw buffer (packed struct, file data) is not guaranteed to be
+        // valid UTF-8. Decoding it lossily would replace bytes with U+FFFD;
+        // the Latin-1 fallback keeps one char per byte like the stdlib does.
+        let mut bytes = [0x61u8, 0xFF, 0x00, 0x80];
+        let tv = TitrateValue {
+            tag: TV_STRING,
+            _pad: 0,
+            payload: TitratePayload {
+                string: TitrateString {
+                    len: bytes.len() as i64,
+                    ptr: bytes.as_mut_ptr(),
+                },
+            },
+        };
+        match titrate_to_value(&tv) {
+            Value::String(s) => assert_eq!(s.as_str(), "a\u{ff}\0\u{80}"),
+            other => panic!("expected string, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn deserialize_string_with_invalid_utf8_preserves_every_byte() {
+        let raw = [0x61u8, 0xFF, 0x00, 0x80];
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&TAG_STRING.to_le_bytes());
+        buf.extend_from_slice(&(raw.len() as i64).to_le_bytes());
+        buf.extend_from_slice(&raw);
+        match deserialize_value(&buf) {
+            Ok((Value::String(s), n)) => {
+                assert_eq!(s.as_str(), "a\u{ff}\0\u{80}");
+                assert_eq!(n, buf.len());
+            }
+            other => panic!("expected a string value, got {:?}", other),
+        }
+    }
+
+    #[test]
     fn scalar_payload_tail_is_defined() {
         // LLVM reinterprets the whole 16-byte payload for Variant-shaped
         // results; uninitialized tail bytes make the pointer slot bogus.
@@ -1395,6 +1533,25 @@ mod abi_tests {
     fn plain_tv_long_stays_a_scalar() {
         let tv = tv_scalar(TV_LONG, -987654321);
         assert!(matches!(titrate_to_value(&tv), Value::Long(n) if n == -987654321));
+    }
+
+    #[test]
+    fn tv_long_resolves_a_registered_handle() {
+        // A Listener kept in a long-typed field travels as its namespaced id;
+        // the decoder must map it back to the real value.
+        let id = register_handle(Value::Int(41));
+        assert!(id > HANDLE_ID_BASE);
+        let tv = tv_scalar(TV_LONG, id);
+        assert!(matches!(titrate_to_value(&tv), Value::Int(41)));
+    }
+
+    #[test]
+    fn tv_quad_round_trips_as_f64() {
+        // Value::Quad has always held an f64; the ABI payload must match.
+        let tv = value_to_titrate(&Value::Quad(2.5));
+        assert_eq!(tv.tag, TV_QUAD);
+        assert_eq!(unsafe { tv.payload.double_val }, 2.5);
+        assert!(matches!(titrate_to_value(&tv), Value::Quad(q) if q == 2.5));
     }
 
     #[test]

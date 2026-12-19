@@ -22,11 +22,12 @@ use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::{BasicTypeEnum, StructType};
-use inkwell::values::{BasicValueEnum, PointerValue};
+use inkwell::values::{BasicValueEnum, PointerValue, StructValue};
 use inkwell::AddressSpace;
 
 use crate::ast::{Expr, Type};
 use crate::bytecode::vm::natives::lookup_builtin_native;
+use super::types as llvm_types;
 
 // C-ABI type tags (must match titrate_native/src/lib.rs).
 pub const TV_VOID: i32 = 0;
@@ -47,9 +48,11 @@ pub const TV_STRING: i32 = 12;
 pub const TV_ARRAY: i32 = 13;
 /// Opaque handle (JsonValue, class instances registered by the native runtime).
 pub const TV_CLASS_INSTANCE: i32 = 14;
+/// Tuple payload: a `TitrateArray` of boxed elements (same layout as TV_ARRAY).
+pub const TV_TUPLE: i32 = 18;
 /// Runtime halves are stored as f32; LLVM lowers `half` to f16.
 pub const TV_HALF: i32 = 19;
-/// Runtime quads are stored as f64; LLVM lowers `quad` to fp128.
+/// Runtime quads are f64 (Value::Quad(f64)); codegen lowers `quad` to f64 too.
 pub const TV_QUAD: i32 = 20;
 
 /// Build an alloca in the function's entry block so loop-body temporaries do
@@ -75,9 +78,15 @@ fn entry_alloca<'ctx>(
         .map_err(|e| format!("build_alloca '{}' failed: {:?}", name, e));
     // Mirror Rust's 8-byte TitrateValue alignment (LLVM computes only 4 for
     // {i32, i32, [16 x i8]}); native array iteration dereferences aligned.
+    // Never reduce a type's natural alignment: fp128 requires 16 and an
+    // 8-aligned fp128 slot faults on an aligned store.
     if let Ok(ptr) = &result {
         if let Some(instr) = ptr.as_instruction() {
-            let _ = instr.set_alignment(8);
+            let align = match ty {
+                BasicTypeEnum::FloatType(f) if f.get_bit_width() > 64 => 16,
+                _ => 8,
+            };
+            let _ = instr.set_alignment(align);
         }
     }
     if let Some(saved) = saved {
@@ -317,22 +326,12 @@ pub fn marshal_to_titrate<'ctx>(
 
     let type_name = ty.name();
     // The C ABI carries vast/uvast through a thread-local handle registry that
-    // generated IR cannot populate, and quads as f64 (narrowing an fp128 would
-    // silently lose precision). Reject them instead of corrupting the operand.
-    match type_name {
-        "vast" | "uvast" => {
-            return Err(format!(
-                "codegen: native bridge cannot marshal '{}': the runtime carries it through a handle registry that generated IR cannot populate",
-                type_name
-            ))
-        }
-        "quad" => {
-            return Err(
-                "codegen: native bridge cannot marshal 'quad': the runtime carries quads as f64, which would truncate an fp128 operand"
-                    .to_string(),
-            )
-        }
-        _ => {}
+    // generated IR cannot populate. Reject it instead of corrupting the operand.
+    if type_name == "vast" || type_name == "uvast" {
+        return Err(format!(
+            "codegen: native bridge cannot marshal '{}': the runtime carries it through a handle registry that generated IR cannot populate",
+            type_name
+        ));
     }
 
     let (tag, stored_value): (i32, BasicValueEnum<'ctx>) = match type_name {
@@ -352,9 +351,96 @@ pub fn marshal_to_titrate<'ctx>(
             (TV_HALF, f32.into())
         }
         "double" => (TV_DOUBLE, value),
+        // The runtime stores quads as f64 (Value::Quad(f64)), exactly like the
+        // VM, and codegen lowers `quad` to f64 as well. Keep the narrowing
+        // defensive in case an fp128 operand ever reaches this point.
+        "quad" => {
+            let f128 = value.into_float_value();
+            let f64 = if f128.get_type() == context.f64_type() {
+                f128
+            } else {
+                builder
+                    .build_float_trunc(f128, context.f64_type(), "tv.quad.f64")
+                    .map_err(|e| format!("build_float_trunc quad failed: {:?}", e))?
+            };
+            (TV_QUAD, f64.into())
+        }
         "char" => (TV_CHAR, value),
         "string" => (TV_STRING, value),
-        "array" | "ArrayList" | "HashMap" | "Variant" => (TV_ARRAY, value),
+        "array" | "ArrayList" | "HashMap" | "Variant" => {
+            // A bare pointer here is an opaque handle to a container (e.g.
+            // Json_parse's map cast to HashMap), not the inline {i64, ptr}
+            // slot. Send it as a class-instance handle so the runtime can
+            // look the real value up, and keep a null pointer as a null.
+            if value.is_pointer_value() {
+                let p = value.into_pointer_value();
+                if p.is_null() {
+                    (TV_NULL, context.i64_type().const_zero().into())
+                } else {
+                    let bits = opaque_payload_bits(context, builder, value, "tv.handle.bits")?;
+                    (TV_CLASS_INSTANCE, bits)
+                }
+            } else {
+                (TV_ARRAY, value)
+            }
+        }
+        // Tuples cross the ABI as TV_TUPLE: a TitrateArray of boxed element
+        // values. Storing the raw LLVM struct in the 16-byte payload truncated
+        // (or overflowed) it and reads came back as the first field only.
+        "tuple" => {
+            let Type::Tuple(elems) = ty else {
+                return Err("codegen: native bridge 'tuple' is not a Tuple type".to_string());
+            };
+            let BasicValueEnum::StructValue(sv) = value else {
+                return Err(format!(
+                    "codegen: native bridge cannot marshal tuple from LLVM value '{}'",
+                    value.get_type().print_to_string()
+                ));
+            };
+            let tv_ty = titrate_value_type(context);
+            let count = elems.len().max(1) as u32;
+            let elem_array_ty = tv_ty.array_type(count);
+            let elems_alloca = entry_alloca(builder, elem_array_ty.into(), "tuple.elems")?;
+            for (i, elem_ty) in elems.iter().enumerate() {
+                let field = builder
+                    .build_extract_value(sv, i as u32, "tuple.field")
+                    .map_err(|e| format!("extract tuple field {} failed: {:?}", i, e))?;
+                let elem_tv = marshal_to_titrate(context, builder, field, elem_ty)?;
+                let elem_ptr = unsafe {
+                    builder.build_in_bounds_gep(
+                        elem_array_ty,
+                        elems_alloca,
+                        &[
+                            i32_ty.const_zero(),
+                            i32_ty.const_int(i as u64, false),
+                        ],
+                        "tuple.elem",
+                    )
+                }
+                .map_err(|e| format!("tuple element gep {} failed: {:?}", i, e))?;
+                builder
+                    .build_store(elem_ptr, elem_tv)
+                    .map_err(|e| format!("store tuple element {} failed: {:?}", i, e))?;
+            }
+            let arr_ty = titrate_array_type(context);
+            let arr = builder
+                .build_insert_value(
+                    arr_ty.const_zero(),
+                    context.i64_type().const_int(elems.len() as u64, false),
+                    0,
+                    "tuple.len",
+                )
+                .map_err(|e| format!("tuple len insert failed: {:?}", e))?;
+            let arr = builder
+                .build_insert_value(arr, elems_alloca, 1, "tuple.data")
+                .map_err(|e| format!("tuple data insert failed: {:?}", e))?;
+            match arr {
+                inkwell::values::AggregateValueEnum::StructValue(sv) => {
+                    (TV_TUPLE, BasicValueEnum::StructValue(sv))
+                }
+                _ => return Err("expected struct value for tuple payload".to_string()),
+            }
+        }
         // Only the `null` literal infers to void; tag it NULL so string
         // conversion yields "null" like the VM instead of int 0.
         "void" => (TV_NULL, value),
@@ -416,6 +502,26 @@ pub fn marshal_to_titrate<'ctx>(
         (TV_NULL, context.i64_type().const_zero().into())
     } else {
         (tag, stored_value)
+    };
+
+    // A `long`/`u64` argument can arrive as a narrower LLVM integer when the
+    // call site's static type is the generic parameter (e.g. `ArrayList.add`
+    // erases `T` to `int`). Storing the i32 verbatim zero-fills the payload's
+    // upper word, so a negative value reads back as a huge positive one. Widen
+    // to the 64-bit payload slot with the extension the source type implies:
+    // signed for `long`, unsigned for `u64`/`size`.
+    let stored_value: BasicValueEnum<'ctx> = match (tag, stored_value) {
+        (TV_LONG, BasicValueEnum::IntValue(iv)) if iv.get_type().get_bit_width() < 64 => {
+            let i64_ty = context.i64_type();
+            let widened = if type_name == "u64" || type_name == "size" {
+                builder.build_int_z_extend(iv, i64_ty, "tv.long.zext")
+            } else {
+                builder.build_int_s_extend(iv, i64_ty, "tv.long.sext")
+            }
+            .map_err(|e| format!("extend '{}' to the long payload failed: {:?}", type_name, e))?;
+            widened.into()
+        }
+        (_, v) => v,
     };
 
     let tag_val = i32_ty.const_int(tag as u64, false);
@@ -490,25 +596,69 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
     });
     let type_name = declared.unwrap_or(expected_ty).name();
     // Vast/Uvast arrive as handles whose value lives only in the runtime's
-    // registry (not in the payload), and quads are narrowed to f64 by the C
-    // ABI. Neither can be reconstructed as an i128/fp128 in generated IR.
-    match type_name {
-        "vast" | "uvast" => {
-            return Err(format!(
-                "codegen: native bridge cannot unmarshal '{}': the runtime returns a handle whose value is not present in the payload",
-                type_name
-            ))
-        }
-        "quad" => {
-            return Err(
-                "codegen: native bridge cannot unmarshal 'quad': the runtime carries quads as f64, which cannot reconstruct an fp128 value"
-                    .to_string(),
-            )
-        }
-        _ => {}
+    // registry (not in the payload). Quads arrive as f64 and are widened below.
+    if type_name == "vast" || type_name == "uvast" {
+        return Err(format!(
+            "codegen: native bridge cannot unmarshal '{}': the runtime returns a handle whose value is not present in the payload",
+            type_name
+        ));
     }
 
     let payload_ty = context.i8_type().array_type(16);
+
+    // Tuples arrive as TV_TUPLE: a TitrateArray of boxed element values.
+    // Rebuild the anonymous struct field by field so the caller sees its real
+    // shape instead of the raw {i64, ptr} payload.
+    let shape = declared.unwrap_or(expected_ty);
+    if let Type::Tuple(elems) = shape {
+        let struct_ty = llvm_types::llvm_type(context, shape)?.into_struct_type();
+        let payload = builder.build_extract_value(tv, 2, "tuple.result.payload")
+            .map_err(|e| format!("tuple result payload extract failed: {:?}", e))?;
+        let payload_alloca = entry_alloca(builder, payload_ty.into(), "tuple.result.alloca")?;
+        builder.build_store(payload_alloca, payload)
+            .map_err(|e| format!("tuple result payload store failed: {:?}", e))?;
+        let arr_ty = titrate_array_type(context);
+        let arr_ptr = builder
+            .build_bit_cast(
+                payload_alloca,
+                context.ptr_type(AddressSpace::default()),
+                "tuple.result.arrptr",
+            )
+            .map_err(|e| format!("tuple result arrptr failed: {:?}", e))?
+            .into_pointer_value();
+        let arr = builder.build_load(arr_ty, arr_ptr, "tuple.result.arr")
+            .map_err(|e| format!("tuple result arr load failed: {:?}", e))?
+            .into_struct_value();
+        let data = builder.build_extract_value(arr, 1, "tuple.result.data")
+            .map_err(|e| format!("tuple result data extract failed: {:?}", e))?
+            .into_pointer_value();
+        let tv_ty = titrate_value_type(context);
+        let mut result = struct_ty.const_zero();
+        for (i, elem_ty) in elems.iter().enumerate() {
+            let elem_ptr = unsafe {
+                builder.build_gep(
+                    tv_ty,
+                    data,
+                    &[context.i64_type().const_int(i as u64, false)],
+                    "tuple.result.elem",
+                )
+            }
+            .map_err(|e| format!("tuple result elem gep {} failed: {:?}", i, e))?;
+            let elem_tv = builder.build_load(tv_ty, elem_ptr, "tuple.result.tv")
+                .map_err(|e| format!("tuple result tv load {} failed: {:?}", i, e))?
+                .into_struct_value();
+            let elem_val =
+                unmarshal_from_titrate_declared(context, builder, elem_tv, elem_ty, Some(elem_ty))?;
+            let inserted = builder
+                .build_insert_value(result, elem_val, i as u32, "tuple.result.field")
+                .map_err(|e| format!("tuple result field insert {} failed: {:?}", i, e))?;
+            result = match inserted {
+                inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+                _ => return Err("expected struct value from tuple field insert".to_string()),
+            };
+        }
+        return Ok(result.into());
+    }
 
     // Extract the payload from the TitrateValue struct (field 2 in {i32, i32, [16xi8]}).
     let payload = builder.build_extract_value(tv, 2, "tv.result.payload")
@@ -534,6 +684,8 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
         // Runtime halves are f32; load f32 then narrow to LLVM f16 below.
         "float" | "half" => context.f32_type().into(),
         "double" => context.f64_type().into(),
+        // The runtime carries quads as f64; load that and widen below.
+        "quad" => context.f64_type().into(),
         "char" => context.i32_type().into(),
         "string" => context.struct_type(
             &[context.i64_type().into(), context.ptr_type(AddressSpace::default()).into()],
@@ -559,14 +711,49 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
     .map_err(|e| format!("build_bit_cast result valptr failed: {:?}", e))?
     .into_pointer_value();
 
-    let loaded = builder.build_load(target_ty, val_ptr, "tv.result.val")
+    let mut loaded = builder.build_load(target_ty, val_ptr, "tv.result.val")
         .map_err(|e| format!("build_load result val failed: {:?}", e))?;
+    // A null result unmarshalled into an integer slot becomes the signed
+    // minimum sentinel instead of 0, so `0 == null` stays false like the VM
+    // (Int is never Null) while a genuine null still compares equal to null.
+    if matches!(
+        type_name,
+        "int" | "u8" | "u16" | "u32" | "long" | "u64" | "size" | "byte" | "short"
+    ) && loaded.is_int_value()
+    {
+        let iv = loaded.into_int_value();
+        let width = iv.get_type().get_bit_width();
+        if width > 1 {
+            let tag = builder
+                .build_extract_value(tv, 0, "tv.result.tag")
+                .map_err(|e| format!("extract result tag failed: {:?}", e))?
+                .into_int_value();
+            let is_null = builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    tag.get_type().const_int(TV_NULL as u64, false),
+                    "tv.result.isnull",
+                )
+                .map_err(|e| format!("compare result tag failed: {:?}", e))?;
+            let sentinel = iv.get_type().const_int(
+                (i64::MIN >> (64 - width)) as u64,
+                true,
+            );
+            loaded = builder
+                .build_select(is_null, sentinel, iv, "tv.result.nullable")
+                .map_err(|e| format!("select result null failed: {:?}", e))?;
+        }
+    }
     if type_name == "half" {
         let f32 = loaded.into_float_value();
         let f16 = builder
             .build_float_trunc(f32, context.f16_type(), "tv.result.half")
             .map_err(|e| format!("build_float_trunc half failed: {:?}", e))?;
         Ok(f16.into())
+    } else if type_name == "quad" {
+        // Quads are carried as f64 end to end (Value::Quad(f64)).
+        Ok(loaded)
     } else if opaque && loaded.is_int_value() {
         let ptr = builder
             .build_int_to_ptr(
@@ -632,7 +819,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Semaphore_acquire", "void"),
     ("File_close", "void"),
     ("File_flush", "void"),
-    ("File_write", "void"),
+    ("File_write", "bool"),
     ("File_writeBytes", "void"),
     ("File_truncate", "void"),
     ("File_setModified", "void"),
@@ -647,23 +834,23 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Hasher_reset", "void"),
     ("Hasher_close", "void"),
     ("Gc_collect", "void"),
-    ("Random_seed", "void"),
-    ("Os_chmod", "void"),
-    ("Os_makedirs", "void"),
-    ("Os_symlink", "void"),
+    ("Random_seed", "long"),
+    ("Os_chmod", "Result"),
+    ("Os_makedirs", "Result"),
+    ("Os_symlink", "Result"),
     ("Os_kill", "void"),
-    ("Os_umask", "void"),
+    ("Os_umask", "long"),
     ("Os_removedirs", "void"),
     ("Os_renames", "void"),
-    ("Os_replace", "void"),
+    ("Os_replace", "bool"),
     ("Os_link", "void"),
     ("Os_utime", "void"),
     ("Os_unsetenv", "void"),
-    ("Signal_raise", "void"),
-    ("File_delete", "void"),
-    ("File_rename", "void"),
-    ("Dir_remove", "void"),
-    ("Dir_removeTree", "void"),
+    ("Signal_raise", "int"),
+    ("File_delete", "bool"),
+    ("File_rename", "bool"),
+    ("Dir_remove", "bool"),
+    ("Dir_removeTree", "bool"),
     ("Env_set", "void"),
     ("Os_setenv", "void"),
     ("Os_chdir", "void"),
@@ -681,9 +868,9 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Time_millis", "long"),
     ("Time_monotonic", "long"),
     ("Time_perfCounter", "long"),
-    ("Time_epochSeconds", "long"),
+    ("Time_epochSeconds", "double"),
     ("Time_nanos", "long"),
-    ("Time_sleep", "long"),
+    ("Time_sleep", "void"),
     ("Thread_getId", "long"),
     ("Thread_currentId", "long"),
     ("Process_id", "long"),
@@ -698,6 +885,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Fs_freeSpace", "long"),
     ("Sqlite_lastInsertId", "long"),
     ("Sqlite_getInt", "long"),
+    ("Sqlite_getDouble", "double"),
     ("Socket_getLocalPort", "long"),
     ("Socket_getRemotePort", "long"),
     ("UdpSocket_lastSenderPort", "long"),
@@ -705,9 +893,9 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("JsonValue_asNumber", "double"),
     ("Double_parseDouble", "double"),
     ("Double_parse", "double"),
-    // Pinned explicitly: the old Math_ prefix rule also yielded double for
-    // this name, but it was additionally (and ineffectually) listed as int.
-    ("Math_getExponent", "double"),
+    // The native returns Value::Long (a frexp-style exponent), not a double:
+    // reading the payload as f64 turned 3 into ~1.5e-323.
+    ("Math_getExponent", "long"),
     // JsonValue handle
     ("Json_parse", "JsonValue"),
     // string
@@ -783,19 +971,23 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("ArrayList_first", "string"),
     ("ArrayList_last", "string"),
     ("ArrayList_toString", "string"),
-    ("HashMap_get", "string"),
+    // The map value is dynamic: a string shares the `{i64, ptr}` slot, but an
+    // int/container payload tagged TV_STRING lost its value. Variant marshalling
+    // classifies the slot shape instead.
+    ("HashMap_get", "Variant"),
     ("HashMap_toString", "string"),
     ("File_readFile", "string"),
     ("File_readLine", "string"),
     ("File_readChunk", "string"),
     ("File_readBytes", "string"),
-    ("File_readLines", "string"),
+    ("File_readLines", "array"),
     ("Boolean_toString", "string"),
     ("Integer_toString", "string"),
     ("Long_toString", "string"),
     ("Double_toString", "string"),
     ("Float_toString", "string"),
     ("Sys_workingDir", "string"),
+    ("Sys_env", "string"),
     ("Os_getcwd", "string"),
     ("Os_getenv", "string"),
     ("Os_environ", "string"),
@@ -870,12 +1062,16 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("AtomicInt_fetchAnd", "int"),
     ("AtomicInt_fetchXor", "int"),
     ("AtomicInt_exchange", "int"),
-    ("AtomicLong_get", "int"),
-    ("AtomicLong_fetchAdd", "int"),
-    ("AtomicLong_fetchSub", "int"),
-    ("Long_parseLong", "int"),
-    ("Socket_inetPton", "int"),
-    ("Subprocess_popenWrite", "int"),
+    ("AtomicLong_get", "long"),
+    ("AtomicLong_fetchAdd", "long"),
+    ("AtomicLong_fetchSub", "long"),
+    // AtomicRef is generic: the runtime returns whatever T was stored, so
+    // decode it as a Variant slot ({i64, ptr}) instead of an i32 that keeps
+    // only the low half of a string length or pointer.
+    ("AtomicRef_get", "Variant"),
+    ("Long_parseLong", "long"),
+    ("Socket_inetPton", "string"),
+    ("Subprocess_popenWrite", "string"),
     ("ArrayList_size", "int"),
     ("HashMap_size", "int"),
     ("JsonValue_size", "int"),
@@ -914,11 +1110,167 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("HashMap_putIfAbsent", "array"),
     ("HashMap_replace", "array"),
     ("HashMap_merge", "array"),
+    // Compression payloads are Latin-1 strings of arbitrary bytes. Without
+    // these entries the fallback `int` shape keeps only the low payload word
+    // and the compressed data is truncated to a bogus short string.
+    ("Zlib_compress", "string"),
+    ("Zlib_decompress", "string"),
+    ("Gzip_compress", "string"),
+    ("Gzip_decompress", "string"),
+    ("Zstd_compress", "string"),
+    ("Zstd_decompress", "string"),
+    ("Zstd_compressWithDict", "string"),
+    ("Zstd_decompressWithDict", "string"),
+    ("Zstd_compressWithParams", "string"),
+    ("Zstd_decompressFrame", "string"),
+    ("Zstd_trainDictionary", "string"),
+    // int_or_long: the Int case is sign-extended in the payload, so a 64-bit
+    // read is correct for both and never truncates a large value.
+    ("Zstd_compressBound", "long"),
+    ("Zstd_getFrameContentSize", "long"),
+    ("Zstd_frameBlockSizeMax", "long"),
+    ("Zstd_frameWindowSize", "long"),
+    ("Zstd_isFrame", "bool"),
+    ("Lz4_compress", "string"),
+    ("Lz4_decompress", "string"),
+    ("Lz4_frameCompress", "string"),
+    ("Lz4_frameDecompress", "string"),
+    ("Lz4_highSpeedCompress", "string"),
+    ("Lz4_highCompressionCompress", "string"),
+    ("Lz4_compressWithAcceleration", "string"),
+    ("Lz4_decompressSafe", "string"),
+    ("Lz4_xxhash64", "long"),
+    ("Lz4_frameContentSize", "long"),
+    ("Lzma_compress", "string"),
+    ("Lzma_decompress", "string"),
     // StructExt pack/unpack (tt::binary::StructExt)
     ("StructExt_pack", "string"),
     ("StructExt_unpack", "array"),
     ("StructExt_packInto", "void"),
     ("StructExt_unpackFrom", "array"),
+    // AES-GCM and IMAP natives (crypto/net stdlib)
+    ("AES_encrypt", "array"),
+    ("AES_decrypt", "array"),
+    ("AES_gcm_encrypt", "array"),
+    ("AES_gcm_decrypt", "array"),
+    ("Imap_connect", "long"),
+    ("Imap_readLine", "string"),
+    ("Imap_write", "void"),
+    ("Imap_close", "void"),
+    // Crypt(3) hashes are Latin-1 strings; without this they decode as an int.
+    ("CryptoExt_desCrypt", "string"),
+    ("CryptoExt_bcryptCrypt", "string"),
+    // Hmac_compute returns ArrayList<int>; the int fallback kept only the length.
+    ("Hmac_compute", "array"),
+
+    // ---- parity audit: natives whose payload the `int` fallback truncates ----
+    // Strings: {len, ptr} read as i32 keeps a bogus length / drops the pointer.
+    ("Net_receive", "string"),
+    ("Net_recv", "string"),
+    ("Net_getLocalAddress", "string"),
+    ("Net_getRemoteAddress", "string"),
+    ("Http_get", "string"),
+    ("Http_post", "string"),
+    ("Http_put", "string"),
+    ("Http_delete", "string"),
+    ("Http_patch", "string"),
+    ("Http_head", "string"),
+    ("Dns_reverseLookup", "string"),
+    ("Env_get", "string"),
+    ("Hasher_digest", "string"),
+    ("Subprocess_exec", "string"),
+    ("Tempfile_create", "string"),
+    ("Socket_recv", "string"),
+    ("UdpSocket_recvFrom", "string"),
+    ("Ftp_readLine", "string"),
+    ("Ftp_readData", "string"),
+    ("Ftp_getLocalAddress", "string"),
+    ("Ssl_recv", "string"),
+    ("Ssl_peerCertificate", "string"),
+    ("Ssl_getPeerCertHash", "string"),
+    ("CryptoExt_ed25519Sign", "string"),
+    ("CryptoExt_curve25519KeyExchange", "string"),
+    ("CryptoExt_chacha20Poly1305Encrypt", "string"),
+    ("CryptoExt_chacha20Poly1305Decrypt", "string"),
+    ("CryptoExt_hkdfExtract", "string"),
+    ("CryptoExt_hkdfExpand", "string"),
+    ("ZipFile_entryName", "string"),
+    ("ZipFile_readEntry", "string"),
+    ("Tar_parse", "string"),
+    ("Tar_build", "string"),
+    // Bools: the payload is one meaningful byte.
+    ("File_writeFile", "bool"),
+    ("File_writeText", "bool"),
+    ("File_append", "bool"),
+    ("File_tryLock", "bool"),
+    ("File_unlock", "bool"),
+    ("File_exists", "bool"),
+    ("Dir_create", "bool"),
+    ("Dir_mkdir", "bool"),
+    ("Fs_deleteFile", "bool"),
+    ("Ws_connect", "bool"),
+    ("Ws_sendFrame", "bool"),
+    ("Ftp_close", "bool"),
+    ("CondVar_waitFor", "bool"),
+    ("Subprocess_popenRunning", "bool"),
+    ("CryptoExt_ed25519Verify", "bool"),
+    ("WinSound_Beep", "bool"),
+    ("WinSound_PlaySound", "bool"),
+    ("WinSound_MessageBeep", "bool"),
+    // Longs: 64-bit handle ids and timestamps, truncated by an i32 read.
+    ("System_currentTimeMillis", "long"),
+    // Socket/Listener handles carry namespaced ids (>= 2^62); an i32 unmarshal
+    // truncates them, so TcpServer's long field loses the Listener.
+    ("Net_bind", "long"),
+    ("Net_accept", "long"),
+    ("Net_connect", "long"),
+    ("Hasher_new", "long"),
+    ("Thread_spawn", "long"),
+    ("Thread_spawnRunnable", "long"),
+    ("Mutex_new", "long"),
+    ("RecursiveMutex_new", "long"),
+    ("SharedMutex_new", "long"),
+    ("OnceFlag_new", "long"),
+    ("CondVar_new", "long"),
+    ("Semaphore_new", "long"),
+    ("AtomicInt_new", "long"),
+    ("AtomicBool_new", "long"),
+    ("AtomicLong_new", "long"),
+    ("AtomicRef_new", "long"),
+    ("Socket_new", "long"),
+    ("Socket_accept", "long"),
+    ("UdpSocket_new", "long"),
+    ("Ftp_connect", "long"),
+    ("Ftp_listen", "long"),
+    ("Ftp_accept", "long"),
+    ("Ssl_contextNew", "long"),
+    ("Ssl_connect", "long"),
+    ("Sqlite_open", "long"),
+    ("Sqlite_query", "long"),
+    ("Mmap_open", "long"),
+    ("ZipFile_open", "long"),
+    ("ZipWriter_open", "long"),
+    ("Process_spawn", "long"),
+    ("Queue_new", "long"),
+    ("Ctypes_dlopen", "long"),
+    ("Ctypes_dlsym", "long"),
+    // Doubles: the f64 bits are split by an i32 read.
+    ("Random_nextDouble", "double"),
+    ("Float_fromF32Bits", "double"),
+    // Arrays/tuples: {len, data} read as a scalar loses the data pointer.
+    ("Dns_lookup", "array"),
+    ("Env_vars", "array"),
+    ("Fs_pollWatchEvents", "array"),
+    ("Process_args", "array"),
+    ("Dir_walk", "array"),
+    ("Sqlite_queryPrepared", "array"),
+    ("Os_scandir", "array"),
+    ("Os_environMap", "array"),
+    ("Os_lstat", "array"),
+    ("HashMap_values", "array"),
+    ("Resource_getrusage", "array"),
+    ("Pty_openpty", "array"),
+    ("Resource_getrlimit", "array"),
 ];
 
 /// Infer the return type of a native function based on its name.
@@ -1078,12 +1430,93 @@ pub fn emit_native_call<'ctx>(
     unmarshal_from_titrate_declared(context, builder, tv_result, &name_ty, declared_return)
 }
 
+/// Call a native wrapper with already-built `TitrateValue` arguments.
+///
+/// Codegen occasionally knows the exact C-ABI shape of an argument (e.g. a
+/// `TV_CLASS_INSTANCE` handle recovered from a Variant slot) and must not run
+/// it through [`marshal_to_titrate`] again. Returns the raw result value.
+pub fn emit_native_call_tv<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    module: &Module<'ctx>,
+    native_name: &str,
+    tv_args: &[StructValue<'ctx>],
+) -> Result<StructValue<'ctx>, String> {
+    let tv_ty = titrate_value_type(context);
+    let usize_type = if cfg!(target_pointer_width = "64") {
+        context.i64_type()
+    } else {
+        context.i32_type()
+    };
+    let out_fn_name = "titrate_native_call_out";
+    if module.get_function(out_fn_name).is_none() {
+        let i8_ptr = context.ptr_type(AddressSpace::default());
+        let fn_type = context.void_type().fn_type(
+            &[
+                i8_ptr.into(),
+                usize_type.into(),
+                i8_ptr.into(),
+                usize_type.into(),
+                i8_ptr.into(),
+            ],
+            false,
+        );
+        module.add_function(out_fn_name, fn_type, Some(Linkage::External));
+    }
+    let out_fn = module
+        .get_function(out_fn_name)
+        .ok_or_else(|| format!("failed to declare '{}'", out_fn_name))?;
+
+    let arg_count = tv_args.len();
+    let array_ty = tv_ty.array_type(arg_count.max(1) as u32);
+    let array_alloca = entry_alloca(builder, array_ty.into(), "native.args")?;
+    for (i, tv) in tv_args.iter().enumerate() {
+        let elem_ptr = unsafe {
+            builder.build_in_bounds_gep(
+                array_ty,
+                array_alloca,
+                &[
+                    context.i32_type().const_int(0, false),
+                    context.i32_type().const_int(i as u64, false),
+                ],
+                &format!("native.arg.{}", i),
+            )
+        }
+        .map_err(|e| format!("build_in_bounds_gep native arg {} failed: {:?}", i, e))?;
+        builder
+            .build_store(elem_ptr, *tv)
+            .map_err(|e| format!("build_store native arg {} failed: {:?}", i, e))?;
+    }
+
+    let out_alloca = entry_alloca(builder, tv_ty.into(), "native.out")?;
+    let name_global = builder
+        .build_global_string_ptr(native_name, "native.name")
+        .map_err(|e| format!("build_global_string_ptr failed: {:?}", e))?;
+    builder
+        .build_call(
+            out_fn,
+            &[
+                name_global.as_pointer_value().into(),
+                usize_type.const_int(native_name.len() as u64, false).into(),
+                array_alloca.into(),
+                usize_type.const_int(arg_count as u64, false).into(),
+                out_alloca.into(),
+            ],
+            "native.call",
+        )
+        .map_err(|e| format!("build_call titrate_native_call_out failed: {:?}", e))?;
+    let result = builder
+        .build_load(tv_ty, out_alloca, "native.result")
+        .map_err(|e| format!("build_load native result failed: {:?}", e))?
+        .into_struct_value();
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use inkwell::values::AnyValue;
     use std::collections::HashSet;
-
     #[test]
     fn native_return_type_table_has_no_duplicate_names() {
         let mut seen = HashSet::new();
@@ -1094,6 +1527,107 @@ mod tests {
                 name
             );
         }
+    }
+
+    #[test]
+    fn tuple_round_trips_through_titrate_value() {
+        let context = Context::create();
+        let module = context.create_module("tuple_roundtrip");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("harness", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let tuple_ty = Type::Tuple(vec![Type::simple("string"), Type::simple("string")]);
+        let llvm_tuple = llvm_types::llvm_type(&context, &tuple_ty).expect("tuple type");
+        let tuple_struct = llvm_tuple.into_struct_type();
+        let i64_ty = context.i64_type();
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let string_ty = context.struct_type(&[i64_ty.into(), ptr_ty.into()], false);
+        let mk_string = |len: u64| {
+            string_ty.const_named_struct(&[
+                i64_ty.const_int(len, false).into(),
+                ptr_ty.const_null().into(),
+            ])
+        };
+        let tup = tuple_struct.const_named_struct(&[mk_string(1).into(), mk_string(2).into()]);
+
+        let tv = marshal_to_titrate(&context, &builder, tup.into(), &tuple_ty).expect("marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_TUPLE)),
+            "tuple must marshal with the TV_TUPLE tag: {}",
+            ir
+        );
+
+        let back = unmarshal_from_titrate_declared(
+            &context,
+            &builder,
+            tv,
+            &tuple_ty,
+            Some(&tuple_ty),
+        )
+        .expect("unmarshal");
+        assert_eq!(back.get_type(), llvm_tuple);
+    }
+
+    #[test]
+    fn math_get_exponent_unmarshals_as_long() {
+        // The native returns Value::Long; reading the payload as f64 turned 3
+        // into ~1.5e-323.
+        assert_eq!(infer_native_return_type("Math_getExponent").name(), "long");
+    }
+
+    #[test]
+    fn sys_env_unmarshals_as_string() {
+        // A missing table entry decoded the {len, ptr} string as a scalar.
+        assert_eq!(infer_native_return_type("Sys_env").name(), "string");
+    }
+
+    #[test]
+    fn net_handle_natives_unmarshal_as_long() {
+        // The handles are namespaced ids (>= 2^62); an i32 read truncates them
+        // and TcpServer's long field loses the Listener.
+        for name in &["Net_bind", "Net_accept", "Net_connect"] {
+            assert_eq!(infer_native_return_type(name).name(), "long", "{}", name);
+        }
+    }
+
+    #[test]
+    fn quad_round_trips_as_f64_through_titrate_value() {
+        let context = Context::create();
+        let module = context.create_module("quad_roundtrip");
+        let builder = context.create_builder();
+        let f = module.add_function("harness", context.void_type().fn_type(&[], false), None);
+        builder.position_at_end(context.append_basic_block(f, "entry"));
+
+        let quad_ty = Type::simple("quad");
+        let f64_ty = context.f64_type();
+        let value = f64_ty.const_float(2.5);
+
+        let tv = marshal_to_titrate(&context, &builder, value.into(), &quad_ty).expect("marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_QUAD)),
+            "quad must marshal with the TV_QUAD tag: {}",
+            ir
+        );
+        assert!(
+            !ir.contains("fp128"),
+            "quad must not materialize an fp128 value: {}",
+            ir
+        );
+
+        let back = unmarshal_from_titrate_declared(
+            &context,
+            &builder,
+            tv,
+            &quad_ty,
+            Some(&quad_ty),
+        )
+        .expect("unmarshal");
+        assert_eq!(back.get_type(), f64_ty.into());
     }
 
     #[test]
@@ -1131,6 +1665,38 @@ mod tests {
         // Process id appeared in both long and int lists.
         assert_eq!(infer_native_return_type("Process_id").name(), "long");
         assert_eq!(infer_native_return_type("Hash_crc32").name(), "string");
+    }
+
+    #[test]
+    fn audited_native_return_shapes_match_their_runtime_values() {
+        // Shapes cross-checked against the native implementations: an i32
+        // fallback would truncate or relabel each of these payloads.
+        for (name, ty) in [
+            ("File_write", "bool"),
+            ("Random_seed", "long"),
+            ("Os_chmod", "Result"),
+            ("Os_makedirs", "Result"),
+            ("Os_symlink", "Result"),
+            ("Os_umask", "long"),
+            ("Signal_raise", "int"),
+            ("Time_epochSeconds", "double"),
+            ("Time_sleep", "void"),
+            ("File_readLines", "array"),
+            ("Socket_inetPton", "string"),
+            ("Subprocess_popenWrite", "string"),
+            ("AtomicLong_get", "long"),
+            ("AtomicLong_fetchAdd", "long"),
+            ("AtomicLong_fetchSub", "long"),
+            ("Long_parseLong", "long"),
+        ] {
+            assert_eq!(
+                infer_native_return_type(name).name(),
+                ty,
+                "{} must unmarshal as {}",
+                name,
+                ty
+            );
+        }
     }
 
     #[test]
@@ -1192,6 +1758,95 @@ mod tests {
     }
 
     #[test]
+    fn compression_natives_unmarshal_as_string() {
+        // These natives return Latin-1 strings of arbitrary bytes. The old
+        // `int` fallback kept only the low payload word, so the compressed
+        // data was truncated and every round-trip failed natively.
+        for name in &[
+            "Zlib_compress",
+            "Zlib_decompress",
+            "Gzip_compress",
+            "Gzip_decompress",
+            "Zstd_compress",
+            "Zstd_decompress",
+            "Zstd_decompressFrame",
+            "Lz4_compress",
+            "Lz4_decompress",
+            "Lzma_compress",
+            "Lzma_decompress",
+        ] {
+            assert_eq!(infer_native_return_type(name).name(), "string", "{}", name);
+        }
+        // int_or_long values must be read as 64-bit so a large value is never
+        // truncated; Zstd_isFrame is a one-byte bool payload.
+        for name in &[
+            "Zstd_getFrameContentSize",
+            "Zstd_compressBound",
+            "Zstd_frameWindowSize",
+            "Lz4_xxhash64",
+            "Lz4_frameContentSize",
+        ] {
+            assert_eq!(infer_native_return_type(name).name(), "long", "{}", name);
+        }
+        assert_eq!(infer_native_return_type("Zstd_isFrame").name(), "bool");
+        assert_eq!(infer_native_return_type("Sqlite_getDouble").name(), "double");
+    }
+
+    #[test]
+    fn long_argument_from_i32_sign_extends() {
+        let context = Context::create();
+        let module = context.create_module("long_arg_test");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("long_arg_test_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let _ = marshal_to_titrate(
+            &context,
+            &builder,
+            context.i32_type().const_int((-1i64) as u64, true).into(),
+            &Type::simple("long"),
+        )
+        .expect("long arg should marshal");
+        builder.build_return(None).expect("return");
+        assert!(module.verify().is_ok(), "invalid IR after long marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("i32 6") && ir.contains("store i64 -1"),
+            "negative long must be sign-extended into the payload, got:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn u64_argument_from_i32_zero_extends() {
+        let context = Context::create();
+        let module = context.create_module("u64_arg_test");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("u64_arg_test_fn", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let _ = marshal_to_titrate(
+            &context,
+            &builder,
+            context.i32_type().const_int(u32::MAX as u64, false).into(),
+            &Type::simple("u64"),
+        )
+        .expect("u64 arg should marshal");
+        builder.build_return(None).expect("return");
+        assert!(module.verify().is_ok(), "invalid IR after u64 marshal");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("store i64 4294967295"),
+            "u64 must be zero-extended into the payload, got:\n{}",
+            ir
+        );
+    }
+
+    #[test]
     fn null_pointer_arg_marshals_with_tv_null_tag() {
         let context = Context::create();
         let module = context.create_module("null_arg_test");
@@ -1216,5 +1871,153 @@ mod tests {
         );
         builder.build_return(None).expect("return");
         assert!(module.verify().is_ok(), "invalid IR after null marshal");
+    }
+    #[test]
+    fn parity_native_return_shapes_are_declared() {
+        // Every entry added by the parity audit: an i32 fallback would truncate
+        // each of these payloads.
+        for (name, ty) in [
+        ("Net_receive", "string"),
+        ("Net_recv", "string"),
+        ("Net_getLocalAddress", "string"),
+        ("Net_getRemoteAddress", "string"),
+        ("Http_get", "string"),
+        ("Http_post", "string"),
+        ("Http_put", "string"),
+        ("Http_delete", "string"),
+        ("Http_patch", "string"),
+        ("Http_head", "string"),
+        ("Dns_reverseLookup", "string"),
+        ("Env_get", "string"),
+        ("Hasher_digest", "string"),
+        ("Subprocess_exec", "string"),
+        ("Tempfile_create", "string"),
+        ("Socket_recv", "string"),
+        ("UdpSocket_recvFrom", "string"),
+        ("Ftp_readLine", "string"),
+        ("Ftp_readData", "string"),
+        ("Ftp_getLocalAddress", "string"),
+        ("Ssl_recv", "string"),
+        ("Ssl_peerCertificate", "string"),
+        ("Ssl_getPeerCertHash", "string"),
+        ("CryptoExt_ed25519Sign", "string"),
+        ("CryptoExt_curve25519KeyExchange", "string"),
+        ("CryptoExt_chacha20Poly1305Encrypt", "string"),
+        ("CryptoExt_chacha20Poly1305Decrypt", "string"),
+        ("CryptoExt_hkdfExtract", "string"),
+        ("CryptoExt_hkdfExpand", "string"),
+        ("ZipFile_entryName", "string"),
+        ("ZipFile_readEntry", "string"),
+        ("Tar_parse", "string"),
+        ("Tar_build", "string"),
+        ("File_writeFile", "bool"),
+        ("File_writeText", "bool"),
+        ("File_append", "bool"),
+        ("File_tryLock", "bool"),
+        ("File_unlock", "bool"),
+        ("File_exists", "bool"),
+        ("Dir_create", "bool"),
+        ("Dir_mkdir", "bool"),
+        ("Fs_deleteFile", "bool"),
+        ("Ws_connect", "bool"),
+        ("Ws_sendFrame", "bool"),
+        ("Ftp_close", "bool"),
+        ("CondVar_waitFor", "bool"),
+        ("Subprocess_popenRunning", "bool"),
+        ("CryptoExt_ed25519Verify", "bool"),
+        ("WinSound_Beep", "bool"),
+        ("WinSound_PlaySound", "bool"),
+        ("WinSound_MessageBeep", "bool"),
+        ("System_currentTimeMillis", "long"),
+        ("Hasher_new", "long"),
+        ("Thread_spawn", "long"),
+        ("Thread_spawnRunnable", "long"),
+        ("Mutex_new", "long"),
+        ("RecursiveMutex_new", "long"),
+        ("SharedMutex_new", "long"),
+        ("OnceFlag_new", "long"),
+        ("CondVar_new", "long"),
+        ("Semaphore_new", "long"),
+        ("AtomicInt_new", "long"),
+        ("AtomicBool_new", "long"),
+        ("AtomicLong_new", "long"),
+        ("AtomicRef_new", "long"),
+        ("Socket_new", "long"),
+        ("Socket_accept", "long"),
+        ("UdpSocket_new", "long"),
+        ("Ftp_connect", "long"),
+        ("Ftp_listen", "long"),
+        ("Ftp_accept", "long"),
+        ("Ssl_contextNew", "long"),
+        ("Ssl_connect", "long"),
+        ("Sqlite_open", "long"),
+        ("Sqlite_query", "long"),
+        ("Mmap_open", "long"),
+        ("ZipFile_open", "long"),
+        ("ZipWriter_open", "long"),
+        ("Process_spawn", "long"),
+        ("Queue_new", "long"),
+        ("Ctypes_dlopen", "long"),
+        ("Ctypes_dlsym", "long"),
+        ("Random_nextDouble", "double"),
+        ("Float_fromF32Bits", "double"),
+        ("Dns_lookup", "array"),
+        ("Env_vars", "array"),
+        ("Fs_pollWatchEvents", "array"),
+        ("Process_args", "array"),
+        ("Dir_walk", "array"),
+        ("Sqlite_queryPrepared", "array"),
+        ("Os_scandir", "array"),
+        ("Os_environMap", "array"),
+        ("Os_lstat", "array"),
+        ("HashMap_values", "array"),
+        ("Resource_getrusage", "array"),
+        ("Pty_openpty", "array"),
+        ("Resource_getrlimit", "array"),
+        ] {
+            assert_eq!(
+                infer_native_return_type(name).name(),
+                ty,
+                "{} must unmarshal as {}",
+                name,
+                ty
+            );
+        }
+    }
+
+    /// A bare pointer in a container-typed slot is an opaque handle (e.g.
+    /// Json_parse's map cast to HashMap), not an inline `{i64, ptr}` array.
+    /// It must cross the ABI with the class-instance tag so the runtime can
+    /// resolve it, while a null pointer stays null.
+    #[test]
+    fn container_pointer_marshals_as_class_instance_handle() {
+        let context = Context::create();
+        let module = context.create_module("container_handle");
+        let builder = context.create_builder();
+        let fn_ty = context.void_type().fn_type(&[], false);
+        let f = module.add_function("harness", fn_ty, None);
+        let entry = context.append_basic_block(f, "entry");
+        builder.position_at_end(entry);
+
+        let ptr = builder.build_alloca(context.i32_type(), "p").expect("alloca");
+        let _ = marshal_to_titrate(&context, &builder, ptr.into(), &Type::simple("HashMap"))
+            .expect("container pointer should marshal");
+        let nullp = context.ptr_type(AddressSpace::default()).const_null();
+        let null_tv =
+            marshal_to_titrate(&context, &builder, nullp.into(), &Type::simple("ArrayList"))
+                .expect("null container pointer should marshal");
+        builder.build_return(None).expect("return");
+
+        assert!(module.verify().is_ok(), "invalid IR");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains(&format!("i32 {}", TV_CLASS_INSTANCE)),
+            "a container handle must carry the class-instance tag: {}",
+            ir
+        );
+        assert!(
+            null_tv.print_to_string().to_string().contains("i32 1, i32 0"),
+            "a null container pointer must stay TV_NULL"
+        );
     }
 }

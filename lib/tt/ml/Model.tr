@@ -8,11 +8,13 @@ public class SequentialModel {
     public ArrayList<DenseLayer> layers;
     public ArrayList<DropoutLayer> dropoutLayers;
     public ArrayList<ArrayList<double>> activations;
+    private ArrayList<double> _current;
 
     public fn init() {
         this.layers = new ArrayList<DenseLayer>();
         this.dropoutLayers = new ArrayList<DropoutLayer>();
         this.activations = new ArrayList<ArrayList<double>>();
+        this._current = new ArrayList<double>();
     }
 
     public fn add(layer: DenseLayer): void {
@@ -25,22 +27,24 @@ public class SequentialModel {
 
     public fn forward(input: ArrayList<double>): ArrayList<double> {
         this.activations = new ArrayList<ArrayList<double>>();
-        let current: ArrayList<double> = input;
-        this.activations.add(current);
+        // Reassignment of a local inside the loop is not visible at `return` on
+        // every backend, so keep the running value in a field.
+        this._current = input;
+        this.activations.add(this._current);
         var i: int = 0;
         while (i < this.layers.size()) {
-            let output: ArrayList<double> = this.layers.get(i).forward(current);
+            let output: ArrayList<double> = this.layers.get(i).forward(this._current);
             this.activations.add(output);
             // Apply dropout if present
             if (i < this.dropoutLayers.size()) {
                 let dropped: ArrayList<double> = this.dropoutLayers.get(i).forward(output);
-                current = dropped;
+                this._current = dropped;
             } else {
-                current = output;
+                this._current = output;
             }
             i = i + 1;
         }
-        return current;
+        return this._current;
     }
 
     public fn predict(input: ArrayList<double>): ArrayList<double> {

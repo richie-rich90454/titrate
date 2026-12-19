@@ -282,7 +282,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let obj_ty = self.infer_expr_type(obj);
                 let class_name = self
                     .mono_mangled_for(&obj_ty)
-                    .unwrap_or_else(|| obj_ty.name().to_string());
+                    .unwrap_or_else(|| self.resolve_class_name(obj_ty.name()));
                 if let Some(ty) = self
                     .field_titrate_type_names
                     .get(&format!("{}_{}", class_name, field))
@@ -291,7 +291,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Some(elem);
                     }
                 }
-                if let Some(cd) = self.class_decls.get(obj_ty.name()) {
+                if let Some(cd) = self.class_decls.get(&class_name) {
                     if let Some(f) = cd.members.iter().find_map(|m| match m {
                         ClassMember::Field(f) if f.name == *field => Some(f),
                         _ => None,
@@ -348,6 +348,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                 | "long" | "u64" | "size" | "float" | "double" | "half" | "quad"
                 | "string");
             if !primitive {
+                // Tuples are TV_TUPLE: boxed elements in a TitrateArray.
+                // Rebuild the anonymous struct instead of reading the payload
+                // as a raw { i64, ptr }, which loses every field after the
+                // first.
+                if let Some(t @ Type::Tuple(_)) = element_type.clone() {
+                    return self.compile_array_get_tuple(array_expr, index_expr, &t);
+                }
                 // Generic classes compile under a mangled name. Resolve the
                 // element first; looking up the raw source name misses the
                 // specialization and wrongly yields a raw `{ i64, ptr }`
@@ -1127,6 +1134,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("variant array int_to_ptr failed: {:?}", e))?;
         let boxed_tags = [
             native_bridge::TV_STRING,
+            // A container element's payload is `{ len, data }`; the instance
+            // path would read its length word as an object pointer.
+            native_bridge::TV_ARRAY,
             native_bridge::TV_BOOL,
             native_bridge::TV_INT,
             native_bridge::TV_LONG,
@@ -1170,9 +1180,85 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_insert_value(raw_ty.const_zero(), ptr, 1, "vararr.instance")
             .map_err(|e| format!("variant array instance insert failed: {:?}", e))?
             .into_struct_value();
-        self.builder
+        let selected = self
+            .builder
             .build_select(is_boxed, raw, instance.into(), "vararr.value")
-            .map_err(|e| format!("variant array boxed select failed: {:?}", e))
+            .map_err(|e| format!("variant array boxed select failed: {:?}", e))?
+            .into_struct_value();
+        // An int/long payload `{ value, null }` gets the numeric marker in its
+        // shape word so `== null` and Variant marshalling treat it as a number,
+        // not a zero-length string. A real instance pointer is left untouched.
+        let tag_ty = self.context.i32_type();
+        let mut int_like = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag_ty.const_int(native_bridge::TV_INT as u64, false),
+                "vararr.int",
+            )
+            .map_err(|e| format!("variant array int cmp failed: {:?}", e))?;
+        let is_long = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag_ty.const_int(native_bridge::TV_LONG as u64, false),
+                "vararr.long",
+            )
+            .map_err(|e| format!("variant array long cmp failed: {:?}", e))?;
+        int_like = self
+            .builder
+            .build_or(int_like, is_long, "vararr.intlike")
+            .map_err(|e| format!("variant array intlike or failed: {:?}", e))?;
+        let second = self
+            .builder
+            .build_extract_value(selected, 1, "vararr.second")
+            .map_err(|e| format!("variant array second extract failed: {:?}", e))?
+            .into_pointer_value();
+        let second_null = self
+            .builder
+            .build_is_null(second, "vararr.second.null")
+            .map_err(|e| format!("variant array second null failed: {:?}", e))?;
+        let markable = self
+            .builder
+            .build_and(int_like, second_null, "vararr.markable")
+            .map_err(|e| format!("variant array markable and failed: {:?}", e))?;
+        let marked = self
+            .builder
+            .build_insert_value(selected, self.numeric_box_marker(), 1, "vararr.marked")
+            .map_err(|e| format!("variant array marker insert failed: {:?}", e))?
+            .into_struct_value();
+        self.builder
+            .build_select(markable, marked, selected, "vararr.tagged")
+            .map_err(|e| format!("variant array tagged select failed: {:?}", e))
+    }
+
+    /// Read a tuple element stored by the runtime as TV_TUPLE (a TitrateArray
+    /// of boxed fields) and rebuild the LLVM anonymous struct field by field.
+    pub(super) fn compile_array_get_tuple(
+        &mut self,
+        array_expr: &Expr,
+        index_expr: &Expr,
+        tuple_ty: &Type,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let arr_val = self.compile_expr(array_expr)?;
+        let sv = self.as_container_struct(arr_val, "tuple array_get")?;
+        let idx_i64 = self.index_to_i64(index_expr, "tuple array_get")?;
+        let elem = self.index_element_ptr(sv, idx_i64, "tuple array_get")?;
+        let tv_ty = native_bridge::titrate_value_type(self.context);
+        let tv = self
+            .builder
+            .build_load(tv_ty, elem, "tuple.elem.tv")
+            .map_err(|e| format!("tuple element load failed: {:?}", e))?
+            .into_struct_value();
+        native_bridge::unmarshal_from_titrate_declared(
+            self.context,
+            &self.builder,
+            tv,
+            tuple_ty,
+            Some(tuple_ty),
+        )
     }
 
     /// Read the raw 16-byte payload of an element as `{ i64, ptr }`. Used for
@@ -1419,8 +1505,7 @@ mod tests {
         let mut backend = backend_with_block(&context);
         let err = backend
             .as_container_struct(context.i32_type().const_zero().into(), "index target")
-            .err()
-            .expect("a scalar must not be read as a container");
+            .expect_err("a scalar must not be read as a container");
         assert!(err.contains("expected a container"), "{}", err);
         assert!(err.contains("index target"), "{}", err);
     }
@@ -1456,8 +1541,7 @@ mod tests {
         let index = Expr::Identifier("i".to_string(), Span::unknown());
         let err = backend
             .compile_slot_index(&tuple, &index, "tuple")
-            .err()
-            .expect("dynamic tuple index must be rejected");
+            .expect_err("dynamic tuple index must be rejected");
         assert!(err.contains("non-negative integer literal"), "{}", err);
     }
 }

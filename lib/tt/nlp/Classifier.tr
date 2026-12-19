@@ -100,10 +100,10 @@ public class NaiveBayesClassifier {
             this.totalWords.put(label, 0);
         }
         let tokens: ArrayList<string> = String.split(String.toLowerCase(text), " ");
+        let counts: HashMap<string, int> = this.wordCounts.get(label);
         var i: int = 0;
         while (i < tokens.size()) {
             let word: string = tokens.get(i);
-            let counts: HashMap<string, int> = this.wordCounts.get(label);
             if (counts.containsKey(word)) {
                 counts.put(word, counts.get(word) + 1);
             } else {
@@ -112,6 +112,7 @@ public class NaiveBayesClassifier {
             this.totalWords.put(label, this.totalWords.get(label) + 1);
             i = i + 1;
         }
+        this.wordCounts.put(label, counts);
     }
 
     public fn predict(text: string): string {

@@ -530,6 +530,29 @@ pub fn register_host(linker: &mut Linker<Host>) {
         );
         alloc_str(&mut c, &name)
     });
+    reg!("class_is", |c: Caller<'_, Host>, h: i32, np: i32| -> i32 {
+        let cn = obj_at(
+            |o| match o {
+                HObj::Class { name, .. } => name.clone(),
+                HObj::Enum { ename, .. } => ename.clone(),
+                _ => String::new(),
+            },
+            c.data(),
+            h,
+        );
+        let target = read_str(&c, np);
+        // Mirror the VM's INSTANCE_OF matching (step_flow.rs): prefix match,
+        // module-qualified suffix match, or simple base-name match after
+        // stripping a generic specialization and the module prefix.
+        let base = cn.split("__").next().unwrap_or(&cn);
+        let simple = base.rsplit('.').next().unwrap_or(base);
+        let matched = cn.starts_with(&target)
+            || cn
+                .strip_suffix(&target)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+            || simple == target;
+        i32::from(matched)
+    });
     reg!("field_set_i64", |mut c: Caller<'_, Host>, h: i32, np: i32, v: i64| {
         let n = read_str(&c, np);
         class_field_mut(c.data_mut(), h, &n).insert(n, HV::Int(v));
@@ -1449,21 +1472,19 @@ fn parse_json_value_old(text: &str) -> Option<HObj> {
                             }
                         }
                     }
-                    Some(HV::Obj(usize::MAX))
-                        .filter(|_| false)
-                        .or_else(|| {
-                            // Encode arrays/maps out-of-band via sentinel objects.
-                            let idx = LAST_PARSED.with(|cell| {
-                                let mut v = cell.borrow_mut();
-                                let i = v.len();
-                                v.push(None);
-                                i
-                            });
-                            LAST_PARSED.with(|cell| {
-                                cell.borrow_mut()[idx] = Some(HObj::List(xs));
-                            });
-                            None::<HV>.or(Some(HV::Obj(idx)))
-                        })
+                    {
+                        // Encode arrays/maps out-of-band via sentinel objects.
+                        let idx = LAST_PARSED.with(|cell| {
+                            let mut v = cell.borrow_mut();
+                            let i = v.len();
+                            v.push(None);
+                            i
+                        });
+                        LAST_PARSED.with(|cell| {
+                            cell.borrow_mut()[idx] = Some(HObj::List(xs));
+                        });
+                        Some(HV::Obj(idx))
+                    }
                 }
                 b'{' => {
                     self.i += 1;
@@ -1562,7 +1583,7 @@ fn parse_json_value_old(text: &str) -> Option<HObj> {
         }
     }
     thread_local! {
-        static LAST_PARSED: std::cell::RefCell<Vec<Option<HObj>>> = std::cell::RefCell::new(Vec::new());
+        static LAST_PARSED: std::cell::RefCell<Vec<Option<HObj>>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     let mut p = P { b: text.as_bytes(), i: 0 };
     let v = p.val()?;

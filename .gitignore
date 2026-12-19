@@ -186,3 +186,4 @@ demos/*.ll
 demos/*.o
 /trc/33/
 /trc/test_withlock*.lock
+.local/

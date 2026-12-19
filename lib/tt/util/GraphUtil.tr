@@ -1,6 +1,7 @@
 import tt::util::ArrayList;
 import tt::util::HashMap;
 import tt::util::Pair;
+import tt::lang::String;
 
 // GraphUtil: adjacency-list graph with optional edge weights.
 public class GraphUtil {
@@ -38,6 +39,9 @@ public class GraphUtil {
         if (!found) {
             neighbors.add(v);
         }
+        // Write back: the native bridge passes containers by value, so the
+        // local copy must be returned to the map for the mutation to stick.
+        this.adjacency.put(u, neighbors);
         this.weights.put(u + "->" + v, weight);
         if (!this.directed) {
             let reverseNeighbors: ArrayList<string> = this.adjacency.get(v);
@@ -52,6 +56,7 @@ public class GraphUtil {
             if (!found) {
                 reverseNeighbors.add(u);
             }
+            this.adjacency.put(v, reverseNeighbors);
             this.weights.put(v + "->" + u, weight);
         }
     }
@@ -73,6 +78,7 @@ public class GraphUtil {
                     }
                     j = j - 1;
                 }
+                this.adjacency.put(key, neighbors);
                 this.weights.remove(key + "->" + v);
                 if (!this.directed) {
                     this.weights.remove(v + "->" + key);
@@ -94,6 +100,7 @@ public class GraphUtil {
                 }
                 i = i - 1;
             }
+            this.adjacency.put(u, neighbors);
         }
         this.weights.remove(u + "->" + v);
         if (!this.directed) {
@@ -106,6 +113,7 @@ public class GraphUtil {
                     }
                     i = i - 1;
                 }
+                this.adjacency.put(v, neighbors);
             }
             this.weights.remove(v + "->" + u);
         }
@@ -184,13 +192,17 @@ public class GraphUtil {
                 // Reconstruct path
                 let path: ArrayList<string> = new ArrayList<string>();
                 var node: string = to;
-                while (node != null) {
+                // Bound the walk by the vertex count: a null-terminated
+                // string walk did not terminate reliably on the native
+                // backend once edges were actually stored.
+                var guard: int = 0;
+                while (guard <= g.vertexCount()) {
                     path.add(0, node);
-                    if (parent.containsKey(node)) {
-                        node = parent.get(node);
-                    } else {
-                        node = null;
+                    if (!parent.containsKey(node)) {
+                        break;
                     }
+                    node = parent.get(node);
+                    guard = guard + 1;
                 }
                 return path;
             }

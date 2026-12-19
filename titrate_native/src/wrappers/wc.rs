@@ -17,6 +17,11 @@ pub unsafe extern "C" fn titrate_UdpSocket_new(args: *const TitrateValue, arg_co
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Udp_send(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Udp_send", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_UdpSocket_bind(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("UdpSocket_bind", args, arg_count) }
 }
@@ -222,6 +227,11 @@ pub unsafe extern "C" fn titrate_Sqlite_executePrepared(args: *const TitrateValu
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Sqlite_queryPrepared(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Sqlite_queryPrepared", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Sqlite_backup(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Sqlite_backup", args, arg_count) }
 }
@@ -329,6 +339,16 @@ pub unsafe extern "C" fn titrate_ZipWriter_addEntry(args: *const TitrateValue, a
 #[no_mangle]
 pub unsafe extern "C" fn titrate_ZipWriter_close(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("ZipWriter_close", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Tar_parse(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Tar_parse", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Tar_build(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Tar_build", args, arg_count) }
 }
 
 #[no_mangle]

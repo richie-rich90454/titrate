@@ -1,4 +1,25 @@
-// Closures, tuples, results, and errors
+//! Closures, tuples, results, and errors.
+//!
+//! Part of the LLVM backend: this file lowers the value-level constructs that
+//! do not map to a single machine operation. Its role in the pipeline is to
+//! turn AST nodes (`Expr::Closure`, tuple literals/destructuring, `ok`/`err`,
+//! `?`, `throw`, `try`/`catch`, `owned`/`region`/`unsafe`/`with`) into IR.
+//!
+//! Core invariants:
+//! - A closure value is a two-word aggregate `{ fn_ptr, capture_ptr }`: the
+//!   trampoline address cast to `i8*`, and either null (no captures) or a
+//!   malloc'd buffer of `i8*` slots, one per captured variable.
+//! - Capture slots hold pointers to heap cells, not values. The cell is
+//!   allocated in the entry block (so it dominates every use) but seeded at
+//!   the closure site (so it reads an initialised value). The enclosing
+//!   frame's local is repointed at the same cell, so the closure and the outer
+//!   code share mutations — VM reference semantics.
+//! - `Result<T, E>` is `{ i32 tag, i8* payload }`, tag 0 = Ok, 1 = Err, with the
+//!   payload heap-allocated at its real type.
+//! - Exceptions cross function boundaries through two globals,
+//!   `__titrate_exception` (payload pointer) and `__titrate_thrown` (flag): a
+//!   callee sets them and returns; the caller's `try` checks them after every
+//!   statement. A catch block in another function is never branched to.
 
 use super::types as llvm_types;
 use super::{CatchContext, LlvmBackend, LocalVar};
@@ -83,6 +104,11 @@ fn scan_capture_expr(
     }
 }
 
+/// Statement-level companion to [`scan_capture_expr`]: walk every expression
+/// reachable from `stmt` (including nested blocks and closures) and append the
+/// enclosing locals it references. `locals` is the set of names bound in the
+/// enclosing function, `params` are the closure's own parameters (excluded, so
+/// they are not mistaken for captures), and `out` accumulates unique names.
 fn scan_capture_stmt(
     stmt: &Stmt,
     locals: &std::collections::HashSet<&str>,
@@ -119,7 +145,138 @@ fn scan_capture_stmt(
                 scan_capture_stmt(x, locals, params, out);
             }
         }
+        Stmt::DoWhile(s) => {
+            for x in &s.body {
+                scan_capture_stmt(x, locals, params, out);
+            }
+            scan_capture_expr(&s.condition, locals, params, out);
+        }
+        Stmt::WhileLet(s) => {
+            scan_capture_expr(&s.expr, locals, params, out);
+            let mut body_params = params.to_vec();
+            body_params.push(s.var_name.clone());
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::For(s) => {
+            scan_capture_expr(&s.iterable, locals, params, out);
+            let mut body_params = params.to_vec();
+            body_params.push(s.var.clone());
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::CFor(s) => {
+            if let Some(init) = &s.init {
+                scan_capture_stmt(init, locals, params, out);
+            }
+            if let Some(condition) = &s.condition {
+                scan_capture_expr(condition, locals, params, out);
+            }
+            if let Some(increment) = &s.increment {
+                scan_capture_expr(increment, locals, params, out);
+            }
+            for x in &s.body {
+                scan_capture_stmt(x, locals, params, out);
+            }
+        }
+        Stmt::Switch(s) => {
+            scan_capture_expr(&s.expr, locals, params, out);
+            for case in &s.cases {
+                for x in &case.body {
+                    scan_capture_stmt(x, locals, params, out);
+                }
+            }
+            if let Some(default) = &s.default {
+                for x in default {
+                    scan_capture_stmt(x, locals, params, out);
+                }
+            }
+        }
+        Stmt::With(s) => {
+            scan_capture_expr(&s.resource_expr, locals, params, out);
+            let mut body_params = params.to_vec();
+            if let Some(name) = &s.var_name {
+                body_params.push(name.clone());
+            }
+            for x in &s.body {
+                scan_capture_stmt(x, locals, &body_params, out);
+            }
+        }
+        Stmt::TupleDestructure { expr, .. } => scan_capture_expr(expr, locals, params, out),
+        Stmt::TryCatch {
+            try_block,
+            catch_var,
+            catch_block,
+            ..
+        } => {
+            for x in try_block {
+                scan_capture_stmt(x, locals, params, out);
+            }
+            let mut catch_params = params.to_vec();
+            catch_params.push(catch_var.clone());
+            for x in catch_block {
+                scan_capture_stmt(x, locals, &catch_params, out);
+            }
+        }
         _ => {}
+    }
+}
+
+/// True when `expr` mentions `this` (including inside nested closures).
+fn expr_mentions_this(expr: &Expr) -> bool {
+    match expr {
+        Expr::This(_) => true,
+        Expr::Identifier(name, _) if name == "self" => true,
+        Expr::Binary(l, _, r, _)
+        | Expr::Assign(l, r, _)
+        | Expr::Index(l, r, _)
+        | Expr::Range(l, r, _)
+        | Expr::RangeInclusive(l, r, _) => expr_mentions_this(l) || expr_mentions_this(r),
+        Expr::Unary(_, x, _)
+        | Expr::OwnedDeref(x, _)
+        | Expr::ErrorPropagation(x, _)
+        | Expr::Cast(x, _, _)
+        | Expr::Is(x, _, _)
+        | Expr::RefExpr(x, _, _)
+        | Expr::RegionAlloc(_, x, _)
+        | Expr::MemberAccess(x, _, _) => expr_mentions_this(x),
+        Expr::Call(c, args, _, _) => {
+            expr_mentions_this(c) || args.iter().any(expr_mentions_this)
+        }
+        Expr::New(_, args, _) | Expr::Tuple(args, _) | Expr::StaticCall { args, .. } => {
+            args.iter().any(expr_mentions_this)
+        }
+        Expr::Ternary { condition, then_expr, else_expr, .. } => {
+            expr_mentions_this(condition)
+                || expr_mentions_this(then_expr)
+                || expr_mentions_this(else_expr)
+        }
+        Expr::Closure { body, expr, .. } => {
+            body.iter().any(stmt_mentions_this) || expr.as_ref().is_some_and(|e| expr_mentions_this(e))
+        }
+        Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => b.iter().any(stmt_mentions_this),
+        _ => false,
+    }
+}
+
+/// Statement-level companion to [`expr_mentions_this`].
+fn stmt_mentions_this(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Expr(e) | Stmt::Throw(e, _) => expr_mentions_this(e),
+        Stmt::VarDecl(vd) | Stmt::ConstDecl(vd) => vd.init.as_ref().is_some_and(expr_mentions_this),
+        Stmt::Return(Some(e)) => expr_mentions_this(e),
+        Stmt::If(s) => {
+            expr_mentions_this(&s.condition)
+                || s.then_branch.iter().any(stmt_mentions_this)
+                || s.else_branch.as_ref().is_some_and(|b| b.iter().any(stmt_mentions_this))
+        }
+        Stmt::While(s) => {
+            expr_mentions_this(&s.condition) || s.body.iter().any(stmt_mentions_this)
+        }
+        Stmt::Block(b) => b.iter().any(stmt_mentions_this),
+        _ => false,
     }
 }
 
@@ -440,6 +597,12 @@ impl<'ctx> LlvmBackend<'ctx> {
     ///   - field 1: capture data pointer (null for non-capturing closures)
     ///
     /// The trampoline signature is `fn(capture_data: i8*, params...) -> ret`.
+    ///
+    /// `captured_vars` is the analyzer's capture list; it is merged with a
+    /// body scan because the analyzer can miss transitive captures. The
+    /// capture buffer is a flat array of `i8*` slots (8 bytes each) holding
+    /// pointers to shared heap cells, so the closure outlives the defining
+    /// frame and mutations stay visible on both sides.
     pub(super) fn compile_closure(
         &mut self,
         params: &[(String, Type)],
@@ -464,6 +627,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Some(e) = expr {
             scan_capture_expr(e, &locals, &param_names, &mut inferred);
         }
+        // `this`/`self` is not a local, so the capture scan cannot see it.
+        // Capture it explicitly when the body mentions it; otherwise the
+        // trampoline would emit instructions referencing the enclosing
+        // function's `this` argument (invalid IR, "argument in another
+        // function").
+        let captures_this = self.current_this.is_some()
+            && (body.iter().any(stmt_mentions_this)
+                || expr.is_some_and(expr_mentions_this));
+        if captures_this && !inferred.iter().any(|n| n == "this") {
+            inferred.push("this".to_string());
+        }
         let captured_vars: &[String] = &inferred;
 
         // Generate a unique name for the trampoline.
@@ -480,6 +654,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             let llvm_ty = self.user_param_llvm_type(ty)?;
             param_tys.push(llvm_ty.into());
         }
+        // A closure literal with no return annotation parses as `void`. If we
+        // built a void trampoline the caller would read garbage from a
+        // function that never returns a value, so recover the real type.
         let effective_ret = if llvm_types::is_void(return_type) {
             self.infer_closure_return_type(params, body, expr)
                 .unwrap_or_else(|| return_type.clone())
@@ -500,6 +677,31 @@ impl<'ctx> LlvmBackend<'ctx> {
         // must be emitted into the trampoline, and the caller resumes in its
         // own block afterwards).
         let saved_block = self.builder.get_insert_block();
+        let saved_this = self.current_this;
+        // Seed a local slot for `this` so the generic capture machinery below
+        // copies it into the closure environment like any other captured name.
+        if captures_this {
+            if let Some(this_ptr) = self.current_this {
+                let slot = self
+                    .builder
+                    .build_alloca(i8_ptr_ty, "closure.this.slot")
+                    .map_err(|e| format!("build_alloca closure.this failed: {:?}", e))?;
+                self.builder
+                    .build_store(slot, this_ptr)
+                    .map_err(|e| format!("build_store closure.this failed: {:?}", e))?;
+                self.locals.insert(
+                    "this".to_string(),
+                    LocalVar {
+                        ptr: slot,
+                        ty: i8_ptr_ty.into(),
+                        full_type: None,
+                        titrate_type: None,
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+            }
+        }
         let saved_ret_ty = self.current_ret_ty.clone();
         self.current_ret_ty = Some(effective_ret.clone());
         let saved_locals = self.locals.clone();
@@ -514,6 +716,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Create entry block.
         let entry = self.context.append_basic_block(tramp_fn, "entry");
         self.builder.position_at_end(entry);
+        // The trampoline is its own function: the enclosing `this` argument
+        // must not leak into it. It is rebound below only when captured.
+        self.current_this = None;
 
         // Bind the capture_data parameter (i8*).
         let capture_data = tramp_fn
@@ -578,6 +783,20 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // Rebind `this` from the captured environment when the body used it.
+        if captures_this {
+            if let Some(local) = self.locals.get("this") {
+                let cell = local.ptr;
+                let v = self
+                    .builder
+                    .build_load(i8_ptr_ty, cell, "closure.this.value")
+                    .map_err(|e| format!("load captured this failed: {:?}", e))?;
+                if let BasicValueEnum::PointerValue(p) = v {
+                    self.current_this = Some(p);
+                }
+            }
+        }
+
         // Compile the closure body.
         for s in body {
             self.compile_stmt(s)?;
@@ -586,7 +805,11 @@ impl<'ctx> LlvmBackend<'ctx> {
         // If there's an expression body (arrow closure), compile and return it.
         if let Some(e) = expr {
             let val = self.compile_expr(e)?;
-            if tramp_fn.get_type().get_return_type().is_some() {
+            if let Some(ret_ty) = tramp_fn.get_type().get_return_type() {
+                // The body value may be wider than the trampoline's declared
+                // return type (e.g. `fn(a: T): T => a * scalar` specialized to
+                // T=int still produces a double). Coerce so `ret` matches.
+                let val = self.cast_value_to_type(val, ret_ty)?;
                 self.builder
                     .build_return(Some(&val))
                     .map_err(|e| format!("closure return build: {:?}", e))?;
@@ -611,6 +834,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // both functions.
         self.locals = saved_locals;
         self.current_ret_ty = saved_ret_ty;
+        self.current_this = saved_this;
         self.tco_trampoline = saved_tco;
         self.catch_stack = saved_catch_stack;
         if let Some(block) = saved_block {
@@ -773,12 +997,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         };
         Ok(result)
     }
-    /// Get the global exception pointer (`__titrate_exception`).
+    /// Get the global exception pointer (`__titrate_exception`), declaring it
+    /// on demand so minimal test modules (and code compiled before any `try`)
+    /// can still publish a non-local error.
     pub(super) fn get_exception_global(&self) -> PointerValue<'ctx> {
-        self.module
-            .get_global("__titrate_exception")
-            .unwrap_or_else(|| panic!("__titrate_exception not declared"))
-            .as_pointer_value()
+        if let Some(g) = self.module.get_global("__titrate_exception") {
+            return g.as_pointer_value();
+        }
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let g = self.module.add_global(i8_ptr, None, "__titrate_exception");
+        g.set_initializer(&i8_ptr.const_null());
+        g.as_pointer_value()
     }
 
     /// Flag set by `throw` when no catch block exists in the current function.
@@ -795,10 +1024,76 @@ impl<'ctx> LlvmBackend<'ctx> {
         g.as_pointer_value()
     }
 
+    /// Raise a runtime error with a compile-time message: store the message in
+    /// `__titrate_exception`, set the flag, and branch to a catch handler in
+    /// this function (or return so the caller's `try` sees the flag).
+    pub(super) fn emit_runtime_error(&mut self, message: &str) -> Result<(), String> {
+        use inkwell::module::Linkage;
+        let sv = self.make_string_global(message);
+        let string_ty = super::types::string_type(self.context).into_struct_type();
+        let slot = self.module.add_global(string_ty, None, &format!(".err.slot.{}", self.string_counter));
+        self.string_counter += 1;
+        slot.set_linkage(Linkage::Internal);
+        slot.set_constant(true);
+        slot.set_initializer(&string_ty.const_named_struct(&[sv.len.into(), sv.ptr.into()]));
+
+        self.builder
+            .build_store(self.get_exception_global(), slot.as_pointer_value())
+            .map_err(|e| format!("store exception slot failed: {:?}", e))?;
+        self.builder
+            .build_store(self.get_exception_flag(), self.context.bool_type().const_all_ones())
+            .map_err(|e| format!("store throw flag failed: {:?}", e))?;
+
+        let parent = self.builder.get_insert_block().and_then(|b| b.get_parent());
+        let local_catch = self
+            .catch_stack
+            .last()
+            .filter(|c| c.catch_block.get_parent() == parent);
+        if let Some(ctx) = local_catch {
+            self.builder
+                .build_unconditional_branch(ctx.catch_block)
+                .map_err(|e| format!("branch to catch failed: {:?}", e))?;
+        } else {
+            self.build_throw_return()?;
+        }
+        Ok(())
+    }
+
+    /// Branch on a null receiver: the null path raises the VM's
+    /// "cannot invoke ... on null" error (catchable), the normal path
+    /// continues in a fresh block.
+    pub(super) fn guard_null_receiver(
+        &mut self,
+        ptr: PointerValue<'ctx>,
+        method: &str,
+    ) -> Result<(), String> {
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or("codegen: no insert block for receiver guard")?;
+        let is_null = self
+            .builder
+            .build_is_null(ptr, "recv.is_null")
+            .map_err(|e| format!("build_is_null receiver failed: {:?}", e))?;
+        let trap = self
+            .context
+            .insert_basic_block_after(current, "recv.null");
+        let cont = self
+            .context
+            .insert_basic_block_after(trap, "recv.cont");
+        self.builder
+            .build_conditional_branch(is_null, trap, cont)
+            .map_err(|e| format!("branch receiver guard failed: {:?}", e))?;
+        self.builder.position_at_end(trap);
+        self.emit_runtime_error(&format!("INVOKE_VIRTUAL: cannot invoke '{}' on null", method))?;
+        self.builder.position_at_end(cont);
+        Ok(())
+    }
+
     /// Emit a terminator that returns a zero value of the current function's
     /// return type. Used after a non-local throw: the caller's `try` observes
     /// the flag and redirects control to its catch handler.
-    fn build_throw_return(&mut self) -> Result<(), String> {
+    pub(super) fn build_throw_return(&mut self) -> Result<(), String> {
         // Use the emitted LLVM signature, not the Titrate return type: `main`
         // is declared `void` in Titrate but emits `i32 @main()`.
         let ret_ty = self
@@ -981,16 +1276,21 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_store(exception_global, err_payload)
             .map_err(|e| format!("build_store exception failed: {:?}", e))?;
 
-        // Branch to the nearest catch block, or unreachable if none.
-        if let Some(ctx) = self.catch_stack.last() {
+        // Branch to a catch block in this function; otherwise return and let
+        // the caller's `try` observe the throw flag.
+        let local_catch = self.catch_stack.last().filter(|ctx| {
+            err_block.get_parent() == ctx.catch_block.get_parent()
+        });
+        if let Some(ctx) = local_catch {
             self.builder
                 .build_unconditional_branch(ctx.catch_block)
                 .map_err(|e| format!("build_br catch failed: {:?}", e))?;
         } else {
-            // No catch handler - emit an unreachable.
+            let i1_ty = self.context.bool_type();
             self.builder
-                .build_unreachable()
-                .map_err(|e| format!("build_unreachable failed: {:?}", e))?;
+                .build_store(self.get_exception_flag(), i1_ty.const_all_ones())
+                .map_err(|e| format!("store throw flag failed: {:?}", e))?;
+            self.build_throw_return()?;
         }
 
         // End block: phi the ok value.
@@ -1078,6 +1378,12 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// `__titrate_exception`. The try body is compiled normally; if an
     /// exception is thrown (via `throw` or `?`), control jumps to the
     /// catch block. Otherwise, the catch block is skipped.
+    ///
+    /// `catch_var_type` is optional (the parser may elide the annotation);
+    /// when absent the bound variable is an `i8*` payload pointer. The
+    /// invariant is that every emitted block ends in exactly one terminator:
+    /// the try body is checked statement-by-statement against the throw flag,
+    /// and the catch handler clears the flag before compiling its body.
     pub(super) fn compile_try_catch(
         &mut self,
         try_block: &[Stmt],

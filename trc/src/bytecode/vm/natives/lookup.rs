@@ -2,10 +2,10 @@
 // Precision in every step – richie-rich90454, 2026
 
 use super::super::super::value::NativeFn;
-use super::{builtins, file, path, directory, system, system_containers, system_os, net, time, regex, math,
+use super::{builtins, file, path, directory, system, system_containers, system_os, net, websocket, time, regex, math,
             random, json, string, hash, encoding, subprocess, tempfile,
             thread, mutex, condvar, semaphore, atomic, socket, ssl, sqlite, mmap, zlib, lzma, lz4, zstd, zip,
-            cryptoext, multiprocessing, ctypes, platform, os_unix, slice, ftp, graphics_audio,
+            tar, cryptoext, multiprocessing, ctypes, platform, os_unix, slice, ftp, graphics_audio,
             structext};
 
 pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
@@ -33,12 +33,14 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "IO_readLine" => Some(builtins::native_io_read_line),
         "IO_readAll" => Some(builtins::native_io_read_all),
         "toString" => Some(builtins::native_to_string),
+        "Enum_equals" => Some(builtins::native_enum_equals),
         "parseInt" => Some(builtins::native_parse_int),
         "Ok" => Some(builtins::native_ok),
         "Err" => Some(builtins::native_err),
         "File_open" => Some(file::native_file_open),
         "File_readFile" => Some(file::native_file_read),
         "File_writeFile" => Some(file::native_file_write),
+        "File_writeText" => Some(file::native_file_write),
         "File_append" => Some(file::native_file_append),
         "File_readChunk" => Some(file::native_file_read_chunk),
         "File_readLines" => Some(file::native_file_read_lines),
@@ -74,6 +76,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Path_isSymlink" => Some(path::native_path_is_symlink),
         "Dir_list" => Some(directory::native_dir_list),
         "Dir_create" => Some(directory::native_dir_create),
+        "Dir_mkdir" => Some(directory::native_dir_create),
         "Dir_remove" => Some(directory::native_dir_remove),
         "Dir_removeTree" => Some(directory::native_dir_remove_tree),
         "Sys_args" => Some(system::native_sys_args),
@@ -86,6 +89,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Net_connect" => Some(net::native_net_connect),
         "Net_send" => Some(net::native_net_send),
         "Net_receive" => Some(net::native_net_receive),
+        "Net_recv" => Some(net::native_net_receive),
         "Net_bind" => Some(net::native_net_bind),
         "Net_accept" => Some(net::native_net_accept),
         "Net_close" => Some(net::native_net_close),
@@ -93,6 +97,10 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Net_getLocalAddress" => Some(net::native_net_get_local_address),
         "Net_getRemoteAddress" => Some(net::native_net_get_remote_address),
         "Net_setTimeout" => Some(net::native_net_set_timeout),
+        "Imap_connect" => Some(net::native_imap_connect),
+        "Imap_readLine" => Some(net::native_imap_read_line),
+        "Imap_write" => Some(net::native_imap_write),
+        "Imap_close" => Some(net::native_imap_close),
         "Http_get" => Some(net::native_http_get),
         "Http_post" => Some(net::native_http_post),
         "Http_put" => Some(net::native_http_put),
@@ -101,6 +109,10 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Http_head" => Some(net::native_http_head),
         "Http_setTimeout" => Some(net::native_http_set_timeout),
         "Http_setFollowRedirects" => Some(net::native_http_set_follow_redirects),
+        "Ws_connect" => Some(websocket::native_ws_connect),
+        "Ws_send" => Some(websocket::native_ws_send),
+        "Ws_sendFrame" => Some(websocket::native_ws_send_frame),
+        "Ws_close" => Some(websocket::native_ws_close),
         "Dns_lookup" => Some(net::native_dns_lookup),
         "Dns_reverseLookup" => Some(net::native_dns_reverse_lookup),
         "Time_now" => Some(time::native_time_now),
@@ -166,6 +178,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Env_set" => Some(system::native_env_set),
         "Env_vars" => Some(system::native_env_vars),
         "Fs_exists" => Some(system::native_fs_exists),
+        "Fs_deleteFile" => Some(file::native_file_delete),
         "Fs_isFile" => Some(system::native_fs_is_file),
         "Fs_isDir" => Some(system::native_fs_is_dir),
         "Fs_size" => Some(system::native_fs_size),
@@ -215,6 +228,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Hasher_reset" => Some(hash::native_hasher_reset),
         "Hasher_close" => Some(hash::native_hasher_close),
         "Hmac_compareDigest" => Some(hash::native_hmac_compare_digest),
+        "Hmac_compute" => Some(hash::native_hmac_compute),
         "Base64_encode" => Some(encoding::native_base64_encode),
         "Base64_decode" => Some(encoding::native_base64_decode),
         "Hex_encode" => Some(encoding::native_hex_encode),
@@ -369,6 +383,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
 
         // UDP Socket natives
         "UdpSocket_new" => Some(socket::native_udp_socket_new),
+        "Udp_send" => Some(socket::native_udp_send),
         "UdpSocket_bind" => Some(socket::native_udp_socket_bind),
         "UdpSocket_sendTo" => Some(socket::native_udp_socket_send_to),
         "UdpSocket_recvFrom" => Some(socket::native_udp_socket_recv_from),
@@ -426,6 +441,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Sqlite_columnName" => Some(sqlite::native_sqlite_column_name),
         "Sqlite_closeResult" => Some(sqlite::native_sqlite_close_result),
         "Sqlite_executePrepared" => Some(sqlite::native_sqlite_execute_prepared),
+        "Sqlite_queryPrepared" => Some(sqlite::native_sqlite_query_prepared),
         "Sqlite_backup" => Some(sqlite::native_sqlite_backup),
 
         // Mmap natives (stubs)
@@ -509,6 +525,10 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "CryptoExt_hkdfExpand" => Some(cryptoext::native_cryptoext_hkdf_expand),
         "CryptoExt_desCrypt" => Some(cryptoext::native_cryptoext_des_crypt),
         "CryptoExt_bcryptCrypt" => Some(cryptoext::native_cryptoext_bcrypt_crypt),
+        "AES_encrypt" => Some(cryptoext::native_aes_encrypt),
+        "AES_decrypt" => Some(cryptoext::native_aes_decrypt),
+        "AES_gcm_encrypt" => Some(cryptoext::native_aes_gcm_encrypt),
+        "AES_gcm_decrypt" => Some(cryptoext::native_aes_gcm_decrypt),
 
         // Zip archive natives
         "ZipFile_open" => Some(zip::native_zipfile_open),
@@ -521,6 +541,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "ZipWriter_open" => Some(zip::native_zipwriter_open),
         "ZipWriter_addEntry" => Some(zip::native_zipwriter_add_entry),
         "ZipWriter_close" => Some(zip::native_zipwriter_close),
+        "Tar_parse" => Some(tar::native_tar_parse),
+        "Tar_build" => Some(tar::native_tar_build),
 
         // Additional Os natives
         "Os_cpuCount" => Some(system_os::native_os_cpu_count),
@@ -626,6 +648,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Resource_getrusage" => Some(os_unix::native_resource_getrusage),
 
         // ArrayList native methods (for LLVM backend)
+        "Container_kind" => Some(super::native_container_kind),
+        "Container_tag" => Some(super::native_container_tag),
         "ArrayList_size" => Some(system_containers::native_arraylist_size),
         "ArrayList_get" => Some(system_containers::native_arraylist_get),
         "ArrayList_add" => Some(system_containers::native_arraylist_add),

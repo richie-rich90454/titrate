@@ -182,6 +182,10 @@ pub struct LlvmBackend<'ctx> {
     locals: HashMap<String, LocalVar<'ctx>>,
     /// Module-level variables, initialized at the start of `main`.
     globals: HashMap<String, GlobalVar<'ctx>>,
+    /// Declaration order of `globals`. Initializers must run in source order:
+    /// iterating the HashMap instead made a `const` run before the container
+    /// global it fills, so results changed between compilations.
+    global_order: Vec<String>,
     /// Counter for generating unique global string names.
     string_counter: usize,
     /// Display indices assigned to borrow expressions, mirroring the VM's
@@ -207,6 +211,13 @@ pub struct LlvmBackend<'ctx> {
     /// Module file stem to use for module-qualified user-function resolution,
     /// set around the dispatch of a `Module.fn(...)` call.
     call_module_hint: Option<String>,
+    /// Direct imports of each module, keyed by module identity (the import
+    /// path joined with `::`). A bare call resolves like the VM: the current
+    /// module's own declaration first, then those of the modules it imports.
+    module_imports: HashMap<String, Vec<String>>,
+    /// Identity of the module whose declaration is currently being compiled,
+    /// used to scope bare-name function resolution. `None` outside compilation.
+    current_module: Option<String>,
     /// Map from a user function declaration to the unique LLVM symbol chosen
     /// for it. Two declarations with the same name and signature (e.g. `exp`
     /// in Math and MathCompat) must not share a symbol: appending a second
@@ -256,6 +267,15 @@ pub struct LlvmBackend<'ctx> {
     classes_compiled: std::collections::HashSet<String>,
     /// Guard against recursive on-demand class compilation.
     classes_compiling: std::collections::HashSet<String>,
+    /// Nesting depth of interface-default clone compilation. Interface-returning
+    /// defaults are only specialized at depth 0 so an iterator family
+    /// (`enumerate` returning another `EnumeratedIterator`) cannot grow types
+    /// without bound.
+    default_clone_depth: u32,
+    /// Private slots created when a shared container local is rebound. Kept so
+    /// a loop-body restore does not discard the detached slot: the next
+    /// iteration (and code after the loop) must read the rebound value.
+    detached_slots: HashMap<String, inkwell::values::PointerValue<'ctx>>,
     /// Class method return types: class name -> method name -> return type.
     /// Used by `infer_expr_type` so that `obj.method()` calls on user classes
     /// infer the correct result type (e.g. a double-returning method must not
@@ -536,10 +556,16 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("build_alloca '{}' failed: {:?}", name, e));
         // Rust's TitrateValue contains 8-byte fields, but LLVM computes only
         // 4-byte alignment for its {i32, i32, [16 x i8]} mirror. Over-align so
-        // the runtime's aligned array-element dereferences stay valid.
+        // the runtime's aligned array-element dereferences stay valid. Keep
+        // the type's natural alignment when it is larger (fp128 needs 16):
+        // an 8-aligned fp128 slot makes the aligned store fault at runtime.
         if let Ok(ptr) = &result {
             if let Some(instr) = ptr.as_instruction() {
-                let _ = instr.set_alignment(8);
+                let align = match ty {
+                    BasicTypeEnum::FloatType(f) if f.get_bit_width() > 64 => 16,
+                    _ => 8,
+                };
+                let _ = instr.set_alignment(align);
             }
         }
         if let Some(saved) = saved {
@@ -557,6 +583,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             builder,
             locals: HashMap::new(),
             globals: HashMap::new(),
+            global_order: Vec::new(),
             string_counter: 0,
             ref_counter: 0,
             ref_indices: HashMap::new(),
@@ -567,6 +594,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             overload_warnings: Vec::new(),
             module_fn_typed: HashMap::new(),
             call_module_hint: None,
+            module_imports: HashMap::new(),
+            current_module: None,
             fn_decl_symbols: Vec::new(),
             fn_decl_overloads: HashMap::new(),
             fn_decl_typed: HashMap::new(),
@@ -583,6 +612,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             class_infos: HashMap::new(),
             classes_compiled: std::collections::HashSet::new(),
             classes_compiling: std::collections::HashSet::new(),
+            default_clone_depth: 0,
+            detached_slots: HashMap::new(),
             class_method_returns: HashMap::new(),
             class_decls: HashMap::new(),
             class_type_ids: HashMap::new(),

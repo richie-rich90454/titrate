@@ -529,3 +529,118 @@ use super::{analyzer, compile_program_to_ir, compile_to_ir, lexer, parser, Conte
             }
         }
     }
+
+
+    /// A generic function instantiated from inside a `try` must not inherit
+    /// the caller's catch handler: its native-error branch would target a
+    /// block in another function and abort LLVM.
+    #[test]
+    fn monomorphized_function_does_not_branch_to_caller_catch() {
+        let source = r#"
+            public fn len<T>(v: T): int {
+                return String.length("x");
+            }
+            public fn guard(): void {
+                try {
+                    len<int>(1);
+                } catch (e: string) {
+                    io::println(e);
+                }
+            }
+            public fn main(): void { guard(); }
+        "#;
+        let ir = compile_program_to_ir(source).expect("IR should succeed");
+        let start = ir.find("define internal i32 @len").expect("generic body");
+        let rest = &ir[start..];
+        let end = rest.find("\ndefine ").unwrap_or(rest.len());
+        assert!(
+            !rest[..end].contains("try.catch"),
+            "monomorphized function must not branch to the caller's catch:\n{}",
+            &rest[..end]
+        );
+    }
+
+    /// A `let` without a type annotation must compile its initializer once:
+    /// compiling it again to read the LLVM type would repeat call side effects.
+    #[test]
+    fn untyped_let_initializer_runs_once() {
+        let ir = compile_program_to_ir(
+            r#"
+            public fn next(): int { return 1; }
+            public fn main(): void { let h = next(); }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert_eq!(
+            ir.matches("call i32 @next()").count(),
+            1,
+            "initializer must be emitted exactly once:\n{}",
+            ir
+        );
+    }
+
+    /// A stdlib-style `Result` class stores its instance in the builtin
+    /// Result payload with tag 0. Assigning `isOk` must mirror the inverse
+    /// into the tag so `isOk()` on the struct sees the real state.
+    #[test]
+    fn result_class_is_ok_syncs_builtin_tag() {
+        let ir = compile_program_to_ir(
+            r#"
+            public class Result<T, E> {
+                private T okValue;
+                private E errValue;
+                private bool isOk;
+
+                public fn init() {}
+
+                public fn isOk(): bool { return this.isOk; }
+            }
+
+            public fn makeErr(): Result<int, string> {
+                let r: Result<int, string> = new Result<int, string>();
+                r.isOk = false;
+                return r;
+            }
+
+            public fn main(): void {
+                let x: Result<int, string> = makeErr();
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("result.tag.gep") && ir.contains("store i32 1, ptr %result.tag.gep"),
+            "isOk assignment must update the Result tag:\n{}",
+            ir
+        );
+    }
+
+    /// `toString` is inherited from Object and has no interface vtable slot.
+    /// An interface-typed receiver must still reach the runtime class's
+    /// toString instead of printing the object address.
+    #[test]
+    fn interface_to_string_dispatches_to_class() {
+        let ir = compile_program_to_ir(
+            r#"
+            interface Greeter {
+                fn greet(): void;
+            }
+
+            public class Friendly implements Greeter {
+                public fn greet(): void {}
+                public fn toString(): string { return "friendly"; }
+            }
+
+            public fn main(): void {
+                let g: Greeter = new Friendly();
+                let s: string = g.toString();
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("Friendly_toString"),
+            "interface toString must call the class method:\n{}",
+            ir
+        );
+    }

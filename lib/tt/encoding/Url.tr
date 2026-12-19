@@ -173,7 +173,7 @@ public class Url {
             return result;
         }
         // Remove leading '?' if present
-        if (String.charAt(qs, 0) == '?') {
+        if (String.charAt(qs, 0) == "?") {
             qs = String.substring(qs, 1, String.length(qs));
         }
         let pairs: ArrayList<string> = String::split(qs, "&");

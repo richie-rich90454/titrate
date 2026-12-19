@@ -3,12 +3,14 @@
 use super::native_bridge;
 use super::vtable::{
     build_interface_fat_ptr_type, emit_direct_call, emit_field_access,
-    emit_interface_method_call, emit_virtual_call,
+    emit_interface_method_call, emit_virtual_call, reshape_container_or_fat_ptr,
 };
 use super::{IfaceMethodSig, LlvmBackend};
 use crate::ast::{ClassMember, Expr, Type};
-use inkwell::types::{BasicMetadataTypeEnum, BasicType};
-use inkwell::values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
+use inkwell::values::{
+    BasicMetadataValueEnum, BasicValue, BasicValueEnum, IntValue, PointerValue, StructValue,
+};
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// True when `class_name` declares an instance method named `method`.
@@ -27,6 +29,383 @@ impl<'ctx> LlvmBackend<'ctx> {
                 _ => false,
             })
         })
+    }
+
+    /// Resolve a `Class_method` symbol to a function whose LLVM arity matches
+    /// the call (`this` + args). Several modules may declare a class with the
+    /// same name, so the bare symbol can be an overload of another arity;
+    /// prefer an arity-matching mangled overload over that bare symbol.
+    fn resolve_method_fn_by_arity(
+        &self,
+        base: &str,
+        argc: usize,
+    ) -> Option<inkwell::values::FunctionValue<'ctx>> {
+        let arity_ok = |f: &inkwell::values::FunctionValue<'ctx>| {
+            f.get_type().get_param_types().len() == argc
+        };
+        if let Some(f) = self.fn_overloads.get(&(base.to_string(), argc)).copied() {
+            if arity_ok(&f) {
+                return Some(f);
+            }
+        }
+        if let Some(f) = self.module.get_function(base) {
+            if arity_ok(&f) {
+                return Some(f);
+            }
+        }
+        self.module.get_functions().find(|f| {
+            f.get_name()
+                .to_str()
+                .ok()
+                .is_some_and(|n| n == base || n.starts_with(&format!("{}__", base)))
+                && arity_ok(f)
+        })
+    }
+
+    /// Score how well a declared parameter type matches an argument type for
+    /// overload selection. `None` means the pair is clearly incompatible.
+    fn overload_param_score(&self, param: &Type, arg: &Type) -> Option<i32> {
+        let p = param.name();
+        let a = arg.name();
+        if p == a {
+            return Some(4);
+        }
+        if p == "Variant" || a == "Variant" || a == "unknown" || p == "unknown" {
+            return Some(1);
+        }
+        // A numeric parameter can never receive a class, string or container.
+        if super::types::is_numeric(param) && !super::types::is_numeric(arg) {
+            return None;
+        }
+        if super::types::is_numeric(param) && super::types::is_numeric(arg) {
+            return Some(2);
+        }
+        // Class/interface parameter: accept the arg's class or any ancestor or
+        // implemented interface.
+        if self.class_infos.contains_key(p) {
+            let mut cur = Some(a.to_string());
+            while let Some(c) = cur {
+                if c == p {
+                    return Some(3);
+                }
+                if let Some(info) = self.class_infos.get(&c) {
+                    if info.ifaces.iter().any(|i| i == p) {
+                        return Some(3);
+                    }
+                    cur = info.parent.clone();
+                } else {
+                    cur = None;
+                }
+            }
+            return None;
+        }
+        Some(0)
+    }
+
+    /// Pick the overload of `class_name.method` whose declared parameter types
+    /// best match the argument types. Same-arity overloads share one
+    /// `fn_overloads` entry, so arity alone cannot distinguish
+    /// `times(double)` from `times(Meter)`.
+    fn resolve_method_overload(
+        &self,
+        class_name: &str,
+        method: &str,
+        arg_types: &[Type],
+    ) -> Option<(inkwell::values::FunctionValue<'ctx>, Vec<Type>)> {
+        let decl = self.class_decls.get(class_name)?;
+        let base = format!("{}_{}", class_name, method);
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+        let mut best: Option<(i32, inkwell::values::FunctionValue<'ctx>, Vec<Type>)> = None;
+        for member in &decl.members {
+            let ClassMember::Method(m) = member else {
+                continue;
+            };
+            if m.name != method {
+                continue;
+            }
+            let params: Vec<Type> = m
+                .params
+                .iter()
+                .filter(|p| p.name != "self")
+                .map(|p| p.typ.clone())
+                .collect();
+            if params.len() != arg_types.len() {
+                continue;
+            }
+            let arity = params.len() + 1;
+            let mut llvm_params: Vec<inkwell::types::BasicMetadataTypeEnum<'ctx>> =
+                vec![i8_ptr.into()];
+            let mut types_ok = true;
+            for p in &params {
+                match self.user_param_llvm_type(p) {
+                    Ok(t) => llvm_params.push(t.into()),
+                    Err(_) => {
+                        types_ok = false;
+                        break;
+                    }
+                }
+            }
+            if !types_ok {
+                continue;
+            }
+            let Ok(ret) = self.sig_ret_llvm_type(m.return_type.as_ref()) else {
+                continue;
+            };
+            let fn_type = match ret {
+                Some(r) => r.fn_type(&llvm_params, false),
+                None => self.context.void_type().fn_type(&llvm_params, false),
+            };
+            let llvm_name =
+                super::LlvmBackend::overload_symbol(&self.module, &base, arity, fn_type);
+            let Some(f) = self.module.get_function(&llvm_name) else {
+                continue;
+            };
+            let mut score = 0i32;
+            let mut compatible = true;
+            for (p, a) in params.iter().zip(arg_types.iter()) {
+                match self.overload_param_score(p, a) {
+                    Some(s) => score += s,
+                    None => {
+                        compatible = false;
+                        break;
+                    }
+                }
+            }
+            if compatible && best.as_ref().is_none_or(|(bs, _, _)| score > *bs) {
+                best = Some((score, f, params));
+            }
+        }
+        best.map(|(_, f, p)| (f, p))
+    }
+
+    /// Rebuild an interface fat pointer `{ obj, vtable }` from just the object
+    /// pointer. A value read out of a container keeps only the object word, so
+    /// the vtable must be recovered by matching the object's class vtable
+    /// against every class compiled for this interface.
+    fn reconstruct_interface_fat_ptr(
+        &mut self,
+        obj_ptr: inkwell::values::PointerValue<'ctx>,
+        iface_name: &str,
+        original_vt: inkwell::values::PointerValue<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let fat_ty = build_interface_fat_ptr_type(self.context);
+        let i8_ptr = self.context.ptr_type(Default::default());
+        let class_vt = self
+            .builder
+            .build_load(i8_ptr, obj_ptr, "riface.class.vt")
+            .map_err(|e| format!("riface class vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        let entries: Vec<_> = self
+            .interface_vtables
+            .iter()
+            .filter(|((iface, _), _)| iface == iface_name)
+            .filter_map(|((_, class), ivt)| {
+                self.class_infos
+                    .get(class)
+                    .and_then(|ci| ci.vtable_global)
+                    .map(|cv| (cv.as_pointer_value(), ivt.as_pointer_value()))
+            })
+            .collect();
+        if entries.is_empty() {
+            return super::vtable::emit_interface_fat_ptr(
+                self.context,
+                &self.builder,
+                fat_ty,
+                obj_ptr,
+                original_vt,
+            );
+        }
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "riface reconstruction outside a function".to_string())?;
+        let merge_bb = self.context.append_basic_block(parent, "riface.merge");
+        let mut next_bb = self.context.append_basic_block(parent, "riface.check");
+        self.builder
+            .build_unconditional_branch(next_bb)
+            .map_err(|e| format!("riface entry branch failed: {:?}", e))?;
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        for (idx, (class_vtable, ivt)) in entries.iter().enumerate() {
+            let match_bb = self
+                .context
+                .append_basic_block(parent, &format!("riface.match{}", idx));
+            let skip_bb = self
+                .context
+                .append_basic_block(parent, &format!("riface.skip{}", idx));
+            self.builder.position_at_end(next_bb);
+            let expected = class_vtable.const_cast(i8_ptr);
+            let same = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, class_vt, expected, "riface.vt.eq")
+                .map_err(|e| format!("riface vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(same, match_bb, skip_bb)
+                .map_err(|e| format!("riface branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("riface merge branch failed: {:?}", e))?;
+            incoming.push((ivt.const_cast(i8_ptr).into(), match_bb));
+            next_bb = skip_bb;
+        }
+        self.builder.position_at_end(next_bb);
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("riface fallback branch failed: {:?}", e))?;
+        incoming.push((original_vt.into(), next_bb));
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(i8_ptr, "riface.vt")
+            .map_err(|e| format!("riface phi failed: {:?}", e))?;
+        let refs: Vec<_> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn BasicValue, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        super::vtable::emit_interface_fat_ptr(
+            self.context,
+            &self.builder,
+            fat_ty,
+            obj_ptr,
+            phi.as_basic_value().into_pointer_value(),
+        )
+    }
+
+    /// Dispatch `method` on a concrete object pointer whose static type is an
+    /// interface that does not declare it (e.g. `insert` on a
+    /// `BackInsertIterator` held as `Iterator`). The object's class vtable is
+    /// matched against every compiled class declaring the method, so the call
+    /// reaches the real implementation instead of failing the interface slot
+    /// lookup. Returns a typed zero when no candidate matches.
+    fn dispatch_extra_interface_method(
+        &mut self,
+        obj_ptr: inkwell::values::PointerValue<'ctx>,
+        method: &str,
+        args: &[Expr],
+        declared_ret: Option<&Type>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let candidates: Vec<(String, super::ClassInfo<'ctx>)> = self
+            .class_infos
+            .iter()
+            .filter(|(name, info)| {
+                info.vtable_global.is_some()
+                    && info.method_names.iter().any(|m| m == method)
+                    && self
+                        .method_decl_params(name, method)
+                        .is_some_and(|p| p.len() == args.len())
+            })
+            .map(|(n, i)| (n.clone(), i.clone()))
+            .collect();
+        let declared_ret = declared_ret
+            .cloned()
+            .or_else(|| candidates.iter().find_map(|(n, _)| self.resolve_method_return(n, method)));
+        let phi_ty: BasicTypeEnum<'ctx> = match self.sig_ret_llvm_type(declared_ret.as_ref())? {
+            Some(t) => t,
+            None => self.context.i32_type().into(),
+        };
+        if candidates.is_empty() {
+            for arg in args {
+                self.compile_expr(arg)?;
+            }
+            return Ok(phi_ty.const_zero());
+        }
+        let i8_ptr = self.context.ptr_type(Default::default());
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "interface extra method call outside a function".to_string())?;
+        let merge_bb = self.context.append_basic_block(parent, "xiface.merge");
+        let mut next_bb = self.context.append_basic_block(parent, "xiface.check");
+        let vt_gep = self
+            .builder
+            .build_struct_gep(
+                candidates[0].1.struct_type,
+                obj_ptr,
+                0,
+                "xiface.obj.vt.gep",
+            )
+            .map_err(|e| format!("xiface vtable gep failed: {:?}", e))?;
+        let class_vt = self
+            .builder
+            .build_load(i8_ptr, vt_gep, "xiface.obj.vt")
+            .map_err(|e| format!("xiface vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        self.builder
+            .build_unconditional_branch(next_bb)
+            .map_err(|e| format!("xiface entry branch failed: {:?}", e))?;
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        for (idx, (class_name, info)) in candidates.iter().enumerate() {
+            let match_bb = self
+                .context
+                .append_basic_block(parent, &format!("xiface.match{}", idx));
+            let skip_bb = self
+                .context
+                .append_basic_block(parent, &format!("xiface.skip{}", idx));
+            self.builder.position_at_end(next_bb);
+            let expected = info
+                .vtable_global
+                .expect("candidate vtable checked above")
+                .as_pointer_value()
+                .const_cast(i8_ptr);
+            let same = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, class_vt, expected, "xiface.vt.eq")
+                .map_err(|e| format!("xiface vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(same, match_bb, skip_bb)
+                .map_err(|e| format!("xiface dispatch branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            let params = self.method_decl_params(class_name, method);
+            let mut arg_vals = Vec::with_capacity(args.len());
+            for (i, arg) in args.iter().enumerate() {
+                let shaped =
+                    self.coerce_user_call_arg(arg, params.as_ref().and_then(|p| p.get(i)), None)?;
+                arg_vals.push(Self::meta_to_basic(shaped)?);
+            }
+            let ret_ty = self
+                .resolve_method_return(class_name, method)
+                .and_then(|t| self.sig_ret_llvm_type(Some(&t)).ok().flatten());
+            let value = emit_virtual_call(
+                self.context,
+                &self.builder,
+                info,
+                obj_ptr,
+                method,
+                &arg_vals,
+                ret_ty,
+            )?;
+            let value = super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?;
+            let pred_bb = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "xiface dispatch lost its insert block".to_string())?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("xiface merge branch failed: {:?}", e))?;
+            incoming.push((value, pred_bb));
+            next_bb = skip_bb;
+        }
+        self.builder.position_at_end(next_bb);
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("xiface no-match branch failed: {:?}", e))?;
+        incoming.push((phi_ty.const_zero(), next_bb));
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(phi_ty, "xiface.result")
+            .map_err(|e| format!("xiface phi failed: {:?}", e))?;
+        let refs: Vec<_> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn BasicValue, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        Ok(phi.as_basic_value())
     }
 
     /// True when `class_name` or any ancestor declares an instance method
@@ -66,6 +445,73 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Sentinel carried in an int-typed slot to mean "null" (a missing key).
     /// `Integer.toString` renders it as "null" just like the VM does.
     const NULL_INT_SENTINEL: i64 = i32::MIN as i64;
+
+    /// Handle ids are namespaced by the native runtime at 2^62
+    /// (titrate_native's HANDLE_ID_BASE), so they never collide with real
+    /// lengths or compiled object pointers.
+    const HANDLE_ID_BASE: i64 = 1 << 62;
+
+    /// Build a `TitrateValue` tagged `TV_CLASS_INSTANCE` around a runtime handle
+    /// id, so the native runtime resolves it to the registered class instance
+    /// instead of codegen dereferencing the id as an object pointer.
+    fn build_handle_titrate_value(
+        &mut self,
+        id: inkwell::values::IntValue<'ctx>,
+        type_tag: inkwell::values::IntValue<'ctx>,
+    ) -> Result<inkwell::values::StructValue<'ctx>, String> {
+        let tv_ty = native_bridge::titrate_value_type(self.context);
+        let payload_ty = self.context.i8_type().array_type(16);
+        let ptr_ty = self.context.ptr_type(inkwell::AddressSpace::default());
+        let payload_alloca = self.build_entry_alloca(payload_ty.into(), "variant.handle.payload")?;
+        self.builder
+            .build_store(payload_alloca, payload_ty.const_zero())
+            .map_err(|e| format!("variant handle payload zero failed: {:?}", e))?;
+        let i64_ty = self.context.i64_type();
+        let id_ptr = self
+            .builder
+            .build_bit_cast(payload_alloca, ptr_ty, "variant.handle.idptr")
+            .map_err(|e| format!("variant handle idptr failed: {:?}", e))?
+            .into_pointer_value();
+        self.builder
+            .build_store(id_ptr, id)
+            .map_err(|e| format!("variant handle id store failed: {:?}", e))?;
+        let tag_ptr = unsafe {
+            self.builder.build_gep(
+                i64_ty,
+                id_ptr,
+                &[i64_ty.const_int(1, false)],
+                "variant.handle.tagptr",
+            )
+        }
+        .map_err(|e| format!("variant handle tag gep failed: {:?}", e))?;
+        let type_tag = self
+            .builder
+            .build_int_truncate(type_tag, self.context.i32_type(), "variant.handle.type_tag")
+            .map_err(|e| format!("variant handle type tag truncate failed: {:?}", e))?;
+        self.builder
+            .build_store(tag_ptr, type_tag)
+            .map_err(|e| format!("variant handle type tag store failed: {:?}", e))?;
+        let payload = self
+            .builder
+            .build_load(payload_ty, payload_alloca, "variant.handle.payload.val")
+            .map_err(|e| format!("variant handle payload load failed: {:?}", e))?;
+        let i32_ty = self.context.i32_type();
+        let tv = self
+            .builder
+            .build_insert_value(
+                tv_ty.const_zero(),
+                i32_ty.const_int(native_bridge::TV_CLASS_INSTANCE as u64, false),
+                0,
+                "variant.handle.tag",
+            )
+            .and_then(|v| self.builder.build_insert_value(v, i32_ty.const_zero(), 1, "variant.handle.pad"))
+            .and_then(|v| self.builder.build_insert_value(v, payload, 2, "variant.handle.payload.field"))
+            .map_err(|e| format!("variant handle TitrateValue failed: {:?}", e))?;
+        match tv {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv),
+            _ => Err("variant handle TitrateValue was not a struct".to_string()),
+        }
+    }
 
     /// Call `HashMap_get` and reinterpret its raw payload as the map's declared
     /// value type. Reads the raw `TitrateValue` so a missing key (TV_NULL /
@@ -155,6 +601,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .into();
             let boxed_tags = [
                 native_bridge::TV_STRING,
+                // A container payload is `{ len, data }`, not an instance
+                // pointer; reading it through the instance path yielded len 0.
+                native_bridge::TV_ARRAY,
                 native_bridge::TV_BOOL,
                 native_bridge::TV_INT,
                 native_bridge::TV_LONG,
@@ -187,10 +636,49 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_or(is_boxed, eq, "map.get.variant.boxed.or")
                     .map_err(|e| format!("map get variant boxed or failed: {:?}", e))?;
             }
-            return self
+            let selected = self
                 .builder
                 .build_select(is_boxed, raw, instance, "map.get.value")
-                .map_err(|e| format!("map get variant select failed: {:?}", e));
+                .map_err(|e| format!("map get variant select failed: {:?}", e))?;
+            // An int/long payload keeps its marker in the shape word so later
+            // marshalling and equality treat it as a number, not as a
+            // {length, data} string (10 == 10 compared 10 bytes of null).
+            let is_int_like = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(native_bridge::TV_INT as u64, false),
+                    "map.get.variant.int",
+                )
+                .map_err(|e| format!("map get variant int cmp failed: {:?}", e))?;
+            let is_long = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(native_bridge::TV_LONG as u64, false),
+                    "map.get.variant.long",
+                )
+                .map_err(|e| format!("map get variant long cmp failed: {:?}", e))?;
+            let is_int_like = self
+                .builder
+                .build_or(is_int_like, is_long, "map.get.variant.intlike")
+                .map_err(|e| format!("map get variant intlike or failed: {:?}", e))?;
+            let marked = self
+                .builder
+                .build_insert_value(
+                    raw.into_struct_value(),
+                    self.numeric_box_marker(),
+                    1,
+                    "map.get.variant.marked",
+                )
+                .map_err(|e| format!("map get variant marker insert failed: {:?}", e))?
+                .into_struct_value();
+            return self
+                .builder
+                .build_select(is_int_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
+                .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
         // raw pointer in the payload. Read it back as a pointer, not an int,
@@ -246,6 +734,1004 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("map get bool trunc failed: {:?}", e));
         }
         Ok(result)
+    }
+
+    /// Lower the HashMap stdlib wrapper methods that have no native shim by
+    /// composing the existing field-level natives. The stdlib `HashMap` class
+    /// is represented natively as the builtin map value, so its methods must
+    /// be reproduced here instead of dispatching through the class vtable.
+    fn compile_hashmap_wrapper_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let map_ty = self.infer_expr_type(obj);
+        let key_ty = self.infer_expr_type(&args[0]);
+        let value_ty = map_ty
+            .params()
+            .get(1)
+            .cloned()
+            .unwrap_or_else(|| Type::simple("Variant"));
+
+        let map_val = self.compile_expr(obj)?;
+        let key_val = self.compile_expr(&args[0])?;
+        let has = self
+            .compile_native_call_declared(
+                "HashMap_containsKey",
+                &[map_val, key_val],
+                &[map_ty.clone(), key_ty.clone()],
+                None,
+            )?
+            .into_int_value();
+
+        let old = self.compile_hashmap_get_typed(obj, &args[0], &value_ty)?;
+        let old_ty = old.get_type();
+
+        match method {
+            "getOrDefault" => {
+                let default = self.compile_expr(&args[1])?;
+                let default = self.cast_value_to_type(default, old_ty)?;
+                self.builder
+                    .build_select(has, old, default, "map.getordefault")
+                    .map_err(|e| format!("map getOrDefault select failed: {:?}", e))
+            }
+            "putIfAbsent" => {
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, map_val, put, "map.putifabsent")
+                    .map_err(|e| format!("map putIfAbsent select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, old, val, "map.putifabsent.ret")
+                    .map_err(|e| format!("map putIfAbsent ret select failed: {:?}", e))
+            }
+            "replace" => {
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, put, map_val, "map.replace")
+                    .map_err(|e| format!("map replace select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                Ok(old)
+            }
+            "pop" => {
+                let removed = self.compile_native_call_declared(
+                    "HashMap_remove",
+                    &[map_val, key_val],
+                    &[map_ty.clone(), key_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, removed, map_val, "map.pop")
+                    .map_err(|e| format!("map pop select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                if args.len() >= 2 {
+                    let default = self.compile_expr(&args[1])?;
+                    let default = self.cast_value_to_type(default, old_ty)?;
+                    self.builder
+                        .build_select(has, old, default, "map.pop.ret")
+                        .map_err(|e| format!("map pop ret select failed: {:?}", e))
+                } else {
+                    Ok(old)
+                }
+            }
+            "computeIfAbsent" => {
+                // shortcut: the mapper runs even when the key is present, because
+                // the value-copy bridge has no lazy branch here; upgrade if a
+                // mapper with observable side effects is passed.
+                let mapped = self.invoke_closure_expr(
+                    &args[1],
+                    vec![args[0].clone()],
+                    &value_ty,
+                )?;
+                let mapped = self.cast_value_to_type(mapped, old_ty)?;
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, mapped],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, map_val, put, "map.computeifabsent")
+                    .map_err(|e| format!("map computeIfAbsent select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, old, mapped, "map.computeifabsent.ret")
+                    .map_err(|e| format!("map computeIfAbsent ret select failed: {:?}", e))
+            }
+            "merge" => {
+                // shortcut: the remapper runs even for an absent key (old is
+                // null then); upgrade if a remapper with observable side
+                // effects is passed.
+                let val = self.compile_expr(&args[1])?;
+                let val = self.cast_value_to_type(val, old_ty)?;
+                // Bind the old value to a temporary local so the remapper can
+                // be invoked with `(old, new)` expressions.
+                let tmp = format!("__wrap_old_{}", self.string_counter);
+                self.string_counter += 1;
+                let slot = self
+                    .builder
+                    .build_alloca(old_ty, "wrap.old.slot")
+                    .map_err(|e| format!("wrap old alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(slot, old)
+                    .map_err(|e| format!("wrap old store failed: {:?}", e))?;
+                self.locals.insert(
+                    tmp.clone(),
+                    super::LocalVar {
+                        ptr: slot,
+                        ty: old_ty,
+                        titrate_type: Some(value_ty.name().to_string()),
+                        full_type: Some(value_ty.clone()),
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+                let merged = self.invoke_closure_expr(
+                    &args[2],
+                    vec![
+                        Expr::Identifier(tmp.clone(), crate::ast::Span::unknown()),
+                        args[1].clone(),
+                    ],
+                    &value_ty,
+                )?;
+                self.locals.remove(&tmp);
+                let merged = self.cast_value_to_type(merged, old_ty)?;
+                let put_merged = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, merged],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let put_val = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, val],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, put_merged, put_val, "map.merge")
+                    .map_err(|e| format!("map merge select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                self.builder
+                    .build_select(has, merged, val, "map.merge.ret")
+                    .map_err(|e| format!("map merge ret select failed: {:?}", e))
+            }
+            _ => Err(format!("HashMap wrapper method '{}' not lowered", method)),
+        }
+    }
+
+    /// Lower the ArrayList stdlib wrapper methods that have no native shim
+    /// (or whose native shape differs) by composing the field-level natives.
+    fn compile_arraylist_wrapper_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let obj_ty = self.infer_expr_type(obj);
+        let obj_val = self.compile_expr(obj)?;
+        let elem_ty = self
+            .array_element_type(obj)
+            .unwrap_or_else(|| Type::simple("Variant"));
+        let int_ty = Type::simple("int");
+        let i32_ty = self.context.i32_type();
+
+        let len = self
+            .compile_native_call_declared(
+                "ArrayList_size",
+                &[obj_val],
+                std::slice::from_ref(&obj_ty),
+                None,
+            )?;
+        let len_i32 = self
+            .cast_value_to_type(len, i32_ty.into())?
+            .into_int_value();
+
+        match method {
+            "remove" | "pop" => {
+                let raw_idx = if method == "pop" {
+                    self.builder
+                        .build_int_sub(len_i32, i32_ty.const_int(1, false), "al.pop.idx")
+                        .map_err(|e| format!("al pop index failed: {:?}", e))?
+                } else {
+                    let idx = self.compile_expr(&args[0])?;
+                    self.cast_value_to_type(idx, i32_ty.into())?
+                        .into_int_value()
+                };
+                let below = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SLT,
+                        raw_idx,
+                        i32_ty.const_zero(),
+                        "al.idx.below",
+                    )
+                    .map_err(|e| format!("al idx below failed: {:?}", e))?;
+                let at_or_past = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SGE,
+                        raw_idx,
+                        len_i32,
+                        "al.idx.past",
+                    )
+                    .map_err(|e| format!("al idx past failed: {:?}", e))?;
+                let oob = self
+                    .builder
+                    .build_or(below, at_or_past, "al.idx.oob")
+                    .map_err(|e| format!("al idx oob failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList wrapper method outside a function".to_string())?;
+                let trap = self.context.append_basic_block(parent, "al.idx.trap");
+                let cont = self.context.append_basic_block(parent, "al.idx.ok");
+                self.builder
+                    .build_conditional_branch(oob, trap, cont)
+                    .map_err(|e| format!("al idx branch failed: {:?}", e))?;
+                self.builder.position_at_end(trap);
+                let msg = if method == "pop" {
+                    "IndexError: pop from empty list"
+                } else {
+                    "IndexError: remove index out of bounds"
+                };
+                self.emit_runtime_error(msg)?;
+                self.builder.position_at_end(cont);
+
+                let item = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, raw_idx.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let new_list = self.compile_native_call_declared(
+                    "ArrayList_removeAt",
+                    &[obj_val, raw_idx.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&obj_ty),
+                )?;
+                self.store_back_member_container(obj, new_list)?;
+                Ok(item)
+            }
+            "addAll" => {
+                let other_ty = self.infer_expr_type(&args[0]);
+                let other_elem = self
+                    .array_element_type(&args[0])
+                    .unwrap_or_else(|| Type::simple("Variant"));
+                let other_val = self.compile_expr(&args[0])?;
+                let other_len = self
+                    .compile_native_call_declared(
+                        "ArrayList_size",
+                        &[other_val],
+                        std::slice::from_ref(&other_ty),
+                        None,
+                    )?;
+                let other_len = self
+                    .cast_value_to_type(other_len, i32_ty.into())?
+                    .into_int_value();
+                let list_ty = obj_val.get_type();
+                let list_slot = self
+                    .build_entry_alloca(list_ty, "al.addall.list")
+                    .map_err(|e| format!("al addall list alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(list_slot, obj_val)
+                    .map_err(|e| format!("al addall list store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.addall.i")
+                    .map_err(|e| format!("al addall i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al addall i store failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.addAll outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.addall.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.addall.body");
+                let end_bb = self.context.append_basic_block(parent, "al.addall.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al addall branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.addall.i")
+                    .map_err(|e| format!("al addall i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, other_len, "al.addall.more")
+                    .map_err(|e| format!("al addall compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al addall cond branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[other_val, i.into()],
+                    &[other_ty.clone(), int_ty.clone()],
+                    Some(&other_elem),
+                )?;
+                let list = self
+                    .builder
+                    .build_load(list_ty, list_slot, "al.addall.list")
+                    .map_err(|e| format!("al addall list load failed: {:?}", e))?;
+                let grown = self.compile_native_call_declared(
+                    "ArrayList_add",
+                    &[list, elem],
+                    &[obj_ty.clone(), other_elem.clone()],
+                    Some(&obj_ty),
+                )?;
+                self.builder
+                    .build_store(list_slot, grown)
+                    .map_err(|e| format!("al addall grown store failed: {:?}", e))?;
+                let next = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.addall.next")
+                    .map_err(|e| format!("al addall next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next)
+                    .map_err(|e| format!("al addall next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al addall loop branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(end_bb);
+                let result = self
+                    .builder
+                    .build_load(list_ty, list_slot, "al.addall.result")
+                    .map_err(|e| format!("al addall result load failed: {:?}", e))?;
+                self.store_back_member_container(obj, result)?;
+                Ok(result)
+            }
+            "lastIndexOf" => {
+                let value = args[0].clone();
+                let idx_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.lastidx")
+                    .map_err(|e| format!("al lastidx alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(idx_slot, i32_ty.const_all_ones())
+                    .map_err(|e| format!("al lastidx store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.lastidx.i")
+                    .map_err(|e| format!("al lastidx i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al lastidx i store failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.lastIndexOf outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.lastidx.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.lastidx.body");
+                let end_bb = self.context.append_basic_block(parent, "al.lastidx.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al lastidx branch failed: {:?}", e))?;
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.lastidx.i")
+                    .map_err(|e| format!("al lastidx i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.lastidx.more")
+                    .map_err(|e| format!("al lastidx compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al lastidx cond branch failed: {:?}", e))?;
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, i.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let temp = self.bind_temp_local(elem, &elem_ty, "al.lastidx.elem")?;
+                let eq_expr = Expr::Binary(
+                    Box::new(Expr::Identifier(temp.clone(), crate::ast::Span::unknown())),
+                    crate::ast::Operator::Eq,
+                    Box::new(value.clone()),
+                    crate::ast::Span::unknown(),
+                );
+                let eq = self.compile_expr(&eq_expr)?;
+                self.locals.remove(&temp);
+                let eq_i1 = if eq.is_int_value() {
+                    let iv = eq.into_int_value();
+                    if iv.get_type().get_bit_width() == 1 {
+                        iv
+                    } else {
+                        self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                iv,
+                                iv.get_type().const_zero(),
+                                "al.lastidx.eq",
+                            )
+                            .map_err(|e| format!("al lastidx eq failed: {:?}", e))?
+                    }
+                } else {
+                    self.context.bool_type().const_zero()
+                };
+                let cur = self
+                    .builder
+                    .build_load(i32_ty, idx_slot, "al.lastidx.cur")
+                    .map_err(|e| format!("al lastidx cur load failed: {:?}", e))?
+                    .into_int_value();
+                let next_idx = self
+                    .builder
+                    .build_select(eq_i1, i, cur, "al.lastidx.sel")
+                    .map_err(|e| format!("al lastidx select failed: {:?}", e))?;
+                self.builder
+                    .build_store(idx_slot, next_idx)
+                    .map_err(|e| format!("al lastidx store failed: {:?}", e))?;
+                let next_i = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.lastidx.next")
+                    .map_err(|e| format!("al lastidx next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next_i)
+                    .map_err(|e| format!("al lastidx next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al lastidx loop branch failed: {:?}", e))?;
+                self.builder.position_at_end(end_bb);
+                self.builder
+                    .build_load(i32_ty, idx_slot, "al.lastidx.result")
+                    .map_err(|e| format!("al lastidx result load failed: {:?}", e))
+            }
+            "slice" => {
+                // Python-style slice on the builtin buffer. The stdlib wrapper
+                // method cannot run because a builtin ArrayList has no wrapper
+                // object, so lower the same index arithmetic here.
+                let start_v = self.compile_expr(&args[0])?;
+                let stop_v = self.compile_expr(&args[1])?;
+                let step_v = self.compile_expr(&args[2])?;
+
+                let s_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.s")?;
+                let e_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.e")?;
+                let st_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.st")?;
+                let i_slot = self.build_entry_alloca(i32_ty.into(), "al.slice.i")?;
+                let neg_len = self
+                    .builder
+                    .build_int_sub(i32_ty.const_zero(), len_i32, "al.slice.neglen")
+                    .map_err(|e| format!("al slice neglen failed: {:?}", e))?;
+                let len_m1 = self
+                    .builder
+                    .build_int_sub(len_i32, i32_ty.const_int(1, false), "al.slice.lenm1")
+                    .map_err(|e| format!("al slice lenm1 failed: {:?}", e))?;
+
+                // start/stop/step are Variant slots: null means "use default".
+                let start_null = self.variant_slot_is_null(start_v)?;
+                let stop_null = self.variant_slot_is_null(stop_v)?;
+                let step_null = self.variant_slot_is_null(step_v)?;
+                let start_i = self.cast_value_to_type(start_v, i32_ty.into())?.into_int_value();
+                let stop_i = self.cast_value_to_type(stop_v, i32_ty.into())?.into_int_value();
+                let step_i = self.cast_value_to_type(step_v, i32_ty.into())?.into_int_value();
+
+                let st_raw = self
+                    .builder
+                    .build_select(step_null, i32_ty.const_int(1, false), step_i, "al.slice.st0")
+                    .map_err(|e| format!("al slice step select failed: {:?}", e))?
+                    .into_int_value();
+                let st_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        st_raw,
+                        i32_ty.const_zero(),
+                        "al.slice.stzero",
+                    )
+                    .map_err(|e| format!("al slice step zero failed: {:?}", e))?;
+                let st = self
+                    .builder
+                    .build_select(st_zero, i32_ty.const_int(1, false), st_raw, "al.slice.st")
+                    .map_err(|e| format!("al slice step final failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(st_slot, st)
+                    .map_err(|e| format!("al slice st store failed: {:?}", e))?;
+                let positive = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::SGT,
+                        st,
+                        i32_ty.const_zero(),
+                        "al.slice.pos",
+                    )
+                    .map_err(|e| format!("al slice pos failed: {:?}", e))?;
+
+                // Python slice defaults: start is 0 for a positive step and
+                // len-1 for a negative one.
+                let s_default = self
+                    .builder
+                    .build_select(positive, i32_ty.const_zero(), len_m1, "al.slice.sdef")
+                    .map_err(|e| format!("al slice sdef failed: {:?}", e))?;
+                let s_sel = self
+                    .builder
+                    .build_select(start_null, s_default, start_i.into(), "al.slice.ssel")
+                    .map_err(|e| format!("al slice ssel failed: {:?}", e))?
+                    .into_int_value();
+                let s_neg = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, s_sel, i32_ty.const_zero(), "al.slice.sneg")
+                    .map_err(|e| format!("al slice sneg failed: {:?}", e))?;
+                let s_plus = self
+                    .builder
+                    .build_int_add(s_sel, len_i32, "al.slice.splus")
+                    .map_err(|e| format!("al slice splus failed: {:?}", e))?;
+                let s_raw = self
+                    .builder
+                    .build_select(s_neg, s_plus, s_sel, "al.slice.raw")
+                    .map_err(|e| format!("al slice sraw failed: {:?}", e))?
+                    .into_int_value();
+                // Negative step clamps into [-1, len-1] (a start of exactly -1
+                // still yields an empty range, like Python).
+                let s_low = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SLT, s_raw, neg_len, "al.slice.slt").map_err(|e| format!("al slice slt failed: {:?}", e))?,
+                        neg_len,
+                        s_raw,
+                        "al.slice.slow",
+                    )
+                    .map_err(|e| format!("al slice slow failed: {:?}", e))?
+                    .into_int_value();
+                let s_hi = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SGT, s_low, len_m1, "al.slice.sgt").map_err(|e| format!("al slice sgt failed: {:?}", e))?,
+                        len_m1,
+                        s_low,
+                        "al.slice.shi",
+                    )
+                    .map_err(|e| format!("al slice shi failed: {:?}", e))?
+                    .into_int_value();
+                let s_final = self
+                    .builder
+                    .build_select(positive, s_raw, s_hi, "al.slice.sfinal")
+                    .map_err(|e| format!("al slice sfinal failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(s_slot, s_final)
+                    .map_err(|e| format!("al slice s store failed: {:?}", e))?;
+
+                let e_sel = self
+                    .builder
+                    .build_select(stop_null, len_i32, stop_i, "al.slice.esel")
+                    .map_err(|e| format!("al slice esel failed: {:?}", e))?
+                    .into_int_value();
+                let e_neg = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, e_sel, i32_ty.const_zero(), "al.slice.eneg")
+                    .map_err(|e| format!("al slice eneg failed: {:?}", e))?;
+                let e_plus = self
+                    .builder
+                    .build_int_add(e_sel, len_i32, "al.slice.eplus")
+                    .map_err(|e| format!("al slice eplus failed: {:?}", e))?;
+                let e_adj = self
+                    .builder
+                    .build_select(e_neg, e_plus, e_sel, "al.slice.eadj")
+                    .map_err(|e| format!("al slice eadj failed: {:?}", e))?
+                    .into_int_value();
+                let neg_one = i32_ty.const_all_ones();
+                let e_null_neg = self
+                    .builder
+                    .build_and(stop_null, self.builder.build_not(positive, "al.slice.notpos").map_err(|e| format!("al slice notpos failed: {:?}", e))?, "al.slice.enegnull")
+                    .map_err(|e| format!("al slice enegnull failed: {:?}", e))?;
+                let e_def = self
+                    .builder
+                    .build_select(e_null_neg, neg_one, e_adj, "al.slice.edef")
+                    .map_err(|e| format!("al slice edef failed: {:?}", e))?
+                    .into_int_value();
+                let e_low = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SLT, e_def, neg_one, "al.slice.elt").map_err(|e| format!("al slice elt failed: {:?}", e))?,
+                        neg_one,
+                        e_def,
+                        "al.slice.elow",
+                    )
+                    .map_err(|e| format!("al slice elow failed: {:?}", e))?
+                    .into_int_value();
+                let e_hi = self
+                    .builder
+                    .build_select(
+                        self.builder.build_int_compare(inkwell::IntPredicate::SGT, e_low, len_m1, "al.slice.egt").map_err(|e| format!("al slice egt failed: {:?}", e))?,
+                        len_m1,
+                        e_low,
+                        "al.slice.ehi",
+                    )
+                    .map_err(|e| format!("al slice ehi failed: {:?}", e))?
+                    .into_int_value();
+                let e_final = self
+                    .builder
+                    .build_select(positive, e_def, e_hi, "al.slice.efinal")
+                    .map_err(|e| format!("al slice efinal failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_store(e_slot, e_final)
+                    .map_err(|e| format!("al slice e store failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, s_final)
+                    .map_err(|e| format!("al slice i store failed: {:?}", e))?;
+
+                let empty = self.compile_native_call_declared(
+                    "ArrayList_new",
+                    &[],
+                    &[],
+                    Some(&obj_ty),
+                )?;
+                let list_ty = empty.get_type();
+                let res_slot = self.build_entry_alloca(list_ty, "al.slice.res")?;
+                self.builder
+                    .build_store(res_slot, empty)
+                    .map_err(|e| format!("al slice res store failed: {:?}", e))?;
+
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList.slice outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.slice.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.slice.body");
+                let add_bb = self.context.append_basic_block(parent, "al.slice.add");
+                let next_bb = self.context.append_basic_block(parent, "al.slice.next");
+                let end_bb = self.context.append_basic_block(parent, "al.slice.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al slice entry branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ic")
+                    .map_err(|e| format!("al slice i load failed: {:?}", e))?
+                    .into_int_value();
+                let e = self
+                    .builder
+                    .build_load(i32_ty, e_slot, "al.slice.ec")
+                    .map_err(|e| format!("al slice e load failed: {:?}", e))?
+                    .into_int_value();
+                let st_c = self
+                    .builder
+                    .build_load(i32_ty, st_slot, "al.slice.stc")
+                    .map_err(|e| format!("al slice st load failed: {:?}", e))?
+                    .into_int_value();
+                let pos_c = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGT, st_c, i32_ty.const_zero(), "al.slice.posc")
+                    .map_err(|e| format!("al slice posc failed: {:?}", e))?;
+                let lt_e = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, e, "al.slice.lte")
+                    .map_err(|e| format!("al slice lte failed: {:?}", e))?;
+                let lt_len = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.slice.ltlen")
+                    .map_err(|e| format!("al slice ltlen failed: {:?}", e))?;
+                let pos_cond = self
+                    .builder
+                    .build_and(lt_e, lt_len, "al.slice.poscond")
+                    .map_err(|e| format!("al slice poscond failed: {:?}", e))?;
+                let gt_e = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGT, i, e, "al.slice.gte")
+                    .map_err(|e| format!("al slice gte failed: {:?}", e))?;
+                let ge_zero = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGE, i, i32_ty.const_zero(), "al.slice.ge0")
+                    .map_err(|e| format!("al slice ge0 failed: {:?}", e))?;
+                let neg_cond = self
+                    .builder
+                    .build_and(gt_e, ge_zero, "al.slice.negcond")
+                    .map_err(|e| format!("al slice negcond failed: {:?}", e))?;
+                let more = self
+                    .builder
+                    .build_select(pos_c, pos_cond, neg_cond, "al.slice.more")
+                    .map_err(|e| format!("al slice more failed: {:?}", e))?
+                    .into_int_value();
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al slice cond branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(body_bb);
+                let i_b = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ib")
+                    .map_err(|e| format!("al slice i load b failed: {:?}", e))?
+                    .into_int_value();
+                let in_lo = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SGE, i_b, i32_ty.const_zero(), "al.slice.inlo")
+                    .map_err(|e| format!("al slice inlo failed: {:?}", e))?;
+                let in_hi = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i_b, len_i32, "al.slice.inhi")
+                    .map_err(|e| format!("al slice inhi failed: {:?}", e))?;
+                let in_range = self
+                    .builder
+                    .build_and(in_lo, in_hi, "al.slice.inrange")
+                    .map_err(|e| format!("al slice inrange failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(in_range, add_bb, next_bb)
+                    .map_err(|e| format!("al slice body branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(add_bb);
+                let i_a = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.ia")
+                    .map_err(|e| format!("al slice i load a failed: {:?}", e))?
+                    .into_int_value();
+                let src_slot = match obj_val {
+                    BasicValueEnum::StructValue(sv) => sv,
+                    _ => return Err("ArrayList.slice receiver is not a slot".to_string()),
+                };
+                self.append_copied_element(res_slot, src_slot, i_a)?;
+                self.builder
+                    .build_unconditional_branch(next_bb)
+                    .map_err(|e| format!("al slice add branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(next_bb);
+                let i_n = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.slice.in")
+                    .map_err(|e| format!("al slice i load n failed: {:?}", e))?
+                    .into_int_value();
+                let st_n = self
+                    .builder
+                    .build_load(i32_ty, st_slot, "al.slice.stn")
+                    .map_err(|e| format!("al slice st load n failed: {:?}", e))?
+                    .into_int_value();
+                let i_next = self
+                    .builder
+                    .build_int_add(i_n, st_n, "al.slice.inext")
+                    .map_err(|e| format!("al slice inext failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i_next)
+                    .map_err(|e| format!("al slice i next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al slice loop branch failed: {:?}", e))?;
+
+                self.builder.position_at_end(end_bb);
+                let result = self
+                    .builder
+                    .build_load(list_ty, res_slot, "al.slice.result")
+                    .map_err(|e| format!("al slice result load failed: {:?}", e))?;
+                Ok(result)
+            }
+            "map" | "filter" | "forEach" => {
+                let is_filter = method == "filter";
+                let is_for_each = method == "forEach";
+                let closure = &args[0];
+                let ret_elem_ty = if is_filter {
+                    Type::simple("bool")
+                } else if is_for_each {
+                    Type::simple("void")
+                } else {
+                    elem_ty.clone()
+                };
+                let empty = self.compile_native_call_declared(
+                    "ArrayList_new",
+                    &[],
+                    &[],
+                    Some(&obj_ty),
+                )?;
+                let list_ty = empty.get_type();
+                let res_slot = self
+                    .build_entry_alloca(list_ty, "al.res")
+                    .map_err(|e| format!("al res alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(res_slot, empty)
+                    .map_err(|e| format!("al res store failed: {:?}", e))?;
+                let i_slot = self
+                    .build_entry_alloca(i32_ty.into(), "al.res.i")
+                    .map_err(|e| format!("al res i alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, i32_ty.const_zero())
+                    .map_err(|e| format!("al res i store failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "ArrayList wrapper method outside a function".to_string())?;
+                let cond_bb = self.context.append_basic_block(parent, "al.res.cond");
+                let body_bb = self.context.append_basic_block(parent, "al.res.body");
+                let end_bb = self.context.append_basic_block(parent, "al.res.end");
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al res branch failed: {:?}", e))?;
+                self.builder.position_at_end(cond_bb);
+                let i = self
+                    .builder
+                    .build_load(i32_ty, i_slot, "al.res.i")
+                    .map_err(|e| format!("al res i load failed: {:?}", e))?
+                    .into_int_value();
+                let more = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::SLT, i, len_i32, "al.res.more")
+                    .map_err(|e| format!("al res compare failed: {:?}", e))?;
+                self.builder
+                    .build_conditional_branch(more, body_bb, end_bb)
+                    .map_err(|e| format!("al res cond branch failed: {:?}", e))?;
+                self.builder.position_at_end(body_bb);
+                let elem = self.compile_native_call_declared(
+                    "ArrayList_get",
+                    &[obj_val, i.into()],
+                    &[obj_ty.clone(), int_ty.clone()],
+                    Some(&elem_ty),
+                )?;
+                let temp = self.bind_temp_local(elem, &elem_ty, "al.res.elem")?;
+                let mapped = self.invoke_closure_expr(
+                    closure,
+                    vec![Expr::Identifier(temp.clone(), crate::ast::Span::unknown())],
+                    &ret_elem_ty,
+                )?;
+                self.locals.remove(&temp);
+                if !is_for_each {
+                    let res = self
+                        .builder
+                        .build_load(list_ty, res_slot, "al.res.cur")
+                        .map_err(|e| format!("al res cur load failed: {:?}", e))?;
+                    let to_add = if is_filter { elem } else { mapped };
+                    let added = self.compile_native_call_declared(
+                        "ArrayList_add",
+                        &[res, to_add],
+                        &[obj_ty.clone(), elem_ty.clone()],
+                        Some(&obj_ty),
+                    )?;
+                    let chosen = if is_filter {
+                        let keep = if mapped.is_int_value() {
+                            let iv = mapped.into_int_value();
+                            if iv.get_type().get_bit_width() == 1 {
+                                iv
+                            } else {
+                                self.builder
+                                    .build_int_compare(
+                                        inkwell::IntPredicate::NE,
+                                        iv,
+                                        iv.get_type().const_zero(),
+                                        "al.filter.keep",
+                                    )
+                                    .map_err(|e| format!("al filter keep failed: {:?}", e))?
+                            }
+                        } else {
+                            self.context.bool_type().const_zero()
+                        };
+                        self.builder
+                            .build_select(keep, added, res, "al.filter.sel")
+                            .map_err(|e| format!("al filter select failed: {:?}", e))?
+                    } else {
+                        added
+                    };
+                    self.builder
+                        .build_store(res_slot, chosen)
+                        .map_err(|e| format!("al res chosen store failed: {:?}", e))?;
+                }
+                let next_i = self
+                    .builder
+                    .build_int_add(i, i32_ty.const_int(1, false), "al.res.next")
+                    .map_err(|e| format!("al res next failed: {:?}", e))?;
+                self.builder
+                    .build_store(i_slot, next_i)
+                    .map_err(|e| format!("al res next store failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cond_bb)
+                    .map_err(|e| format!("al res loop branch failed: {:?}", e))?;
+                self.builder.position_at_end(end_bb);
+                self.builder
+                    .build_load(list_ty, res_slot, "al.res.result")
+                    .map_err(|e| format!("al res result load failed: {:?}", e))
+            }
+            _ => Err(format!("ArrayList wrapper method '{}' not lowered", method)),
+        }
+    }
+
+    /// Invoke a closure-valued expression with the given argument expressions.
+    /// The closure is spilled into a temporary local so the normal
+    /// `compile_closure_call` path can type the indirect call.
+    fn invoke_closure_expr(
+        &mut self,
+        closure: &Expr,
+        args: Vec<Expr>,
+        ret_ty: &Type,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let val = self.compile_expr(closure)?;
+        let ty = val.get_type();
+        let slot = self
+            .builder
+            .build_alloca(ty, "wrap.clo.slot")
+            .map_err(|e| format!("wrap closure alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(slot, val)
+            .map_err(|e| format!("wrap closure store failed: {:?}", e))?;
+        let name = format!("__wrap_closure_{}", self.string_counter);
+        self.string_counter += 1;
+        let params: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+        let sig = super::ClosureSig {
+            params,
+            ret: ret_ty.clone(),
+            returns_param: None,
+        };
+        self.locals.insert(
+            name.clone(),
+            super::LocalVar {
+                ptr: slot,
+                ty,
+                titrate_type: Some("fn".to_string()),
+                full_type: None,
+                shared: false,
+                closure_sig: Some(sig),
+            },
+        );
+        let call = Expr::Call(
+            Box::new(Expr::Identifier(name.clone(), crate::ast::Span::unknown())),
+            args,
+            vec![],
+            crate::ast::Span::unknown(),
+        );
+        let result = self.compile_expr(&call);
+        self.locals.remove(&name);
+        result
+    }
+
+    /// Bind a compiled value to a synthetic local so it can be referenced by
+    /// synthesized AST expressions. The caller removes the local afterwards.
+    fn bind_temp_local(
+        &mut self,
+        val: BasicValueEnum<'ctx>,
+        ty: &Type,
+        name: &str,
+    ) -> Result<String, String> {
+        let slot = self
+            .build_entry_alloca(val.get_type(), name)
+            .map_err(|e| format!("bind temp alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(slot, val)
+            .map_err(|e| format!("bind temp store failed: {:?}", e))?;
+        let local_name = format!("{}.{}", name, self.string_counter);
+        self.string_counter += 1;
+        self.locals.insert(
+            local_name.clone(),
+            super::LocalVar {
+                ptr: slot,
+                ty: val.get_type(),
+                titrate_type: Some(ty.name().to_string()),
+                full_type: Some(ty.clone()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        Ok(local_name)
     }
 
     /// Store a container mutator's result back into a field receiver. The
@@ -403,6 +1889,1218 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("insert result load failed: {:?}", e))?;
         self.store_back_member_container(obj, result)?;
         Ok(result)
+    }
+
+    /// Store a two-word element (Variant, nested container) into an
+    /// ArrayList slot without round-tripping through the native runtime.
+    ///
+    /// The native bridge marshals a `{ i64, ptr }` value as a TV_ARRAY and the
+    /// runtime rebuilds it by re-reading `len` TitrateValues from the pointer
+    /// word. A boxed scalar `{ bits, marker }` therefore reads the marker as
+    /// element data, and a class-backed Variant `{ 0, instance }` (len 0) drops
+    /// its instance entirely. Writing the 16-byte payload straight into the
+    /// TitrateValue slot preserves exactly what the VM stores.
+    ///
+    /// `add` grows the backing buffer here (malloc + memcpy) because the
+    /// runtime's `ArrayList_add` would rebuild every existing element from its
+    /// tag on the way in, undoing the preserved payloads.
+    fn try_compile_arraylist_slot_store(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        if method == "add" && args.len() == 2 {
+            return self.try_compile_arraylist_slot_insert(obj, &args[0], &args[1]);
+        }
+        let int_index = args.len() == 1
+            && matches!(
+                self.infer_expr_type(&args[0]).name(),
+                "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16"
+            );
+        if (method == "removeAt" && args.len() == 1)
+            || (method == "remove" && int_index)
+            || (method == "pop" && args.is_empty())
+        {
+            return self.try_compile_arraylist_slot_remove(obj, method, args);
+        }
+        if !matches!(method, "add" | "set") {
+            return Ok(None);
+        }
+        let (index_expr, value_expr) = match (method, args.len()) {
+            ("add", 1) => (None, &args[0]),
+            ("set", 2) => (Some(&args[0]), &args[1]),
+            _ => return Ok(None),
+        };
+        // Two-word element types (Variant, nested container) cannot round-trip
+        // through the native bridge. A `set` on a primitive element is also
+        // lowered here: writing the TitrateValue slot in place keeps every
+        // alias of the backing buffer (Span, Slice, a class field) in sync,
+        // while the bridge would return a fresh array and rebind one slot only.
+        let Some(elem_ty) = self.array_element_type(obj) else {
+            return Ok(None);
+        };
+        let two_word = matches!(
+            elem_ty.name(),
+            "Variant" | "ArrayList" | "HashMap" | "array"
+        );
+        if !two_word && method != "set" {
+            return Ok(None);
+        }
+        let obj_val = self.compile_expr(obj)?;
+        let BasicValueEnum::StructValue(slot) = obj_val else {
+            return Ok(None);
+        };
+        if slot.get_type().count_fields() != 2 {
+            return Ok(None);
+        }
+        let raw = self.compile_expr(value_expr)?;
+        let (value, tag) = if two_word {
+            let slot_ty = super::types::llvm_type(self.context, &Type::simple(elem_ty.name()))?;
+            let value = if raw.is_struct_value() {
+                raw
+            } else if raw.is_pointer_value() {
+                // Object (or null) shape: { 0, object } so the instance word stays
+                // in the payload's second word, matching a class-backed Variant.
+                let base = slot_ty.into_struct_type().const_zero();
+                let with_ptr = self
+                    .builder
+                    .build_insert_value(base, raw.into_pointer_value(), 1, "slot.obj")
+                    .map_err(|e| format!("slot object insert failed: {:?}", e))?;
+                match with_ptr {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => sv.into(),
+                    _ => return Err("codegen: Variant object slot is not a struct".to_string()),
+                }
+            } else {
+                self.cast_value_to_type(raw, slot_ty)?
+            };
+            let i32_ty = self.context.i32_type();
+            let tag = if matches!(elem_ty.name(), "ArrayList" | "HashMap" | "array") {
+                // A nested container's payload is a TitrateArray of tagged
+                // elements; TV_INT would truncate it to its length word when
+                // the value crosses the native runtime (HashMap_put/get).
+                i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
+            } else if elem_ty.name() == "Variant" {
+                // The element slot is dynamic, but the value's static type is
+                // often concrete. Tagging every Variant as TV_INT made the
+                // runtime decode a string payload as its length word and a
+                // double as an int.
+                let value_ty = self.infer_expr_type(value_expr);
+                match value_ty.name() {
+                    "array" | "ArrayList" | "HashMap" => {
+                        i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
+                    }
+                    "Variant" | "unknown" => {
+                        // Erased type: decide from the payload at runtime.
+                        // Dereferencing the payload word is not safe here (a
+                        // boxed double's bits look like a non-null pointer),
+                        // so consult the runtime container registry instead:
+                        // it resolves handle ids and backing-store pointers
+                        // without touching memory.
+                        let sv = value.into_struct_value();
+                        let len = self
+                            .builder
+                            .build_extract_value(sv, 0, "slot.tag.len")
+                            .map_err(|e| format!("slot tag len extract failed: {:?}", e))?
+                            .into_int_value();
+                        let data = self
+                            .builder
+                            .build_extract_value(sv, 1, "slot.tag.data")
+                            .map_err(|e| format!("slot tag data extract failed: {:?}", e))?
+                            .into_pointer_value();
+                        let i64_ty = self.context.i64_type();
+                        let data_bits = self
+                            .builder
+                            .build_ptr_to_int(data, i64_ty, "slot.tag.bits")
+                            .map_err(|e| format!("slot tag bits failed: {:?}", e))?;
+                        let tv_len = native_bridge::marshal_to_titrate(
+                            self.context,
+                            &self.builder,
+                            len.into(),
+                            &Type::simple("long"),
+                        )?;
+                        let tv_data = native_bridge::marshal_to_titrate(
+                            self.context,
+                            &self.builder,
+                            data_bits.into(),
+                            &Type::simple("long"),
+                        )?;
+                        let kind_tv = native_bridge::emit_native_call_tv(
+                            self.context,
+                            &self.builder,
+                            &self.module,
+                            "Container_kind",
+                            &[tv_len, tv_data],
+                        )?;
+                        let kind = native_bridge::unmarshal_from_titrate_declared(
+                            self.context,
+                            &self.builder,
+                            kind_tv,
+                            &Type::simple("int"),
+                            Some(&Type::simple("int")),
+                        )?
+                        .into_int_value();
+                        let is_container = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                kind,
+                                i32_ty.const_zero(),
+                                "slot.tag.container",
+                            )
+                            .map_err(|e| format!("slot tag container compare failed: {:?}", e))?;
+                        self.builder
+                            .build_select(
+                                is_container,
+                                i32_ty.const_int(native_bridge::TV_ARRAY as u64, false),
+                                i32_ty.const_int(native_bridge::TV_INT as u64, false),
+                                "slot.tag.select",
+                            )
+                            .map_err(|e| format!("slot tag select failed: {:?}", e))?
+                            .into_int_value()
+                    }
+                    other => i32_ty.const_int(Self::native_tag_for_elem(other) as u64, false),
+                }
+            } else {
+                i32_ty.const_int(native_bridge::TV_INT as u64, false)
+            };
+            (value, tag)
+        } else {
+            let want = super::types::llvm_type(self.context, &elem_ty)?;
+            let value = self.cast_value_to_type(raw, want)?;
+            let tag = self
+                .context
+                .i32_type()
+                .const_int(Self::native_tag_for_elem(elem_ty.name()) as u64, false);
+            (value, tag)
+        };
+        let i64_ty = self.context.i64_type();
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+
+        let container = match index_expr {
+            Some(index_expr) => {
+                let index = self.compile_expr(index_expr)?;
+                let index = self.cast_value_to_type(index, i64_ty.into())?.into_int_value();
+                let len = self
+                    .builder
+                    .build_extract_value(slot, 0, "slot.set.len")
+                    .map_err(|e| format!("slot set len extract failed: {:?}", e))?
+                    .into_int_value();
+                // Out-of-range writes would corrupt the heap; the VM reports
+                // an error, so skip the store instead.
+                let in_bounds = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::ULT, index, len, "slot.set.bounds")
+                    .map_err(|e| format!("slot set bounds compare failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "arraylist set outside a function".to_string())?;
+                let store_bb = self.context.append_basic_block(parent, "slot.set.store");
+                let cont_bb = self.context.append_basic_block(parent, "slot.set.cont");
+                self.builder
+                    .build_conditional_branch(in_bounds, store_bb, cont_bb)
+                    .map_err(|e| format!("slot set branch failed: {:?}", e))?;
+                self.builder.position_at_end(store_bb);
+                self.store_slot_element(slot, index, value, tag)?;
+                self.builder
+                    .build_unconditional_branch(cont_bb)
+                    .map_err(|e| format!("slot set cont branch failed: {:?}", e))?;
+                self.builder.position_at_end(cont_bb);
+                slot
+            }
+            None => {
+                let old_len = self
+                    .builder
+                    .build_extract_value(slot, 0, "slot.add.len")
+                    .map_err(|e| format!("slot add len extract failed: {:?}", e))?
+                    .into_int_value();
+                let old_data = self
+                    .builder
+                    .build_extract_value(slot, 1, "slot.add.data")
+                    .map_err(|e| format!("slot add data extract failed: {:?}", e))?
+                    .into_pointer_value();
+                let new_len = self
+                    .builder
+                    .build_int_add(old_len, i64_ty.const_int(1, false), "slot.add.newlen")
+                    .map_err(|e| format!("slot add newlen failed: {:?}", e))?;
+                let bytes = self
+                    .builder
+                    .build_int_mul(new_len, i64_ty.const_int(24, false), "slot.add.bytes")
+                    .map_err(|e| format!("slot add bytes failed: {:?}", e))?;
+                let malloc_fn = self.get_function("titrate_malloc");
+                let raw = self
+                    .builder
+                    .build_call(malloc_fn, &[bytes.into()], "slot.add.alloc")
+                    .map_err(|e| format!("slot add malloc failed: {:?}", e))?;
+                let new_data = match raw.try_as_basic_value() {
+                    inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+                    _ => return Err("codegen: titrate_malloc returned no value".to_string()),
+                };
+                // Copy the existing elements verbatim; skip the copy when the
+                // list is empty so memcpy never sees a null source.
+                let has_old = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::UGT,
+                        old_len,
+                        i64_ty.const_zero(),
+                        "slot.add.hasold",
+                    )
+                    .map_err(|e| format!("slot add hasold failed: {:?}", e))?;
+                let parent = self
+                    .builder
+                    .get_insert_block()
+                    .and_then(|b| b.get_parent())
+                    .ok_or_else(|| "arraylist add outside a function".to_string())?;
+                let copy_bb = self.context.append_basic_block(parent, "slot.add.copy");
+                let cont_bb = self.context.append_basic_block(parent, "slot.add.cont");
+                self.builder
+                    .build_conditional_branch(has_old, copy_bb, cont_bb)
+                    .map_err(|e| format!("slot add branch failed: {:?}", e))?;
+                self.builder.position_at_end(copy_bb);
+                let old_bytes = self
+                    .builder
+                    .build_int_mul(old_len, i64_ty.const_int(24, false), "slot.add.oldbytes")
+                    .map_err(|e| format!("slot add oldbytes failed: {:?}", e))?;
+                let memcpy_ty = self.context.void_type().fn_type(
+                    &[i8_ptr.into(), i8_ptr.into(), i64_ty.into(), self.context.bool_type().into()],
+                    false,
+                );
+                let memcpy_fn = self
+                    .module
+                    .get_function("llvm.memcpy.p0.p0.i64")
+                    .unwrap_or_else(|| {
+                        self.module.add_function(
+                            "llvm.memcpy.p0.p0.i64",
+                            memcpy_ty,
+                            Some(inkwell::module::Linkage::External),
+                        )
+                    });
+                self.builder
+                    .build_call(
+                        memcpy_fn,
+                        &[
+                            new_data.into(),
+                            old_data.into(),
+                            old_bytes.into(),
+                            self.context.bool_type().const_zero().into(),
+                        ],
+                        "slot.add.memcpy",
+                    )
+                    .map_err(|e| format!("slot add memcpy failed: {:?}", e))?;
+                self.builder
+                    .build_unconditional_branch(cont_bb)
+                    .map_err(|e| format!("slot add cont branch failed: {:?}", e))?;
+                self.builder.position_at_end(cont_bb);
+                let new_slot = self
+                    .builder
+                    .build_insert_value(slot, new_len, 0, "slot.add.slot.len")
+                    .map_err(|e| format!("slot add slot len failed: {:?}", e))?;
+                let new_slot = self
+                    .builder
+                    .build_insert_value(new_slot, new_data, 1, "slot.add.slot.data")
+                    .map_err(|e| format!("slot add slot data failed: {:?}", e))?;
+                let new_slot = match new_slot {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+                    _ => return Err("codegen: ArrayList.add slot is not a struct".to_string()),
+                };
+                self.store_slot_element(new_slot, old_len, value, tag)?;
+                self.store_back_member_container(obj, new_slot.into())?;
+                new_slot
+            }
+        };
+        Ok(Some(container.into()))
+    }
+
+    /// Write one element into an ArrayList's TitrateValue slot. Two-word
+    /// elements use TV_INT so `compile_array_get_variant` returns the payload
+    /// words unchanged instead of rebuilding them from an object pointer;
+    /// primitive elements carry their real runtime tag.
+    fn store_slot_element(
+        &mut self,
+        container: StructValue<'ctx>,
+        index: IntValue<'ctx>,
+        value: BasicValueEnum<'ctx>,
+        tag: IntValue<'ctx>,
+    ) -> Result<(), String> {
+        let i64_ty = self.context.i64_type();
+        let byte_ty = self.context.i8_type();
+        let data = self
+            .builder
+            .build_extract_value(container, 1, "slot.data")
+            .map_err(|e| format!("slot data extract failed: {:?}", e))?
+            .into_pointer_value();
+        let offset = self
+            .builder
+            .build_int_mul(index, i64_ty.const_int(24, false), "slot.offset")
+            .map_err(|e| format!("slot offset failed: {:?}", e))?;
+        let elem_ptr = unsafe { self.builder.build_gep(byte_ty, data, &[offset], "slot.elem") }
+            .map_err(|e| format!("slot element gep failed: {:?}", e))?;
+        self.builder
+            .build_store(elem_ptr, tag)
+            .map_err(|e| format!("slot tag store failed: {:?}", e))?;
+        let payload_ptr = unsafe {
+            self.builder.build_gep(byte_ty, elem_ptr, &[i64_ty.const_int(8, false)], "slot.payload")
+        }
+        .map_err(|e| format!("slot payload gep failed: {:?}", e))?;
+        self.builder
+            .build_store(payload_ptr, value)
+            .map_err(|e| format!("slot payload store failed: {:?}", e))?;
+        Ok(())
+    }
+
+    /// Runtime `null` test for a Variant slot: both words zero. A boxed scalar
+    /// keeps a non-null marker second word, so only a real null matches.
+    fn variant_slot_is_null(
+        &mut self,
+        v: BasicValueEnum<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        // A null literal lowers to a bare null pointer.
+        if let BasicValueEnum::PointerValue(p) = v {
+            if p.is_null() {
+                return Ok(self.context.bool_type().const_all_ones());
+            }
+        }
+        if let BasicValueEnum::StructValue(sv) = v {
+            if sv.get_type().count_fields() == 2 {
+                let f0 = self
+                    .builder
+                    .build_extract_value(sv, 0, "var.null.f0")
+                    .map_err(|e| format!("variant null f0 failed: {:?}", e))?
+                    .into_int_value();
+                let f1 = self
+                    .builder
+                    .build_extract_value(sv, 1, "var.null.f1")
+                    .map_err(|e| format!("variant null f1 failed: {:?}", e))?
+                    .into_pointer_value();
+                let zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        f0,
+                        f0.get_type().const_zero(),
+                        "var.null.zero",
+                    )
+                    .map_err(|e| format!("variant null zero failed: {:?}", e))?;
+                let null_ptr = self
+                    .builder
+                    .build_is_null(f1, "var.null.ptr")
+                    .map_err(|e| format!("variant null ptr failed: {:?}", e))?;
+                return self
+                    .builder
+                    .build_and(zero, null_ptr, "var.null")
+                    .map_err(|e| format!("variant null and failed: {:?}", e));
+            }
+        }
+        Ok(self.context.bool_type().const_zero())
+    }
+
+    /// Append the `index`-th element of `src` to a `{ len, ptr }` slot by
+    /// copying the full 24-byte TitrateValue. Reconstructing the element from
+    /// its payload would lose the runtime tag (a string would read as an int).
+    fn append_copied_element(
+        &mut self,
+        slot_ptr: PointerValue<'ctx>,
+        src: StructValue<'ctx>,
+        index: IntValue<'ctx>,
+    ) -> Result<(), String> {
+        let cont_ty = self.container_type();
+        let i64_ty = self.context.i64_type();
+        let byte_ty = self.context.i8_type();
+        let cur = self
+            .builder
+            .build_load(cont_ty, slot_ptr, "app.cur")
+            .map_err(|e| format!("append load failed: {:?}", e))?
+            .into_struct_value();
+        let len = self
+            .builder
+            .build_extract_value(cur, 0, "app.len")
+            .map_err(|e| format!("append len failed: {:?}", e))?
+            .into_int_value();
+        let data = self
+            .builder
+            .build_extract_value(cur, 1, "app.data")
+            .map_err(|e| format!("append data failed: {:?}", e))?
+            .into_pointer_value();
+        let src_data = self
+            .builder
+            .build_extract_value(src, 1, "app.src.data")
+            .map_err(|e| format!("append src data failed: {:?}", e))?
+            .into_pointer_value();
+        let new_len = self
+            .builder
+            .build_int_add(len, i64_ty.const_int(1, false), "app.newlen")
+            .map_err(|e| format!("append newlen failed: {:?}", e))?;
+        let stride = i64_ty.const_int(24, false);
+        let bytes = self
+            .builder
+            .build_int_mul(new_len, stride, "app.bytes")
+            .map_err(|e| format!("append bytes failed: {:?}", e))?;
+        let malloc_fn = self.get_function("titrate_malloc");
+        let raw = self
+            .builder
+            .build_call(malloc_fn, &[bytes.into()], "app.alloc")
+            .map_err(|e| format!("append malloc failed: {:?}", e))?;
+        let new_data = match raw.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+            _ => return Err("codegen: titrate_malloc returned no value".to_string()),
+        };
+        let old_bytes = self
+            .builder
+            .build_int_mul(len, stride, "app.oldbytes")
+            .map_err(|e| format!("append oldbytes failed: {:?}", e))?;
+        self.emit_memcpy_guarded(new_data, data, old_bytes, "app.copy")?;
+        let idx64 = self
+            .builder
+            .build_int_s_extend(index, i64_ty, "app.idx")
+            .map_err(|e| format!("append idx cast failed: {:?}", e))?;
+        let src_off = self
+            .builder
+            .build_int_mul(idx64, stride, "app.src.off")
+            .map_err(|e| format!("append src off failed: {:?}", e))?;
+        let src_elem = unsafe { self.builder.build_gep(byte_ty, src_data, &[src_off], "app.src.elem") }
+            .map_err(|e| format!("append src elem gep failed: {:?}", e))?;
+        let dst_off = self
+            .builder
+            .build_int_mul(len, stride, "app.dst.off")
+            .map_err(|e| format!("append dst off failed: {:?}", e))?;
+        let dst_elem = unsafe { self.builder.build_gep(byte_ty, new_data, &[dst_off], "app.dst.elem") }
+            .map_err(|e| format!("append dst elem gep failed: {:?}", e))?;
+        self.emit_memcpy_guarded(dst_elem, src_elem, stride, "app.elem.copy")?;
+        let new_slot = self
+            .builder
+            .build_insert_value(cur, new_len, 0, "app.slot.len")
+            .map_err(|e| format!("append slot len failed: {:?}", e))?;
+        let new_slot = self
+            .builder
+            .build_insert_value(new_slot, new_data, 1, "app.slot.data")
+            .map_err(|e| format!("append slot data failed: {:?}", e))?;
+        let new_slot = match new_slot {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+            _ => return Err("codegen: append slot is not a struct".to_string()),
+        };
+        self.builder
+            .build_store(slot_ptr, new_slot)
+            .map_err(|e| format!("append slot store failed: {:?}", e))?;
+        Ok(())
+    }
+
+    /// Runtime TitrateValue tag for a primitive element type.
+    fn native_tag_for_elem(name: &str) -> i32 {
+        match name {
+            "bool" => native_bridge::TV_BOOL,
+            "byte" => native_bridge::TV_BYTE,
+            "short" => native_bridge::TV_SHORT,
+            "int" | "u8" | "u16" | "u32" => native_bridge::TV_INT,
+            "long" | "u64" | "size" => native_bridge::TV_LONG,
+            "float" => native_bridge::TV_FLOAT,
+            "double" => native_bridge::TV_DOUBLE,
+            "half" => native_bridge::TV_HALF,
+            "quad" => native_bridge::TV_QUAD,
+            "char" => native_bridge::TV_CHAR,
+            "string" => native_bridge::TV_STRING,
+            _ => native_bridge::TV_INT,
+        }
+    }
+
+    /// Coerce a value expression to the two-word slot of `elem_ty`: structs
+    /// pass through, object pointers become `{ 0, object }`, scalars are boxed.
+    fn coerce_slot_value(
+        &mut self,
+        elem_ty: &Type,
+        value_expr: &Expr,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let raw = self.compile_expr(value_expr)?;
+        if raw.is_struct_value() {
+            return Ok(raw);
+        }
+        let slot_ty = super::types::llvm_type(self.context, &Type::simple(elem_ty.name()))?;
+        if raw.is_pointer_value() {
+            let base = slot_ty.into_struct_type().const_zero();
+            let with_ptr = self
+                .builder
+                .build_insert_value(base, raw.into_pointer_value(), 1, "slot.obj")
+                .map_err(|e| format!("slot object insert failed: {:?}", e))?;
+            return match with_ptr {
+                inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+                _ => Err("codegen: Variant object slot is not a struct".to_string()),
+            };
+        }
+        self.cast_value_to_type(raw, slot_ty)
+    }
+
+    /// Insert `value` at `index` in an ArrayList of two-word elements by
+    /// reallocating the backing buffer and moving the tail entries.
+    fn try_compile_arraylist_slot_insert(
+        &mut self,
+        obj: &Expr,
+        index_expr: &Expr,
+        value_expr: &Expr,
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let Some(elem_ty) = self.array_element_type(obj) else {
+            return Ok(None);
+        };
+        if !matches!(elem_ty.name(), "Variant" | "ArrayList" | "HashMap" | "array") {
+            return Ok(None);
+        }
+        let obj_val = self.compile_expr(obj)?;
+        let BasicValueEnum::StructValue(slot) = obj_val else {
+            return Ok(None);
+        };
+        if slot.get_type().count_fields() != 2 {
+            return Ok(None);
+        }
+        let i64_ty = self.context.i64_type();
+        let byte_ty = self.context.i8_type();
+        let old_len = self
+            .builder
+            .build_extract_value(slot, 0, "slot.ins.len")
+            .map_err(|e| format!("slot insert len failed: {:?}", e))?
+            .into_int_value();
+        let old_data = self
+            .builder
+            .build_extract_value(slot, 1, "slot.ins.data")
+            .map_err(|e| format!("slot insert data failed: {:?}", e))?
+            .into_pointer_value();
+        let index = self.slot_index(index_expr)?;
+        let index = self.clamp_index(index, i64_ty.const_zero(), old_len, "slot.ins.idx")?;
+        let value = self.coerce_slot_value(&elem_ty, value_expr)?;
+        let stride = i64_ty.const_int(24, false);
+        let new_len = self
+            .builder
+            .build_int_add(old_len, i64_ty.const_int(1, false), "slot.ins.newlen")
+            .map_err(|e| format!("slot insert newlen failed: {:?}", e))?;
+        let alloc_bytes = self
+            .builder
+            .build_int_mul(new_len, stride, "slot.ins.bytes")
+            .map_err(|e| format!("slot insert bytes failed: {:?}", e))?;
+        let malloc_fn = self.get_function("titrate_malloc");
+        let raw = self
+            .builder
+            .build_call(malloc_fn, &[alloc_bytes.into()], "slot.ins.alloc")
+            .map_err(|e| format!("slot insert malloc failed: {:?}", e))?;
+        let new_data = match raw.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+            _ => return Err("codegen: titrate_malloc returned no value".to_string()),
+        };
+        // Prefix [0..index) stays put.
+        let prefix_bytes = self
+            .builder
+            .build_int_mul(index, stride, "slot.ins.prefix")
+            .map_err(|e| format!("slot insert prefix bytes failed: {:?}", e))?;
+        self.emit_memcpy_guarded(new_data, old_data, prefix_bytes, "slot.ins.prefix")?;
+        // Tail [index..old_len) shifts one entry right.
+        let src_off = self
+            .builder
+            .build_int_mul(index, stride, "slot.ins.src.off")
+            .map_err(|e| format!("slot insert src off failed: {:?}", e))?;
+        let next = self
+            .builder
+            .build_int_add(index, i64_ty.const_int(1, false), "slot.ins.next")
+            .map_err(|e| format!("slot insert next failed: {:?}", e))?;
+        let dst_off = self
+            .builder
+            .build_int_mul(next, stride, "slot.ins.dst.off")
+            .map_err(|e| format!("slot insert dst off failed: {:?}", e))?;
+        let tail = self
+            .builder
+            .build_int_sub(old_len, index, "slot.ins.tail")
+            .map_err(|e| format!("slot insert tail failed: {:?}", e))?;
+        let tail_bytes = self
+            .builder
+            .build_int_mul(tail, stride, "slot.ins.tail.bytes")
+            .map_err(|e| format!("slot insert tail bytes failed: {:?}", e))?;
+        let src = unsafe { self.builder.build_gep(byte_ty, old_data, &[src_off], "slot.ins.src") }
+            .map_err(|e| format!("slot insert src gep failed: {:?}", e))?;
+        let dst = unsafe { self.builder.build_gep(byte_ty, new_data, &[dst_off], "slot.ins.dst") }
+            .map_err(|e| format!("slot insert dst gep failed: {:?}", e))?;
+        self.emit_memmove_guarded(dst, src, tail_bytes, "slot.ins.tail")?;
+        let new_slot = self
+            .builder
+            .build_insert_value(slot, new_len, 0, "slot.ins.slot.len")
+            .map_err(|e| format!("slot insert slot len failed: {:?}", e))?;
+        let new_slot = self
+            .builder
+            .build_insert_value(new_slot, new_data, 1, "slot.ins.slot.data")
+            .map_err(|e| format!("slot insert slot data failed: {:?}", e))?;
+        let new_slot = match new_slot {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+            _ => return Err("codegen: ArrayList insert slot is not a struct".to_string()),
+        };
+        self.store_slot_element(
+            new_slot,
+            index,
+            value,
+            self.context
+                .i32_type()
+                .const_int(native_bridge::TV_INT as u64, false),
+        )?;
+        self.store_back_member_container(obj, new_slot.into())?;
+        Ok(Some(new_slot.into()))
+    }
+
+    /// Remove an element (by index, or the last one for `pop`) from an
+    /// ArrayList of two-word elements and return the removed slot.
+    fn try_compile_arraylist_slot_remove(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let Some(elem_ty) = self.array_element_type(obj) else {
+            return Ok(None);
+        };
+        if !matches!(elem_ty.name(), "Variant" | "ArrayList" | "HashMap" | "array") {
+            return Ok(None);
+        }
+        let obj_val = self.compile_expr(obj)?;
+        let BasicValueEnum::StructValue(slot) = obj_val else {
+            return Ok(None);
+        };
+        if slot.get_type().count_fields() != 2 {
+            return Ok(None);
+        }
+        let i64_ty = self.context.i64_type();
+        let byte_ty = self.context.i8_type();
+        let old_len = self
+            .builder
+            .build_extract_value(slot, 0, "slot.rem.len")
+            .map_err(|e| format!("slot remove len failed: {:?}", e))?
+            .into_int_value();
+        let data = self
+            .builder
+            .build_extract_value(slot, 1, "slot.rem.data")
+            .map_err(|e| format!("slot remove data failed: {:?}", e))?
+            .into_pointer_value();
+        // An empty list has no element to remove; a negative index would
+        // otherwise move memory before the buffer.
+        let has_elems = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::UGT,
+                old_len,
+                i64_ty.const_zero(),
+                "slot.rem.nonempty",
+            )
+            .map_err(|e| format!("slot remove nonempty failed: {:?}", e))?;
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "arraylist remove outside a function".to_string())?;
+        let prev_bb = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "arraylist remove lost its block".to_string())?;
+        let do_bb = self.context.append_basic_block(parent, "slot.rem.do");
+        let done_bb = self.context.append_basic_block(parent, "slot.rem.done");
+        self.builder
+            .build_conditional_branch(has_elems, do_bb, done_bb)
+            .map_err(|e| format!("slot remove nonempty branch failed: {:?}", e))?;
+        self.builder.position_at_end(do_bb);
+        let last = self
+            .builder
+            .build_int_sub(old_len, i64_ty.const_int(1, false), "slot.rem.last")
+            .map_err(|e| format!("slot remove last failed: {:?}", e))?;
+        let index = if method == "pop" {
+            last
+        } else {
+            let index = self.slot_index(&args[0])?;
+            self.clamp_index(index, i64_ty.const_zero(), last, "slot.rem.idx")?
+        };
+        let stride = i64_ty.const_int(24, false);
+        let payload_off = self
+            .builder
+            .build_int_mul(index, stride, "slot.rem.off")
+            .map_err(|e| format!("slot remove offset failed: {:?}", e))?;
+        let elem = unsafe { self.builder.build_gep(byte_ty, data, &[payload_off], "slot.rem.elem") }
+            .map_err(|e| format!("slot remove elem gep failed: {:?}", e))?;
+        let payload_ptr = unsafe {
+            self.builder.build_gep(byte_ty, elem, &[i64_ty.const_int(8, false)], "slot.rem.payload")
+        }
+        .map_err(|e| format!("slot remove payload gep failed: {:?}", e))?;
+        let removed = self
+            .builder
+            .build_load(self.container_type(), payload_ptr, "slot.rem.value")
+            .map_err(|e| format!("slot remove value load failed: {:?}", e))?;
+        let next = self
+            .builder
+            .build_int_add(index, i64_ty.const_int(1, false), "slot.rem.next")
+            .map_err(|e| format!("slot remove next failed: {:?}", e))?;
+        let src_off = self
+            .builder
+            .build_int_mul(next, stride, "slot.rem.src.off")
+            .map_err(|e| format!("slot remove src off failed: {:?}", e))?;
+        let tail = self
+            .builder
+            .build_int_sub(last, index, "slot.rem.tail")
+            .map_err(|e| format!("slot remove tail failed: {:?}", e))?;
+        let tail_bytes = self
+            .builder
+            .build_int_mul(tail, stride, "slot.rem.tail.bytes")
+            .map_err(|e| format!("slot remove tail bytes failed: {:?}", e))?;
+        let dst = unsafe { self.builder.build_gep(byte_ty, data, &[payload_off], "slot.rem.dst") }
+            .map_err(|e| format!("slot remove dst gep failed: {:?}", e))?;
+        let src = unsafe { self.builder.build_gep(byte_ty, data, &[src_off], "slot.rem.src") }
+            .map_err(|e| format!("slot remove src gep failed: {:?}", e))?;
+        self.emit_memmove_guarded(dst, src, tail_bytes, "slot.rem.tail")?;
+        let new_slot = self
+            .builder
+            .build_insert_value(slot, last, 0, "slot.rem.slot")
+            .map_err(|e| format!("slot remove slot failed: {:?}", e))?;
+        let new_slot = match new_slot {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+            _ => return Err("codegen: ArrayList remove slot is not a struct".to_string()),
+        };
+        self.store_back_member_container(obj, new_slot.into())?;
+        let do_end = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "arraylist remove lost its do block".to_string())?;
+        self.builder
+            .build_unconditional_branch(done_bb)
+            .map_err(|e| format!("slot remove done branch failed: {:?}", e))?;
+        self.builder.position_at_end(done_bb);
+        let phi = self
+            .builder
+            .build_phi(self.container_type(), "slot.rem.result")
+            .map_err(|e| format!("slot remove result phi failed: {:?}", e))?;
+        phi.add_incoming(&[
+            (&removed, do_end),
+            (&self.container_type().const_zero(), prev_bb),
+        ]);
+        Ok(Some(phi.as_basic_value()))
+    }
+
+    /// Compile an index expression to i64.
+    fn slot_index(&mut self, index: &Expr) -> Result<IntValue<'ctx>, String> {
+        let value = self.compile_expr(index)?;
+        self.cast_value_to_type(value, self.context.i64_type().into())
+            .map(|v| v.into_int_value())
+    }
+
+    /// Clamp `index` into `[lo, hi]` with selects (no new blocks).
+    fn clamp_index(
+        &mut self,
+        index: IntValue<'ctx>,
+        lo: IntValue<'ctx>,
+        hi: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<IntValue<'ctx>, String> {
+        let below = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::SLT, index, lo, &format!("{}.below", name))
+            .map_err(|e| format!("{} below compare failed: {:?}", name, e))?;
+        let low = self
+            .builder
+            .build_select(below, lo, index, &format!("{}.low", name))
+            .map_err(|e| format!("{} low select failed: {:?}", name, e))?
+            .into_int_value();
+        let above = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::SGT, low, hi, &format!("{}.above", name))
+            .map_err(|e| format!("{} above compare failed: {:?}", name, e))?;
+        self.builder
+            .build_select(above, hi, low, &format!("{}.clamped", name))
+            .map(|v| v.into_int_value())
+            .map_err(|e| format!("{} clamp select failed: {:?}", name, e))
+    }
+
+    /// Emit `llvm.memcpy` only when `bytes` is non-zero, so a null source for
+    /// an empty range is never passed to the intrinsic.
+    fn emit_memcpy_guarded(
+        &mut self,
+        dst: PointerValue<'ctx>,
+        src: PointerValue<'ctx>,
+        bytes: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<(), String> {
+        self.emit_guarded_copy(dst, src, bytes, name, "llvm.memcpy.p0.p0.i64")
+    }
+
+    /// Emit `llvm.memmove` only when `bytes` is non-zero.
+    fn emit_memmove_guarded(
+        &mut self,
+        dst: PointerValue<'ctx>,
+        src: PointerValue<'ctx>,
+        bytes: IntValue<'ctx>,
+        name: &str,
+    ) -> Result<(), String> {
+        self.emit_guarded_copy(dst, src, bytes, name, "llvm.memmove.p0.p0.i64")
+    }
+
+    fn emit_guarded_copy(
+        &mut self,
+        dst: PointerValue<'ctx>,
+        src: PointerValue<'ctx>,
+        bytes: IntValue<'ctx>,
+        name: &str,
+        intrinsic: &str,
+    ) -> Result<(), String> {
+        let i64_ty = self.context.i64_type();
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+        let copy_ty = self.context.void_type().fn_type(
+            &[i8_ptr.into(), i8_ptr.into(), i64_ty.into(), self.context.bool_type().into()],
+            false,
+        );
+        let copy_fn = self.module.get_function(intrinsic).unwrap_or_else(|| {
+            self.module.add_function(
+                intrinsic,
+                copy_ty,
+                Some(inkwell::module::Linkage::External),
+            )
+        });
+        let copy = |backend: &mut Self| -> Result<(), String> {
+            backend
+                .builder
+                .build_call(
+                    copy_fn,
+                    &[
+                        dst.into(),
+                        src.into(),
+                        bytes.into(),
+                        backend.context.bool_type().const_zero().into(),
+                    ],
+                    name,
+                )
+                .map_err(|e| format!("{} failed: {:?}", name, e))?;
+            Ok(())
+        };
+        if let Some(n) = bytes.get_zero_extended_constant() {
+            return if n == 0 { Ok(()) } else { copy(self) };
+        }
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| format!("{} outside a function", name))?;
+        let copy_bb = self.context.append_basic_block(parent, &format!("{}.bb", name));
+        let cont_bb = self.context.append_basic_block(parent, &format!("{}.cont", name));
+        let nonzero = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::NE, bytes, i64_ty.const_zero(), name)
+            .map_err(|e| format!("{} compare failed: {:?}", name, e))?;
+        self.builder
+            .build_conditional_branch(nonzero, copy_bb, cont_bb)
+            .map_err(|e| format!("{} branch failed: {:?}", name, e))?;
+        self.builder.position_at_end(copy_bb);
+        copy(self)?;
+        self.builder
+            .build_unconditional_branch(cont_bb)
+            .map_err(|e| format!("{} cont branch failed: {:?}", name, e))?;
+        self.builder.position_at_end(cont_bb);
+        Ok(())
+    }
+
+    /// Lower `unwrap`/`unwrapErr`/`unwrapOr`/`expect`/`expectErr` on a
+    /// `Result<T, E>` value `{ i32 tag, ptr payload }`.
+    ///
+    /// The payload is a stdlib `Result` instance when the value came from the
+    /// class factories (`Result::ok`/`err`) and a raw `T`/`E` allocation when
+    /// it came from the builtin `Ok`/`Err` constructors. Both share the struct
+    /// shape, so the class method is selected at runtime by matching the
+    /// payload's vtable; otherwise the payload is decoded as `T`/`E`. A wrong
+    /// tag raises the VM's catchable error instead of returning a typed zero.
+    fn compile_result_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let obj_ty = self.infer_expr_type(obj);
+        let params = obj_ty.params();
+        let t_ty = params.first().cloned().unwrap_or_else(|| Type::simple("Variant"));
+        let e_ty = params.get(1).cloned().unwrap_or_else(|| Type::simple("Variant"));
+        let val = self.compile_expr(obj)?;
+        let BasicValueEnum::StructValue(sv) = val else {
+            return Err(format!(
+                "codegen: Result.{} receiver is not a Result struct",
+                method
+            ));
+        };
+        let i32_ty = self.context.i32_type();
+        let tag = self
+            .builder
+            .build_extract_value(sv, 0, "result.tag")
+            .map_err(|e| format!("result tag extract failed: {:?}", e))?
+            .into_int_value();
+        let payload = self
+            .builder
+            .build_extract_value(sv, 1, "result.payload")
+            .map_err(|e| format!("result payload extract failed: {:?}", e))?
+            .into_pointer_value();
+        let is_ok = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, tag, i32_ty.const_zero(), "result.isok")
+            .map_err(|e| format!("result isOk compare failed: {:?}", e))?;
+        let is_err = self
+            .builder
+            .build_not(is_ok, "result.iserr")
+            .map_err(|e| format!("result isErr failed: {:?}", e))?;
+
+        // Values for the arguments, compiled once and shared by both paths.
+        let mut arg_vals: Vec<BasicValueEnum<'ctx>> = Vec::with_capacity(args.len());
+        for arg in args {
+            arg_vals.push(self.compile_expr(arg)?);
+        }
+
+        let raw_ty = match method {
+            "unwrapErr" | "expectErr" => &e_ty,
+            _ => &t_ty,
+        };
+        // The payload holds the value as a function return, so interface and
+        // container types use the return shape, not the by-ref parameter one.
+        let raw_llvm = self
+            .sig_ret_llvm_type(Some(raw_ty))?
+            .unwrap_or_else(|| i32_ty.into());
+
+        let resolved = self.resolve_mono_class(&obj_ty)?;
+        let class_name = self.resolve_class_name(&resolved);
+        let vtable = self
+            .class_infos
+            .get(&class_name)
+            .and_then(|info| info.vtable_global);
+        let method_fn =
+            self.resolve_method_fn_by_arity(&format!("{}_{}", class_name, method), args.len() + 1);
+        let (Some(vtable), Some(method_fn)) = (vtable, method_fn) else {
+            return self.compile_result_raw_method(
+                method,
+                is_ok,
+                is_err,
+                payload,
+                raw_llvm,
+                &arg_vals,
+            );
+        };
+
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "codegen: Result method outside a function".to_string())?;
+        let check_bb = self.context.append_basic_block(parent, "result.check");
+        let class_bb = self.context.append_basic_block(parent, "result.class");
+        let raw_bb = self.context.append_basic_block(parent, "result.raw");
+        let merge_bb = self.context.append_basic_block(parent, "result.merge");
+        let payload_null = self
+            .builder
+            .build_is_null(payload, "result.payload.null")
+            .map_err(|e| format!("result payload null check failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(payload_null, raw_bb, check_bb)
+            .map_err(|e| format!("result payload branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(check_bb);
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+        let vt_val = self
+            .builder
+            .build_load(i8_ptr, payload, "result.vt")
+            .map_err(|e| format!("result vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        let expected = vtable.as_pointer_value().const_cast(i8_ptr);
+        let is_class = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "result.isclass")
+            .map_err(|e| format!("result vtable compare failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(is_class, class_bb, raw_bb)
+            .map_err(|e| format!("result class branch failed: {:?}", e))?;
+
+        // Class-backed: call the stdlib method with the payload as `this`.
+        self.builder.position_at_end(class_bb);
+        let param_types = method_fn.get_type().get_param_types();
+        let mut call_args: Vec<BasicMetadataValueEnum<'ctx>> = Vec::new();
+        call_args.push(payload.into());
+        for (i, arg) in arg_vals.iter().enumerate() {
+            let pty: Option<BasicTypeEnum<'ctx>> = param_types.get(i + 1).and_then(|pty| {
+                match pty {
+                    inkwell::types::BasicMetadataTypeEnum::ArrayType(t) => Some((*t).into()),
+                    inkwell::types::BasicMetadataTypeEnum::FloatType(t) => Some((*t).into()),
+                    inkwell::types::BasicMetadataTypeEnum::IntType(t) => Some((*t).into()),
+                    inkwell::types::BasicMetadataTypeEnum::PointerType(t) => Some((*t).into()),
+                    inkwell::types::BasicMetadataTypeEnum::StructType(t) => Some((*t).into()),
+                    inkwell::types::BasicMetadataTypeEnum::VectorType(t) => Some((*t).into()),
+                    _ => None,
+                }
+            });
+            let coerced = match pty {
+                Some(pty) => self.cast_value_to_type(*arg, pty)?,
+                None => *arg,
+            };
+            call_args.push(coerced.into());
+        }
+        let call = self
+            .builder
+            .build_call(method_fn, &call_args, "result.class.call")
+            .map_err(|e| format!("result class call failed: {:?}", e))?;
+        let called = call.try_as_basic_value().unwrap_basic();
+        let called = if called.get_type() == raw_llvm {
+            called
+        } else {
+            self.cast_value_to_type(called, raw_llvm)?
+        };
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("result class merge branch failed: {:?}", e))?;
+
+        // Raw payload: decode T/E, with the tag deciding the branch.
+        self.builder.position_at_end(raw_bb);
+        let raw = self.compile_result_raw_method(
+            method,
+            is_ok,
+            is_err,
+            payload,
+            raw_llvm,
+            &arg_vals,
+        )?;
+        let raw_end = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: Result raw path lost its block".to_string())?;
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("result raw merge branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(called.get_type(), "result.value")
+            .map_err(|e| format!("result phi failed: {:?}", e))?;
+        phi.add_incoming(&[(&called, class_bb), (&raw, raw_end)]);
+        Ok(phi.as_basic_value())
+    }
+
+    /// Decode the raw `T`/`E` payload of a builtin `Ok`/`Err` Result. The
+    /// caller has already positioned the builder at the raw block.
+    fn compile_result_raw_method(
+        &mut self,
+        method: &str,
+        is_ok: inkwell::values::IntValue<'ctx>,
+        is_err: inkwell::values::IntValue<'ctx>,
+        payload: PointerValue<'ctx>,
+        raw_llvm: BasicTypeEnum<'ctx>,
+        arg_vals: &[BasicValueEnum<'ctx>],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let take_err = matches!(method, "unwrapErr" | "expectErr");
+        let condition = if take_err { is_err } else { is_ok };
+        let msg = if matches!(method, "expect" | "expectErr") {
+            arg_vals.first().copied()
+        } else {
+            None
+        };
+        let default = if method == "unwrapOr" {
+            Some(match arg_vals.first() {
+                Some(v) => self.cast_value_to_type(*v, raw_llvm)?,
+                None => raw_llvm.const_zero(),
+            })
+        } else {
+            None
+        };
+
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "codegen: Result raw method outside a function".to_string())?;
+        let take_bb = self.context.append_basic_block(parent, "result.take");
+        let miss_bb = self.context.append_basic_block(parent, "result.miss");
+        let merge_bb = self.context.append_basic_block(parent, "result.raw.merge");
+        self.builder
+            .build_conditional_branch(condition, take_bb, miss_bb)
+            .map_err(|e| format!("result tag branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(take_bb);
+        let loaded = self
+            .builder
+            .build_load(raw_llvm, payload, "result.raw.value")
+            .map_err(|e| format!("result raw load failed: {:?}", e))?;
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("result take merge branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(miss_bb);
+        match default {
+            Some(default) => {
+                self.builder
+                    .build_unconditional_branch(merge_bb)
+                    .map_err(|e| format!("result default merge branch failed: {:?}", e))?;
+                self.builder.position_at_end(merge_bb);
+                let phi = self
+                    .builder
+                    .build_phi(raw_llvm, "result.raw.result")
+                    .map_err(|e| format!("result raw phi failed: {:?}", e))?;
+                phi.add_incoming(&[(&loaded, take_bb), (&default, miss_bb)]);
+                Ok(phi.as_basic_value())
+            }
+            None => {
+                let message = match msg {
+                    Some(msg) => msg,
+                    None => {
+                        let text = if take_err {
+                            "called unwrapErr on an Ok value"
+                        } else {
+                            "called unwrap on an Err value"
+                        };
+                        let constant = self.make_string_global(text);
+                        self.string_value_to_basic(constant)?
+                    }
+                };
+                self.emit_throw_string(message)?;
+                // The throw ends this block; the merge only takes the value.
+                self.builder.position_at_end(merge_bb);
+                let phi = self
+                    .builder
+                    .build_phi(raw_llvm, "result.raw.result")
+                    .map_err(|e| format!("result raw phi failed: {:?}", e))?;
+                phi.add_incoming(&[(&loaded, take_bb)]);
+                Ok(phi.as_basic_value())
+            }
+        }
+    }
+
+    /// Throw a string payload through the shared exception globals, branching
+    /// to the enclosing catch block or returning from the function.
+    fn emit_throw_string(&mut self, payload: BasicValueEnum<'ctx>) -> Result<(), String> {
+        let size = payload
+            .get_type()
+            .size_of()
+            .ok_or_else(|| "codegen: cannot size thrown payload".to_string())?;
+        let malloc_fn = self.get_function("titrate_malloc");
+        let raw = self
+            .builder
+            .build_call(malloc_fn, &[size.into()], "throw.slot")
+            .map_err(|e| format!("throw malloc failed: {:?}", e))?;
+        let slot = match raw.try_as_basic_value() {
+            inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
+            _ => return Err("codegen: throw malloc returned no value".to_string()),
+        };
+        self.builder
+            .build_store(slot, payload)
+            .map_err(|e| format!("throw payload store failed: {:?}", e))?;
+        let exception_global = self.get_exception_global();
+        self.builder
+            .build_store(exception_global, slot)
+            .map_err(|e| format!("throw exception store failed: {:?}", e))?;
+        let flag = self.get_exception_flag();
+        self.builder
+            .build_store(flag, self.context.bool_type().const_all_ones())
+            .map_err(|e| format!("throw flag store failed: {:?}", e))?;
+        let local_catch = self.catch_stack.last().filter(|ctx| {
+            self.builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+                == ctx.catch_block.get_parent()
+        });
+        if let Some(ctx) = local_catch {
+            self.builder
+                .build_unconditional_branch(ctx.catch_block)
+                .map_err(|e| format!("throw catch branch failed: {:?}", e))?;
+        } else {
+            self.build_throw_return()?;
+        }
+        Ok(())
     }
 
     /// Find a field named `field` whose declared Titrate type is `fn(...)`,
@@ -749,7 +3447,10 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         let declared_ret = candidates
             .iter()
-            .find_map(|(name, _)| self.resolve_method_return(name, method))
+            .find_map(|(name, _)| {
+                self.resolve_method_return(name, method)
+                    .filter(|t| t.name() != "void")
+            })
             .or_else(|| {
                 self.iface_method_sigs
                     .iter()
@@ -797,7 +3498,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 &arg_vals,
                 ret_ty,
             )?;
-            let value = super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?;
+            let value = if ret_ty.is_none() {
+                // A void candidate (e.g. the iterator's write) has no return
+                // value; emit_virtual_call yields an i32 placeholder that
+                // cannot be coerced to a sibling candidate's return shape.
+                phi_ty.const_zero()
+            } else {
+                super::vtable::coerce_call_arg(self.context, &self.builder, value, phi_ty)?
+            };
             // Null guards in emit_virtual_call may append blocks; the phi must
             // name the block the builder actually ends in, not the entry.
             let pred_bb = self
@@ -845,36 +3553,258 @@ impl<'ctx> LlvmBackend<'ctx> {
         let Expr::MemberAccess(obj, method, _) = callee else {
             return Ok(None);
         };
-        if self.infer_expr_type(obj).name() != "Variant" || !args.is_empty() {
+        // A cast expression `x as Variant` infers the source type, not the
+        // target, so recognise the explicit cast too: its lowered value is the
+        // same two-word slot.
+        let is_variant = self.resolve_class_name(self.infer_expr_type(obj).name()) == "Variant"
+            || matches!(obj.as_ref(), Expr::Cast(_, t, _) if t.name() == "Variant");
+        if !is_variant || !args.is_empty() {
             return Ok(None);
         }
-        let obj_val = self.compile_expr(obj)?;
+        let mut obj_val = self.compile_expr(obj)?;
+        if !obj_val.is_struct_value() {
+            // `literal as Variant` lowers to the bare scalar; box it into the
+            // two-word Variant slot so the payload words below are meaningful.
+            let slot_ty = super::types::llvm_type(self.context, &Type::simple("Variant"))?;
+            obj_val = self.cast_value_to_type(obj_val, slot_ty)?;
+        }
         if !obj_val.is_struct_value() || !self.is_string_struct(&obj_val) {
             return Ok(None);
         }
         // `Variant.toString()` on a raw scalar/string slot must render that
         // payload; dispatching it through the Variant vtable reads the payload
-        // word as an object pointer and faults.
+        // word as an object pointer and faults. A real stdlib `Variant`
+        // instance shares the same slot shape (instance in field 1), so pick
+        // the class method at runtime when the vtable matches.
         if method.as_str() == "toString" {
-            let sv = self.basic_to_string_value(obj_val)?;
-            return self.string_value_to_basic(sv).map(Some);
+            let class_fn = self
+                .class_infos
+                .get("Variant")
+                .and_then(|info| info.vtable_global)
+                .and_then(|_| self.module.get_function("Variant_toString"));
+            let Some(class_fn) = class_fn else {
+                let sv = self.basic_to_string_value(obj_val)?;
+                return self.string_value_to_basic(sv).map(Some);
+            };
+            let sv = obj_val.into_struct_value();
+            let len_bits = self
+                .builder
+                .build_extract_value(sv, 0, "variant.tostring.len")
+                .map_err(|e| format!("variant toString len extract failed: {:?}", e))?
+                .into_int_value();
+            let payload = self
+                .builder
+                .build_extract_value(sv, 1, "variant.tostring.obj")
+                .map_err(|e| format!("variant toString payload extract failed: {:?}", e))?
+                .into_pointer_value();
+            let current = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString outside a function".to_string())?;
+            let handle_bb = self.context.insert_basic_block_after(current, "variant.tostring.handle");
+            let entry_bb = self.context.insert_basic_block_after(handle_bb, "variant.tostring.entry");
+            let vt_bb = self.context.insert_basic_block_after(entry_bb, "variant.tostring.vt");
+            let class_bb = self.context.insert_basic_block_after(vt_bb, "variant.tostring.class");
+            let payload_bb = self.context.insert_basic_block_after(class_bb, "variant.tostring.payload");
+            let merge_bb = self.context.insert_basic_block_after(payload_bb, "variant.tostring.merge");
+            // A runtime handle id (>= 2^62) in the length word is a class
+            // instance registered by the native runtime, not an object
+            // pointer: dereferencing it as a vtable would fault.
+            let i64_ty = self.context.i64_type();
+            let is_handle = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::SGE,
+                    len_bits,
+                    i64_ty.const_int(Self::HANDLE_ID_BASE as u64, false),
+                    "variant.tostring.is_handle",
+                )
+                .map_err(|e| format!("variant toString handle cmp failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_handle, handle_bb, entry_bb)
+                .map_err(|e| format!("variant toString handle branch failed: {:?}", e))?;
+            self.builder.position_at_end(handle_bb);
+            let type_tag = self
+                .builder
+                .build_ptr_to_int(payload, i64_ty, "variant.tostring.type_tag")
+                .map_err(|e| format!("variant toString type tag failed: {:?}", e))?;
+            let handle_tv = self.build_handle_titrate_value(len_bits, type_tag)?;
+            let handle_result = native_bridge::emit_native_call_tv(
+                self.context,
+                &self.builder,
+                &self.module,
+                "toString",
+                &[handle_tv],
+            )?;
+            let handle_str = native_bridge::unmarshal_from_titrate_declared(
+                self.context,
+                &self.builder,
+                handle_result,
+                &Type::simple("string"),
+                Some(&Type::simple("string")),
+            )?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString handle branch to merge failed: {:?}", e))?;
+            let handle_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString handle block lost".to_string())?;
+            self.builder.position_at_end(entry_bb);
+            let is_null = self
+                .builder
+                .build_is_null(payload, "variant.tostring.null")
+                .map_err(|e| format!("variant toString null check failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_null, payload_bb, vt_bb)
+                .map_err(|e| format!("variant toString branch failed: {:?}", e))?;
+            self.builder.position_at_end(vt_bb);
+            let i8_ptr = self.context.ptr_type(Default::default());
+            let vt_val = self
+                .builder
+                .build_load(i8_ptr, payload, "variant.tostring.vt")
+                .map_err(|e| format!("variant toString vtable load failed: {:?}", e))?
+                .into_pointer_value();
+            let expected = self
+                .class_infos
+                .get("Variant")
+                .and_then(|info| info.vtable_global)
+                .map(|g| g.as_pointer_value().const_cast(i8_ptr))
+                .ok_or_else(|| "codegen: Variant vtable missing".to_string())?;
+            let is_class = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "variant.tostring.isclass")
+                .map_err(|e| format!("variant toString vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(is_class, class_bb, payload_bb)
+                .map_err(|e| format!("variant toString class branch failed: {:?}", e))?;
+            self.builder.position_at_end(payload_bb);
+            let rendered = self.basic_to_string_value(BasicValueEnum::StructValue(sv))?;
+            let rendered = self.string_value_to_basic(rendered)?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString payload branch failed: {:?}", e))?;
+            let payload_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString payload block lost".to_string())?;
+            self.builder.position_at_end(class_bb);
+            let called = self
+                .builder
+                .build_call(class_fn, &[payload.into()], "variant.tostring.class")
+                .map_err(|e| format!("variant toString class call failed: {:?}", e))?
+                .try_as_basic_value()
+                .unwrap_basic();
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("variant toString class branch failed: {:?}", e))?;
+            let class_end = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| "codegen: Variant.toString class block lost".to_string())?;
+            self.builder.position_at_end(merge_bb);
+            let phi = self
+                .builder
+                .build_phi(super::types::string_type(self.context), "variant.tostring.result")
+                .map_err(|e| format!("variant toString phi failed: {:?}", e))?;
+            phi.add_incoming(&[
+                (&handle_str, handle_end),
+                (&rendered, payload_end),
+                (&called, class_end),
+            ]);
+            return Ok(Some(phi.as_basic_value()));
         }
         if !matches!(method.as_str(), "asInt" | "asLong" | "asFloat" | "asDouble") {
             return Ok(None);
         }
-        let bits = self.builder.build_extract_value(obj_val.into_struct_value(), 0, "variant.num")
+        // A raw boxed scalar keeps its bits in field 0 and has no object in
+        // field 1; a real stdlib `Variant` instance shares the slot shape with
+        // its instance in field 1. Like `toString` above, pick the class method
+        // at runtime when the vtable matches, otherwise read the numeric word.
+        let sv = obj_val.into_struct_value();
+        let bits = self
+            .builder
+            .build_extract_value(sv, 0, "variant.num")
             .map_err(|e| format!("variant payload extract failed: {:?}", e))?
             .into_int_value();
+        let payload = self
+            .builder
+            .build_extract_value(sv, 1, "variant.num.obj")
+            .map_err(|e| format!("variant numeric payload extract failed: {:?}", e))?
+            .into_pointer_value();
         let target = match method.as_str() {
             "asInt" => self.context.i32_type().into(),
             "asLong" => self.context.i64_type().into(),
             "asFloat" => self.context.f32_type().into(),
             _ => self.context.f64_type().into(),
         };
-        Ok(Some(self.cast_value_to_type(bits.into(), target)?))
+        let numeric = self.cast_value_to_type(bits.into(), target)?;
+        let class_fn = self.module.get_function(&format!("Variant_{}", method));
+        let vtable = self
+            .class_infos
+            .get("Variant")
+            .and_then(|info| info.vtable_global);
+        let (Some(class_fn), Some(vtable)) = (class_fn, vtable) else {
+            return Ok(Some(numeric));
+        };
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: Variant numeric call outside a function".to_string())?;
+        let check_bb = self.context.insert_basic_block_after(current, "variant.num.check");
+        let class_bb = self.context.insert_basic_block_after(check_bb, "variant.num.class");
+        let merge_bb = self.context.insert_basic_block_after(class_bb, "variant.num.merge");
+        let is_null = self
+            .builder
+            .build_is_null(payload, "variant.num.null")
+            .map_err(|e| format!("variant numeric null check failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(is_null, merge_bb, check_bb)
+            .map_err(|e| format!("variant numeric branch failed: {:?}", e))?;
+        self.builder.position_at_end(check_bb);
+        let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
+        let vt_val = self
+            .builder
+            .build_load(i8_ptr, payload, "variant.num.vt")
+            .map_err(|e| format!("variant numeric vtable load failed: {:?}", e))?
+            .into_pointer_value();
+        let expected = vtable.as_pointer_value().const_cast(i8_ptr);
+        let is_class = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "variant.num.isclass")
+            .map_err(|e| format!("variant numeric vtable compare failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(is_class, class_bb, merge_bb)
+            .map_err(|e| format!("variant numeric class branch failed: {:?}", e))?;
+        self.builder.position_at_end(class_bb);
+        let called = self
+            .builder
+            .build_call(class_fn, &[payload.into()], "variant.num.class")
+            .map_err(|e| format!("variant numeric class call failed: {:?}", e))?
+            .try_as_basic_value()
+            .unwrap_basic();
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("variant numeric class branch to merge failed: {:?}", e))?;
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(target, "variant.num.result")
+            .map_err(|e| format!("variant numeric phi failed: {:?}", e))?;
+        phi.add_incoming(&[(&numeric, current), (&numeric, check_bb), (&called, class_bb)]);
+        Ok(Some(phi.as_basic_value()))
     }
 
     pub(super) fn compile_call_member(&mut self, callee: &Expr, args: &[Expr]) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        self.compile_call_member_with_type_args(callee, args, &[])
+    }
+
+    pub(super) fn compile_call_member_with_type_args(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        explicit_type_args: &[Type],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
         if let Expr::Identifier(name, _) = callee {
             if name == "Sys_args" && args.is_empty() {
                 return self.compile_sys_args().map(Some);
@@ -911,6 +3841,39 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if method == "clone" && args.is_empty() {
                     return self.compile_container_clone(obj).map(Some);
                 }
+                if matches!(type_name, "ArrayList" | "array") {
+                    let int_index = args.len() == 1
+                        && matches!(
+                            self.infer_expr_type(&args[0]).name(),
+                            "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16"
+                        );
+                    if (method == "remove" && int_index) || method == "pop" {
+                        // Two-word elements must be removed in place: the
+                        // native bridge rebuilds every element from its tag,
+                        // which loses nested-container and Variant payloads.
+                        if let Some(result) =
+                            self.try_compile_arraylist_slot_store(obj, method, args)?
+                        {
+                            return Ok(Some(result));
+                        }
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
+                    if method == "addAll" {
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
+                    if (matches!(method.as_str(), "lastIndexOf" | "map" | "filter" | "forEach")
+                        && args.len() == 1)
+                        || (method == "slice" && args.len() == 3)
+                    {
+                        return self
+                            .compile_arraylist_wrapper_method(obj, method, args)
+                            .map(Some);
+                    }
+                }
                 if type_name == "HashMap" && method == "update" {
                     if args.len() == 2 {
                         let map_val = self.compile_expr(obj)?;
@@ -933,6 +3896,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                         return Ok(Some(result));
                     }
                 }
+            }
+        }
+
+        // Result<T, E> payload accessors: the payload is a stdlib Result
+        // instance for class-built values and a raw T/E for Ok()/Err().
+        if let Expr::MemberAccess(obj, method, _) = callee {
+            if self.infer_expr_type(obj).name() == "Result"
+                && matches!(method.as_str(), "unwrap" | "unwrapErr" | "unwrapOr" | "expect" | "expectErr")
+            {
+                return self.compile_result_method(obj, method, args).map(Some);
             }
         }
 
@@ -981,7 +3954,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     Some(&Type::simple("string")),
                 )?;
                 // An int sentinel from a missing HashMap.get prints as "null".
-                if is_int_ty && val.is_int_value() {
+                // Only for a direct map lookup: i32::MIN is also a legal value
+                // (Integer.toString(MIN_VALUE) must print the number).
+                let from_map_lookup = matches!(&**obj, Expr::Call(c, _, _, _)
+                    if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault"));
+                if is_int_ty && from_map_lookup && val.is_int_value() {
                     let iv = val.into_int_value();
                     let is_null = self
                         .builder
@@ -1049,7 +4026,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             )?;
             // A missing HashMap.get carries the int null sentinel; render it
             // as "null" just like the VM's dynamically typed toString does.
-            if native_name == "Integer_toString" && arg_vals.len() == 1 && arg_vals[0].is_int_value() {
+            // Only for a direct map lookup: i32::MIN is a legal value too.
+            let from_map_lookup = args.first().is_some_and(|a| matches!(a, Expr::Call(c, _, _, _)
+                if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault")));
+            if native_name == "Integer_toString"
+                && from_map_lookup
+                && arg_vals.len() == 1
+                && arg_vals[0].is_int_value()
+            {
                 let iv = arg_vals[0].into_int_value();
                 let is_null = self
                     .builder
@@ -1210,6 +4194,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 {
                     resolved_method = "removeAt".to_string();
                 }
+                if native_prefix == "ArrayList" {
+                    if let Some(result) = self.try_compile_arraylist_slot_store(obj, method, args)? {
+                        return Ok(Some(result));
+                    }
+                }
                 if native_prefix == "ArrayList" && method == "add" && args.len() == 2
                     && matches!(self.infer_expr_type(&args[0]).name(),
                         "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16")
@@ -1229,7 +4218,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if let Some(value_ty) = self.infer_expr_type(obj).params().get(1).cloned() {
                         if matches!(value_ty.name(),
                             "int" | "double" | "float" | "long" | "bool" | "byte"
-                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size")
+                            | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
+                            | "Variant")
                             || self.class_infos.contains_key(value_ty.name())
                         {
                             return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);
@@ -1242,9 +4232,32 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if native_prefix == "ArrayList" && method == "subList" && args.len() == 2 {
                     return self.compile_sublist(obj, &args[0], &args[1]).map(Some);
                 }
+                // `iterator()` has no native: build the real ArrayListIterator
+                // so hasNext/next dispatch through its methods. Only a pure
+                // receiver is re-compiled inside the synthesized `new`.
+                if native_prefix == "ArrayList" && method == "iterator" && args.is_empty() {
+                    if let Some(elem) = self.array_element_type(obj) {
+                        if self.pure_slot_ptr(obj)?.is_some() {
+                            let it_ty = Type::generic("ArrayListIterator", vec![elem]);
+                            let new_expr = Expr::New(
+                                it_ty,
+                                vec![obj.as_ref().clone()],
+                                crate::ast::Span::unknown(),
+                            );
+                            return self.compile_expr(&new_expr).map(Some);
+                        }
+                    }
+                }
+                // A builtin container's wrapper method (lib/tt/util/HashMap.tr)
+                // forwards to `this.map`, a field that only exists on a real
+                // wrapper object. A native-map handle cast to HashMap has no
+                // such field, so prefer the native container method whenever
+                // one exists, even if the wrapper symbol was compiled.
+                let builtin_container =
+                    matches!(type_name.as_str(), "ArrayList" | "array" | "HashMap");
                 if native_bridge::is_native_function(&native_name)
                     && !self.class_declares_method(type_name, method)
-                    && self.module.get_function(&native_name).is_none()
+                    && (builtin_container || self.module.get_function(&native_name).is_none())
                 {
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     let mut arg_types: Vec<Type> = Vec::new();
@@ -1254,18 +4267,48 @@ impl<'ctx> LlvmBackend<'ctx> {
                     arg_types.push(obj_ty);
                     for arg in args {
                         let arg_ty = self.infer_expr_type(arg);
-                        let val = self.compile_expr(arg)?;
+                        let mut val = self.compile_expr(arg)?;
+                        // A container element slot only keeps the object word:
+                        // store an interface value as its object pointer, not
+                        // the `{ obj, vtable }` fat pointer, so the native
+                        // bridge does not tag it as a string and drop it. The
+                        // vtable is rebuilt from the object when read back.
+                        if self.is_interface_ty(&arg_ty) && val.is_struct_value() {
+                            if let BasicValueEnum::StructValue(sv) = val {
+                                if sv.get_type().count_fields() == 2 {
+                                    if let Ok(first) = self.builder.build_extract_value(sv, 0, "iface.arg.obj") {
+                                        if first.is_pointer_value() {
+                                            val = first;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         arg_vals.push(val);
                         arg_types.push(arg_ty);
                     }
+                    let mutator = Self::is_container_mutator(&native_name);
+                    let wrapper_ret = self.resolve_method_return(type_name, method);
+                    // Do not shape the result by the wrapper's declared type: it
+                    // may still name an unresolved type parameter (`V`), which
+                    // unmarshals as an opaque pointer and truncates a real
+                    // string payload. The native name table knows the shape.
                     let result = self.compile_native_call_declared(
                         &native_name,
                         &arg_vals,
                         &arg_types,
                         None,
                     )?;
-                    if Self::is_container_mutator(&native_name) {
+                    if mutator {
                         self.store_back_member_container(obj, result)?;
+                        // A void wrapper method still evaluates to the native
+                        // mutator's result in the VM (a container value is
+                        // truthy). The native slot `{ 0, data }` of an emptied
+                        // map would read as false through a bool cast, so keep
+                        // the VM's truthy expression value instead.
+                        if wrapper_ret.as_ref().is_some_and(|t| t.name() == "void") {
+                            return Ok(Some(self.context.i32_type().const_int(1, false).into()));
+                        }
                     }
                     return Ok(Some(result));
                 }
@@ -1288,10 +4331,167 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let obj_type = self.infer_expr_type(obj);
                 let iface_name = obj_type.name();
                 if let Some(iface_info) = self.interface_infos.get(iface_name).cloned() {
+                    // `toString` is inherited from Object, not declared by
+                    // the interface, so it has no vtable slot. The VM resolves
+                    // it on the runtime class; dispatch among the compiled
+                    // implementers by their class vtable and fall back to the
+                    // polymorphic native when none matches.
+                    if method == "toString"
+                        && !iface_info.method_names.iter().any(|m| m == "toString")
+                    {
+                        let obj_ptr = self
+                            .builder
+                            .build_extract_value(obj_val.into_struct_value(), 0, "tostring.obj")
+                            .map_err(|e| format!("extract toString object failed: {:?}", e))?
+                            .into_pointer_value();
+                        let candidate_names: Vec<String> = self
+                            .interface_vtables
+                            .keys()
+                            .filter(|(i, _)| i == iface_name)
+                            .map(|(_, c)| c.clone())
+                            .collect();
+                        let candidates: Vec<(String, super::vtable::ClassInfo<'ctx>)> =
+                            candidate_names
+                                .into_iter()
+                                .filter_map(|c| {
+                                    self.class_infos.get(&c).cloned().map(|ci| (c, ci))
+                                })
+                                .filter(|(c, ci)| {
+                                    ci.vtable_global.is_some()
+                                        && ci.method_names.iter().any(|m| m == "toString")
+                                        && self
+                                            .module
+                                            .get_function(&format!("{}_toString", c))
+                                            .is_some()
+                                })
+                                .collect();
+                        if candidates.is_empty() {
+                            return self
+                                .compile_native_call_declared(
+                                    "toString",
+                                    &[obj_ptr.into()],
+                                    std::slice::from_ref(&obj_type),
+                                    Some(&Type::simple("string")),
+                                )
+                                .map(Some);
+                        }
+                        let i8_ptr = self.context.ptr_type(Default::default());
+                        let string_ty = super::types::string_type(self.context);
+                        let current = self
+                            .builder
+                            .get_insert_block()
+                            .ok_or_else(|| "codegen: interface toString outside a function".to_string())?;
+                        let merge_bb = self.context.insert_basic_block_after(current, "iface.tostring.merge");
+                        let fallback_bb =
+                            self.context.insert_basic_block_after(merge_bb, "iface.tostring.fallback");
+                        let mut next_bb =
+                            self.context.insert_basic_block_after(fallback_bb, "iface.tostring.check");
+                        // Enter the dispatch chain from the current block.
+                        self.builder
+                            .build_unconditional_branch(next_bb)
+                            .map_err(|e| format!("interface toString dispatch branch failed: {:?}", e))?;
+                        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+                            Vec::new();
+                        // The object's class vtable is stable across checks; load
+                        // it once in the first check block so it dominates all.
+                        self.builder.position_at_end(next_bb);
+                        let class_vt = self
+                            .builder
+                            .build_load(i8_ptr, obj_ptr, "iface.tostring.vt")
+                            .map_err(|e| format!("interface toString vtable load failed: {:?}", e))?
+                            .into_pointer_value();
+                        for (idx, (_, ci)) in candidates.iter().enumerate() {
+                            let expected = ci
+                                .vtable_global
+                                .expect("candidate vtable checked above")
+                                .as_pointer_value()
+                                .const_cast(i8_ptr);
+                            let match_bb = self
+                                .context
+                                .insert_basic_block_after(next_bb, &format!("iface.tostring.match{}", idx));
+                            let skip_bb = self
+                                .context
+                                .insert_basic_block_after(match_bb, &format!("iface.tostring.skip{}", idx));
+                            self.builder.position_at_end(next_bb);
+                            let same = self
+                                .builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    class_vt,
+                                    expected,
+                                    "iface.tostring.eq",
+                                )
+                                .map_err(|e| format!("interface toString vtable compare failed: {:?}", e))?;
+                            self.builder
+                                .build_conditional_branch(same, match_bb, skip_bb)
+                                .map_err(|e| format!("interface toString branch failed: {:?}", e))?;
+                            self.builder.position_at_end(match_bb);
+                            // Direct call: the class vtable already matched, so
+                            // the concrete toString is known. Routing through
+                            // emit_virtual_call would add guard blocks that
+                            // interleave badly with this dispatch chain.
+                            let to_string_fn = self
+                                .module
+                                .get_function(&format!("{}_toString", ci.name))
+                                .ok_or_else(|| format!("codegen: '{}' toString missing", ci.name))?;
+                            let call = self
+                                .builder
+                                .build_call(to_string_fn, &[obj_ptr.into()], "iface.tostring.call")
+                                .map_err(|e| format!("interface toString call failed: {:?}", e))?;
+                            let value = match call.try_as_basic_value() {
+                                inkwell::values::ValueKind::Basic(v) => v,
+                                _ => string_ty.const_zero(),
+                            };
+                            let value = super::vtable::coerce_call_arg(
+                                self.context,
+                                &self.builder,
+                                value,
+                                string_ty,
+                            )?;
+                            self.builder
+                                .build_unconditional_branch(merge_bb)
+                                .map_err(|e| format!("interface toString match branch failed: {:?}", e))?;
+                            let pred = self
+                                .builder
+                                .get_insert_block()
+                                .ok_or_else(|| "codegen: interface toString match block lost".to_string())?;
+                            incoming.push((value, pred));
+                            next_bb = skip_bb;
+                        }
+                        self.builder.position_at_end(next_bb);
+                        self.builder
+                            .build_unconditional_branch(fallback_bb)
+                            .map_err(|e| format!("interface toString fallback branch failed: {:?}", e))?;
+                        self.builder.position_at_end(fallback_bb);
+                        let native = self.compile_native_call_declared(
+                            "toString",
+                            &[obj_ptr.into()],
+                            std::slice::from_ref(&obj_type),
+                            Some(&Type::simple("string")),
+                        )?;
+                        let native = self.cast_value_to_type(native, string_ty)?;
+                        self.builder
+                            .build_unconditional_branch(merge_bb)
+                            .map_err(|e| format!("interface toString native branch failed: {:?}", e))?;
+                        let pred = self
+                            .builder
+                            .get_insert_block()
+                            .ok_or_else(|| "codegen: interface toString native block lost".to_string())?;
+                        incoming.push((native, pred));
+                        self.builder.position_at_end(merge_bb);
+                        let phi = self
+                            .builder
+                            .build_phi(string_ty, "iface.tostring.result")
+                            .map_err(|e| format!("interface toString phi failed: {:?}", e))?;
+                        let refs: Vec<_> =
+                            incoming.iter().map(|(v, b)| (v as &dyn BasicValue, *b)).collect();
+                        phi.add_incoming(&refs);
+                        return Ok(Some(phi.as_basic_value()));
+                    }
                     // Shape args and the return type by the declared interface
                     // signature so the indirect call matches every
                     // implementation (container slots, nested fat pointers).
-                    let sig = self
+                    let mut sig = self
                         .iface_method_sigs
                         .get(&(iface_name.to_string(), method.clone()))
                         .cloned()
@@ -1299,6 +4499,90 @@ impl<'ctx> LlvmBackend<'ctx> {
                             params: Vec::new(),
                             ret: None,
                         });
+                    // The vtable is shared across every instantiation, so the
+                    // stored signature still names the interface's type
+                    // parameters. Substitute them from the receiver type
+                    // (`Iterator<int>.next()` returns int, not an opaque ptr).
+                    if let Some(decl) = self
+                        .interface_decls
+                        .iter()
+                        .find(|d| d.name == iface_name)
+                        .cloned()
+                    {
+                        if !decl.type_params.is_empty() {
+                            use crate::bytecode::compiler::Compiler as BcCompiler;
+                            let map: std::collections::HashMap<String, Type> = decl
+                                .type_params
+                                .iter()
+                                .map(|tp| tp.name.clone())
+                                .zip(obj_type.params().iter().cloned())
+                                .collect();
+                            if !map.is_empty() {
+                                sig.params = sig
+                                    .params
+                                    .iter()
+                                    .map(|t| BcCompiler::substitute_type(t, &map))
+                                    .collect();
+                                sig.ret =
+                                    sig.ret.as_ref().map(|t| BcCompiler::substitute_type(t, &map));
+                            }
+                        }
+                    }
+                    // A value typed as an interface arrives either as a real
+                    // fat pointer or as a container slot `{ i64, ptr }` whose
+                    // first word is the object pointer (the vtable word is not
+                    // preserved across the native container bridge). Extract
+                    // the object word so the vtable can be rebuilt from it.
+                    let obj_and_vt = match obj_val {
+                        BasicValueEnum::StructValue(sv) => {
+                            let fat = if sv.get_type() == iface_info.fat_ptr_type {
+                                sv
+                            } else {
+                                reshape_container_or_fat_ptr(
+                                    &self.builder,
+                                    sv,
+                                    iface_info.fat_ptr_type,
+                                )?
+                            };
+                            let first = self
+                                .builder
+                                .build_extract_value(fat, 0, "iface.obj.ptr")
+                                .map_err(|e| format!("extract iface object failed: {:?}", e))?;
+                            let second = self
+                                .builder
+                                .build_extract_value(fat, 1, "iface.vt.ptr")
+                                .map_err(|e| format!("extract iface vtable failed: {:?}", e))?;
+                            match (first, second) {
+                                (
+                                    BasicValueEnum::PointerValue(p),
+                                    BasicValueEnum::PointerValue(vt),
+                                ) => Some((p, vt)),
+                                _ => None,
+                            }
+                        }
+                        BasicValueEnum::PointerValue(p) => {
+                            Some((p, self.context.ptr_type(Default::default()).const_null()))
+                        }
+                        _ => None,
+                    };
+                    let obj_ptr = obj_and_vt.map(|(p, _)| p);
+                    // A class held as an interface may expose methods the
+                    // interface itself does not declare (`insert` on an
+                    // insert-iterator typed as `Iterator`). Dispatch those on
+                    // the object's real class vtable instead of the interface
+                    // slot table, which has no entry for them.
+                    if let Some(obj_ptr) = obj_ptr {
+                        if !iface_info.method_names.iter().any(|m| m == method) {
+                            return self
+                                .dispatch_extra_interface_method(
+                                    obj_ptr,
+                                    method,
+                                    args,
+                                    sig.ret.as_ref(),
+                                )
+                                .map(Some);
+                        }
+                    }
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     for (i, arg) in args.iter().enumerate() {
                         arg_vals.push(Self::meta_to_basic(
@@ -1306,11 +4590,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                         )?);
                     }
                     let ret_ty = self.sig_ret_llvm_type(sig.ret.as_ref())?;
+                    let call_fat = match obj_and_vt {
+                        Some((obj_ptr, orig_vt)) => {
+                            self.reconstruct_interface_fat_ptr(obj_ptr, iface_name, orig_vt)?
+                        }
+                        None => obj_val,
+                    };
                     return (emit_interface_method_call(
                         self.context,
                         &self.builder,
                         iface_info.fat_ptr_type,
-                        obj_val,
+                        call_fat,
                         &iface_info.method_names,
                         method,
                         &arg_vals,
@@ -1350,6 +4640,16 @@ impl<'ctx> LlvmBackend<'ctx> {
                 None
             };
             if let Some(obj_ptr) = obj_ptr_opt {
+                // A null receiver must raise a catchable error like the VM,
+                // not dereference address zero. A class-name receiver
+                // (`A.f()`, the static-style call) is deliberately a null
+                // `this`, so it must not take the error path.
+                let static_receiver = matches!(obj.as_ref(), Expr::Identifier(n, _)
+                    if self.class_infos.contains_key(n.as_str())
+                        || self.class_decls.contains_key(n.as_str()));
+                if !static_receiver {
+                    self.guard_null_receiver(obj_ptr, method)?;
+                }
                 // Look up the class name from the object's type,
                 // instantiating generic receivers on demand.
                 let obj_type = self.infer_expr_type(obj);
@@ -1375,10 +4675,34 @@ impl<'ctx> LlvmBackend<'ctx> {
                     if !names.is_empty() {
                         if let Some(formals) = self.method_decl_params(class_name, method) {
                             let mut bound = std::collections::HashMap::new();
-                            let mut complete = formals.len() == args.len();
-                            for (formal, arg) in formals.iter().zip(args.iter()) {
-                                let actual = self.infer_expr_type(arg);
-                                complete &= Self::unify_type_arg(formal, &actual, &names, &mut bound);
+                            let explicit = explicit_type_args.len() == names.len();
+                            let mut complete = explicit || formals.len() == args.len();
+                            if explicit {
+                                for (n, t) in names.iter().zip(explicit_type_args.iter()) {
+                                    bound.insert(n.clone(), t.clone());
+                                }
+                            } else {
+                                for (formal, arg) in formals.iter().zip(args.iter()) {
+                                    // A closure literal's inferred type is the
+                                    // bare `fn`, losing its parameter and
+                                    // return types; rebuild the full signature
+                                    // so a generic method (`thenApply<R>`)
+                                    // can bind R from `fn(int): string`.
+                                    let actual = match arg {
+                                        Expr::Closure {
+                                            params, return_type, ..
+                                        } => Type::Named {
+                                            name: "fn".to_string(),
+                                            params: params
+                                                .iter()
+                                                .map(|(_, t)| t.clone())
+                                                .chain(std::iter::once(return_type.clone()))
+                                                .collect(),
+                                        },
+                                        _ => self.infer_expr_type(arg),
+                                    };
+                                    complete &= Self::unify_type_arg(formal, &actual, &names, &mut bound);
+                                }
                             }
                             let deduced: Option<Vec<Type>> =
                                 names.iter().map(|n| bound.get(n).cloned()).collect();
@@ -1407,11 +4731,26 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // First try direct method call (look up the method function by name).
                     let method_fn_name = format!("{}_{}", class_name, method);
                     if !overridden {
-                        let method_fn = self
-                            .fn_overloads
-                            .get(&(method_fn_name.clone(), args.len() + 1))
-                            .copied()
-                            .or_else(|| self.module.get_function(&method_fn_name));
+                        let arg_types: Vec<Type> =
+                            args.iter().map(|a| self.infer_expr_type(a)).collect();
+                        if let Some((method_fn, method_params)) =
+                            self.resolve_method_overload(class_name, method, &arg_types)
+                        {
+                            let arg_vals = self.build_this_call_args(
+                                method_fn,
+                                Some(&method_params),
+                                args,
+                            )?;
+                            return (emit_direct_call(
+                                self.context,
+                                &self.builder,
+                                method_fn,
+                                obj_ptr,
+                                &arg_vals,
+                            )).map(Some);
+                        }
+                        let method_fn =
+                            self.resolve_method_fn_by_arity(&method_fn_name, args.len() + 1);
                         if let Some(method_fn) = method_fn {
                             let method_params = self.method_decl_params(class_name, method);
                             let arg_vals = self.build_this_call_args(
@@ -1439,7 +4778,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 break;
                             }
                             let cand = format!("{}_{}", pname, method);
-                            if let Some(mf) = self.module.get_function(&cand) {
+                            let mf = self.resolve_method_fn_by_arity(&cand, args.len() + 1);
+                            if let Some(mf) = mf {
                                 let mp = self.method_decl_params(&pname, method);
                                 let arg_vals = self.build_this_call_args(
                                     mf,
@@ -1493,9 +4833,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     )).map(Some);
                 }
                 // Fallback: look up the method function directly by convention
-                // ClassName_methodName, even without class_infos.
+                // ClassName_methodName, even without class_infos. Several
+                // modules may declare a class with the same name, so the bare
+                // symbol can be a different overload: bind by arity.
                 let method_fn_name = format!("{}_{}", class_name, method);
-                if let Some(method_fn) = self.module.get_function(&method_fn_name) {
+                if let Some(method_fn) = self.resolve_user_fn(&method_fn_name, args.len() + 1) {
                     let method_params = self.method_decl_params(class_name, method);
                     let arg_vals = self.build_this_call_args(
                         method_fn,
@@ -1540,6 +4882,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Expr::MemberAccess(obj, method, _) = callee {
             let obj_ty = self.infer_expr_type(obj);
             let type_name = obj_ty.name();
+            // HashMap stdlib wrapper methods without a native shim.
+            if type_name == "HashMap"
+                && matches!(
+                    method.as_str(),
+                    "getOrDefault" | "putIfAbsent" | "replace" | "pop" | "computeIfAbsent" | "merge"
+                )
+            {
+                return self
+                    .compile_hashmap_wrapper_method(obj, method, args)
+                    .map(Some);
+            }
             let native_prefix: &str = match type_name {
                 "ArrayList" | "array" => "ArrayList",
                 "HashMap" => "HashMap",
@@ -1595,7 +4948,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if obj_val.is_pointer_value() {
                     let obj_ptr = obj_val.into_pointer_value();
                     let direct_fn_name = format!("{}_{}", type_name, method);
-                    if let Some(method_fn) = self.module.get_function(&direct_fn_name) {
+                    if let Some(method_fn) = self.resolve_user_fn(&direct_fn_name, args.len() + 1) {
                         let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                         for arg in args {
                             arg_vals.push(self.compile_expr(arg)?);
@@ -1839,6 +5192,92 @@ mod tests {
         assert!(backend.module.verify().is_ok(), "{}", ir);
     }
 
+    /// A Variant receiver may match classes whose `write` returns a value and
+    /// classes whose `write` is void. The void branch must contribute a zero of
+    /// the unified result type instead of an i32 placeholder that cannot be
+    /// coerced to `{ i64, ptr }`.
+    #[test]
+    fn variant_dispatch_unifies_void_and_value_returns() {
+        let source = r#"
+            class ValueWriter {
+                public fn write(): string { return "x"; }
+            }
+            class VoidWriter {
+                public fn write(): void { }
+            }
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let classes: Vec<_> = typed
+            .declarations
+            .iter()
+            .filter_map(|d| match d {
+                Declaration::Class(c) => Some(c.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(classes.len(), 2);
+
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "variant_void_return_test");
+        for class in &classes {
+            backend.class_decls.insert(class.name.clone(), class.clone());
+            backend.compile_class_decl(class).expect("compile class");
+        }
+        backend
+            .class_method_returns
+            .entry("ValueWriter".to_string())
+            .or_default()
+            .insert("write".to_string(), Type::simple("string"));
+        backend
+            .class_method_returns
+            .entry("VoidWriter".to_string())
+            .or_default()
+            .insert("write".to_string(), Type::simple("void"));
+
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let slot_ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(slot_ty, "writer").expect("alloca");
+        backend.locals.insert(
+            "writer".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: Some(Type::simple("Variant")),
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let call = Expr::MemberAccess(
+            Box::new(Expr::Identifier("writer".to_string(), Span::unknown())),
+            "write".to_string(),
+            Span::unknown(),
+        );
+        let value = backend
+            .try_compile_variant_member_call(&call, &[])
+            .expect("dispatch")
+            .expect("Variant member call should be dispatched");
+        assert!(value.is_struct_value(), "unified result expected: {:?}", value);
+        backend.builder.build_return(None).expect("host return");
+
+        let ir = backend.module.print_to_string().to_string();
+        assert!(backend.module.verify().is_ok(), "{}", ir);
+    }
+
     fn setup<'ctx>(context: &'ctx Context, iface: &str) -> LlvmBackend<'ctx> {
         let mut backend = LlvmBackend::new(context, "iface_this_test");
         let ptr_ty = context.ptr_type(Default::default());
@@ -1903,6 +5342,26 @@ mod tests {
             name.to_string(),
             Span::unknown(),
         )
+    }
+
+    #[test]
+    fn qualified_receiver_resolves_bare_class_method_return() {
+        // A receiver declared as `ValArray.GSlice` must still find the method
+        // return type registered under the bare class name `GSlice`. Missing
+        // this made `gs.getStrides()` infer as `int`, marshalling the
+        // ArrayList slot as a scalar and corrupting `.size()`.
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "qualified_method_return");
+        let mut methods = std::collections::HashMap::new();
+        methods.insert(
+            "getStrides".to_string(),
+            Type::generic("ArrayList", vec![Type::simple("long")]),
+        );
+        backend.class_method_returns.insert("GSlice".to_string(), methods);
+        let ty = backend
+            .resolve_method_return("ValArray.GSlice", "getStrides")
+            .expect("qualified receiver must resolve to the bare class");
+        assert_eq!(ty.name(), "ArrayList");
     }
 
     #[test]
@@ -2000,7 +5459,7 @@ mod tests {
         );
         let call = Expr::MemberAccess(
             Box::new(Expr::Identifier("list".to_string(), Span::unknown())),
-            "pop".to_string(),
+            "trimToSize".to_string(),
             Span::unknown(),
         );
         let value = backend
@@ -2049,6 +5508,45 @@ mod tests {
         assert!(ir.contains("insert.cond"), "insert loop missing: {}", ir);
         assert!(ir.contains("ArrayList_add"), "append missing: {}", ir);
         assert!(ir.contains("ArrayList_size"), "length probe missing: {}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    /// ArrayList.pop has no native shim; it must read the last element then
+    /// remove it by index, not fall through to a typed default.
+    #[test]
+    fn arraylist_pop_reads_then_removes_last() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "arraylist_pop");
+        backend.declare_natives();
+        let container_ty = native_bridge::titrate_array_type(&context);
+        let host = backend.module.add_function(
+            "host",
+            context.i32_type().fn_type(&[], false),
+            None,
+        );
+        let entry = context.append_basic_block(host, "entry");
+        backend.builder.position_at_end(entry);
+        let slot = backend.builder.build_alloca(container_ty, "list").expect("alloca");
+        backend.builder.build_store(slot, container_ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "list".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: container_ty.into(),
+                full_type: Some(Type::generic("ArrayList", vec![Type::simple("int")])),
+                titrate_type: Some("ArrayList".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let obj = Expr::Identifier("list".to_string(), Span::unknown());
+        let value = backend
+            .compile_arraylist_wrapper_method(&obj, "pop", &[])
+            .expect("pop lowering");
+        backend.builder.build_return(Some(&value)).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("ArrayList_get"), "pop must read the element: {}", ir);
+        assert!(ir.contains("ArrayList_removeAt"), "pop must remove by index: {}", ir);
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
@@ -2107,7 +5605,62 @@ mod tests {
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
-    /// `ArrayList<Variant>.get` must return the raw `{ value, marker }`
+    /// HashMap.getOrDefault has no native shim; it must be lowered by
+    /// composing containsKey + get + select instead of yielding a typed default.
+    #[test]
+    fn hashmap_get_or_default_composes_natives() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "hm_get_or_default");
+        backend.declare_natives();
+        let host = backend
+            .module
+            .add_function("host", context.i32_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(ty, "m").expect("alloca");
+        backend.builder.build_store(slot, ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "m".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: ty.into(),
+                full_type: Some(Type::generic(
+                    "HashMap",
+                    vec![Type::simple("string"), Type::simple("int")],
+                )),
+                titrate_type: Some("HashMap".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let map = Expr::Identifier("m".to_string(), Span::unknown());
+        let key = Expr::Literal(
+            crate::ast::Literal::String("k".to_string()),
+            Span::unknown(),
+        );
+        let default = Expr::Literal(crate::ast::Literal::Int(9), Span::unknown());
+        let value = backend
+            .compile_hashmap_wrapper_method(&map, "getOrDefault", &[key, default])
+            .expect("getOrDefault lowering");
+        backend
+            .builder
+            .build_return(Some(&value))
+            .expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("HashMap_containsKey"), "missing containsKey: {}", ir);
+        assert!(ir.contains("HashMap_get"), "missing get: {}", ir);
+        assert!(ir.contains("map.getordefault"), "missing select: {}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
     /// payload for boxed scalars instead of interpreting word 0 as an object
     /// pointer.
     #[test]
@@ -2148,6 +5701,64 @@ mod tests {
         backend.builder.build_return(None).expect("return");
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("vararr.value"), "payload lost: {}", ir);
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    /// `ArrayList<Variant>.set` must write the two-word payload straight into
+    /// the TitrateValue slot: marshalling it through the native runtime
+    /// re-reads the pointer word as element data and drops a class-backed
+    /// Variant's instance.
+    #[test]
+    fn arraylist_slot_set_preserves_variant_payload() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "slot_set");
+        backend.declare_natives();
+        let host = backend
+            .module
+            .add_function("host", context.void_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let ty = native_bridge::titrate_array_type(&context);
+        let list = backend.builder.build_alloca(ty, "a").expect("alloca");
+        backend.builder.build_store(list, ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "a".to_string(),
+            LocalVar {
+                ptr: list,
+                ty: ty.into(),
+                full_type: Some(Type::generic("ArrayList", vec![Type::simple("Variant")])),
+                titrate_type: Some("ArrayList".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let value = backend.builder.build_alloca(ty, "v").expect("alloca");
+        backend.builder.build_store(value, ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "v".to_string(),
+            LocalVar {
+                ptr: value,
+                ty: ty.into(),
+                full_type: Some(Type::simple("Variant")),
+                titrate_type: Some("Variant".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let obj = Expr::Identifier("a".to_string(), Span::unknown());
+        let args = [
+            Expr::Literal(crate::ast::Literal::Int(0), Span::unknown()),
+            Expr::Identifier("v".to_string(), Span::unknown()),
+        ];
+        let result = backend
+            .try_compile_arraylist_slot_store(&obj, "set", &args)
+            .expect("slot set");
+        assert!(result.is_some(), "Variant element set must be lowered directly");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("slot.payload"), "payload not stored: {}", ir);
+        assert!(!ir.contains("ArrayList_set"), "must not round-trip the runtime: {}", ir);
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 
@@ -2398,5 +6009,107 @@ mod tests {
         let ir = backend.module.print_to_string().to_string();
         assert!(ir.contains("store { i64, ptr }"), "no field store: {}", ir);
         assert!(ir.contains("items.store.gep"), "wrong receiver layout: {}", ir);
+    }
+
+    /// Several modules may declare a class with the same name, so the bare
+    /// `Class_method` symbol can be an overload of another arity. Resolution
+    /// must skip it and find the arity-matching mangled overload.
+    #[test]
+    fn resolve_method_fn_by_arity_skips_wrong_arity_bare_symbol() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "method_arity");
+        let ptr_ty = context.ptr_type(Default::default());
+        let i32_ty = context.i32_type();
+        let wrong = backend.module.add_function(
+            "Foo_get",
+            i32_ty.fn_type(&[ptr_ty.into(), i32_ty.into()], false),
+            None,
+        );
+        let right = backend.module.add_function(
+            "Foo_get__a3",
+            i32_ty.fn_type(&[ptr_ty.into(), i32_ty.into(), i32_ty.into()], false),
+            None,
+        );
+        // Poison the arity-keyed map with the wrong-arity function.
+        backend
+            .fn_overloads
+            .insert(("Foo_get".to_string(), 3), wrong);
+        let got = backend
+            .resolve_method_fn_by_arity("Foo_get", 3)
+            .expect("must find the arity-3 overload");
+        assert_eq!(got, right);
+    }
+
+    /// A builtin container's stdlib wrapper method forwards to `this.map`.
+    /// When that wrapper symbol is present in the module, a native container
+    /// method of the same name must still be preferred: a native-map handle
+    /// cast to HashMap has no wrapper object behind `this`.
+    #[test]
+    fn container_native_preferred_over_wrapper_symbol() {
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "container_native");
+        backend.declare_natives();
+        // Simulate the compiled `HashMap.keys` wrapper method.
+        backend
+            .module
+            .add_function("HashMap_keys", context.void_type().fn_type(&[], false), None);
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let slot_ty = context.struct_type(
+            &[
+                context.i64_type().into(),
+                context.ptr_type(Default::default()).into(),
+            ],
+            false,
+        );
+        let slot = backend.builder.build_alloca(slot_ty, "m").expect("alloca");
+        backend.builder.build_store(slot, slot_ty.const_zero()).expect("store");
+        backend.locals.insert(
+            "m".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: slot_ty.into(),
+                full_type: Some(Type::generic(
+                    "HashMap",
+                    vec![Type::simple("string"), Type::simple("Variant")],
+                )),
+                titrate_type: Some("HashMap".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+        let call = Expr::MemberAccess(
+            Box::new(Expr::Identifier("m".to_string(), Span::unknown())),
+            "keys".to_string(),
+            Span::unknown(),
+        );
+        backend
+            .compile_call_member(&call, &[])
+            .expect("native dispatch")
+            .expect("keys must yield a value");
+        backend.builder.build_return(None).expect("return");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("HashMap_keys"),
+            "the native name must reach the bridge: {}",
+            ir
+        );
+        assert!(
+            !ir.contains("call void @HashMap_keys("),
+            "must not dispatch to the wrapper method: {}",
+            ir
+        );
+        assert!(
+            ir.contains("titrate_native_call_out"),
+            "native call missing: {}",
+            ir
+        );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

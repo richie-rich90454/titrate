@@ -4,6 +4,32 @@ use super::{fn_sig_has_type_param, LlvmBackend};
 use std::collections::HashMap;
 use crate::ast::{ClassDecl, ClassMember, Type};
 
+/// Replace every still-unresolved generic type parameter with the dynamic
+/// `Variant` type. Generic method/function templates that are compiled but not
+/// monomorphized run with their type parameters erased, so `Variant` is the
+/// concrete representation their calls must target.
+pub(super) fn erase_type_params_to_variant(ty: &Type) -> Type {
+    match ty {
+        Type::Named { name, params } => {
+            if params.is_empty()
+                && name.len() == 1
+                && name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+            {
+                return Type::simple("Variant");
+            }
+            Type::Named {
+                name: name.clone(),
+                params: params.iter().map(erase_type_params_to_variant).collect(),
+            }
+        }
+        Type::Ref(inner) => Type::Ref(Box::new(erase_type_params_to_variant(inner))),
+        Type::MutRef(inner) => Type::MutRef(Box::new(erase_type_params_to_variant(inner))),
+        Type::Tuple(items) => {
+            Type::Tuple(items.iter().map(erase_type_params_to_variant).collect())
+        }
+    }
+}
+
 impl<'ctx> LlvmBackend<'ctx> {
     // -----------------------------------------------------------------------
     // Monomorphization for generic classes and functions.
@@ -427,6 +453,74 @@ impl<'ctx> LlvmBackend<'ctx> {
         params.iter().map(|p| bound.get(p).cloned()).collect()
     }
 
+    /// Like [`Self::deduce_type_args`], but every still-unbound parameter
+    /// defaults to the dynamic `Variant` type. Used for generic code compiled
+    /// but never executed (its concrete specialization recompiles the body).
+    /// A genuine type conflict still returns `None`: silently picking one side
+    /// would shadow a correctly typed overload.
+    pub(super) fn deduce_type_args_with_defaults(
+        formals: &[Type],
+        actuals: &[Type],
+        params: &[String],
+    ) -> Option<Vec<Type>> {
+        // Only a call from generic code (an argument still named `T`/`U`)
+        // or a call whose formal/actual outer types cannot unify at all needs
+        // the default; a concrete argument list that failed to bind a
+        // same-shaped parameter is a real mismatch and must keep falling
+        // through to typed resolution.
+        fn unresolved(t: &Type) -> bool {
+            match t {
+                Type::Named { name, params } => {
+                    (name.len() == 1
+                        && name.chars().all(|c| c.is_ascii_uppercase()))
+                        || params.iter().any(unresolved)
+                }
+                Type::Ref(inner) | Type::MutRef(inner) => unresolved(inner),
+                Type::Tuple(items) => items.iter().any(unresolved),
+            }
+        }
+        // A formal `HashMap<K, V>` matched against an actual `ArrayList<int>`
+        // binds nothing: this happens in a generic function's dead branch
+        // (`if (obj is HashMap)` where the specialization is ArrayList). The
+        // call is compiled but never executed, so default the remaining
+        // parameters to Variant to keep the IR well-formed.
+        fn mentions_param(t: &Type, params: &[String]) -> bool {
+            match t {
+                Type::Named { name, params: ps } => {
+                    params.iter().any(|p| p == name) || ps.iter().any(|p| mentions_param(p, params))
+                }
+                Type::Ref(inner) | Type::MutRef(inner) => mentions_param(inner, params),
+                Type::Tuple(items) => items.iter().any(|i| mentions_param(i, params)),
+            }
+        }
+        fn outer_mismatch(formal: &Type, actual: &Type) -> bool {
+            match (formal, actual) {
+                (Type::Named { name: f, .. }, Type::Named { name: a, .. }) => f != a,
+                _ => false,
+            }
+        }
+        let needs_default = actuals.iter().any(unresolved)
+            || formals
+                .iter()
+                .zip(actuals.iter())
+                .any(|(f, a)| outer_mismatch(f, a) && mentions_param(f, params));
+        if !needs_default {
+            return None;
+        }
+        let mut bound = std::collections::HashMap::new();
+        for (f, a) in formals.iter().zip(actuals.iter()) {
+            if !Self::unify_type_arg(f, a, params, &mut bound) {
+                return None;
+            }
+        }
+        Some(
+            params
+                .iter()
+                .map(|p| bound.get(p).cloned().unwrap_or_else(|| Type::simple("Variant")))
+                .collect(),
+        )
+    }
+
     /// Instantiate a generic top-level function with concrete type arguments.
     /// Returns the mangled name. Results are cached; nesting is bounded.
     pub(super) fn instantiate_llvm_function(
@@ -567,15 +661,39 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
         if ty.params().is_empty() {
+            // A bare generic name (`WeakRef`, `Optional`) is the erased view of
+            // its specialization: instantiate it with Variant so method
+            // dispatch reaches the compiled class instead of a name that has
+            // no methods.
+            if let Some((_, decl)) = self.find_generic_class_decl(&base) {
+                let args = vec![Type::simple("Variant"); decl.type_params.len()];
+                return self.instantiate_llvm_class(&base, &args);
+            }
             return Ok(base);
         }
         if base == "ArrayList" || base == "HashMap" || base == "array" {
             return Ok(base);
         }
         // Generic default methods (compiled with unresolved type parameters)
-        // can still contain `new Generic<T>(...)`. There is no concrete
-        // instantiation to emit here; leave the type opaque.
+        // can still contain `new Generic<T>(...)`. Erase the unresolved
+        // parameters to Variant and instantiate: leaving the name opaque yields
+        // a class with no layout/vtable, and interface dispatch then hits an
+        // unreachable (test_iterator/test_functools crashed there).
         if ty.params().iter().any(fn_sig_has_type_param) {
+            if self.find_generic_class_decl(&base).is_some() {
+                let erased: Vec<Type> = ty
+                    .params()
+                    .iter()
+                    .map(|p| {
+                        if fn_sig_has_type_param(p) {
+                            Type::simple("Variant")
+                        } else {
+                            p.clone()
+                        }
+                    })
+                    .collect();
+                return self.instantiate_llvm_class(&base, &erased);
+            }
             return Ok(base);
         }
         match self.find_generic_class_decl(&base) {
@@ -662,8 +780,31 @@ mod tests {
     }
 
     #[test]
-    fn reentrant_specialization_without_a_body_is_rejected() {
-        let context = inkwell::context::Context::create();
+    fn raw_generic_receiver_resolves_to_variant_specialization() {
+        let source = r#"
+            public class Box<T> {
+                public T value;
+                public fn init(v: T) { this.value = v; }
+                public fn get(): T { return this.value; }
+            }
+            public fn peek(b: Box): void {
+                b.get();
+            }
+            public fn main(): void {}
+        "#;
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let ast = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&ast).expect("analyze");
+        let ir = compile_to_ir_text(&typed, std::path::Path::new(".")).expect("compile");
+        assert!(
+            ir.contains("Box__Variant"),
+            "a bare generic receiver must resolve to its erased specialization:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn reentrant_specialization_without_a_body_is_rejected() {        let context = inkwell::context::Context::create();
         let mut backend = backend_with_generic_foo(&context);
         let mangled = mangled_foo_int();
         backend.mono_active.insert(mangled.clone());
@@ -750,6 +891,35 @@ mod tests {
             ir.contains("@Box__int_label"),
             "interface vtable must point at the per-class clone:\n{}",
             ir
+        );
+    }
+
+    /// A generic function's dead branch may call another generic with a
+    /// parameter of the wrong container type (`if (obj is HashMap)` in a
+    /// function specialized to `ArrayList`). Deduction binds nothing; the
+    /// remaining parameters must default to Variant so the code still compiles.
+    #[test]
+    fn deduce_defaults_when_formal_and_actual_container_differ() {
+        let formals = vec![Type::generic(
+            "HashMap",
+            vec![Type::simple("K"), Type::simple("V")],
+        )];
+        let actuals = vec![Type::generic("ArrayList", vec![Type::simple("int")])];
+        let params = vec!["K".to_string(), "V".to_string()];
+        let got = LlvmBackend::deduce_type_args_with_defaults(&formals, &actuals, &params);
+        assert_eq!(
+            got,
+            Some(vec![Type::simple("Variant"), Type::simple("Variant")])
+        );
+        // A concrete mismatch that binds nothing but is not a container
+        // mismatch still stays unresolved.
+        assert_eq!(
+            LlvmBackend::deduce_type_args_with_defaults(
+                &[Type::simple("int")],
+                &[Type::simple("string")],
+                &["T".to_string()],
+            ),
+            None
         );
     }
 }

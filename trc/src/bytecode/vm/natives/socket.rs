@@ -372,6 +372,32 @@ pub(crate) fn native_udp_socket_bind(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+/// Send one UDP datagram to `host:port` without keeping a socket open.
+/// Signature: Udp_send(host: string, port: int, data: string): int
+pub(crate) fn native_udp_send(args: &[Value]) -> Result<Value, String> {
+    if args.len() < 3 {
+        return Err("Udp_send: expected host, port, data".to_string());
+    }
+    let host = match &args[0] {
+        Value::String(s) => s.as_str().to_string(),
+        _ => return Err("Udp_send: expected a String host".to_string()),
+    };
+    let port = args[1]
+        .to_i64()
+        .ok_or_else(|| "Udp_send: expected an Int/Long port".to_string())?;
+    let data = match &args[2] {
+        Value::String(s) => s.as_bytes().to_vec(),
+        other => other.display_string().into_bytes(),
+    };
+    let socket = UdpSocket::bind("0.0.0.0:0")
+        .map_err(|e| format!("Udp_send: bind failed: {}", e))?;
+    let addr = format!("{}:{}", host, port);
+    let sent = socket
+        .send_to(&data, &addr)
+        .map_err(|e| format!("Udp_send: {}", e))?;
+    Ok(Value::Int(sent as i32))
+}
+
 pub(crate) fn native_udp_socket_send_to(args: &[Value]) -> Result<Value, String> {
     let handle = match args.first() {
         Some(Value::Long(h)) => *h,

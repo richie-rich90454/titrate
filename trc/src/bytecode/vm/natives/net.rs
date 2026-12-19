@@ -618,6 +618,177 @@ pub(crate) fn native_net_set_timeout(args: &[Value]) -> Result<Value, String> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Minimal IMAP client transport (Imaplib.tr)
+//
+// Handles are indices into a thread-local registry of buffered streams so a
+// line-oriented IMAP session can span several native calls. TLS is provided by
+// native-tls when the caller asks for it (port 993); a failed connection or
+// handshake returns -1, which Imaplib.open turns into an ImapError.
+// ---------------------------------------------------------------------------
+
+trait ImapStream: std::io::Read + std::io::Write {}
+impl<T: std::io::Read + std::io::Write> ImapStream for T {}
+
+const IMAP_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+thread_local! {
+    static IMAP_REGISTRY: RefCell<HashMap<i64, std::io::BufReader<Box<dyn ImapStream>>>> =
+        RefCell::new(HashMap::new());
+    static IMAP_NEXT_HANDLE: std::sync::atomic::AtomicI64 =
+        const { std::sync::atomic::AtomicI64::new(1) };
+}
+
+fn imap_handle() -> i64 {
+    IMAP_NEXT_HANDLE.with(|h| h.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+}
+
+fn latin1_to_string(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| b as char).collect()
+}
+
+fn string_to_latin1(s: &str) -> Vec<u8> {
+    s.chars().map(|c| c as u8).collect()
+}
+
+fn imap_open_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
+    let addr = format!("{}:{}", host, port);
+    let mut last_error = None;
+    for target in addr
+        .to_socket_addrs()
+        .map_err(|e| format!("Imap_connect: failed to resolve '{}': {}", addr, e))?
+    {
+        match TcpStream::connect_timeout(&target, IMAP_CONNECT_TIMEOUT) {
+            Ok(stream) => {
+                let _ = stream.set_read_timeout(Some(IMAP_CONNECT_TIMEOUT));
+                let _ = stream.set_write_timeout(Some(IMAP_CONNECT_TIMEOUT));
+                return Ok(stream);
+            }
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(format!(
+        "Imap_connect: failed to connect to '{}': {}",
+        addr,
+        last_error
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "no addresses".to_string())
+    ))
+}
+
+/// Imap_connect(host, port, useTls) -> handle, or -1 when the connection (or
+/// the TLS handshake) fails.
+pub(crate) fn native_imap_connect(args: &[Value]) -> Result<Value, String> {
+    let host = match args.first() {
+        Some(Value::String(s)) => s.as_str().to_string(),
+        _ => return Err("Imap_connect: expected a string host".to_string()),
+    };
+    let port_value = args.get(1).and_then(|v| v.to_i64()).unwrap_or(0);
+    let port = match u16::try_from(port_value) {
+        Ok(p) => p,
+        Err(_) => {
+            return Err(format!("Imap_connect: invalid port {}", port_value));
+        }
+    };
+    let use_tls = match args.get(2) {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => v.to_i64().unwrap_or(0) != 0,
+        None => false,
+    };
+
+    let tcp = match imap_open_tcp(&host, port) {
+        Ok(tcp) => tcp,
+        Err(_) => return Ok(Value::Long(-1)),
+    };
+
+    let stream: Box<dyn ImapStream> = if use_tls {
+        let connector = match native_tls::TlsConnector::new() {
+            Ok(c) => c,
+            Err(_) => return Ok(Value::Long(-1)),
+        };
+        match connector.connect(&host, tcp) {
+            Ok(tls) => Box::new(tls),
+            Err(_) => return Ok(Value::Long(-1)),
+        }
+    } else {
+        Box::new(tcp)
+    };
+
+    let handle = imap_handle();
+    IMAP_REGISTRY.with(|r| {
+        r.borrow_mut()
+            .insert(handle, std::io::BufReader::new(stream));
+    });
+    Ok(Value::Long(handle))
+}
+
+/// Imap_readLine(handle) -> one CRLF-stripped line, or "" at end of stream.
+pub(crate) fn native_imap_read_line(args: &[Value]) -> Result<Value, String> {
+    let handle = args
+        .first()
+        .and_then(|v| v.to_i64())
+        .ok_or_else(|| "Imap_readLine: expected a handle".to_string())?;
+    IMAP_REGISTRY.with(|r| {
+        let mut registry = r.borrow_mut();
+        let reader = match registry.get_mut(&handle) {
+            Some(reader) => reader,
+            None => return Ok(Value::String(Rc::new(String::new()))),
+        };
+        use std::io::BufRead;
+        let mut line = Vec::new();
+        let n = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("Imap_readLine: {}", e))?;
+        if n == 0 {
+            return Ok(Value::String(Rc::new(String::new())));
+        }
+        while matches!(line.last(), Some(b'\n') | Some(b'\r')) {
+            line.pop();
+        }
+        Ok(Value::String(Rc::new(latin1_to_string(&line))))
+    })
+}
+
+/// Imap_write(handle, data) -> void.
+pub(crate) fn native_imap_write(args: &[Value]) -> Result<Value, String> {
+    let handle = args
+        .first()
+        .and_then(|v| v.to_i64())
+        .ok_or_else(|| "Imap_write: expected a handle".to_string())?;
+    let data = match args.get(1) {
+        Some(Value::String(s)) => string_to_latin1(s.as_str()),
+        Some(other) => other.display_string().into_bytes(),
+        None => return Err("Imap_write: expected data to write".to_string()),
+    };
+    IMAP_REGISTRY.with(|r| {
+        let mut registry = r.borrow_mut();
+        if let Some(reader) = registry.get_mut(&handle) {
+            use std::io::Write;
+            reader
+                .get_mut()
+                .write_all(&data)
+                .map_err(|e| format!("Imap_write: {}", e))?;
+            reader
+                .get_mut()
+                .flush()
+                .map_err(|e| format!("Imap_write: {}", e))?;
+        }
+        Ok(Value::Void)
+    })
+}
+
+/// Imap_close(handle) -> void.
+pub(crate) fn native_imap_close(args: &[Value]) -> Result<Value, String> {
+    let handle = args
+        .first()
+        .and_then(|v| v.to_i64())
+        .ok_or_else(|| "Imap_close: expected a handle".to_string())?;
+    IMAP_REGISTRY.with(|r| {
+        r.borrow_mut().remove(&handle);
+    });
+    Ok(Value::Void)
+}
+
 trusted_natives! {
     native_net_receive => native_net_receive_ctx,
     native_http_get => native_http_get_ctx,
@@ -626,4 +797,66 @@ trusted_natives! {
     native_http_delete => native_http_delete_ctx,
     native_http_patch => native_http_patch_ctx,
     native_http_head => native_http_head_ctx,
+}
+
+#[cfg(test)]
+mod imap_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn imap_connect_greeting_login_close() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            let mut writer = stream.try_clone().expect("clone");
+            writer
+                .write_all(b"* OK [CAPABILITY IMAP4rev1] ready\r\n")
+                .expect("greeting");
+            let mut reader = BufReader::new(stream);
+            let mut command = String::new();
+            reader.read_line(&mut command).expect("read command");
+            assert!(command.starts_with("A0001 LOGIN user pass"), "got {}", command);
+            writer.write_all(b"A0001 OK LOGIN completed\r\n").expect("reply");
+        });
+
+        let handle = native_imap_connect(&[
+            Value::String(Rc::new("127.0.0.1".to_string())),
+            Value::Int(port as i32),
+            Value::Bool(false),
+        ])
+        .expect("connect")
+        .to_i64()
+        .expect("handle");
+        assert!(handle >= 0, "connect must return a live handle");
+
+        let greeting = native_imap_read_line(&[Value::Long(handle)]).expect("greeting");
+        assert_eq!(
+            greeting.display_string(),
+            "* OK [CAPABILITY IMAP4rev1] ready"
+        );
+        native_imap_write(&[
+            Value::Long(handle),
+            Value::String(Rc::new("A0001 LOGIN user pass\r\n".to_string())),
+        ])
+        .expect("write");
+        let reply = native_imap_read_line(&[Value::Long(handle)]).expect("reply");
+        assert_eq!(reply.display_string(), "A0001 OK LOGIN completed");
+        native_imap_close(&[Value::Long(handle)]).expect("close");
+        server.join().expect("server");
+    }
+
+    #[test]
+    fn imap_connect_failure_returns_minus_one() {
+        // Port 1 on localhost is not served; connect must fail honestly.
+        let handle = native_imap_connect(&[
+            Value::String(Rc::new("127.0.0.1".to_string())),
+            Value::Int(1),
+            Value::Bool(false),
+        ])
+        .expect("connect result");
+        assert_eq!(handle.to_i64(), Some(-1));
+    }
 }
