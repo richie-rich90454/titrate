@@ -154,3 +154,18 @@ public fn main(): void {
 "#,
     );
 }
+
+#[test]
+fn range_for_in_counts() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    var sum: int = 0;
+    for (i in 0..4) { sum = sum + i; }
+    io::println(Integer.toString(sum));
+    for (j in 1..=3) { io::println(Integer.toString(j)); }
+    for (k in 5..5) { io::println("never"); }
+}
+"#,
+    );
+}
