@@ -27,6 +27,7 @@ public fn test_fcntl_flock(): void {
     // Use a real descriptor on Unix (the pty master) instead of a hard-coded
     // fd number that may not be open in the harness process.
     let pair = Pty.openpty();
+    io::println("DBG flock pair master=" + Integer.toString(pair.masterFd) + " slave=" + Integer.toString(pair.slaveFd));
     if (pair.masterFd <= 0) {
         io::println("FAIL: no descriptor for flock");
         return;
@@ -84,3 +85,4 @@ public fn run_all_fcntl_tests(): void {
     test_fcntl_getfd_query();
     test_fcntl_flock_roundtrip();
 }
+

@@ -34,7 +34,10 @@ public fn test_termios_cc_indices(): void {
 }
 
 public fn test_termios_tcgetattr(): void {
+    io::println("DBG termios before tcgetattr");
     let attr: TermiosAttr = Termios.tcgetattr(0);
+    io::println("DBG termios after tcgetattr null=" + (attr == null ? "Y" : "N"));
+    if (attr != null) { io::println("DBG termios cc size=" + Integer.toString(attr.cc.size())); }
     if (attr != null && attr.cc.size() == 17 && attr.iflag >= 0 && attr.oflag >= 0) {
         io::println("PASS: tcgetattr returns initialized TermiosAttr");
     } else {
@@ -94,3 +97,4 @@ public fn run_all_termios_tests(): void {
     test_termios_tcgetattr_shape();
     test_termios_tcgetpgrp();
 }
+
