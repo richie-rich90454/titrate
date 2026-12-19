@@ -1,0 +1,92 @@
+// Conformance tests for AGENTS.md sections 3 (declarations) and 10 (closures).
+// Canonical `fn name(param: Type): ReturnType` form, function types and closures.
+import tt::util::ArrayList;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn conformanceAdd(a: int, b: int): int {
+    return a + b;
+}
+
+public fn conformanceIdentity<T>(x: T): T {
+    return x;
+}
+
+public fn conformancePushTwice(list: ArrayList<int>): void {
+    list.add(1);
+    list.add(2);
+}
+
+public fn conformanceApply(f: fn(int): int, x: int): int {
+    return f(x);
+}
+
+public fn conformanceMakeCounter(): fn(): int {
+    var n: int = 0;
+    return fn(): int {
+        n = n + 1;
+        return n;
+    };
+}
+
+public fn test_functions_declaration(): void {
+    let sum: int = conformanceAdd(2, 3);
+    check(sum == 5, "fn declaration with typed params");
+}
+
+public fn test_functions_return_type(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    conformancePushTwice(list);
+    check(list.size() == 2, "fn declaration with void return");
+}
+
+public fn test_functions_generic(): void {
+    check(conformanceIdentity<int>(5) == 5, "generic fn int");
+    check(conformanceIdentity<string>("hi") == "hi", "generic fn string");
+}
+
+public fn test_functions_higher_order(): void {
+    let result: int = conformanceApply(fn(n: int): int => n * 3, 7);
+    check(result == 21, "fn taking fn parameter");
+}
+
+public fn test_closures_block(): void {
+    let square: fn(int): int = fn(x: int): int { return x * x; };
+    check(square(4) == 16, "block closure");
+}
+
+public fn test_closures_arrow(): void {
+    let double: fn(int): int = fn(x: int): int => x * 2;
+    check(double(5) == 10, "arrow closure");
+}
+
+public fn test_closures_capture(): void {
+    let base: int = 10;
+    let addBase: fn(int): int = fn(x: int): int => x + base;
+    check(addBase(5) == 15, "closure captures outer variable");
+}
+
+public fn test_closures_mutable_capture(): void {
+    let counter: fn(): int = conformanceMakeCounter();
+    counter();
+    counter();
+    check(counter() == 3, "closure captures mutable state");
+}
+
+public fn run_all_conformance_functions_tests(): void {
+    io::println("=== Conformance: functions and closures ===");
+    test_functions_declaration();
+    test_functions_return_type();
+    test_functions_generic();
+    test_functions_higher_order();
+    test_closures_block();
+    test_closures_arrow();
+    test_closures_capture();
+    test_closures_mutable_capture();
+}

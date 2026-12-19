@@ -1,0 +1,61 @@
+// Conformance tests for AGENTS.md section 12 (string operations).
+// Concatenation, interpolation, and String module methods.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_strings_concat(): void {
+    let greeting: string = "Hello, " + "world" + "!";
+    check(greeting == "Hello, world!", "string concatenation with +");
+}
+
+public fn test_strings_interpolation(): void {
+    let who: string = "there";
+    let msg: string = "Hi ${who}";
+    check(msg == "Hi there", "string interpolation");
+}
+
+public fn test_strings_length(): void {
+    check(String.length("hello") == 5 && String.length("") == 0, "String.length");
+}
+
+public fn test_strings_charAt(): void {
+    check(String.charAt("hello", 1) == "e", "String.charAt");
+}
+
+public fn test_strings_substring(): void {
+    check(String.substring("hello world", 0, 5) == "hello", "String.substring");
+}
+
+public fn test_strings_indexOf(): void {
+    check(String.indexOf("hello world", "world") == 6, "String.indexOf found");
+    check(String.indexOf("hello", "xyz") == -1, "String.indexOf not found");
+}
+
+public fn test_strings_toUpperCase(): void {
+    check(String.toUpperCase("Hello") == "HELLO", "String.toUpperCase");
+}
+
+public fn test_strings_split(): void {
+    let parts: ArrayList<string> = String.split("a,b,c", ",");
+    check(parts.size() == 3 && parts.get(0) == "a" && parts.get(2) == "c", "String.split");
+}
+
+public fn run_all_conformance_strings_tests(): void {
+    io::println("=== Conformance: strings ===");
+    test_strings_concat();
+    test_strings_interpolation();
+    test_strings_length();
+    test_strings_charAt();
+    test_strings_substring();
+    test_strings_indexOf();
+    test_strings_toUpperCase();
+    test_strings_split();
+}
