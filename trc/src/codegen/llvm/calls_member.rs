@@ -4643,10 +4643,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // A null receiver must raise a catchable error like the VM,
                 // not dereference address zero. A class-name receiver
                 // (`A.f()`, the static-style call) is deliberately a null
-                // `this`, so it must not take the error path.
+                // `this`, so it must not take the error path. An uppercase
+                // identifier that names no local or global is a module or
+                // class reference too (`String.compareTo`), and the static
+                // dispatcher below handles it; guarding it here aborts the
+                // whole program before that dispatch is reached.
                 let static_receiver = matches!(obj.as_ref(), Expr::Identifier(n, _)
                     if self.class_infos.contains_key(n.as_str())
-                        || self.class_decls.contains_key(n.as_str()));
+                        || self.class_decls.contains_key(n.as_str())
+                        || (n.starts_with(|c: char| c.is_uppercase())
+                            && !self.locals.contains_key(n.as_str())
+                            && !self.globals.contains_key(n.as_str())));
                 if !static_receiver {
                     self.guard_null_receiver(obj_ptr, method)?;
                 }

@@ -200,6 +200,19 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 return ret;
                             }
                         }
+                        // Result is a language builtin and may not be imported
+                        // explicitly, so its declaration can be absent from
+                        // class_decls and the generic lookup above fails. The
+                        // native-name fallback would then say `int` for
+                        // Result_isOk, and bool == int is answered statically
+                        // (the VM's tagged values make `true != 1`), silently
+                        // turning `r.isOk() == false` into a constant. Mirror
+                        // the runtime dispatch in compile_call_member.
+                        if type_name == "Result"
+                            && matches!(method.as_str(), "isOk" | "isErr")
+                        {
+                            return Type::simple("bool");
+                        }
                         // HashMap.get yields the dynamic value: the declared
                         // value type when known, else the Variant slot. The
                         // class declaration's erased return type ("string")
@@ -1202,3 +1215,5 @@ mod tests {
         );
     }
 }
+
+
