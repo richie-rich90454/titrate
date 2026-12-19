@@ -717,7 +717,7 @@ dependencies = [
  "bitflags",
  "inkwell_internals",
  "libc",
- "llvm-sys",
+ "llvm-sys 221.1.4",
  "thiserror",
 ]
 
@@ -864,6 +864,20 @@ name = "llvm-sys"
 version = "221.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "01bad3bfea8bff68c8367ce431a269cc2463c0661de0c0e6157642992e7ba276"
+dependencies = [
+ "anyhow",
+ "cc",
+ "lazy_static",
+ "libc",
+ "regex-lite",
+ "semver",
+]
+
+[[package]]
+name = "llvm-sys"
+version = "231.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e7ca9f3fd66ce943f9a2563eb03fcf246f0ac4f4260d8d48326b8009d4938f3"
 dependencies = [
  "anyhow",
  "cc",
@@ -1508,7 +1522,7 @@ dependencies = [
  "libc",
  "libloading",
  "liblzma",
- "llvm-sys",
+ "llvm-sys 231.0.6",
  "lz4_flex",
  "md-5",
  "memmap2",

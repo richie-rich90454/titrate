@@ -49,7 +49,7 @@ inkwell = { version = "0.11", default-features = false, features = ["llvm22-1-no
 # Direct llvm-sys dep so we can enable `disable-alltargets-init`, which together
 # with inkwell's `no-llvm-linking` makes the build script link LLVM-C.lib
 # directly via build.rs instead of going through llvm-config.
-llvm-sys = { version = "221", features = ["disable-alltargets-init"] }
+llvm-sys = { version = "231", features = ["disable-alltargets-init"] }
 wasm-encoder = "0.264"
 
 [dev-dependencies]
