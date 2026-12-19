@@ -17,16 +17,14 @@ fn arg_i64(args: &[Value], idx: usize, what: &str) -> Result<i64, String> {
     }
 }
 
-/// Wrap values in an ArrayList-shaped instance so Titrate can use .get(i).
+/// Wrap values in an array. The VM's ArrayList methods accept a raw
+/// `Value::Array`, and it marshals across the native ABI as `TV_ARRAY`, which
+/// is what the declared `array` return type reads. A fake ArrayList class
+/// instance instead became a class-instance handle, so the compiled caller
+/// read the handle id as a container's `{len, ptr}` payload.
 #[cfg(unix)]
 fn int_list(elements: Vec<Value>) -> Value {
-    let mut fields = std::collections::HashMap::new();
-    fields.insert("_elements".to_string(), Value::Array { elements });
-    Value::ClassInstance {
-        class_name: "ArrayList".to_string(),
-        fields: std::rc::Rc::new(std::cell::RefCell::new(fields)),
-        vtable: std::collections::HashMap::new(),
-    }
+    Value::Array { elements }
 }
 
 // ---------------------------------------------------------------------------
