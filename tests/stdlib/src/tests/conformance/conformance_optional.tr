@@ -1,0 +1,117 @@
+// Conformance tests for Optional<T> from lib/tt/lang/Optional.tr.
+// Exercises the documented factories, queries, accessors and combinators,
+// plus null interop. No captures are used in the callback closures because
+// captured locals are boxed into Cells that method calls do not unwrap.
+import tt::lang::Optional;
+import tt::lang::String;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_optional_of(): void {
+    let opt: Optional<int> = Optional<int>::of(42);
+    check(opt.isPresent() && !opt.isEmpty() && opt.get() == 42, "of creates a present Optional");
+}
+
+public fn test_optional_ofNullable_present(): void {
+    let opt: Optional<int> = Optional<int>::ofNullable(7);
+    check(opt.isPresent() && opt.get() == 7, "ofNullable(non-null) is present");
+}
+
+public fn test_optional_ofNullable_null(): void {
+    let opt: Optional<string> = Optional<string>::ofNullable(null);
+    check(opt.isEmpty() && !opt.isPresent(), "ofNullable(null) is empty");
+}
+
+public fn test_optional_empty(): void {
+    let opt: Optional<int> = Optional<int>::empty();
+    check(!opt.isPresent() && opt.isEmpty() && opt.orElse(9) == 9, "empty is empty and orElse falls back");
+}
+
+public fn test_optional_get(): void {
+    let opt: Optional<string> = Optional<string>::of("hi");
+    check(opt.get() == "hi", "get returns the present value");
+}
+
+public fn test_optional_get_empty_throws(): void {
+    var caught: bool = false;
+    try {
+        Optional<int>::empty().get();
+    } catch (e: string) {
+        caught = String.indexOf(e, "NoSuchElement") >= 0;
+    }
+    check(caught, "get on empty throws NoSuchElement");
+}
+
+public fn test_optional_orElse(): void {
+    let present: Optional<int> = Optional<int>::of(5);
+    let empty: Optional<int> = Optional<int>::empty();
+    check(present.orElse(9) == 5, "orElse returns the value when present");
+    check(empty.orElse(9) == 9, "orElse returns the default when empty");
+}
+
+public fn test_optional_map(): void {
+    let opt: Optional<int> = Optional<int>::of(5);
+    let mapped: Optional<int> = opt.map(fn(x: int): int { return x * 2; });
+    check(mapped.isPresent() && mapped.get() == 10, "map transforms a present value");
+    let empty: Optional<int> = Optional<int>::empty();
+    let mappedEmpty: Optional<int> = empty.map(fn(x: int): int { return x * 2; });
+    check(mappedEmpty.isEmpty(), "map on empty stays empty");
+}
+
+public fn test_optional_filter(): void {
+    let opt: Optional<int> = Optional<int>::of(10);
+    let kept: Optional<int> = opt.filter(fn(x: int): bool { return x > 5; });
+    check(kept.isPresent() && kept.get() == 10, "filter keeps a matching value");
+    let dropped: Optional<int> = opt.filter(fn(x: int): bool { return x > 100; });
+    check(dropped.isEmpty(), "filter drops a non-matching value");
+    let empty: Optional<int> = Optional<int>::empty();
+    let stillEmpty: Optional<int> = empty.filter(fn(x: int): bool { return x > 0; });
+    check(stillEmpty.isEmpty(), "filter on empty stays empty");
+}
+
+public fn test_optional_ifPresent(): void {
+    let present: Optional<int> = Optional<int>::of(1);
+    var invoked: bool = false;
+    try {
+        present.ifPresent(fn(x: int): void { throw "action ran"; });
+    } catch (e: string) {
+        invoked = true;
+    }
+    check(invoked, "ifPresent invokes action when present");
+
+    let empty: Optional<int> = Optional<int>::empty();
+    var skipped: bool = false;
+    try {
+        empty.ifPresent(fn(x: int): void { throw "action ran"; });
+    } catch (e: string) {
+        skipped = true;
+    }
+    check(!skipped, "ifPresent skips action when empty");
+}
+
+public fn test_optional_null_default(): void {
+    let empty: Optional<string> = Optional<string>::empty();
+    let value: string = empty.orElse(null);
+    check(value == null, "orElse(null) on empty returns null");
+}
+
+public fn run_all_conformance_optional_tests(): void {
+    io::println("=== Conformance: Optional (lang/Optional.tr) ===");
+    test_optional_of();
+    test_optional_ofNullable_present();
+    test_optional_ofNullable_null();
+    test_optional_empty();
+    test_optional_get();
+    test_optional_get_empty_throws();
+    test_optional_orElse();
+    test_optional_map();
+    test_optional_filter();
+    test_optional_ifPresent();
+    test_optional_null_default();
+}

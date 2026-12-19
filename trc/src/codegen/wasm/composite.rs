@@ -1365,7 +1365,15 @@ impl<'a> WasmBackend<'a> {
         let bt = if ok == DType::Void {
             BlockType::Empty
         } else {
-            BlockType::Result(ok.wty().val_type().unwrap())
+            match ok.wty().val_type() {
+                Some(v) => BlockType::Result(v),
+                None => {
+                    return Err(format!(
+                        "wasm: '?' cannot carry an unknown Result payload type ({:?})",
+                        ok
+                    ))
+                }
+            }
         };
         self.labels.push(CtrlLabel::Block);
         self.push(If(bt));

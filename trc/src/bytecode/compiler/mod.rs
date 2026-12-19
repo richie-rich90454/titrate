@@ -305,6 +305,18 @@ impl Compiler {
     // Main entry point
     // -----------------------------------------------------------------------
 
+    /// Arity operand for a call instruction. The encoding is one byte, so a
+    /// call with more than 255 arguments must be a compile error instead of a
+    /// wrapped count (256 would encode as 0 and corrupt the frame).
+    pub(super) fn arity_u8(count: usize, line: u32) -> Result<u8, String> {
+        u8::try_from(count).map_err(|_| {
+            format!(
+                "too many arguments: {} (the limit is 255) at line {}",
+                count, line
+            )
+        })
+    }
+
     /// Look up a global variable by name, trying the mangled (module-qualified)
     /// name first, then the short name.  Returns the global slot index.
     pub(super) fn lookup_global(&self, name: &str) -> Option<u16> {

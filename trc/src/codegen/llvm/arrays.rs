@@ -975,7 +975,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("sort cmp icmp failed: {:?}", e))?;
         let min_len = self.builder.build_select(slt, lena, lenb, "cmp.minlen")
             .map_err(|e| format!("sort cmp select failed: {:?}", e))?.into_int_value();
-        let memcmp = self.module.get_function("memcmp").unwrap();
+        let memcmp = self.module.get_function("memcmp").ok_or_else(|| "codegen: runtime symbol 'memcmp' not declared".to_string())?;
         let c_call = self.builder.build_call(memcmp, &[data_a.into(), data_b.into(), min_len.into()], "cmp.memcmp")
             .map_err(|e| format!("sort cmp call failed: {:?}", e))?;
         let c = match c_call.try_as_basic_value() {
@@ -1337,8 +1337,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             .map_err(|e| format!("sort extract len failed: {:?}", e))?.into_int_value();
         let data = self.builder.build_extract_value(sv, 1, "sort.data")
             .map_err(|e| format!("sort extract data failed: {:?}", e))?.into_pointer_value();
-        let cmp = self.module.get_function("titrate_sort_cmp").unwrap();
-        let qsort = self.module.get_function("qsort").unwrap();
+        let cmp = self.module.get_function("titrate_sort_cmp").ok_or_else(|| "codegen: runtime symbol 'titrate_sort_cmp' not declared".to_string())?;
+        let qsort = self.module.get_function("qsort").ok_or_else(|| "codegen: runtime symbol 'qsort' not declared".to_string())?;
         // TitrateValue is { i32, i32, [16 x i8] } = 24 bytes on all targets.
         let elem_size = self.context.i64_type().const_int(24, false);
         self.builder.build_call(

@@ -1,0 +1,90 @@
+// Conformance tests for AGENTS.md section 14 (advanced features).
+// Covers immutable/mutable references, region blocks and unsafe blocks.
+// Skipped because they do not run from source today:
+//   - Owned<T>: BOX_VALUE is never emitted, so an Owned value cannot be built;
+//   - reference dereference (`*r`): compiles to UNBOX_VALUE, which expects an
+//     Owned value and fails at runtime for a Ref;
+//   - region allocation (`REGION_ALLOC`): no source syntax produces it.
+import tt::lang::String;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn ownershipRefIsNonNull(r: &int): bool {
+    return r != null;
+}
+
+public fn test_ownership_immutable_ref(): void {
+    let x: int = 5;
+    let r = &x;
+    let s: string = "r=" + r;
+    check(String.startsWith(s, "r=ref("), "&x yields a reference value");
+}
+
+public fn test_ownership_mutable_ref(): void {
+    let x: int = 7;
+    let r = &mut x;
+    let s: string = "r=" + r;
+    check(String.startsWith(s, "r=ref("), "&mut x yields a reference value");
+}
+
+public fn test_ownership_ref_parameter(): void {
+    let x: int = 9;
+    check(ownershipRefIsNonNull(&x), "reference passed to a &T parameter");
+}
+
+public fn test_ownership_unsafe_multiple_borrows(): void {
+    let x: int = 1;
+    var both: bool = false;
+    unsafe {
+        let a = &mut x;
+        let b = &mut x;
+        both = a != null && b != null;
+    }
+    check(both, "unsafe relaxes the borrow checker");
+}
+
+public fn test_ownership_unsafe_block(): void {
+    var v: int = 3;
+    unsafe {
+        v = v + 4;
+    }
+    check(v == 7, "unsafe block executes its body");
+}
+
+public fn test_ownership_region_block(): void {
+    var total: int = 0;
+    region pool {
+        total = total + 1;
+        let inner: int = 10;
+        total = total + inner;
+    }
+    check(total == 11, "region block executes its body");
+}
+
+public fn test_ownership_nested_regions(): void {
+    var depth: int = 0;
+    region outer {
+        depth = depth + 1;
+        region inner {
+            depth = depth + 10;
+        }
+    }
+    check(depth == 11, "nested region blocks execute");
+}
+
+public fn run_all_conformance_ownership_tests(): void {
+    io::println("=== Conformance: ownership (AGENTS.md 14) ===");
+    test_ownership_immutable_ref();
+    test_ownership_mutable_ref();
+    test_ownership_ref_parameter();
+    test_ownership_unsafe_multiple_borrows();
+    test_ownership_unsafe_block();
+    test_ownership_region_block();
+    test_ownership_nested_regions();
+}
