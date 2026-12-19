@@ -796,6 +796,32 @@ impl<'a> WasmBackend<'a> {
         Ok(elem.map(|e| e.wty()).unwrap_or(WTy::I64))
     }
 
+    /// Compile `xs[i] = v` for lists and maps.
+    pub(crate) fn compile_index_assign(
+        &mut self,
+        obj: &Expr,
+        idx: &Expr,
+        value: &Expr,
+    ) -> Result<WTy, String> {
+        match self.dtype_of(obj) {
+            DType::List(_) => {
+                self.compile_expr(obj)?;
+                self.compile_index_expr(idx)?;
+                self.push_boxed_value(value)?;
+                self.call_host("list_set")?;
+                Ok(WTy::Void)
+            }
+            DType::Map(k, _) => {
+                self.compile_expr(obj)?;
+                self.compile_map_key(idx, &k)?;
+                self.push_boxed_value(value)?;
+                self.call_host(&format!("map_put_{}", map_key_kind(&k)))?;
+                Ok(WTy::Void)
+            }
+            _ => Err("wasm: index assignment requires a list or map".to_string()),
+        }
+    }
+
     /// WebAssembly type a Titrate primitive name lowers to, if any.
     fn primitive_wty(name: &str) -> Option<WTy> {
         match name {

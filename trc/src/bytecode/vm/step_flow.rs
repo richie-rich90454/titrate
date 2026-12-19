@@ -452,6 +452,71 @@ impl Vm {
                             return Err(format!("Array index out of bounds: {}", idx));
                         }
                     }
+                    (Value::ClassInstance { class_name, fields, vtable }, Value::Int(i))
+                        if class_name.starts_with("ArrayList") =>
+                    {
+                        let idx = *i as usize;
+                        let mut f = fields.borrow_mut();
+                        match f.get_mut("_elements") {
+                            Some(Value::Array { elements }) => {
+                                if idx < elements.len() {
+                                    elements[idx] = value.clone();
+                                } else {
+                                    return Err(format!("ArrayList index out of bounds: {}", idx));
+                                }
+                            }
+                            _ => return Err("ArrayList has no elements".to_string()),
+                        }
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
+                    }
+                    (Value::ClassInstance { class_name, fields, vtable }, Value::Long(i))
+                        if class_name.starts_with("ArrayList") =>
+                    {
+                        let idx = *i as usize;
+                        let mut f = fields.borrow_mut();
+                        match f.get_mut("_elements") {
+                            Some(Value::Array { elements }) => {
+                                if idx < elements.len() {
+                                    elements[idx] = value.clone();
+                                } else {
+                                    return Err(format!("ArrayList index out of bounds: {}", idx));
+                                }
+                            }
+                            _ => return Err("ArrayList has no elements".to_string()),
+                        }
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
+                    }
+                    (Value::ClassInstance { class_name, fields, vtable }, key)
+                        if class_name.starts_with("HashMap") =>
+                    {
+                        let mut keys = match fields.borrow().get("_keys") {
+                            Some(Value::Array { elements }) => elements.clone(),
+                            _ => vec![],
+                        };
+                        let mut values = match fields.borrow().get("_values") {
+                            Some(Value::Array { elements }) => elements.clone(),
+                            _ => vec![],
+                        };
+                        let mut found = false;
+                        for (i, k) in keys.iter().enumerate() {
+                            if k == key {
+                                values[i] = value.clone();
+                                found = true;
+                                break;
+                            }
+                        }
+                        if !found {
+                            keys.push(key.clone());
+                            values.push(value.clone());
+                        }
+                        let mut f = fields.borrow_mut();
+                        f.insert("_keys".to_string(), Value::Array { elements: keys });
+                        f.insert("_values".to_string(), Value::Array { elements: values });
+                        drop(f);
+                        self.push(Value::ClassInstance { class_name, fields, vtable });
+                    }
                     (array, index) => {
                         return Err(format!(
                             "ARRAY_SET: invalid index type on array: {:?}[{:?}]",
@@ -994,3 +1059,4 @@ impl Vm {
                 self.exception_handlers.pop();
             }
             _ => return Err(format!("step_flow: unexpected opcode {:?}", op)),         }          Ok(())     } }
+

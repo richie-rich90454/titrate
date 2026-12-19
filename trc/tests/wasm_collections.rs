@@ -134,3 +134,23 @@ public fn main(): void {
 "#,
     );
 }
+
+#[test]
+fn index_assignment_on_list_and_map() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(1); xs.add(2); xs.add(3);
+    xs[1] = 20;
+    io::println(xs.toString());
+    let m = new HashMap<string, int>();
+    m["a"] = 1;
+    m["b"] = 2;
+    io::println(Integer.toString(m.get("a")));
+    io::println(Integer.toString(m.get("b")));
+    io::println(Integer.toString(m.size()));
+}
+"#,
+    );
+}
