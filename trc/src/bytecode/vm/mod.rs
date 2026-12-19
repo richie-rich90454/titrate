@@ -71,6 +71,8 @@ pub struct Vm {
     pub(super) step_count: u64,
     /// Maximum steps per program run (0 = unlimited).
     pub(super) max_steps: u64,
+    /// Wall-clock deadline for the current run, when the policy sets one.
+    pub(super) deadline: Option<std::time::Instant>,
     /// Unrecoverable VM error that must bypass try/catch routing.
     pub(super) fatal_error: Option<String>,
     /// Module-level global variables
@@ -118,6 +120,7 @@ impl Vm {
             thread_spawn_idx: 0xFFFF,
             step_count: 0,
             max_steps: max_steps_from_env(),
+            deadline: None,
             fatal_error: None,
             globals: Vec::new(),
             exception_handlers: Vec::new(),
@@ -683,6 +686,11 @@ impl Vm {
         } else {
             policy.budgets().max_steps.max(1)
         };
+        self.deadline = policy
+            .budgets()
+            .max_wall_time
+            .map(|d| std::time::Instant::now() + d);
+        natives::set_wall_deadline(self.deadline);
         self.policy = policy;
     }
 
@@ -1018,6 +1026,7 @@ mod policy_isolation_tests {
                 max_steps: 1_000,
                 max_output_bytes: 8,
                 max_allocation: 4,
+                max_wall_time: None,
             }),
         );
         let mut loose = Vm::new();
@@ -1028,3 +1037,4 @@ mod policy_isolation_tests {
         assert!(natives::checked_len_ctx(&loose.native_context.borrow(), 8, "test").is_ok());
     }
 }
+

@@ -107,6 +107,7 @@ fn untrusted_output_and_allocation_budgets_are_enforced() {
             max_steps: 1_000_000,
             max_output_bytes: 8,
             max_allocation: 16,
+            max_wall_time: None,
         }),
     );
     vm.load_program(compile_source("public fn main(): void { println(\"hello world\"); }"));
@@ -322,3 +323,4 @@ fn trusted_mode_compiles_and_loads_denied_native_sources() {
         vm.load_program(compiled);
     }
 }
+

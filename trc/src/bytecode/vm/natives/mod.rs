@@ -184,6 +184,21 @@ thread_local! {
     // 1 = ArrayList, 2 = HashMap. Lets `value is ArrayList` be unambiguous.
     static CONTAINER_KINDS: RefCell<std::collections::HashMap<usize, u8>> =
         RefCell::new(std::collections::HashMap::new());
+    // Wall-clock deadline of the running VM, so a blocking native (a sleep)
+    // can be clamped to the remaining budget.
+    static WALL_DEADLINE: RefCell<Option<std::time::Instant>> = const { RefCell::new(None) };
+}
+
+/// Record the wall-clock deadline of the running VM (or clear it).
+pub fn set_wall_deadline(deadline: Option<std::time::Instant>) {
+    WALL_DEADLINE.with(|d| {
+        *d.borrow_mut() = deadline;
+    });
+}
+
+/// Wall-clock deadline of the running VM, if any.
+pub fn wall_deadline() -> Option<std::time::Instant> {
+    WALL_DEADLINE.with(|d| *d.borrow())
 }
 
 /// Record the runtime kind of a container (1 = list, 2 = map) under `word`.
