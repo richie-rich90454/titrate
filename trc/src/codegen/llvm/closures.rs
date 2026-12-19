@@ -859,7 +859,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // Phase 1: each captured variable is an i8* (8 bytes).
             let i64_ty = self.context.i64_type();
             let capture_size = i64_ty.const_int((captured_vars.len() * 8) as u64, false);
-            let malloc_fn = self.get_function("titrate_malloc");
+            let malloc_fn = self.get_function("titrate_malloc")?;
             let capture_buf = self
                 .builder
                 .build_call(
@@ -1151,7 +1151,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .ok_or_else(|| format!("cannot compute size of type {:?}", arg_ty))?;
 
         // Allocate heap memory for the payload.
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let payload_ptr = self
             .builder
             .build_call(malloc_fn, &[size.into()], &format!("{}.payload", name))
@@ -1331,7 +1331,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .get_type()
                 .size_of()
                 .ok_or_else(|| "codegen: cannot size thrown value".to_string())?;
-            let malloc_fn = self.get_function("titrate_malloc");
+            let malloc_fn = self.get_function("titrate_malloc")?;
             let raw = self
                 .builder
                 .build_call(malloc_fn, &[size.into()], "throw.slot")

@@ -103,7 +103,7 @@ use crate::ast;
         // Register declarations first (first pass).
         for decl in &program.declarations {
             if let ast::Declaration::Function(fn_decl) = decl {
-                compiler.register_function(fn_decl);
+                compiler.register_function(fn_decl).unwrap();
             }
         }
 

@@ -99,7 +99,7 @@ impl Compiler {
         // Handle built-in types that aren't user-defined classes
         match class_name {
             "ArrayList" | "HashMap" => {
-                let class_idx = self.get_or_create_builtin_class(class_name, type_params);
+                let class_idx = self.get_or_create_builtin_class(class_name, type_params)?;
                 for arg in args {
                     self.compile_expr(arg)?;
                 }

@@ -2129,7 +2129,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_int_mul(new_len, i64_ty.const_int(24, false), "slot.add.bytes")
                     .map_err(|e| format!("slot add bytes failed: {:?}", e))?;
-                let malloc_fn = self.get_function("titrate_malloc");
+                let malloc_fn = self.get_function("titrate_malloc")?;
                 let raw = self
                     .builder
                     .build_call(malloc_fn, &[bytes.into()], "slot.add.alloc")
@@ -2338,7 +2338,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_int_mul(new_len, stride, "app.bytes")
             .map_err(|e| format!("append bytes failed: {:?}", e))?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[bytes.into()], "app.alloc")
@@ -2476,7 +2476,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_int_mul(new_len, stride, "slot.ins.bytes")
             .map_err(|e| format!("slot insert bytes failed: {:?}", e))?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[alloc_bytes.into()], "slot.ins.alloc")
@@ -3067,7 +3067,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .get_type()
             .size_of()
             .ok_or_else(|| "codegen: cannot size thrown payload".to_string())?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[size.into()], "throw.slot")
