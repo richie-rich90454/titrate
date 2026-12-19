@@ -118,34 +118,24 @@ not a hardened sandbox.
 
 ---
 
-## 6. Active gap — native stdlib parity
+## 6. Native stdlib parity
 
 `stdlib_runtest_native` compiles and runs 610 stdlib test files through the
 LLVM backend (the corpus grew from the 598 measured at G1). G1 reduced native
-hard crashes to **65 → 0**. As of 2026-12-15 the latest complete 4-shard run
-(p27) passes **607/610**, and `lang/test_functools_lang` was fixed afterwards
-(`a1ff4f39`), so the effective count is **608/610**. The progression was
-207/598 at the pre-G1 baseline → 437 → 492 → 526 → 548 → 561 → 579 → 581 →
-587 → 598 → 601 → 607. Full native stdlib parity (610/610) is the G2 gate,
-not G1. Two failures remain, both from the untyped inline container layout:
+hard crashes to **65 → 0**. The progression was 207/598 at the pre-G1 baseline
+→ 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608.
 
-- `lang/test_iterator` (`backInserter`/`frontInserter`): a builtin container
-  is an inline `{ length, data }` value struct. Stored in a class field,
-  growing it rebinds only the field copy, so the caller's header never updates.
-- `lang/test_copy_ext` (`deepCopy` inner content): `is ArrayList` vs
-  `is HashMap` must be decided from the same untyped two-word layout, so a
-  list of containers can be misclassified.
+**As of 2026-12-19 the full 4-shard run reports 0 failures in every shard
+(610/610).** The last two blockers were closed by the runtime container-kind
+registry (`Container_kind`/`Container_tag`, `57662e04`, `26429211`) and by
+insert iterators capturing their target list by closure
+(`lib/tt/lang/Iterator.tr`, `c6fd2482`) instead of holding a by-value copy.
+A native hard crash is a failure, so keep this gate green: it is no longer a
+report-only step.
 
-Closing them needs a container representation change (shared heap header
-and/or runtime type tag) across the VM, the LLVM ABI and `titrate_native`.
-Two earlier broad attempts at this area were reverted after regression storms
-(`41aa2d79`, `0ea0cdeb`, and `1354ff61` → `41aa2d79` for the same reason).
-
-Do not claim native stdlib parity.
-
-The test is `#[ignore]`d with this status and runs in CI as a **report-only**
-step (`continue-on-error`), so the gap stays visible without making the gate red.
-It is tracked as the next major work item (G2).
+The separate `native_samples_parity` gate (examples + demos, normalized
+stdout) must also stay at full parity; a VM/native divergence there is a
+regression even when the stdlib corpus is clean.
 
 ---
 

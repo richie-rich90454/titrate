@@ -7,3 +7,32 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps"
+    groups:
+      # Semver-breaking families that share a transitive generation and must
+      # move together (digest 0.11, curve25519 5, cipher 0.5).
+      rustcrypto:
+        patterns:
+          - "md-5"
+          - "sha1"
+          - "sha2"
+          - "sha3"
+          - "blake2"
+          - "hkdf"
+          - "aes"
+          - "chacha20poly1305"
+          - "ed25519-dalek"
+          - "x25519-dalek"
+      compression:
+        patterns: ["zstd", "flate2", "liblzma", "lz4_flex", "twox-hash"]
+      wasm:
+        patterns: ["wasm-encoder", "wasmi"]
+      windows:
+        patterns: ["winapi", "winreg"]
+      # inkwell and llvm-sys are a matched pair tied to the LLVM install.
+      llvm:
+        patterns: ["inkwell", "llvm-sys"]
+      dev-tools:
+        patterns: ["criterion"]
+      patch-and-minor:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]

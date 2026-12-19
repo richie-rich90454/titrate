@@ -3,7 +3,8 @@
 > **ARCHIVED SNAPSHOT — NOT CURRENT.** This document was generated on 2026-06-21
 > and is retained for historical reference only. Counts, paths, test numbers, and
 > status claims below reflect that date and are not maintained. For the verified
-> current state, read [HANDOFF.md](../HANDOFF.md); the [README](../README.md) links
+> current state, read [HANDOFF.md](https://github.com/richie-rich90454/titrate/blob/main/HANDOFF.md);
+> the [README](https://github.com/richie-rich90454/titrate/blob/main/README.md) links
 > this file only as a historical inventory. All commands, targets, and counts
 > below are historical snapshot values; use `AGENTS.md` for current commands.
 
