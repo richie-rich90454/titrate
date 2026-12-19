@@ -28,6 +28,15 @@ public fn test_fcntl_flock(): void {
     // fd number that may not be open in the harness process.
     let pair = Pty.openpty();
     io::println("DBG flock pair master=" + Integer.toString(pair.masterFd) + " slave=" + Integer.toString(pair.slaveFd));
+    if (Os_name() != "windows") {
+        let raw = Pty_openpty();
+        io::println("DBG raw size=" + Integer.toString(raw.size()));
+        var ri: int = 0;
+        while (ri < raw.size()) {
+            io::println("DBG raw[" + Integer.toString(ri) + "]=" + Integer.toString(raw.get(ri)));
+            ri = ri + 1;
+        }
+    }
     if (pair.masterFd <= 0) {
         io::println("FAIL: no descriptor for flock");
         return;

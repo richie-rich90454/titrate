@@ -34,6 +34,11 @@ public fn test_termios_cc_indices(): void {
 }
 
 public fn test_termios_tcgetattr(): void {
+    if (Os_name() != "windows") {
+        io::println("DBG termios direct native");
+        let words = Termios_tcgetattr(0);
+        io::println("DBG words size=" + Integer.toString(words.size()));
+    }
     io::println("DBG termios before tcgetattr");
     let attr: TermiosAttr = Termios.tcgetattr(0);
     io::println("DBG termios after tcgetattr null=" + (attr == null ? "Y" : "N"));
