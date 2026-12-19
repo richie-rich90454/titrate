@@ -87,14 +87,8 @@ jobs:
           cargo build -p titrate_native --release
           TITRATE_STDLIB_SHARD=skip cargo test --all
 
-      # The full native stdlib parity report takes ~17 min and is non-gating.
-      # It runs nightly on main (nightly-native-stdlib.yml) and on demand here,
-      # so PR checks are fast. G1's zero-P0 status is enforced by the named
-      # regression tests in `cargo test --all` above; see HANDOFF.md §10.
-      - name: Native stdlib parity report (non-gating, on demand)
-        if: github.event_name == 'workflow_dispatch'
-        continue-on-error: true
-        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --ignored --exact
+      # The full native stdlib parity report is gating now that it is green; it
+      # runs in the native-parity job below so this job stays short.
 
       - name: Clippy
         run: cargo clippy --all -- -D warnings
@@ -164,3 +158,73 @@ jobs:
         run: |
           cargo build -p trc --tests
           cargo test -p trc --test stdlib_runtest stdlib_runtest_all -- --exact
+
+  native-parity:
+    name: Native stdlib parity (${{ matrix.os }}, shard ${{ matrix.shard }}/4)
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_BUILD_JOBS: ${{ matrix.os == 'windows-latest' && '1' || '4' }}
+      TITRATE_STDLIB_WORKERS: ${{ matrix.os == 'windows-latest' && '8' || '1' }}
+      TITRATE_STDLIB_SHARD: ${{ matrix.shard }}/4
+      TITRATE_NATIVE_FAILURE_LOG: native-parity-failures.log
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install LLVM 22.1 (Windows)
+        if: runner.os == 'Windows'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "22.1"
+          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.0/LLVM-22.1.0-win64.exe
+
+      - name: Export Windows LLVM prefix
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"LLVM_SYS_221_PREFIX=$env:LLVM_PATH" >> $env:GITHUB_ENV'
+
+      - name: Install LLVM 22 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 22
+          src=$(find /usr/lib/llvm-22/lib -maxdepth 1 -name 'libLLVM*.so*' 2>/dev/null | head -n 1)
+          if [ -z "$src" ]; then
+            echo "No shared LLVM library in /usr/lib/llvm-22/lib" >&2
+            exit 1
+          fi
+          sudo ln -sf "$src" /usr/lib/llvm-22/lib/libLLVM-C.so
+          echo "LLVM_SYS_221_PREFIX=/usr/lib/llvm-22" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/lib/llvm-22/lib" >> "$GITHUB_ENV"
+
+      # The ignored parity test runs the trc binary against the debug native
+      # library, so both prerequisites are built explicitly.
+      - name: Build parity prerequisites
+        run: |
+          cargo build -p trc
+          cargo build -p titrate_native
+
+      - name: Run native parity shard
+        shell: bash
+        run: cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --ignored --exact
+
+      - name: Upload native parity failure log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-parity-failures-${{ matrix.os }}-${{ matrix.shard }}
+          path: native-parity-failures.log
+          if-no-files-found: ignore

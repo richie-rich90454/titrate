@@ -13,7 +13,7 @@ env:
 
 jobs:
   native-stdlib-parity:
-    name: Native stdlib parity report (nightly, non-gating)
+    name: Native stdlib parity (nightly)
     runs-on: ubuntu-latest
     env:
       CARGO_BUILD_JOBS: '4'
@@ -51,9 +51,7 @@ jobs:
           cargo build -p trc
           cargo build -p titrate_native
 
-      # Native stdlib parity is known incomplete; report it without gating CI.
-      - name: Native stdlib parity report (non-gating)
-        continue-on-error: true
+      - name: Native stdlib parity
         shell: bash
         run: |
           set -o pipefail
@@ -66,3 +64,4 @@ jobs:
           name: native-stdlib-parity-log
           path: native-stdlib-parity.log
           if-no-files-found: warn
+
