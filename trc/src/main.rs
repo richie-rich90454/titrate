@@ -31,6 +31,8 @@ struct Args {
     release: bool,
     /// Emit LLVM IR to a `.ll` file beside the source (`<stem>.ll`).
     emit_ir: bool,
+    /// Emit a WebAssembly module beside the source (`<stem>.wasm`).
+    wasm: bool,
     /// Keep the legacy permissive analysis for multi-file programs.
     compat: bool,
     /// Run with the restricted untrusted runtime policy.
@@ -64,6 +66,7 @@ fn parse_args(args: &[String]) -> Args {
         native: false,
         release: false,
         emit_ir: false,
+        wasm: false,
         compat: false,
         untrusted: false,
         program_args: Vec::new(),
@@ -78,6 +81,7 @@ fn parse_args(args: &[String]) -> Args {
             "--native" => parsed.native = true,
             "--release" => parsed.release = true,
             "--emit-ir" => parsed.emit_ir = true,
+            "--wasm" => parsed.wasm = true,
             "--compat" => parsed.compat = true,
             "--untrusted" => parsed.untrusted = true,
             "--write" => parsed.write = true,
@@ -385,6 +389,27 @@ fn run_emit_ir(
     Ok(())
 }
 
+/// Emit a WebAssembly module to a `<stem>.wasm` file beside the source.
+/// This is the `--wasm` path; it never runs the program.
+fn run_wasm(typed_ast: &trc::ast::Program, source_path: &str) -> Result<(), String> {
+    let source = PathBuf::from(source_path);
+    let stem = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("invalid source file name")?;
+    let dir = source
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let wasm_path = dir.join(format!("{}.wasm", stem));
+
+    let bytes = trc::codegen::wasm::compile_to_wasm(typed_ast)?;
+    fs::write(&wasm_path, &bytes)
+        .map_err(|e| format!("cannot write {}: {}", wasm_path.display(), e))?;
+    println!("WASM module written to {}", wasm_path.display());
+    Ok(())
+}
+
 /// Render a lexer or parser error in the canonical `error[E0XXX]: <message>`
 /// format with source location and caret.
 ///
@@ -525,6 +550,7 @@ fn print_usage() {
     eprintln!("    --native      Emit a native executable via the LLVM backend");
     eprintln!("    --release     Enable LLVM optimizations (implies --native)");
     eprintln!("    --emit-ir     Write LLVM IR to a .ll file beside the source");
+    eprintln!("    --wasm        Write a WebAssembly module to a .wasm file beside the source");
     eprintln!("    --compat      Keep permissive analysis for legacy multi-file programs");
     eprintln!("    --untrusted   Deny FFI/process/network, confine paths, cap resources");
     eprintln!("    --diagnostics-format=json|text");
@@ -664,6 +690,14 @@ fn main() {
     if parsed.emit_ir && !parsed.native {
         if let Err(e) = run_emit_ir(&typed_ast, &path, &root_dir) {
             eprintln!("Native backend error: {}", e);
+            process::exit(1);
+        }
+        return;
+    }
+
+    if parsed.wasm {
+        if let Err(e) = run_wasm(&typed_ast, &path) {
+            eprintln!("WASM backend error: {}", e);
             process::exit(1);
         }
         return;
