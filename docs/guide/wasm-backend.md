@@ -143,10 +143,6 @@ for the reason given), rather than being silently miscompiled.
   reclamation. Reference display cannot be parity-tested: the bytecode VM
   rejects `io::println(r)` and `Json.stringify(r)` on a reference with
   `Cannot cast ref(0) to int`, so there is no VM output to match.
-- `for-in` over a bare string cannot be parity-tested: the bytecode VM rejects
-  the construct with `ARRAY_LEN: not an array: <string>`. The WASM lowering
-  previously iterated code points via `str_char_at`; no byte-for-byte parity
-  test is possible until the VM supports the construct.
 - Class and map display is byte-for-byte identical across backends. The VM now
   sorts class field names, and the WASM host follows the same order (including
   `_keys` before `_values` for maps). The `println_multifield_class_and_map`
@@ -187,13 +183,11 @@ cargo clippy --all --jobs 1 -- -D warnings
 ```
 
 The tests compile each source through the real lexer/parser/analyzer and run
-the emitted module on `wasmi`. Most are parity tests: they compare the module's
+the emitted module on `wasmi`. They are parity tests: they compare the module's
 captured printed output (stdout) with `bytecode::execute` for the same source;
-stderr is not compared. Three cases cannot use VM parity because the bytecode
-VM rejects the source construct, so they assert hardcoded expected output:
-`wasm_string_ordering_matches_llvm_bytes` and
-`wasm_string_substring_uses_byte_offsets` in `wasm_conformance.rs`, and
-`heterogeneous_tuple_index_uses_element_type` in `wasm_tuples.rs`. The host shim
+stderr is not compared. (The last hardcoded case,
+`wasm_string_ordering_matches_llvm_bytes`, became a parity test once the VM
+gained string ordering.) The host shim
 in `trc/tests/wasm_common/mod.rs` emulates some natives with deterministic
 fixtures (a loopback TCP echo server and a fixed HTTP response) instead of
 performing real I/O. Tests are organized by feature:

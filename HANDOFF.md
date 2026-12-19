@@ -85,9 +85,12 @@ is not compared, so "byte parity" is an overstatement.
 
 Runtime trust-mode separation now exists via `RuntimePolicy` (`trc/src/runtime_policy.rs`):
 trusted is the default; `--untrusted` enables capability denial and resource
-budgets, with native dispatch gated centrally in `call_native_fn`. Confinement
-is lexical, so symlink escapes are not blocked, and general VM heap growth is
-bounded only indirectly. What also exists:
+budgets, with native dispatch gated centrally in `call_native_fn`. Path
+confinement is canonical: every path argument of `File_`/`Dir_`/`Path_` natives
+(source and destination of copy/rename/move) and the inline `File.*` statics are
+resolved and checked against the sandbox root, so a link inside the root cannot
+redirect access outside it. General VM heap growth is still bounded only
+indirectly. What also exists:
 
 - Strict analysis by default; `--compat` restores the old permissive analysis
   for files with imports. This changes compile-time checking only — it has
@@ -97,8 +100,12 @@ bounded only indirectly. What also exists:
   registries, socket/subprocess timeouts, and OS-seeded `Math.random()`.
 
 Capability denial is centralized rather than per-native, and no external
-security review has been done. Treat untrusted mode as a best-effort barrier,
-not a hardened sandbox.
+security review has been done. An internal review on 2026-12-19 ranked the
+remaining gaps: no VM heap budget (container growth is unbounded), the step cap
+does not bound wall-clock time inside a blocking native, Windows device names
+and NTFS streams are accepted under the root, the sandbox defaults to the
+process CWD, and compiling untrusted input is unbudgeted. Treat untrusted mode
+as a best-effort barrier, not a hardened sandbox.
 
 ---
 
@@ -108,15 +115,18 @@ not a hardened sandbox.
   the OS thread is a no-op preserving the handle API (`natives/thread.rs`).
 - **No tracing garbage collector by design.** Ownership, borrowing, and regions
   are the memory model; `Gc.collect()` is only a hint.
-- **Self-only tail-call optimization.** Bytecode `TAIL_CALL` and LLVM
-  `compile_self_tail_call` cover direct self recursion; virtual, indirect, and
-  native calls are not optimized.
+- **Tail-call optimization is partial.** Bytecode `TAIL_CALL` reuses the frame
+  for any direct callee, so direct mutual recursion is stack-flat in the VM.
+  Virtual, static, closure and native calls still push a frame. Native lowers
+  self-recursion to a trampoline loop and marks eligible direct calls
+  `musttail` (identical signature, calling convention, no pointer arguments);
+  ineligible calls only get a best-effort `tail` hint.
 - **WASM unsupported constructs** are documented in `docs/guide/wasm-backend.md`.
-- **Ignored unit tests in the green gate:** one explicit-type-arg codegen test
-  (analyzer does not propagate call type args yet), four IR-shape TCO tests
-  (function names are mangled; integration TCO tests still pass), one JSON-parse
-  codegen test (iterator `this.hasNext` dispatch not fully lowered), and one
-  pipette benchmark dispatch test. Each has an `#[ignore]` reason.
+- **No `#[ignore]`d tests remain.** The long-running ones run behind runtime
+  gates instead: `stdlib_runtest_native` when `TITRATE_STDLIB_SHARD` or
+  `TITRATE_NATIVE_PARITY` is set, `stdlib_runtest_one` when
+  `STDLIB_RUNTEST_ONE` is set, and the pipette native benchmark skips only when
+  `trc` or the native library is missing (it fails in CI, where both exist).
 - **Native generics gap** (section 6).
 - **OS readiness:** the native backend is hosted only. There is no `no_std`
   runtime, freestanding target, cross-compilation, volatile/inline asm/MMIO, or
