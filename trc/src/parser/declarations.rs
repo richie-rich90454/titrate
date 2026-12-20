@@ -248,7 +248,15 @@ impl Parser {
         is_async: bool,
     ) -> Result<ast::Declaration, String> {
         let span = self.make_span();
-        let name = self.expect_name()?;
+        // Keywords remain valid function names (`fn async`, `fn size`),
+        // matching how calls and method declarations parse.
+        let name = match token_as_name(self.peek()) {
+            Some(n) => {
+                self.advance();
+                n
+            }
+            None => return Err(self.err(format!("Expected function name, found {}", self.peek()))),
+        };
 
         let type_params = self.parse_type_params()?;
 
