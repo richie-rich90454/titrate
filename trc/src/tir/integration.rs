@@ -626,6 +626,7 @@ mod tests {
 
     fn function(name: &str, body: ast::Block) -> ast::Declaration {
         ast::Declaration::Function(ast::FnDecl {
+            is_async: false,
             access: Access::Public,
             name: name.to_string(),
             type_params: vec![],

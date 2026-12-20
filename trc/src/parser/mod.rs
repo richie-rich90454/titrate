@@ -395,6 +395,10 @@ pub(super) fn token_as_name(tok: &lexer::Token) -> Option<String> {
             lexer::Token::Var => Some("var".to_string()),
             // `where` can be used as a function name (e.g. `where(...)`)
             lexer::Token::Where => Some("where".to_string()),
+            // `async`/`await` are keywords but remain valid member/function
+            // names (e.g. `Async.async(...)`, `latch.await()`).
+            lexer::Token::Async => Some("async".to_string()),
+            lexer::Token::Await => Some("await".to_string()),
             _ => None,
         }),
     }

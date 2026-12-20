@@ -1,0 +1,129 @@
+import tt::util::ArrayList;
+import tt::math::ndarray::NDArray;
+
+// Element type inspection and conversion for NDArray.
+// Titrate generics are erased at runtime, so the type name is read from a
+// representative element (`is` checks on the stored value), and conversion is
+// driven by an explicit element mapper instead of a dtype object.
+
+// Element type name of the array's values ("double", "int", "string", ...).
+// An empty array has no element to inspect and reports "unknown".
+public fn dtype<T>(a: NDArray<T>): string {
+    if (a.data.size() == 0) { return "unknown"; }
+    let v: T = a.data.get(0);
+    if (v is double) { return "double"; }
+    if (v is float) { return "float"; }
+    if (v is int) { return "int"; }
+    if (v is long) { return "long"; }
+    if (v is byte) { return "byte"; }
+    if (v is short) { return "short"; }
+    if (v is bool) { return "bool"; }
+    if (v is char) { return "char"; }
+    if (v is string) { return "string"; }
+    return "unknown";
+}
+
+// Convert every element with `convert`, preserving shape and strides.
+public fn astype<T, R>(a: NDArray<T>, convert: fn(T): R): NDArray<R> {
+    let result: NDArray<R> = new NDArray<R>();
+    var i: int = 0;
+    while (i < a.shape.size()) {
+        result.shape.add(a.shape.get(i));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < a.strides.size()) {
+        result.strides.add(a.strides.get(i));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < a.data.size()) {
+        result.data.add(convert(a.data.get(i)));
+        i = i + 1;
+    }
+    return result;
+}
+
+// ---- Tests ----
+
+fn dtypeVec(values: ArrayList<double>): NDArray<double> {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(values.size());
+    return NDArray.fromData<double>(shape, values);
+}
+
+fn testDtypeDouble(): void {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.5);
+    values.add(2.5);
+    let a: NDArray<double> = dtypeVec(values);
+    if (dtype<double>(a) == "double") {
+        io::println("PASS testDtypeDouble: double array reports double");
+    } else {
+        io::println("FAIL testDtypeDouble: got " + dtype<double>(a));
+    }
+}
+
+fn testDtypeInt(): void {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(3);
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(1);
+    values.add(2);
+    values.add(3);
+    let a: NDArray<int> = NDArray.fromData<int>(shape, values);
+    if (dtype<int>(a) == "int") {
+        io::println("PASS testDtypeInt: int array reports int");
+    } else {
+        io::println("FAIL testDtypeInt: got " + dtype<int>(a));
+    }
+}
+
+fn testDtypeEmpty(): void {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(0);
+    let values: ArrayList<double> = new ArrayList<double>();
+    let a: NDArray<double> = NDArray.fromData<double>(shape, values);
+    if (dtype<double>(a) == "unknown") {
+        io::println("PASS testDtypeEmpty: empty array reports unknown");
+    } else {
+        io::println("FAIL testDtypeEmpty: got " + dtype<double>(a));
+    }
+}
+
+fn testAstypeDoubleToInt(): void {
+    let values: ArrayList<double> = new ArrayList<double>();
+    values.add(1.9);
+    values.add(2.1);
+    let a: NDArray<double> = dtypeVec(values);
+    let b: NDArray<int> = astype<double, int>(a, fn(x: double): int { return x as int; });
+    if (b.size() == 2 && b.shape.get(0) == 2 && b.getFlat(0) == 1 && b.getFlat(1) == 2) {
+        io::println("PASS testAstypeDoubleToInt: truncating conversion keeps shape");
+    } else {
+        io::println("FAIL testAstypeDoubleToInt");
+    }
+}
+
+fn testAstypeIntToString(): void {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(2);
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(7);
+    values.add(8);
+    let a: NDArray<int> = NDArray.fromData<int>(shape, values);
+    let b: NDArray<string> = astype<int, string>(a, fn(x: int): string { return Integer.toString(x); });
+    if (b.size() == 2 && b.getFlat(0) == "7" && b.getFlat(1) == "8") {
+        io::println("PASS testAstypeIntToString: conversion changes element type");
+    } else {
+        io::println("FAIL testAstypeIntToString");
+    }
+}
+
+public fn run_all_ndarray_dtype_tests(): void {
+    io::println("=== NDArrayDtype tests ===");
+    testDtypeDouble();
+    testDtypeInt();
+    testDtypeEmpty();
+    testAstypeDoubleToInt();
+    testAstypeIntToString();
+}

@@ -148,6 +148,15 @@ impl Interpreter {
                 }
             }
 
+            ast::Expr::Await(inner, _) => {
+                let val = self.eval_expr_with_env(inner, env)?;
+                match val {
+                    Value::ResultErr(e) => Ok(Value::ResultErr(e)),
+                    Value::ResultOk(v) => Ok(*v),
+                    other => Ok(other),
+                }
+            }
+
             ast::Expr::Cast(inner, target_type, _) => {
                 let val = self.eval_expr_with_env(inner, env)?;
                 self.eval_cast(&val, target_type.name())

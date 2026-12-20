@@ -26,10 +26,17 @@ Run from the workspace root with PowerShell 7 (`pwsh`):
 pwsh scripts/gen-stdlib-coverage.ps1
 ```
 
-The script writes `docs/stdlib-coverage.json`. It reads only `lib/tt/**/*.tr`;
-it does not run the compiler or any tests. Output is deterministic: given the
-same source tree, repeated runs produce byte-identical JSON (files are sorted
-with an ordinal comparison, and no timestamp is recorded).
+The script writes three reports from the same scan:
+
+- `docs/stdlib-coverage.json` - per-domain inventory of public declarations;
+- `docs/numpy-coverage.json` - NumPy top-level reference coverage;
+- `docs/reference/cpython-coverage.json` - CPython module reference coverage
+  (see below).
+
+It reads only `lib/tt/**/*.tr`; it does not run the compiler or any tests.
+Output is deterministic: given the same source tree, repeated runs produce
+byte-identical JSON (files are sorted with an ordinal comparison, and no
+timestamp is recorded).
 
 If a new top-level directory is added under `lib/tt`, the script stops with an
 error naming that directory. Add it to the domain mapping in the generator
@@ -128,4 +135,49 @@ This is a source-presence check, not a behavioral comparison. `missing` means
 the named API has no resolved Titrate declaration, not that the surrounding
 functionality is absent. `implemented` does not imply NumPy-equivalent
 semantics, tests, or backend parity.
+
+## What "reference parity" means
+
+A reference list (NumPy top-level names, CPython module APIs, the Java/C++/
+Python collection types) names an external API surface. **Reference parity**
+means every entry on that list has been compared, one by one, against a
+concrete Titrate declaration and judged on behavior - not just on whether a
+similarly named function exists.
+
+The vocabularies used across the coverage reports are:
+
+| Status | Meaning |
+|---|---|
+| `implemented` | A Titrate declaration was found and its behavior matches the reference for the compared use. |
+| `partial` | A declaration was found, but its semantics differ in a way named in `reason` (for example a different return type or a narrower input). |
+| `missing` | No Titrate counterpart was located, or the recorded target no longer declares anything. |
+| `explicitly-excluded` | Deliberately out of scope, with a reason. |
+
+Parity is per entry, never per module count. A report that lists only resolved
+entries is a curated subset, not proof that the rest of the module is covered;
+a report with `missing` entries is more honest than one that silently drops
+them. The inventory in `docs/stdlib-coverage.json` is not a parity report at
+all: it counts declarations without comparing them to anything.
+
+## CPython stdlib reference coverage
+
+`docs/reference/cpython-coverage.json` is a minimal dataset for CPython 3.12
+modules that already have Titrate counterparts: `os`, `sys`, `math`, `json`,
+and `datetime`. It is deliberately a **curated subset** - only APIs that were
+actually compared are listed - and it makes no claim of full Python module
+parity. Each entry records the CPython API, the resolved Titrate target, the
+declaring file, and a status (`implemented`, `partial`, or `missing`) with a
+reason naming any semantic difference.
+
+The dataset is generated, never hand-edited, by the same command:
+
+```
+pwsh scripts/gen-stdlib-coverage.ps1
+```
+
+The generator resolves each target against a `<file-stem>.<declaration>` index
+of every public declaration under `lib/tt`. A target that no longer exists is
+reported as `missing` rather than silently dropped. To compare another API, add
+it to the `$cpythonEntries` table in the generator and rerun; do not add an
+entry whose target you have not checked.
 

@@ -10,6 +10,12 @@
 //! `tt::graphics::Window.create()` turns it into
 //! `Err("windowing backend unavailable")`. That is a complete implementation
 //! of the tier available without external crates; it is not a stub.
+//!
+//! Headless rendering *is* fully supported: the pixel buffers here are a
+//! real software canvas (allocate / set / get / clear / destroy), and the
+//! `.tr` layer rasterizes into them and encodes the result to PPM/PNG via
+//! `tt::graphics::ImageWriter`. Only the on-screen window needs a device
+//! backend.
 
 use trc::bytecode::value::Value;
 use trc::bytecode::vm::natives::lookup_builtin_native;

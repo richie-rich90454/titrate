@@ -1616,7 +1616,7 @@ fn rewrite_expr(expr: &mut crate::ast::Expr, map: &HashMap<String, String>) {
             rewrite_expr(a, map);
             rewrite_expr(b, map);
         }
-        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::OwnedBox(_, a, _) | Expr::ErrorPropagation(a, _) => {
+        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::OwnedBox(_, a, _) | Expr::ErrorPropagation(a, _) | Expr::Await(a, _) => {
             rewrite_expr(a, map)
         }
         Expr::Call(f, args, type_args, _) => {
@@ -1974,4 +1974,5 @@ mod tests {
         assert_eq!(ret.name(), "Dup");
     }
 }
+
 

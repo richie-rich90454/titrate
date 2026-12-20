@@ -118,7 +118,9 @@ Supported requests and notifications:
 - lifecycle: `initialize`, `initialized`, `shutdown`, `exit`
 - documents: `textDocument/didOpen`, `didChange`, `didClose`
 - features: `textDocument/publishDiagnostics` (pushed after every document
-  change), `textDocument/formatting`, `textDocument/hover`
+  change), `textDocument/formatting`, `textDocument/hover`,
+  `textDocument/completion`, `textDocument/definition`,
+  `textDocument/documentSymbol`, `textDocument/references`
 
 Diagnostics are the same lexer, parser and analyzer errors the compiler
 produces, with positions translated from the compiler's 1-based line/column to
@@ -126,6 +128,19 @@ LSP's 0-based line and UTF-16 character. Formatting applies the `trc fmt`
 formatter. Hover shows the signature of the declaration under the cursor, or the
 enclosing function when the cursor is on something else.
 
-The server keeps open documents in memory only; it does not read or write files
-on disk.
+Completion offers parameters, locals declared before the cursor, class fields,
+the document's declarations and its imported module names. After a `.` or `::`
+it instead lists the members of the matching stdlib module. Definition jumps to
+the declaration of an identifier (local, parameter, field, or top-level
+function/class/interface/enum). Document symbols return a hierarchical outline,
+and references return every occurrence of the identifier under the cursor.
+
+Known limits: scope is approximated from declaration order (the innermost
+declaration that starts at or before the cursor), so shadowing and nested scopes
+are not modeled and references do not distinguish shadowed names. Stdlib member
+completion reads the module file from the workspace `lib/tt` directory; it
+prefers the path named by an import and otherwise searches for a file whose stem
+matches the receiver case-insensitively, and returns nothing when no file is
+found. The server reads documents from memory (never writes files); the only
+disk reads are stdlib module sources for member completion.
 

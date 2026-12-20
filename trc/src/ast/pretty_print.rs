@@ -58,7 +58,11 @@ fn print_decl(out: &mut String, decl: &Declaration, indent: usize) {
 fn print_fn(out: &mut String, f: &FnDecl, indent: usize) {
     print_indent(out, indent);
     out.push_str(&f.access.to_string());
-    out.push_str(" fn ");
+    out.push(' ');
+    if f.is_async {
+        out.push_str("async ");
+    }
+    out.push_str("fn ");
     out.push_str(&f.name);
     print_type_params(out, &f.type_params);
     out.push('(');
@@ -723,6 +727,10 @@ fn print_expr(out: &mut String, e: &Expr, parent_prec: u8) {
             print_expr(out, e, 12);
             out.push('?');
         }
+        Expr::Await(e, _) => {
+            out.push_str("await ");
+            print_expr(out, e, 11);
+        }
         Expr::Cast(e, t, _) => {
             print_expr(out, e, 11);
             out.push_str(" as ");
@@ -814,7 +822,7 @@ fn expr_precedence(e: &Expr) -> u8 {
         Expr::Tuple(_, _) | Expr::New(_, _, _) | Expr::Closure { .. } => 13,
         Expr::Call(..) | Expr::MemberAccess(_, _, _) | Expr::Index(_, _, _) | Expr::ErrorPropagation(_, _) | Expr::Cast(_, _, _) | Expr::Is(_, _, _) | Expr::StaticCall { .. } | Expr::RegionAlloc(_, _, _) | Expr::OwnedBox(_, _, _) | Expr::UnsafeBlock(_, _) | Expr::RegionBlock(_, _) => 12,
         Expr::RefExpr(_, _, _) | Expr::OwnedDeref(_, _) => 11,
-        Expr::Unary(_, _, _) => 11,
+        Expr::Unary(_, _, _) | Expr::Await(_, _) => 11,
         Expr::Binary(_, op, _, _) => operator_precedence(op),
         Expr::Range(_, _, _) | Expr::RangeInclusive(_, _, _) => 3,
         Expr::Ternary { .. } => 2,

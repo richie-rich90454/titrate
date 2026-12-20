@@ -173,7 +173,7 @@ impl Analyzer {
                         ast::Type::simple("any"),
                     ])),
                     body: vec![],
-                    sugar: false,
+                    sugar: false, is_async: false,
                     where_clause: vec![],
                     span: ast::Span::unknown(),
                 }),
@@ -198,7 +198,7 @@ impl Analyzer {
                     }],
                     return_type: Some(ast::Type::simple(ret_ty)),
                     body: vec![],
-                    sugar: false,
+                    sugar: false, is_async: false,
                     where_clause: vec![],
                     span: ast::Span::unknown(),
                 }),
@@ -284,7 +284,7 @@ impl Analyzer {
                     params: vec![],
                     return_type: Some(ast::Type::simple(ret_ty)),
                     body: vec![],
-                    sugar: false,
+                    sugar: false, is_async: false,
                     where_clause: vec![],
                     span: ast::Span::unknown(),
                 }),
@@ -304,7 +304,7 @@ impl Analyzer {
                         ast::Type::simple("string"),
                     ])),
                     body: vec![],
-                    sugar: false,
+                    sugar: false, is_async: false,
                     where_clause: vec![],
                     span: ast::Span::unknown(),
                 }),
@@ -322,7 +322,7 @@ impl Analyzer {
                     ast::Type::simple("string"),
                 ])),
                 body: vec![],
-                sugar: false,
+                sugar: false, is_async: false,
                 where_clause: vec![],
                 span: ast::Span::unknown(),
             }),
@@ -366,7 +366,7 @@ impl Analyzer {
                                 params: m.params.clone(),
                                 return_type: m.return_type.clone(),
                                 body: m.body.clone(),
-                                sugar: false,
+                                sugar: false, is_async: false,
                                 where_clause: m.where_clause.clone(),
                                 span: m.span,
                             };
@@ -380,7 +380,7 @@ impl Analyzer {
                                 params: m.params.clone(),
                                 return_type: m.return_type.clone(),
                                 body: m.body.clone(),
-                                sugar: false,
+                                sugar: false, is_async: false,
                                 where_clause: m.where_clause.clone(),
                                 span: m.span,
                             };
@@ -537,8 +537,10 @@ impl Analyzer {
         let fn_scope = Rc::new(RefCell::new(Scope::new(Some(scope.clone()))));
         let prev_return = self.current_return_type.clone();
         let prev_fn_name = self.current_fn_name.clone();
+        let prev_async = self.in_async_fn;
         self.current_return_type = f.return_type.clone();
         self.current_fn_name = Some(f.name.clone());
+        self.in_async_fn = f.is_async;
 
         // Reset ownership state for this function.
         let prev_states = std::mem::take(&mut self.var_states);
@@ -592,6 +594,7 @@ impl Analyzer {
         self.local_vars = prev_locals;
         self.current_return_type = prev_return;
         self.current_fn_name = prev_fn_name;
+        self.in_async_fn = prev_async;
         self.used_vars = prev_used;
         self.after_terminator = prev_after_terminator;
         self.region_depth = prev_region_depth;
@@ -602,8 +605,11 @@ impl Analyzer {
         let method_scope = Rc::new(RefCell::new(Scope::new(Some(scope.clone()))));
         let prev_return = self.current_return_type.clone();
         let prev_fn_name = self.current_fn_name.clone();
+        let prev_async = self.in_async_fn;
         self.current_return_type = m.return_type.clone();
         self.current_fn_name = Some(m.name.clone());
+        // Methods cannot be declared `async` yet, so `await` is not allowed.
+        self.in_async_fn = false;
 
         let prev_states = std::mem::take(&mut self.var_states);
         let prev_locals = std::mem::take(&mut self.local_vars);
@@ -655,6 +661,7 @@ impl Analyzer {
         self.local_vars = prev_locals;
         self.current_return_type = prev_return;
         self.current_fn_name = prev_fn_name;
+        self.in_async_fn = prev_async;
         self.used_vars = prev_used;
         self.after_terminator = prev_after_terminator;
         self.region_depth = prev_region_depth;

@@ -15,7 +15,6 @@ use inkwell::context::Context;
 use inkwell::execution_engine::ExecutionEngine;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::Module;
-use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 
 use crate::jit::orc::CompileHook;
@@ -27,7 +26,7 @@ pub type JitEntryFn = unsafe extern "C" fn() -> u64;
 
 /// Whether this target can host the inkwell JIT session.
 pub const fn jit_supported() -> bool {
-    !cfg!(target_os = "wasm32") && (cfg!(target_arch = "x86") || cfg!(target_arch = "x86_64"))
+    !cfg!(target_arch = "wasm32") && (cfg!(target_arch = "x86") || cfg!(target_arch = "x86_64"))
 }
 
 /// LLVM symbol used as the entry point for `function`.
@@ -37,7 +36,7 @@ pub const fn jit_supported() -> bool {
 pub fn entry_symbol(function: &str) -> String {
     let mut symbol = String::with_capacity(function.len() + 10);
     for ch in function.chars() {
-        if ch.is_ascii_alphanumeric() || ch == '_' || ch == '.' {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
             symbol.push(ch);
         } else {
             symbol.push('_');
@@ -119,8 +118,10 @@ struct JitSession<'ctx> {
 
 impl JitSession<'static> {
     fn create() -> Result<Self, String> {
-        Target::initialize_native(&InitializationConfig::default())
-            .map_err(|e| format!("failed to initialize native JIT target: {}", e))?;
+        // Register the native target exactly as codegen does. `initialize_native`
+        // goes through version-coupled llvm-sys wrappers that skip TargetInfo and
+        // TargetMC in this build, which makes engine creation dereference null.
+        crate::codegen::llvm::target_wrappers::initialize_x86();
         // The context must outlive the engine, so both are process-lifetime.
         // Creating one is a one-time allocation; all later compiles reuse it.
         let context: &'static Context = Box::leak(Box::new(Context::create()));
@@ -144,6 +145,13 @@ impl JitSession<'static> {
                 "JIT entry '{}' for '{}' must have signature i64 ()",
                 symbol, function
             ));
+        }
+        // Map runtime helpers declared by the IR to their addresses in this
+        // process. Without this the ORC resolver has no definition for them.
+        for (name, address) in crate::jit::execute::helper_symbols() {
+            if let Some(helper) = module.get_function(name) {
+                self.engine.add_global_mapping(&helper, address);
+            }
         }
         // The engine takes ownership of the module, so its generated code stays
         // valid for as long as this session lives.
@@ -304,5 +312,17 @@ mod tests {
             call_entry(0).expect_err("null address must not be invoked"),
             "cannot invoke JIT entry at address 0"
         );
+    }
+
+    #[test]
+    fn jit_session_compiles_and_runs_a_trivial_entry() {
+        if !jit_supported() {
+            return;
+        }
+        let engine = crate::jit::JitEngine::new();
+        engine.register_module_ir("work", IR);
+        let code = engine.compile("work").expect("trivial IR should compile");
+        assert_ne!(code.address, 0);
+        assert_eq!(call_entry(code.address).expect("entry should run"), 42);
     }
 }

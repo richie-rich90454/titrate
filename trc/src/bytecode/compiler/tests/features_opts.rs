@@ -23,6 +23,7 @@ use crate::bytecode::opcodes::OpCode;
         };
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_closure".to_string(),
             type_params: vec![],
@@ -66,6 +67,7 @@ use crate::bytecode::opcodes::OpCode;
         ], su());
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_tuple".to_string(),
             type_params: vec![],
@@ -182,6 +184,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_for_in".to_string(),
             type_params: vec![],
@@ -247,6 +250,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_c_for".to_string(),
             type_params: vec![],
@@ -305,6 +309,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_while_let".to_string(),
             type_params: vec![],
@@ -378,6 +383,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_switch_enum".to_string(),
             type_params: vec![],
@@ -421,6 +427,7 @@ use crate::bytecode::opcodes::OpCode;
         // Compile a non-generic function with an empty where clause
         // (where clause is for type checking; compilation should succeed)
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "foo".to_string(),
             type_params: vec![],
@@ -451,6 +458,7 @@ use crate::bytecode::opcodes::OpCode;
 
         // Also test that a generic function with where clause can be registered
         let generic_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "bar".to_string(),
             type_params: vec![ast::TypeParam {
@@ -724,6 +732,7 @@ use crate::bytecode::opcodes::OpCode;
             .collect();
 
         let declarations = vec![ast::Declaration::Function(ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "too_many_locals".to_string(),
             type_params: vec![],

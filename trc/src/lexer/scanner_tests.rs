@@ -47,6 +47,13 @@ use super::SpannedToken;
     }
 
     #[test]
+    fn test_async_await_keywords() {
+        let tokens = tokenize("async await").expect("tokenize should succeed");
+        let kinds: Vec<Token> = tokens.into_iter().map(|st| st.token).collect();
+        assert_eq!(kinds, vec![Token::Async, Token::Await, Token::Eof]);
+    }
+
+    #[test]
     fn test_integer_literals() {
         let src = "42 0xFF 0o77 0b1010";
         let tokens = tokenize(src).expect("tokenize should succeed");

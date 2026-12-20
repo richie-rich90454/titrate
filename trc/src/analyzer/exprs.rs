@@ -580,6 +580,32 @@ impl Analyzer {
                     }));
                 }
             }
+            ast::Expr::Await(inner, _) => {
+                // Rule (kept deliberately simple): `await` is only allowed
+                // inside an `async fn`, and its operand must be a
+                // `Result<T, E>`; the awaited value then has type `T`.
+                if !self.in_async_fn {
+                    let fn_name = self.current_fn_name.clone().unwrap_or_default();
+                    self.error(CompileError::new(format!(
+                        "'await' is only allowed inside an async function, found in '{}'",
+                        fn_name
+                    )).suggest(Suggestion {
+                        message: "mark the enclosing function as `async fn` or remove the `await`".to_string(),
+                        replacement: None,
+                    }));
+                }
+                self.analyze_expr(inner, scope);
+                let inner_type = self.infer_expr_type(inner, scope);
+                if !is_result_type(&inner_type) {
+                    self.error(CompileError::new(format!(
+                        "'await' requires an expression of type Result<T, E>, found {}",
+                        inner_type
+                    )).suggest(Suggestion {
+                        message: "await a Result value, or drop the `await`".to_string(),
+                        replacement: None,
+                    }));
+                }
+            }
             ast::Expr::Cast(inner, target_type, _) => {
                 self.analyze_expr(inner, scope);
                 let inner_type = self.infer_expr_type(inner, scope);

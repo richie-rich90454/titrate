@@ -20,7 +20,7 @@ All commands below were last run **2026-11-28**, including clippy.
 | `cargo test --all --jobs 1` | 1,806 passed, 0 failed across all binaries |
 | `cargo test -p trc --test examples_regression --test demos_regression --jobs 1` | pass |
 | WASM suites (16 `wasm_*.rs` targets) | 89 tests, 0 failures |
-| `cargo test -p trc --test native_samples_parity --jobs 1` | pass — 123/123 VM/native normalized stdout parity |
+| `cargo test -p trc --test native_samples_parity --jobs 1` | pass — 139/139 exit code + stdout/stderr parity |
 | `cargo test -p trc --test native_gaps --test native_registry --test native_hello --test native_mega_test --test native_bench --test tco_o0 --test tco_deep_recursion --test rejected_now_supported --jobs 1` | pass |
 | `cargo test -p trc --test stdlib_runtest --jobs 1` | `stdlib_runtest_all` passes; native leg remains a KNOWN GAP (section 6) |
 
@@ -45,7 +45,7 @@ bumped.
 | `pipette/` | Build tool / project manager. Not the VM. |
 | `titrate_native/` | C-ABI runtime: `TitrateValue`, per-native wrappers, generated header. |
 | `lib/tt/` | Titrate standard library source (1129 modules; see `docs/stdlib-coverage.json`). |
-| `demos/`, `examples/` | 113 and 16 `.tr` programs. |
+| `demos/`, `examples/` | 115 and 30 top-level `.tr` programs. |
 | `tests/stdlib/`, `tests/e2e/`, `tests/fixtures/stdlib/` | Canonical test roots; old root-level `stdlib_test/`, `mega_test*` paths no longer exist. |
 | `AGENTS.md` | Authoritative language syntax specification; tracked in git. |
 
@@ -63,7 +63,7 @@ are the authoritative list. Do not report any gate as green unless you ran it.
 **Bytecode VM (default).** Reference implementation for output parity. Full unit
 suite, demo/example regressions, `stdlib_runtest_all`, and all fuzz harnesses pass.
 
-**Native backend (LLVM).** Now exercised end to end in CI: 123/123 sample parity,
+**Native backend (LLVM).** Now exercised end to end in CI: 139/139 sample parity,
 11/11 `native_gaps`, `native_hello`, `native_mega_test`, benchmarks, and TCO tests
 pass in prior runs; the registry 1:1:1 check now passes (section 0). Stdlib-wide parity
 is incomplete (section 6).
@@ -72,12 +72,16 @@ is incomplete (section 6).
 host shim in `trc/tests/wasm_common/mod.rs`. 89 tests pass. Most are true VM
 parity; three string-ordering/substring/tuple-index tests use hardcoded expected
 output because the VM rejects those source constructs, so they are **not** VM
-parity tests. No CLI flag; use `trc::codegen::wasm::compile_to_wasm`. Unsupported
-constructs are listed in `docs/guide/wasm-backend.md`.
+parity tests. The CLI flag is `trc program.tr --wasm`, which writes
+`<stem>.wasm` beside the source; the library entry point is
+`trc::codegen::wasm::compile_to_wasm`. Unsupported constructs are listed in
+`docs/guide/wasm-backend.md`.
 
-**Native sample parity** is normalized **stdout** comparison over 123 programs;
-six network/infinite demos are excluded (`native_samples_parity.rs:35-42`). Stderr
-is not compared, so "byte parity" is an overstatement.
+**Native sample parity** compares the exit code plus normalized stdout and
+stderr over 139 programs (examples + demos); six network/infinite demos are
+excluded (`native_samples_parity.rs` `EXCLUDED`). Stderr lines starting with
+`warning:` or native `codegen:` diagnostics are dropped before comparison
+because they are backend-specific, not program output.
 
 ---
 
@@ -137,21 +141,22 @@ as a best-effort barrier, not a hardened sandbox.
 
 ## 6. Native stdlib parity
 
-`stdlib_runtest_native` compiles and runs 610 stdlib test files through the
-LLVM backend (the corpus grew from the 598 measured at G1). G1 reduced native
-hard crashes to **65 → 0**. The progression was 207/598 at the pre-G1 baseline
+`stdlib_runtest_native` compiles and runs 623 stdlib test files through the
+LLVM backend (the corpus grew from the 598 measured at G1, then 610 at the
+2026-12-19 run). G1 reduced native hard crashes to **65 → 0**. The progression was 207/598 at the pre-G1 baseline
 → 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608.
 
-**As of 2026-12-19 the full 4-shard run reports 0 failures in every shard
-(610/610).** The last two blockers were closed by the runtime container-kind
+**The full 4-shard run on 2026-12-19 reported 0 failures in every shard
+(610/610).** The corpus is now 623 files, so re-run to confirm. The last two blockers were closed by the runtime container-kind
 registry (`Container_kind`/`Container_tag`, `57662e04`, `26429211`) and by
 insert iterators capturing their target list by closure
 (`lib/tt/lang/Iterator.tr`, `c6fd2482`) instead of holding a by-value copy.
 A native hard crash is a failure, so keep this gate green: it is no longer a
 report-only step.
 
-The separate `native_samples_parity` gate (examples + demos, normalized
-stdout) must also stay at full parity; a VM/native divergence there is a
+The separate `native_samples_parity` gate (examples + demos, exit code +
+normalized stdout/stderr) must also stay at full parity; a VM/native divergence
+there is a
 regression even when the stdlib corpus is clean.
 
 ---
@@ -200,7 +205,7 @@ landed in commits `9dbc538b` and later G1 commits. Verified on 2026-11-28:
   `trc/tests/stdlib_extended_test.rs`. The regenerated source inventory is
   `docs/stdlib-coverage.json` (1129 modules, 17,123 public APIs). Gate results
   are in section 10.
-- Native sample parity 123/123 and WASM suites remain green in the main gate.
+- Native sample parity 139/139 and WASM suites remain green in the main gate.
 
 Phase 15's "no issues" sub-gate is G1 (below), which PASSED 2026-11-28. The
 per-entry Java/C++/Python reference-list inventory is in

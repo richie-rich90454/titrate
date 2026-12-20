@@ -206,6 +206,7 @@ use crate::bytecode::opcodes::OpCode;
         // the public API (only declarations), let's test through the
         // compile_stmt method indirectly by using a function.
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_if".to_string(),
             type_params: vec![],
@@ -247,6 +248,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_while".to_string(),
             type_params: vec![],
@@ -288,6 +290,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_do_while".to_string(),
             type_params: vec![],
@@ -319,6 +322,7 @@ use crate::bytecode::opcodes::OpCode;
     #[test]
     fn test_compile_function_call() {
         let callee_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "add".to_string(),
             type_params: vec![],
@@ -345,6 +349,7 @@ use crate::bytecode::opcodes::OpCode;
         };
 
         let caller_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "main_fn".to_string(),
             type_params: vec![],
@@ -411,6 +416,7 @@ use crate::bytecode::opcodes::OpCode;
         };
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "make_point".to_string(),
             type_params: vec![],
@@ -480,6 +486,7 @@ use crate::bytecode::opcodes::OpCode;
         };
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "make_circle".to_string(),
             type_params: vec![],
@@ -556,6 +563,7 @@ use crate::bytecode::opcodes::OpCode;
         });
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_switch".to_string(),
             type_params: vec![],

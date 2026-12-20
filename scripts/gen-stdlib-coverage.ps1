@@ -124,6 +124,9 @@ $totalApis = 0
 # "<file-stem>.<name>" so Math.sqrt and MathAdvanced.sqrt stay distinct.
 $numpySourceDirectories = @("math", "ml")
 $numpyDeclarations = @{}
+# Every public declaration keyed "<file-stem>.<name>" (first file wins). Used by
+# the CPython reference section at the bottom of this script.
+$allDeclarations = @{}
 
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($sourceRoot.Length + 1).Replace("\", "/")
@@ -143,10 +146,13 @@ foreach ($file in $files) {
         $match = $declaration.Match($line)
         if (-not $match.Success) { continue }
 
+        $declKey = "$numpyModule.$($match.Groups["name"].Value)"
+        if (-not $allDeclarations.ContainsKey($declKey)) {
+            $allDeclarations[$declKey] = "lib/tt/$relative"
+        }
         if ($isNumpySource) {
-            $numpyKey = "$numpyModule.$($match.Groups["name"].Value)"
-            if (-not $numpyDeclarations.ContainsKey($numpyKey)) {
-                $numpyDeclarations[$numpyKey] = "lib/tt/$relative"
+            if (-not $numpyDeclarations.ContainsKey($declKey)) {
+                $numpyDeclarations[$declKey] = "lib/tt/$relative"
             }
         }
 
@@ -226,6 +232,7 @@ $numpyAlias = @{
     "argmin"       = "NDArrayReduce.argMin"
     "argsort"      = "NDArraySort.argsort"
     "array"        = "NDArray.fromData"
+    "astype"       = "NDArrayDtype.astype"
     "cbrt"         = "MathAdvanced.cbrt"
     "ceil"         = "Math.ceil"
     "clip"         = "NDArraySlice.clip"
@@ -240,8 +247,10 @@ $numpyAlias = @{
     "diff"         = "NDArrayReduce.diff"
     "divide"       = "NDArrayUfuncs.divide"
     "dot"          = "NDArrayLinalg.dot"
+    "dtype"        = "NDArrayDtype.dtype"
     "eig"          = "MatrixDecomp.eig"
     "einsum"       = "Einsum.einsum"
+    "empty"        = "NDArray.empty"
     "exp"          = "MathAdvanced.exp"
     "exp2"         = "Math.exp2"
     "expm1"        = "MathAdvanced.expm1"
@@ -262,6 +271,8 @@ $numpyAlias = @{
     "isnan"        = "Math.isnan"
     "kron"         = "MatrixDecomp.kron"
     "linspace"     = "NDArrayGen.linspace"
+    "load"         = "NDArrayIO.load"
+    "loadtxt"      = "NDArrayIO.loadtxt"
     "log"          = "MathAdvanced.ln"
     "log10"        = "MathAdvanced.log10"
     "log1p"        = "MathAdvanced.log1p"
@@ -384,4 +395,125 @@ Write-Host "  reference entries: $($numpyEntries.Count)"
 Write-Host "  implemented:       $($numpyStatusCounts["implemented"])"
 Write-Host "  partial:           $($numpyStatusCounts["partial"])"
 Write-Host "  missing:           $($numpyStatusCounts["missing"])"
+
+# CPython stdlib reference coverage. This is a curated subset: only APIs that
+# were actually compared against lib/tt are listed. A listed entry is resolved
+# against the declaration index above, so a stale target is reported as missing
+# instead of being claimed as covered. It is not a full module-surface audit.
+$cpythonOutputPath = Join-Path $workspaceRoot "docs/reference/cpython-coverage.json"
+
+$cpythonEntries = @(
+    @{ Module = "math"; Name = "sqrt";      Target = "MathAdvanced.sqrt"; Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "sin";       Target = "MathTrig.sin";      Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "cos";       Target = "MathTrig.cos";      Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "tan";       Target = "MathTrig.tan";      Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "floor";     Target = "Math.floor";        Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "ceil";      Target = "Math.ceil";         Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "pow";       Target = "MathAdvanced.pow";  Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "log";       Target = "MathAdvanced.ln";   Status = "implemented"; Reason = "natural log; MathAdvanced.log takes an explicit base" },
+    @{ Module = "math"; Name = "exp";       Target = "MathAdvanced.exp";  Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "fabs";      Target = "Math.fabs";         Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "isclose";   Target = "Math.isclose";      Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "gcd";       Target = "Math.gcd";          Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "factorial"; Target = "Math.factorial";    Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "isfinite";  Target = "Math.isfinite";     Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "isinf";     Target = "Math.isinf";        Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "isnan";     Target = "Math.isnan";        Status = "implemented"; Reason = "same operation" },
+    @{ Module = "math"; Name = "hypot";     Target = "Math.hypot";        Status = "implemented"; Reason = "same operation" },
+    @{ Module = "json"; Name = "loads";     Target = "Json.parse";        Status = "partial";     Reason = "returns a JsonValue tree, not native values" },
+    @{ Module = "json"; Name = "dumps";     Target = "Json.dumps";        Status = "partial";     Reason = "serializes JsonValue, not arbitrary native values" },
+    @{ Module = "json"; Name = "load";      Target = "Json.load";         Status = "implemented"; Reason = "reads a JSON file" },
+    @{ Module = "json"; Name = "dump";      Target = "Json.dump";         Status = "implemented"; Reason = "writes a JSON file" },
+    @{ Module = "os"; Name = "getcwd";      Target = "Os.getcwd";         Status = "implemented"; Reason = "same operation" },
+    @{ Module = "os"; Name = "chdir";       Target = "Os.chdir";          Status = "implemented"; Reason = "same operation" },
+    @{ Module = "os"; Name = "mkdir";       Target = "Os.mkdir";          Status = "implemented"; Reason = "returns Result instead of raising" },
+    @{ Module = "os"; Name = "makedirs";    Target = "Os.makedirs";       Status = "implemented"; Reason = "returns Result instead of raising" },
+    @{ Module = "os"; Name = "remove";      Target = "Os.remove";         Status = "implemented"; Reason = "returns Result instead of raising" },
+    @{ Module = "os"; Name = "rename";      Target = "Os.rename";         Status = "implemented"; Reason = "returns Result instead of raising" },
+    @{ Module = "os"; Name = "stat";        Target = "Os.stat";           Status = "partial";     Reason = "returns Result<HashMap<string,int>,string>, not os.stat_result" },
+    @{ Module = "os"; Name = "environ";     Target = "Os.environMap";     Status = "partial";     Reason = "read-only map; Sys.setEnv sets variables" },
+    @{ Module = "os"; Name = "sep";         Target = "Os.separator";      Status = "implemented"; Reason = "path separator" },
+    @{ Module = "os"; Name = "linesep";     Target = "Os.linesep";        Status = "implemented"; Reason = "line separator" },
+    @{ Module = "sys"; Name = "argv";       Target = "Sys.args";          Status = "implemented"; Reason = "command-line arguments" },
+    @{ Module = "sys"; Name = "exit";       Target = "Sys.exit";          Status = "implemented"; Reason = "same operation" },
+    @{ Module = "sys"; Name = "platform";   Target = "Sys.platform";      Status = "implemented"; Reason = "same operation" },
+    @{ Module = "datetime"; Name = "datetime.now";           Target = "DateTime.now";           Status = "implemented"; Reason = "current local date-time" },
+    @{ Module = "datetime"; Name = "datetime.fromtimestamp"; Target = "DateTime.fromTimestamp"; Status = "implemented"; Reason = "seconds since epoch" },
+    @{ Module = "datetime"; Name = "datetime.strftime";      Target = "DateTime.strftime";      Status = "implemented"; Reason = "format with a pattern" },
+    @{ Module = "datetime"; Name = "datetime.strptime";      Target = "DateTime.strptime";      Status = "implemented"; Reason = "parse with a pattern" }
+)
+
+$cpythonModuleOrder = [System.Collections.Generic.List[string]]::new()
+$cpythonModuleStats = @{}
+$cpythonStatusCounts = [ordered]@{ implemented = 0; partial = 0; missing = 0 }
+$cpythonResolved = [System.Collections.Generic.List[object]]::new()
+
+foreach ($entry in $cpythonEntries) {
+    $status = $entry.Status
+    $file = ""
+    $reason = $entry.Reason
+    if ([string]::IsNullOrEmpty($entry.Target)) {
+        $status = "missing"
+        $reason = "no Titrate counterpart located"
+    } elseif ($allDeclarations.ContainsKey($entry.Target)) {
+        $file = $allDeclarations[$entry.Target]
+    } else {
+        $status = "missing"
+        $reason = "target '$($entry.Target)' has no public declaration under lib/tt"
+    }
+
+    if (-not $cpythonModuleStats.ContainsKey($entry.Module)) {
+        $cpythonModuleOrder.Add($entry.Module)
+        $cpythonModuleStats[$entry.Module] = [ordered]@{
+            name = $entry.Module; compared = 0; implemented = 0; partial = 0; missing = 0
+        }
+    }
+    $moduleStat = $cpythonModuleStats[$entry.Module]
+    $moduleStat.compared++
+    $moduleStat[$status]++
+    $cpythonStatusCounts[$status]++
+
+    $cpythonResolved.Add([ordered]@{
+        module   = $entry.Module
+        name     = $entry.Name
+        status   = $status
+        target   = $entry.Target
+        file     = $file
+        reason   = $reason
+    })
+}
+
+$cpythonModules = [System.Collections.Generic.List[object]]::new()
+foreach ($moduleName in $cpythonModuleOrder) {
+    $cpythonModules.Add($cpythonModuleStats[$moduleName])
+}
+
+$cpythonReport = [ordered]@{
+    generated = "scripts/gen-stdlib-coverage.ps1"
+    source    = "CPython 3.12 standard library"
+    scope     = "Curated subset: only APIs that were actually compared against lib/tt. Not a full module-surface audit."
+    summary   = [ordered]@{
+        modules     = $cpythonModules.Count
+        compared    = $cpythonResolved.Count
+        implemented = $cpythonStatusCounts["implemented"]
+        partial     = $cpythonStatusCounts["partial"]
+        missing     = $cpythonStatusCounts["missing"]
+    }
+    modules   = $cpythonModules
+    entries   = $cpythonResolved
+}
+
+$cpythonJson = $cpythonReport | ConvertTo-Json -Depth 6
+[System.IO.File]::WriteAllText(
+    $cpythonOutputPath,
+    $cpythonJson + "`n",
+    [System.Text.UTF8Encoding]::new($false)
+)
+
+Write-Host "Wrote $cpythonOutputPath"
+Write-Host "  modules:           $($cpythonModules.Count)"
+Write-Host "  compared entries:  $($cpythonResolved.Count)"
+Write-Host "  implemented:       $($cpythonStatusCounts["implemented"])"
+Write-Host "  partial:           $($cpythonStatusCounts["partial"])"
+Write-Host "  missing:           $($cpythonStatusCounts["missing"])"
 

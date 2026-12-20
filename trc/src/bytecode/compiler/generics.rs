@@ -148,6 +148,10 @@ impl Compiler {
                 Box::new(Self::substitute_expr(inner, type_args)),
                 *span,
             ),
+            ast::Expr::Await(inner, span) => ast::Expr::Await(
+                Box::new(Self::substitute_expr(inner, type_args)),
+                *span,
+            ),
             ast::Expr::Cast(inner, target_type, span) => ast::Expr::Cast(
                 Box::new(Self::substitute_expr(inner, type_args)),
                 Self::substitute_type(target_type, type_args),
@@ -500,6 +504,7 @@ impl Compiler {
             name: mangled.clone(),
             type_params: vec![],
             params: specialized_params,
+            is_async: generic_fn.is_async,
             return_type: specialized_return_type,
             body: specialized_body,
             sugar: generic_fn.sugar,

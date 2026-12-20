@@ -317,10 +317,13 @@ impl Parser {
             Deref,
             RefImmutable,
             RefMutable,
+            Await,
         }
         let mut ops: Vec<(PrefixOp, ast::Span)> = Vec::new();
         loop {
-            if self.match_token(&lexer::Token::PlusPlus) {
+            if self.match_token(&lexer::Token::Await) {
+                ops.push((PrefixOp::Await, self.make_span()));
+            } else if self.match_token(&lexer::Token::PlusPlus) {
                 ops.push((PrefixOp::Increment, self.make_span()));
             } else if self.match_token(&lexer::Token::MinusMinus) {
                 ops.push((PrefixOp::Decrement, self.make_span()));
@@ -379,6 +382,7 @@ impl Parser {
                 PrefixOp::RefMutable => {
                     ast::Expr::RefExpr(Box::new(expr), ast::RefKind::Mutable, span)
                 }
+                PrefixOp::Await => ast::Expr::Await(Box::new(expr), span),
             };
         }
         Ok(expr)

@@ -2,11 +2,10 @@
 //!
 //! Every native entry point is classified into exactly one capability. An
 //! untrusted policy grants a small safe set; anything else is denied at the
-//! dispatch gate. Unknown names are treated as `Pure` only because the registry
-//! is conservative on the *dangerous* side: all families known to touch the
-//! process, network, FFI, filesystem, or host resources are explicitly listed.
-//! Hosts that add natives should register an explicit capability via
-//! [`CapabilityRegistry::register`].
+//! dispatch gate. The default for an unrecognized name is `Ffi` (deny), not
+//! `Pure`: a host can bind any native, so an unregistered name must be assumed
+//! to reach arbitrary host code. Hosts that add a benign native register an
+//! explicit capability via [`CapabilityRegistry::register`].
 
 use std::collections::HashMap;
 
@@ -136,8 +135,40 @@ impl CapabilitySet {
     }
 }
 
-/// Static classification rules. Longer, more specific prefixes come first so
-/// that e.g. `File_writeFile` is tagged as a write rather than a generic read.
+/// Filesystem natives: the operation, not the family, decides read vs write.
+///
+/// Anything that changes the tree or a file handle is a write: it can destroy
+/// or exfiltrate data even when the path itself stays inside the sandbox.
+fn classify_filesystem(name: &str) -> Option<Capability> {
+    let (family, operation) = name.split_once('_')?;
+    let write_operations: &[&str] = match family {
+        "File" => &[
+            "write", "append", "create", "delete", "copy", "rename", "move", "remove",
+            "truncate", "chmod", "set", "open", "seek", "flush", "tryLock", "unlock",
+        ],
+        "Dir" => &["create", "mkdir", "remove", "copy", "move"],
+        "Path" => &["remove", "set"],
+        _ => return None,
+    };
+    Some(if write_operations.iter().any(|op| operation.starts_with(op)) {
+        Capability::FileSystemWrite
+    } else {
+        Capability::FileSystemRead
+    })
+}
+
+/// Native families that cannot touch host resources.
+const PURE_FAMILIES: &[&str] = &[
+    "Math_", "MathAdvanced_", "MathTrig_", "String_", "Integer_", "Long_", "Double_",
+    "Boolean_", "Char_", "ArrayList_", "HashMap_", "HashSet_", "Iterator_", "Array_",
+    "Json_", "JsonValue_", "Base64_", "Hex_", "Url_", "Hash_", "Hasher_", "Regex_",
+    "Random_", "Time_", "Gc_", "TypeName_",
+];
+
+/// Exact native names (no family prefix) that are pure.
+const PURE_EXACT: &[&str] = &["println", "print", "toString", "parseInt", "Ok", "Err"];
+
+/// Static classification rules. Longer, more specific prefixes come first.
 const CLASSIFICATION_RULES: &[(&[&str], Capability)] = &[
     (&["Ctypes_", "Struct_", "Mmap_"], Capability::Ffi),
     (
@@ -147,37 +178,48 @@ const CLASSIFICATION_RULES: &[(&[&str], Capability)] = &[
     (&["Sys_exit", "Os_", "Platform_"], Capability::SystemControl),
     (&["Signal_"], Capability::Signals),
     (&["WinReg_"], Capability::Registry),
-    (
-        &["Net_", "Http_", "Socket_", "UdpSocket_", "Ssl_", "Ftp_"],
-        Capability::Network,
-    ),
+    // Every network transport family, including WebSocket and raw TCP/UDP/DNS.
     (
         &[
-            "File_write",
-            "File_append",
-            "File_delete",
-            "Dir_create",
-            "Dir_delete",
-            "TempFile_",
+            "Net_",
+            "Http_",
+            "Socket_",
+            "UdpSocket_",
+            "Udp_",
+            "Tcp_",
+            "Dns_",
+            "Ssl_",
+            "Ftp_",
+            "Ws_",
+            "WebSocket_",
         ],
-        Capability::FileSystemWrite,
+        Capability::Network,
     ),
-    (&["File_", "Dir_", "Path_"], Capability::FileSystemRead),
+    (&["TempFile_"], Capability::FileSystemWrite),
     (&["Sqlite_"], Capability::Database),
     (&["Graphics_", "Window_", "Render_"], Capability::Graphics),
     (&["Audio_", "Sound_"], Capability::Audio),
     (&["Thread_"], Capability::Threading),
     (&["Env_", "Environment_"], Capability::Environment),
+    (&["io_", "IO_"], Capability::Io),
+    (PURE_FAMILIES, Capability::Pure),
 ];
 
 /// Classify a native name using the built-in rules.
 pub fn classify_native(name: &str) -> Capability {
+    if let Some(capability) = classify_filesystem(name) {
+        return capability;
+    }
+    if PURE_EXACT.contains(&name) {
+        return Capability::Pure;
+    }
     for (prefixes, capability) in CLASSIFICATION_RULES {
         if prefixes.iter().any(|prefix| name.starts_with(prefix)) {
             return *capability;
         }
     }
-    Capability::Pure
+    // Unknown natives may reach arbitrary host code: deny, never assume Pure.
+    Capability::Ffi
 }
 
 /// Per-VM registry: built-in rules plus explicit host overrides.

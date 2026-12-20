@@ -38,6 +38,8 @@ Identifiers start with a letter or underscore, followed by letters, digits, or u
 
 **Access modifiers:** `public`, `private`
 
+**Async:** `async`, `await`
+
 **Control flow:** `if`, `else`, `while`, `for`, `do`, `switch`, `case`, `default`, `return`, `break`, `continue`, `with`, `where`
 
 **Literals:** `true`, `false`, `null`

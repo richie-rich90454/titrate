@@ -2,10 +2,10 @@
 //!
 //! The host half validates a `--target` request, describes the serial and value
 //! model the image uses, and runs a boot checklist before linking. The
-//! core-only half lives in [`runtime`], [`alloc`], [`arch`], and [`idt`]; those
-//! four modules are the template for the separate `titrate_rt` crate and use
-//! `core` only. The stub never claims to boot a kernel: its entry writes a
-//! status line and halts until a kernel loader exists.
+//! core-only half lives in [`runtime`], [`alloc`], [`arch`], [`idt`], and
+//! [`entry`]; those modules are the template for the separate `titrate_rt`
+//! crate and use `core` only. The stub never claims to boot a kernel: its entry
+//! writes a status line and halts until a kernel loader exists.
 //!
 //! Hosted builds are unchanged: no hosted panic handler or allocator is
 //! replaced, and hardware paths are cfg-gated to `target_os = "none"`.
@@ -13,6 +13,7 @@
 pub mod alloc;
 pub mod arch;
 pub mod boot;
+pub mod entry;
 pub mod idt;
 pub mod runtime;
 

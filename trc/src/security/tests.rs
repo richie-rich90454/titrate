@@ -1,7 +1,7 @@
 //! In-file tests: every denied capability named in ROADMAP §10.
 
 use super::audit::AuditDecision;
-use super::capability::Capability;
+use super::capability::{classify_native, Capability};
 use super::diagnostic::{CapabilityDenied, NativeCallSite, SECURITY_DENIAL_CODE};
 use super::policy::{ResourceBudget, SecurityEnforcer, SecurityPolicy};
 use std::path::{Path, PathBuf};
@@ -50,12 +50,96 @@ fn untrusted_denies_process_native() {
 #[test]
 fn untrusted_denies_network_native() {
     let (_root, mut enforcer) = untrusted("network");
-    for name in ["Net_connect", "Http_get", "Socket_new", "UdpSocket_new"] {
+    for name in [
+        "Net_connect",
+        "Http_get",
+        "Socket_new",
+        "UdpSocket_new",
+        "Ws_connect",
+        "WebSocket_send",
+        "Tcp_connect",
+        "Udp_send",
+        "Dns_lookup",
+    ] {
         let denial = enforcer
             .enforce_native(site(name))
             .expect_err("network native must be denied");
         assert_eq!(denial.capability_name(), Capability::Network.name());
         assert_eq!(denial.call_site().native_name, name);
+    }
+}
+
+#[test]
+fn filesystem_mutations_are_write_capability() {
+    for name in [
+        "File_copy",
+        "File_rename",
+        "File_move",
+        "File_remove",
+        "File_writeFile",
+        "File_writeBytes",
+        "File_append",
+        "File_create",
+        "File_truncate",
+        "File_chmod",
+        "File_setModified",
+        "File_open",
+        "Dir_create",
+        "Dir_mkdir",
+        "Dir_remove",
+        "Dir_removeTree",
+        "Dir_copy",
+        "Dir_move",
+        "Path_remove",
+        "TempFile_create",
+    ] {
+        assert_eq!(
+            classify_native(name),
+            Capability::FileSystemWrite,
+            "{} must be a write",
+            name
+        );
+    }
+    for name in [
+        "File_readFile",
+        "File_readLine",
+        "File_exists",
+        "File_size",
+        "File_lastModified",
+        "File_tell",
+        "Dir_list",
+        "Dir_walk",
+        "Path_join",
+        "Path_isDir",
+    ] {
+        assert_eq!(
+            classify_native(name),
+            Capability::FileSystemRead,
+            "{} must be a read",
+            name
+        );
+    }
+}
+
+#[test]
+fn write_capability_can_be_denied_independently_of_read() {
+    let root = sandbox_root("write_denied");
+    let policy = SecurityPolicy::untrusted(root.clone()).denying(Capability::FileSystemWrite);
+    let mut enforcer = SecurityEnforcer::new(policy);
+    assert!(enforcer.enforce_native(site("File_writeFile")).is_err());
+    assert!(enforcer.enforce_native(site("Dir_remove")).is_err());
+    assert!(enforcer.enforce_native(site("File_readFile")).is_ok());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn unknown_natives_default_to_ffi() {
+    let (_root, mut enforcer) = untrusted("unknown");
+    for name in ["Host_mystery", "Vendor_unclassified_op"] {
+        let denial = enforcer
+            .enforce_native(site(name))
+            .expect_err("unclassified native must be denied by default");
+        assert_eq!(denial.capability_name(), Capability::Ffi.name(), "{}", name);
     }
 }
 

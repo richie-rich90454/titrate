@@ -1150,6 +1150,7 @@ mod tests {
         backend.function_decls.insert(
             "make".to_string(),
             FnDecl {
+                is_async: false,
                 access: Access::Public,
                 name: "make".to_string(),
                 type_params: vec![],

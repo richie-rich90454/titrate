@@ -787,6 +787,7 @@ impl Vm {
             .map(|d| std::time::Instant::now() + d);
         natives::set_wall_deadline(self.deadline);
         self.policy = policy;
+        self.max_call_depth = self.policy.max_call_depth();
     }
 
     /// Drop exception handlers whose owning frame is gone. A live handler's

@@ -1,6 +1,13 @@
 // WavWriter.tr — WAV file writer
+//
+// Encodes PCM (8/16-bit) or IEEE-float WAV entirely in Titrate and writes
+// it through `File_writeBytes` (hex in, binary out). This is the headless
+// audio output path: real device playback lives in AudioDevice and needs
+// an OS audio backend, but rendering a synth/mixer buffer to a .wav file
+// works with std only.
 import tt::util::ArrayList;
 import tt::lang::Integer;
+import tt::audio::AudioBuffer;
 
 public fn writeWav(path: string, buffer: AudioBuffer, bitsPerSample: int): void {
     let numFrames: int = buffer.numFrames();
@@ -79,6 +86,20 @@ public fn writeF32(path: string, buffer: AudioBuffer): void {
         frame = frame + 1;
     }
     File_writeBytes(path, _bytesToHex(bytes));
+}
+
+// Convenience: render mono double samples in [-1, 1] to a PCM WAV file.
+// This is the simplest bridge from a Synth/Mixer buffer to disk.
+public fn writeSamples(path: string, samples: ArrayList<double>, sampleRate: int, bitsPerSample: int): void {
+    let buffer: AudioBuffer = new AudioBuffer(sampleRate, 1);
+    var i: int = 0;
+    while (i < samples.size()) {
+        let frame: ArrayList<double> = new ArrayList<double>();
+        frame.add(samples.get(i));
+        buffer.addFrame(frame);
+        i = i + 1;
+    }
+    writeWav(path, buffer, bitsPerSample);
 }
 
 // Write IEEE 754 single-precision float bytes (little-endian)

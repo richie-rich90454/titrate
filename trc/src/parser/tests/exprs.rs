@@ -25,6 +25,46 @@ use crate::ast;
     }
 
     #[test]
+    fn test_await_expression() {
+        let src = r#"async fn f(): Result<int, string> { let x = await g(); return x; }"#;
+        let prog = parse_src(src).expect("parse should succeed");
+        match &prog.declarations[0] {
+            ast::Declaration::Function(fd) => {
+                assert!(fd.is_async);
+                match &fd.body[0] {
+                    ast::Stmt::VarDecl(vd) => match vd.init.as_ref() {
+                        Some(ast::Expr::Await(inner, _)) => {
+                            assert!(matches!(inner.as_ref(), ast::Expr::Call(..)));
+                        }
+                        other => panic!("Expected Await, got {:?}", other),
+                    },
+                    other => panic!("Expected VarDecl, got {:?}", other),
+                }
+            }
+            other => panic!("Expected Function, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_await_binds_tighter_than_binary() {
+        // `await a + b` parses as `(await a) + b`.
+        let src = r#"async fn f(): void { let x = await a + b; }"#;
+        let prog = parse_src(src).expect("parse should succeed");
+        match &prog.declarations[0] {
+            ast::Declaration::Function(fd) => match &fd.body[0] {
+                ast::Stmt::VarDecl(vd) => match vd.init.as_ref() {
+                    Some(ast::Expr::Binary(left, ast::Operator::Add, _, _)) => {
+                        assert!(matches!(left.as_ref(), ast::Expr::Await(..)));
+                    }
+                    other => panic!("Expected Binary Add, got {:?}", other),
+                },
+                other => panic!("Expected VarDecl, got {:?}", other),
+            },
+            other => panic!("Expected Function, got {:?}", other),
+        }
+    }
+
+    #[test]
     fn test_var_desugar_top_level() {
         let src = r#"var x = 5;"#;
         let prog = parse_src(src).expect("parse should succeed");

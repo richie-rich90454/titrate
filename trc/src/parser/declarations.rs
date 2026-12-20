@@ -81,7 +81,12 @@ impl Parser {
         match self.peek().clone() {
             lexer::Token::Fn => {
                 self.advance();
-                self.parse_fn_decl(access, false)
+                self.parse_fn_decl(access, false, false)
+            }
+            lexer::Token::Async => {
+                self.advance();
+                self.expect(&lexer::Token::Fn)?;
+                self.parse_fn_decl(access, false, true)
             }
             lexer::Token::Class => {
                 self.advance();
@@ -178,6 +183,7 @@ impl Parser {
                 return_type: Some(return_type),
                 body,
                 sugar: true,
+                is_async: false,
                 where_clause,
                 span,
             }))
@@ -239,6 +245,7 @@ impl Parser {
         &mut self,
         access: ast::Access,
         sugar: bool,
+        is_async: bool,
     ) -> Result<ast::Declaration, String> {
         let span = self.make_span();
         let name = self.expect_name()?;
@@ -267,6 +274,7 @@ impl Parser {
             return_type,
             body,
             sugar,
+            is_async,
             where_clause,
             span,
         }))

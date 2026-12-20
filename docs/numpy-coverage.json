@@ -7,9 +7,9 @@
   },
   "summary": {
     "total": 112,
-    "implemented": 107,
+    "implemented": 112,
     "partial": 0,
-    "missing": 5
+    "missing": 0
   },
   "entries": [
     {
@@ -119,10 +119,10 @@
     {
       "name": "astype",
       "category": "dtype",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart"
+      "status": "implemented",
+      "target": "NDArrayDtype.astype",
+      "file": "lib/tt/math/ndarray/NDArrayDtype.tr",
+      "reason": "alias: astype represented by Titrate declaration NDArrayDtype.astype"
     },
     {
       "name": "cbrt",
@@ -239,10 +239,10 @@
     {
       "name": "dtype",
       "category": "dtype",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart"
+      "status": "implemented",
+      "target": "NDArrayDtype.dtype",
+      "file": "lib/tt/math/ndarray/NDArrayDtype.tr",
+      "reason": "alias: dtype represented by Titrate declaration NDArrayDtype.dtype"
     },
     {
       "name": "eig",
@@ -263,10 +263,10 @@
     {
       "name": "empty",
       "category": "creation",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart"
+      "status": "implemented",
+      "target": "NDArray.empty",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "alias: empty represented by Titrate declaration NDArray.empty"
     },
     {
       "name": "exp",
@@ -431,18 +431,18 @@
     {
       "name": "load",
       "category": "io",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart"
+      "status": "implemented",
+      "target": "NDArrayIO.load",
+      "file": "lib/tt/math/ndarray/NDArrayIO.tr",
+      "reason": "alias: load represented by Titrate declaration NDArrayIO.load"
     },
     {
       "name": "loadtxt",
       "category": "io",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart"
+      "status": "implemented",
+      "target": "NDArrayIO.loadtxt",
+      "file": "lib/tt/math/ndarray/NDArrayIO.tr",
+      "reason": "alias: loadtxt represented by Titrate declaration NDArrayIO.loadtxt"
     },
     {
       "name": "log",

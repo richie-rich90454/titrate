@@ -6,23 +6,29 @@
 //! * lifecycle: `initialize`, `initialized`, `shutdown`, `exit`
 //! * documents: `textDocument/didOpen`, `didChange`, `didClose`
 //! * features: `textDocument/publishDiagnostics`, `textDocument/formatting`,
-//!   `textDocument/hover`
+//!   `textDocument/hover`, `textDocument/completion`,
+//!   `textDocument/definition`, `textDocument/documentSymbol`,
+//!   `textDocument/references`
 //!
 //! Diagnostics come from the real compiler pipeline (lexer → parser →
 //! analyzer), formatting reuses [`crate::dx::fmt`], and hover shows the
 //! signature of the declaration under the cursor (falling back to the
-//! enclosing function).
+//! enclosing function). Completion, definition and document symbols are
+//! derived from the parsed AST plus the token stream for exact UTF-16
+//! ranges; member completion after `.`/`::` reads the matching stdlib file
+//! from the workspace `lib/tt` directory when one can be found.
 //!
 //! No JSON crate is used: the parser and writer below are a small,
 //! dependency-free subset of JSON sufficient for LSP messages.
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
 
 use crate::ast::{self, Declaration};
 use crate::diagnostics::Diagnostic;
 use crate::dx::fmt;
-use crate::lexer::{self, Token};
+use crate::lexer::{self, SpannedToken, Token};
 use crate::parser;
 
 // ---------------------------------------------------------------------------
@@ -749,6 +755,864 @@ pub fn hover(text: &str, line: usize, character: usize) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Completion, definition, document symbols, references
+// ---------------------------------------------------------------------------
+
+/// A half-open LSP range (0-based line, UTF-16 columns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Range {
+    pub start_line: usize,
+    pub start_char: usize,
+    pub end_line: usize,
+    pub end_char: usize,
+}
+
+impl Range {
+    fn to_json(&self) -> Json {
+        jobj(vec![
+            (
+                "start",
+                jobj(vec![
+                    ("line", jnum(self.start_line)),
+                    ("character", jnum(self.start_char)),
+                ]),
+            ),
+            (
+                "end",
+                jobj(vec![
+                    ("line", jnum(self.end_line)),
+                    ("character", jnum(self.end_char)),
+                ]),
+            ),
+        ])
+    }
+}
+
+fn parse_program(text: &str) -> Option<(Vec<SpannedToken>, ast::Program)> {
+    let tokens = lexer::tokenize(text).ok()?;
+    let program = parser::parse(tokens.clone()).ok()?;
+    Some((tokens, program))
+}
+
+/// Rendered length in chars of a token, matching its `Display` output.
+fn token_char_len(token: &Token) -> usize {
+    token.to_string().chars().count()
+}
+
+/// Identifier token covering `character` (UTF-16) on `line` (0-based).
+fn identifier_at<'a>(
+    text: &str,
+    tokens: &'a [SpannedToken],
+    line: usize,
+    character: usize,
+) -> Option<&'a SpannedToken> {
+    let line_str = line_text(text, line)?;
+    let char_index = utf16_to_char(line_str, character);
+    tokens.iter().find(|token| {
+        token.line == line + 1
+            && matches!(&token.token, Token::Identifier(_))
+            && {
+                let start = token.column.saturating_sub(1);
+                char_index >= start && char_index <= start + token_char_len(&token.token)
+            }
+    })
+}
+
+fn identifier_range(text: &str, token: &SpannedToken) -> Option<Range> {
+    let name = match &token.token {
+        Token::Identifier(name) => name,
+        _ => return None,
+    };
+    let line = token.line.checked_sub(1)?;
+    let line_str = line_text(text, line)?;
+    let start = char_to_utf16(line_str, token.column.saturating_sub(1));
+    let len: usize = name.chars().map(char::len_utf16).sum();
+    Some(Range {
+        start_line: line,
+        start_char: start,
+        end_line: line,
+        end_char: start + len,
+    })
+}
+
+/// First identifier token named `name` at or after `after` (1-based).
+fn find_name_token<'a>(
+    tokens: &'a [SpannedToken],
+    name: &str,
+    after: ast::Span,
+) -> Option<&'a SpannedToken> {
+    tokens.iter().find(|token| {
+        matches!(&token.token, Token::Identifier(n) if n == name)
+            && (token.line > after.line as usize
+                || (token.line == after.line as usize && token.column >= after.column as usize))
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SymKind {
+    Function,
+    Method,
+    Constructor,
+    Class,
+    Interface,
+    Enum,
+    Field,
+    Variable,
+    Constant,
+}
+
+#[derive(Debug, Clone)]
+struct Symbol {
+    name: String,
+    kind: SymKind,
+    span: ast::Span,
+    detail: String,
+}
+
+fn collect_symbols(program: &ast::Program) -> Vec<Symbol> {
+    let mut out = Vec::new();
+    for decl in &program.declarations {
+        match decl {
+            Declaration::Function(f) => out.push(Symbol {
+                name: f.name.clone(),
+                kind: SymKind::Function,
+                span: f.span,
+                detail: fn_signature(f),
+            }),
+            Declaration::Class(c) => {
+                out.push(Symbol {
+                    name: c.name.clone(),
+                    kind: SymKind::Class,
+                    span: c.span,
+                    detail: format!("class {}", c.name),
+                });
+                for member in &c.members {
+                    match member {
+                        ast::ClassMember::Field(f) => out.push(Symbol {
+                            name: f.name.clone(),
+                            kind: SymKind::Field,
+                            span: f.span,
+                            detail: format!("{}: {}", f.name, f.typ),
+                        }),
+                        ast::ClassMember::Method(m) => out.push(Symbol {
+                            name: m.name.clone(),
+                            kind: SymKind::Method,
+                            span: m.span,
+                            detail: method_signature(m),
+                        }),
+                        ast::ClassMember::Constructor(m) => out.push(Symbol {
+                            name: m.name.clone(),
+                            kind: SymKind::Constructor,
+                            span: m.span,
+                            detail: method_signature(m),
+                        }),
+                    }
+                }
+            }
+            Declaration::Interface(i) => out.push(Symbol {
+                name: i.name.clone(),
+                kind: SymKind::Interface,
+                span: i.span,
+                detail: format!("interface {}", i.name),
+            }),
+            Declaration::Enum(e) => out.push(Symbol {
+                name: e.name.clone(),
+                kind: SymKind::Enum,
+                span: e.span,
+                detail: format!("enum {}", e.name),
+            }),
+            Declaration::VarDecl(v) => out.push(Symbol {
+                name: v.name.clone(),
+                kind: SymKind::Variable,
+                span: v.span,
+                detail: match &v.typ {
+                    Some(t) => format!("{}: {}", v.name, t),
+                    None => v.name.clone(),
+                },
+            }),
+            Declaration::ConstDecl(v) => out.push(Symbol {
+                name: v.name.clone(),
+                kind: SymKind::Constant,
+                span: v.span,
+                detail: match &v.typ {
+                    Some(t) => format!("{}: {}", v.name, t),
+                    None => v.name.clone(),
+                },
+            }),
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, Default)]
+struct ScopeInfo {
+    start_line: u32,
+    /// Parameter name plus the span of its owning function.
+    params: Vec<(String, ast::Span)>,
+    locals: Vec<(String, ast::Span)>,
+    fields: Vec<(String, ast::Span)>,
+}
+
+fn collect_locals_stmt(stmt: &ast::Stmt, out: &mut Vec<(String, ast::Span)>) {
+    match stmt {
+        ast::Stmt::Block(block) => collect_locals_block(block, out),
+        ast::Stmt::VarDecl(v) | ast::Stmt::ConstDecl(v) => out.push((v.name.clone(), v.span)),
+        ast::Stmt::TupleDestructure { names, span, .. } => {
+            for name in names {
+                out.push((name.clone(), *span));
+            }
+        }
+        ast::Stmt::If(i) => {
+            collect_locals_block(&i.then_branch, out);
+            if let Some(else_branch) = &i.else_branch {
+                collect_locals_block(else_branch, out);
+            }
+        }
+        ast::Stmt::While(w) => collect_locals_block(&w.body, out),
+        ast::Stmt::DoWhile(w) => collect_locals_block(&w.body, out),
+        ast::Stmt::WhileLet(w) => {
+            out.push((w.var_name.clone(), w.span));
+            collect_locals_block(&w.body, out);
+        }
+        ast::Stmt::For(f) => {
+            out.push((f.var.clone(), f.span));
+            collect_locals_block(&f.body, out);
+        }
+        ast::Stmt::CFor(c) => {
+            if let Some(init) = &c.init {
+                collect_locals_stmt(init, out);
+            }
+            collect_locals_block(&c.body, out);
+        }
+        ast::Stmt::Switch(s) => {
+            for case in &s.cases {
+                collect_locals_block(&case.body, out);
+            }
+            if let Some(default) = &s.default {
+                collect_locals_block(default, out);
+            }
+        }
+        ast::Stmt::With(w) => {
+            if let Some(name) = &w.var_name {
+                out.push((name.clone(), w.span));
+            }
+            collect_locals_block(&w.body, out);
+        }
+        ast::Stmt::TryCatch {
+            try_block,
+            catch_var,
+            catch_block,
+            span,
+            ..
+        } => {
+            collect_locals_block(try_block, out);
+            out.push((catch_var.clone(), *span));
+            collect_locals_block(catch_block, out);
+        }
+        _ => {}
+    }
+}
+
+fn collect_locals_block(block: &ast::Block, out: &mut Vec<(String, ast::Span)>) {
+    for stmt in block {
+        collect_locals_stmt(stmt, out);
+    }
+}
+
+fn collect_scopes(program: &ast::Program) -> Vec<ScopeInfo> {
+    let mut scopes = Vec::new();
+    for decl in &program.declarations {
+        match decl {
+            Declaration::Function(f) => {
+                let mut locals = Vec::new();
+                collect_locals_block(&f.body, &mut locals);
+                scopes.push(ScopeInfo {
+                    start_line: f.span.line,
+                    params: f.params.iter().map(|p| (p.name.clone(), f.span)).collect(),
+                    locals,
+                    fields: Vec::new(),
+                });
+            }
+            Declaration::Class(c) => {
+                let fields: Vec<(String, ast::Span)> = c
+                    .members
+                    .iter()
+                    .filter_map(|member| match member {
+                        ast::ClassMember::Field(f) => Some((f.name.clone(), f.span)),
+                        _ => None,
+                    })
+                    .collect();
+                for member in &c.members {
+                    if let ast::ClassMember::Method(m) | ast::ClassMember::Constructor(m) = member {
+                        let mut locals = Vec::new();
+                        collect_locals_block(&m.body, &mut locals);
+                        scopes.push(ScopeInfo {
+                            start_line: m.span.line,
+                            params: m.params.iter().map(|p| (p.name.clone(), m.span)).collect(),
+                            locals,
+                            fields: fields.clone(),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    scopes
+}
+
+/// Innermost scope whose declaration starts at or before `line` (0-based).
+fn enclosing_scope<'a>(scopes: &'a [ScopeInfo], line: usize) -> Option<&'a ScopeInfo> {
+    let cursor_line = line as u32 + 1;
+    scopes
+        .iter()
+        .filter(|scope| scope.start_line != 0 && scope.start_line <= cursor_line)
+        .max_by_key(|scope| scope.start_line)
+}
+
+fn completion_kind(kind: SymKind) -> u8 {
+    match kind {
+        SymKind::Method => 2,
+        SymKind::Function => 3,
+        SymKind::Constructor => 4,
+        SymKind::Field => 5,
+        SymKind::Variable => 6,
+        SymKind::Class => 7,
+        SymKind::Interface => 8,
+        SymKind::Enum => 13,
+        SymKind::Constant => 21,
+    }
+}
+
+fn completion_item(label: &str, kind: u8, detail: Option<&str>) -> Json {
+    let mut entries = vec![("label", jstr(label)), ("kind", jnum(kind))];
+    if let Some(detail) = detail {
+        entries.push(("detail", jstr(detail)));
+    }
+    jobj(entries)
+}
+
+fn completions_from_program(program: &ast::Program, line: usize) -> Vec<Json> {
+    let mut items = Vec::new();
+    let scopes = collect_scopes(program);
+    if let Some(scope) = enclosing_scope(&scopes, line) {
+        let cursor_line = line as u32 + 1;
+        for (name, _) in &scope.params {
+            items.push(completion_item(name, 6, Some("parameter")));
+        }
+        for (name, span) in &scope.locals {
+            if span.line <= cursor_line {
+                items.push(completion_item(name, 6, Some("local")));
+            }
+        }
+        for (name, _) in &scope.fields {
+            items.push(completion_item(name, 5, Some("field")));
+        }
+    }
+    for symbol in collect_symbols(program) {
+        items.push(completion_item(
+            &symbol.name,
+            completion_kind(symbol.kind),
+            Some(&symbol.detail),
+        ));
+    }
+    for import in &program.imports {
+        if let Some(last) = import.path.last() {
+            if last != "*" {
+                items.push(completion_item(last, 9, Some("module")));
+            }
+        }
+    }
+    items
+}
+
+/// Receiver identifier before a `.` or `::` at the cursor, if any.
+fn member_receiver_at(
+    text: &str,
+    tokens: &[SpannedToken],
+    line: usize,
+    character: usize,
+) -> Option<String> {
+    let line_str = line_text(text, line)?;
+    let char_index = utf16_to_char(line_str, character);
+    let on_line: Vec<&SpannedToken> = tokens.iter().filter(|t| t.line == line + 1).collect();
+    let mut last_before = None;
+    for (i, token) in on_line.iter().enumerate() {
+        if token.column.saturating_sub(1) < char_index {
+            last_before = Some(i);
+        } else {
+            break;
+        }
+    }
+    let index = last_before?;
+    if !matches!(&on_line[index].token, Token::Dot | Token::ColonColon) {
+        return None;
+    }
+    on_line[..index].iter().rev().find_map(|token| match &token.token {
+        Token::Identifier(name) => Some(name.clone()),
+        _ => None,
+    })
+}
+
+/// Members of a stdlib module source: public top-level functions, class
+/// members, interface methods and enum variants.
+fn member_completions_from_source(source: &str) -> Vec<Json> {
+    let tokens = match lexer::tokenize(source) {
+        Ok(tokens) => tokens,
+        Err(_) => return Vec::new(),
+    };
+    let program = match parser::parse(tokens) {
+        Ok(program) => program,
+        Err(_) => return Vec::new(),
+    };
+    let mut items = Vec::new();
+    for decl in &program.declarations {
+        match decl {
+            Declaration::Function(f) if f.access == ast::Access::Public => {
+                items.push(completion_item(&f.name, 3, Some(&fn_signature(f))));
+            }
+            Declaration::Class(c) => {
+                for member in &c.members {
+                    match member {
+                        ast::ClassMember::Field(f) if f.access == ast::Access::Public => {
+                            items.push(completion_item(
+                                &f.name,
+                                5,
+                                Some(&format!("{}: {}", f.name, f.typ)),
+                            ));
+                        }
+                        ast::ClassMember::Method(m) if m.access == ast::Access::Public => {
+                            items.push(completion_item(&m.name, 2, Some(&method_signature(m))));
+                        }
+                        ast::ClassMember::Constructor(m) if m.access == ast::Access::Public => {
+                            items.push(completion_item(&m.name, 4, Some(&method_signature(m))));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Declaration::Interface(i) => {
+                for method in &i.methods {
+                    items.push(completion_item(
+                        &method.name,
+                        2,
+                        Some(&format!("fn {}({})", method.name, params_str(&method.params))),
+                    ));
+                }
+            }
+            Declaration::Enum(e) => {
+                for variant in &e.variants {
+                    items.push(completion_item(&variant.name, 20, Some(&e.name)));
+                }
+            }
+            Declaration::VarDecl(v) | Declaration::ConstDecl(v) => {
+                items.push(completion_item(&v.name, 6, None));
+            }
+            _ => {}
+        }
+    }
+    items
+}
+
+fn definition_at(
+    text: &str,
+    tokens: &[SpannedToken],
+    program: &ast::Program,
+    line: usize,
+    character: usize,
+) -> Option<Range> {
+    let word = identifier_at(text, tokens, line, character)?;
+    let name = match &word.token {
+        Token::Identifier(name) => name.clone(),
+        _ => return None,
+    };
+    let cursor_line = line as u32 + 1;
+    let scopes = collect_scopes(program);
+    if let Some(scope) = enclosing_scope(&scopes, line) {
+        for (local, span) in scope.locals.iter().rev() {
+            if *local == name && span.line <= cursor_line {
+                if let Some(token) = find_name_token(tokens, &name, *span) {
+                    return identifier_range(text, token);
+                }
+            }
+        }
+        for (param, owner) in &scope.params {
+            if *param == name {
+                if let Some(token) = find_name_token(tokens, &name, *owner) {
+                    return identifier_range(text, token);
+                }
+            }
+        }
+        for (field, span) in &scope.fields {
+            if *field == name {
+                if let Some(token) = find_name_token(tokens, &name, *span) {
+                    return identifier_range(text, token);
+                }
+            }
+        }
+    }
+    for symbol in collect_symbols(program) {
+        if symbol.name == name {
+            if let Some(token) = find_name_token(tokens, &name, symbol.span) {
+                return identifier_range(text, token);
+            }
+        }
+    }
+    None
+}
+
+fn symbol_json_at(
+    text: &str,
+    tokens: &[SpannedToken],
+    name: &str,
+    kind: u8,
+    span: ast::Span,
+    detail: Option<String>,
+    children: Vec<Json>,
+) -> Option<Json> {
+    let token = find_name_token(tokens, name, span)?;
+    let range = identifier_range(text, token)?;
+    Some(document_symbol_json(name, kind, range, detail, children))
+}
+
+fn document_symbol_json(
+    name: &str,
+    kind: u8,
+    range: Range,
+    detail: Option<String>,
+    children: Vec<Json>,
+) -> Json {
+    let mut entries = vec![
+        ("name", jstr(name)),
+        ("kind", jnum(kind)),
+        ("range", range.to_json()),
+        ("selectionRange", range.to_json()),
+    ];
+    if let Some(detail) = detail {
+        entries.push(("detail", jstr(&detail)));
+    }
+    if !children.is_empty() {
+        entries.push(("children", Json::Array(children)));
+    }
+    jobj(entries)
+}
+
+fn document_symbols_from_program(
+    text: &str,
+    tokens: &[SpannedToken],
+    program: &ast::Program,
+) -> Vec<Json> {
+    let mut out = Vec::new();
+    for decl in &program.declarations {
+        match decl {
+            Declaration::Function(f) => {
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &f.name, 12, f.span,
+                    Some(fn_signature(f)), Vec::new(),
+                ) {
+                    out.push(symbol);
+                }
+            }
+            Declaration::Class(c) => {
+                let mut children = Vec::new();
+                for member in &c.members {
+                    let symbol = match member {
+                        ast::ClassMember::Field(f) => symbol_json_at(
+                            text, tokens, &f.name, 8, f.span,
+                            Some(format!("{}: {}", f.name, f.typ)), Vec::new(),
+                        ),
+                        ast::ClassMember::Method(m) => symbol_json_at(
+                            text, tokens, &m.name, 6, m.span,
+                            Some(method_signature(m)), Vec::new(),
+                        ),
+                        ast::ClassMember::Constructor(m) => symbol_json_at(
+                            text, tokens, &m.name, 9, m.span,
+                            Some(method_signature(m)), Vec::new(),
+                        ),
+                    };
+                    children.extend(symbol);
+                }
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &c.name, 5, c.span,
+                    Some(format!("class {}", c.name)), children,
+                ) {
+                    out.push(symbol);
+                }
+            }
+            Declaration::Interface(i) => {
+                let mut children = Vec::new();
+                let mut after = i.span;
+                for method in &i.methods {
+                    if let Some(token) = find_name_token(tokens, &method.name, after) {
+                        after = ast::Span::new(token.line as u32, token.column as u32);
+                        if let Some(range) = identifier_range(text, token) {
+                            children.push(document_symbol_json(
+                                &method.name,
+                                6,
+                                range,
+                                Some(format!("fn {}({})", method.name, params_str(&method.params))),
+                                Vec::new(),
+                            ));
+                        }
+                    }
+                }
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &i.name, 11, i.span,
+                    Some(format!("interface {}", i.name)), children,
+                ) {
+                    out.push(symbol);
+                }
+            }
+            Declaration::Enum(e) => {
+                let mut children = Vec::new();
+                let mut after = e.span;
+                for variant in &e.variants {
+                    if let Some(token) = find_name_token(tokens, &variant.name, after) {
+                        after = ast::Span::new(token.line as u32, token.column as u32);
+                        if let Some(range) = identifier_range(text, token) {
+                            children.push(document_symbol_json(
+                                &variant.name,
+                                22,
+                                range,
+                                Some(e.name.clone()),
+                                Vec::new(),
+                            ));
+                        }
+                    }
+                }
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &e.name, 10, e.span,
+                    Some(format!("enum {}", e.name)), children,
+                ) {
+                    out.push(symbol);
+                }
+            }
+            Declaration::VarDecl(v) => {
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &v.name, 13, v.span,
+                    v.typ.as_ref().map(|t| t.to_string()), Vec::new(),
+                ) {
+                    out.push(symbol);
+                }
+            }
+            Declaration::ConstDecl(v) => {
+                if let Some(symbol) = symbol_json_at(
+                    text, tokens, &v.name, 14, v.span,
+                    v.typ.as_ref().map(|t| t.to_string()), Vec::new(),
+                ) {
+                    out.push(symbol);
+                }
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// stdlib module resolution for member completion
+// ---------------------------------------------------------------------------
+
+fn hex_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Convert a `file://` URI into a local path.
+fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let decoded = percent_decode(rest);
+    if cfg!(windows) {
+        let trimmed = decoded.strip_prefix('/').unwrap_or(&decoded);
+        Some(PathBuf::from(trimmed.replace('/', "\\")))
+    } else {
+        Some(PathBuf::from(decoded))
+    }
+}
+
+/// Walk ancestors of `start` looking for a `lib/tt` directory.
+fn find_stdlib_root(start: &Path) -> Option<PathBuf> {
+    for ancestor in start.ancestors() {
+        let candidate = ancestor.join("lib").join("tt");
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn find_module_by_stem(root: &Path, stem: &str) -> Option<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("tr") {
+                if let Some(name) = path.file_stem().and_then(|s| s.to_str()) {
+                    if name.eq_ignore_ascii_case(stem) {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Import declarations recovered from the token stream. Kept separate from
+/// the AST so member completion still works while the document is mid-edit
+/// and does not parse.
+fn imports_from_tokens(tokens: &[SpannedToken]) -> Vec<ast::Import> {
+    let mut imports = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if !matches!(&tokens[i].token, Token::Import) {
+            i += 1;
+            continue;
+        }
+        let span = ast::Span::new(tokens[i].line as u32, tokens[i].column as u32);
+        i += 1;
+        let mut path = Vec::new();
+        let mut glob = false;
+        while i < tokens.len() {
+            match &tokens[i].token {
+                Token::Identifier(name) => path.push(name.clone()),
+                Token::Star => glob = true,
+                Token::Semicolon => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        imports.push(ast::Import { path, glob, span });
+        i += 1;
+    }
+    imports
+}
+
+/// Resolve a receiver name to a stdlib module file: first through the
+/// document's imports, then by a case-insensitive file-stem search.
+fn resolve_module(root: &Path, receiver: &str, imports: &[ast::Import]) -> Option<PathBuf> {
+    for import in imports {
+        if import.glob {
+            continue;
+        }
+        let last = import.path.last()?;
+        if !last.eq_ignore_ascii_case(receiver) {
+            continue;
+        }
+        let mut segments: Vec<&str> = import.path.iter().map(String::as_str).collect();
+        if segments.first() == Some(&"tt") {
+            segments.remove(0);
+        }
+        let file = format!("{}.tr", segments.pop()?);
+        let mut path = root.to_path_buf();
+        for segment in segments {
+            path.push(segment);
+        }
+        path.push(file);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    find_module_by_stem(root, receiver)
+}
+
+/// Completion at a position, resolving `receiver.member` against the stdlib
+/// when `base_dir` sits inside a workspace that has `lib/tt`.
+pub fn completion(
+    text: &str,
+    line: usize,
+    character: usize,
+    base_dir: Option<&Path>,
+) -> Vec<Json> {
+    let tokens = match lexer::tokenize(text) {
+        Ok(tokens) => tokens,
+        Err(_) => return Vec::new(),
+    };
+    if let Some(receiver) = member_receiver_at(text, &tokens, line, character) {
+        let root = match base_dir.and_then(find_stdlib_root) {
+            Some(root) => root,
+            None => return Vec::new(),
+        };
+        let imports = imports_from_tokens(&tokens);
+        let path = match resolve_module(&root, &receiver, &imports) {
+            Some(path) => path,
+            None => return Vec::new(),
+        };
+        return std::fs::read_to_string(path)
+            .map(|source| member_completions_from_source(&source))
+            .unwrap_or_default();
+    }
+    match parser::parse(tokens) {
+        Ok(program) => completions_from_program(&program, line),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Definition location for the identifier at a position.
+pub fn definition(text: &str, line: usize, character: usize) -> Option<Range> {
+    let (tokens, program) = parse_program(text)?;
+    definition_at(text, &tokens, &program, line, character)
+}
+
+/// Outline of the declarations in a document.
+pub fn document_symbols(text: &str) -> Vec<Json> {
+    let (tokens, program) = match parse_program(text) {
+        Some(parsed) => parsed,
+        None => return Vec::new(),
+    };
+    document_symbols_from_program(text, &tokens, &program)
+}
+
+/// Every occurrence of the identifier at a position (declaration included).
+/// Scope is not resolved, so shadowed names all match.
+pub fn references(text: &str, line: usize, character: usize) -> Vec<Range> {
+    let tokens = match lexer::tokenize(text) {
+        Ok(tokens) => tokens,
+        Err(_) => return Vec::new(),
+    };
+    let word = match identifier_at(text, &tokens, line, character) {
+        Some(word) => word,
+        None => return Vec::new(),
+    };
+    let name = match &word.token {
+        Token::Identifier(name) => name.clone(),
+        _ => return Vec::new(),
+    };
+    tokens
+        .iter()
+        .filter(|token| matches!(&token.token, Token::Identifier(n) if *n == name))
+        .filter_map(|token| identifier_range(text, token))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
 
@@ -786,6 +1650,16 @@ impl Server {
                             ),
                             ("documentFormattingProvider", Json::Bool(true)),
                             ("hoverProvider", Json::Bool(true)),
+                            (
+                                "completionProvider",
+                                jobj(vec![(
+                                    "triggerCharacters",
+                                    Json::Array(vec![jstr("."), jstr(":")]),
+                                )]),
+                            ),
+                            ("definitionProvider", Json::Bool(true)),
+                            ("documentSymbolProvider", Json::Bool(true)),
+                            ("referencesProvider", Json::Bool(true)),
                             ("positionEncoding", jstr("utf-16")),
                         ]),
                     ),
@@ -885,6 +1759,69 @@ impl Server {
                     })
                     .unwrap_or(Json::Null);
                 respond(writer, id, result)?;
+            }
+            "textDocument/completion" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let (line, character) = range_position(params.get("position"));
+                let base_dir = uri_to_path(uri)
+                    .and_then(|path| path.parent().map(|parent| parent.to_path_buf()));
+                let items = self
+                    .documents
+                    .get(uri)
+                    .map(|text| completion(text, line, character, base_dir.as_deref()))
+                    .unwrap_or_default();
+                respond(writer, id, Json::Array(items))?;
+            }
+            "textDocument/definition" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let (line, character) = range_position(params.get("position"));
+                let result = self
+                    .documents
+                    .get(uri)
+                    .and_then(|text| definition(text, line, character))
+                    .map(|range| jobj(vec![("uri", jstr(uri)), ("range", range.to_json())]))
+                    .unwrap_or(Json::Null);
+                respond(writer, id, result)?;
+            }
+            "textDocument/documentSymbol" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let symbols = self
+                    .documents
+                    .get(uri)
+                    .map(|text| document_symbols(text))
+                    .unwrap_or_default();
+                respond(writer, id, Json::Array(symbols))?;
+            }
+            "textDocument/references" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let (line, character) = range_position(params.get("position"));
+                let locations: Vec<Json> = self
+                    .documents
+                    .get(uri)
+                    .map(|text| {
+                        references(text, line, character)
+                            .into_iter()
+                            .map(|range| jobj(vec![("uri", jstr(uri)), ("range", range.to_json())]))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                respond(writer, id, Json::Array(locations))?;
             }
             _ => {
                 if id.is_some() {
@@ -1230,5 +2167,182 @@ mod tests {
             .and_then(|e| e.get("code"))
             .and_then(Json::as_i64);
         assert_eq!(code, Some(-32601));
+    }
+
+    fn labels(items: &[Json]) -> Vec<String> {
+        items
+            .iter()
+            .filter_map(|item| item.get("label").and_then(Json::as_str).map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn completion_lists_parameters_locals_and_declarations() {
+        let text = "fn add(a: int, b: int): int {\n    let sum = a + b;\n    return sum;\n}\n";
+        let (_, program) = parse_program(text).unwrap();
+        let items = completions_from_program(&program, 2);
+        let names = labels(&items);
+        for expected in ["a", "b", "sum", "add"] {
+            assert!(names.contains(&expected.to_string()), "missing {expected} in {names:?}");
+        }
+    }
+
+    #[test]
+    fn completion_excludes_locals_declared_after_cursor() {
+        let text = "fn f(): void {\n    let early = 1;\n    let late = 2;\n}\n";
+        let (_, program) = parse_program(text).unwrap();
+        let names = labels(&completions_from_program(&program, 1));
+        assert!(names.contains(&"early".to_string()));
+        assert!(!names.contains(&"late".to_string()), "late should not be in {names:?}");
+    }
+
+    #[test]
+    fn completion_lists_class_fields() {
+        let text = "class Point {\n    public double x;\n    public fn norm(): double {\n        return 0.0;\n    }\n}\n";
+        let (_, program) = parse_program(text).unwrap();
+        let names = labels(&completions_from_program(&program, 3));
+        assert!(names.contains(&"x".to_string()), "expected field x in {names:?}");
+    }
+
+    #[test]
+    fn member_receiver_detects_dot_and_colon_colon() {
+        let dot = "let x = String.;\n";
+        let tokens = lexer::tokenize(dot).unwrap();
+        // Cursor right after the '.' (char 15, 0-based).
+        assert_eq!(
+            member_receiver_at(dot, &tokens, 0, 15),
+            Some("String".to_string())
+        );
+
+        let path = "io::println(\"hi\");\n";
+        let tokens = lexer::tokenize(path).unwrap();
+        // Cursor right after the '::' (char 4, 0-based).
+        assert_eq!(member_receiver_at(path, &tokens, 0, 4), Some("io".to_string()));
+    }
+
+    #[test]
+    fn member_receiver_none_without_separator() {
+        let text = "let value = 1;\n";
+        let tokens = lexer::tokenize(text).unwrap();
+        assert_eq!(member_receiver_at(text, &tokens, 0, 8), None);
+    }
+
+    #[test]
+    fn member_completions_list_public_members_only() {
+        let source = "public class Widget {\n    public fn render(): void {}\n    private fn hidden(): void {}\n    public int size;\n}\npublic fn topLevel(): int { return 1; }\n";
+        let names = labels(&member_completions_from_source(source));
+        assert!(names.contains(&"render".to_string()));
+        assert!(!names.contains(&"hidden".to_string()), "private leaked: {names:?}");
+        assert!(names.contains(&"size".to_string()));
+        assert!(names.contains(&"topLevel".to_string()));
+    }
+
+    #[test]
+    fn definition_jumps_to_local_declaration() {
+        let text = "fn f(): void {\n    let value = 1;\n    let copy = value;\n}\n";
+        // Cursor on the 'value' usage on line 3 (0-based 2).
+        let range = definition(text, 2, 18).unwrap();
+        assert_eq!((range.start_line, range.start_char), (1, 8));
+        assert_eq!(range.end_char, 13);
+    }
+
+    #[test]
+    fn definition_jumps_to_parameter() {
+        let text = "fn add(alpha: int): int {\n    return alpha + 1;\n}\n";
+        // Cursor on 'alpha' in the body.
+        let range = definition(text, 1, 12).unwrap();
+        assert_eq!((range.start_line, range.start_char), (0, 7));
+    }
+
+    #[test]
+    fn definition_jumps_to_top_level_function() {
+        let text = "fn helper(): int {\n    return 1;\n}\nfn main(): void {\n    let x = helper();\n}\n";
+        let range = definition(text, 4, 14).unwrap();
+        assert_eq!((range.start_line, range.start_char), (0, 3));
+    }
+
+    #[test]
+    fn definition_returns_none_for_unknown_name() {
+        let text = "fn main(): void {\n    let x = missing;\n}\n";
+        assert_eq!(definition(text, 1, 12), None);
+    }
+
+    #[test]
+    fn document_symbols_outline_declarations() {
+        let text = "class Point {\n    public double x;\n    public fn norm(): double { return x; }\n}\nfn main(): void {}\n";
+        let symbols = document_symbols(text);
+        assert_eq!(symbols.len(), 2);
+        assert_eq!(symbols[0].get("name").and_then(Json::as_str), Some("Point"));
+        assert_eq!(symbols[0].get("kind").and_then(Json::as_i64), Some(5));
+        let children = symbols[0].get("children").and_then(Json::as_array).unwrap();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0].get("name").and_then(Json::as_str), Some("x"));
+        assert_eq!(children[1].get("name").and_then(Json::as_str), Some("norm"));
+        assert_eq!(symbols[1].get("name").and_then(Json::as_str), Some("main"));
+    }
+
+    #[test]
+    fn document_symbols_include_enum_variants() {
+        let text = "enum Color {\n    Red,\n    Green\n}\n";
+        let symbols = document_symbols(text);
+        assert_eq!(symbols.len(), 1);
+        let children = symbols[0].get("children").and_then(Json::as_array).unwrap();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[1].get("name").and_then(Json::as_str), Some("Green"));
+    }
+
+    #[test]
+    fn references_finds_every_occurrence() {
+        let text = "fn f(): void {\n    let value = 1;\n    let copy = value;\n}\n";
+        // Cursor on 'value' at its declaration.
+        let ranges = references(text, 1, 8);
+        assert_eq!(ranges.len(), 2);
+        assert_eq!((ranges[0].start_line, ranges[0].start_char), (1, 8));
+        assert_eq!((ranges[1].start_line, ranges[1].start_char), (2, 15));
+    }
+
+    /// Build a temp workspace with `lib/tt/demo/Widget.tr` and return its root.
+    fn temp_workspace(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("trc-lsp-{}-{}", name, std::process::id()));
+        let module_dir = root.join("lib").join("tt").join("demo");
+        std::fs::create_dir_all(&module_dir).unwrap();
+        std::fs::write(
+            module_dir.join("Widget.tr"),
+            "public class Widget {\n    public fn spin(): void {}\n}\n",
+        )
+        .unwrap();
+        root
+    }
+
+    #[test]
+    fn resolve_module_prefers_import_path() {
+        let root = temp_workspace("resolve-import");
+        let stdlib = find_stdlib_root(&root.join("src")).unwrap();
+        let imports = vec![ast::Import {
+            path: vec!["tt".into(), "demo".into(), "Widget".into()],
+            glob: false,
+            span: ast::Span::unknown(),
+        }];
+        let resolved = resolve_module(&stdlib, "Widget", &imports).unwrap();
+        assert!(resolved.ends_with("Widget.tr"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn resolve_module_falls_back_to_file_stem_case_insensitively() {
+        let root = temp_workspace("resolve-stem");
+        let stdlib = find_stdlib_root(&root.join("src")).unwrap();
+        let resolved = resolve_module(&stdlib, "widget", &[]).unwrap();
+        assert!(resolved.ends_with("Widget.tr"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn completion_after_dot_reads_stdlib_module() {
+        let root = temp_workspace("completion-dot");
+        let text = "Widget.\n";
+        let names = labels(&completion(text, 0, 7, Some(&root.join("src"))));
+        assert!(names.contains(&"spin".to_string()), "expected spin in {names:?}");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

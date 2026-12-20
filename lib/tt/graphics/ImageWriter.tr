@@ -1,0 +1,210 @@
+// ImageWriter — encode a Canvas to real image files (PPM / PNG).
+//
+// The host only owns the pixel buffer (see Canvas); all file-format
+// work happens here in pure Titrate and reaches disk through the
+// existing `File_writeBytes` native (which takes a lowercase hex string).
+//
+// PPM is uncompressed binary P6 (RGB, alpha dropped) and is the easiest
+// format to inspect byte-for-byte. PNG is emitted with 8-bit RGBA and a
+// zlib stream made of stored (uncompressed) deflate blocks: valid PNG,
+// no compression, no external dependency. A real deflate encoder can be
+// swapped in later without changing the callers.
+import tt::util::ArrayList;
+import tt::lang::Integer;
+import tt::graphics::Canvas;
+
+// Write an 8-bit RGBA PNG. Returns false when the canvas is invalid.
+public fn savePNG(canvas: Canvas, path: string): bool {
+    if (!canvas.isValid()) { return false; }
+    let width: int = canvas.getWidth();
+    let height: int = canvas.getHeight();
+
+    // Filtered scanlines: filter type 0 (None) then RGBA per pixel.
+    let raw: ArrayList<int> = new ArrayList<int>();
+    var y: int = 0;
+    while (y < height) {
+        raw.add(0);
+        var x: int = 0;
+        while (x < width) {
+            let p: int = canvas.getPixel(x, y);
+            raw.add(p & 0xFF);
+            raw.add((p >> 8) & 0xFF);
+            raw.add((p >> 16) & 0xFF);
+            raw.add((p >> 24) & 0xFF);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+
+    let png: ArrayList<int> = new ArrayList<int>();
+    // PNG signature
+    png.add(137);
+    png.add(80);
+    png.add(78);
+    png.add(71);
+    png.add(13);
+    png.add(10);
+    png.add(26);
+    png.add(10);
+
+    let ihdr: ArrayList<int> = new ArrayList<int>();
+    _writeBE32(ihdr, width);
+    _writeBE32(ihdr, height);
+    ihdr.add(8);  // bit depth
+    ihdr.add(6);  // color type: truecolor + alpha
+    ihdr.add(0);  // compression
+    ihdr.add(0);  // filter
+    ihdr.add(0);  // interlace
+    _writeChunk(png, "IHDR", ihdr);
+    _writeChunk(png, "IDAT", _zlibStored(raw));
+    _writeChunk(png, "IEND", new ArrayList<int>());
+
+    File_writeBytes(path, _bytesToHex(png));
+    return true;
+}
+
+// Write a binary P6 PPM (RGB, alpha dropped). Returns false when invalid.
+public fn savePPM(canvas: Canvas, path: string): bool {
+    if (!canvas.isValid()) { return false; }
+    let width: int = canvas.getWidth();
+    let height: int = canvas.getHeight();
+
+    let out: ArrayList<int> = new ArrayList<int>();
+    _writeText(out, "P6\n" + Integer.toString(width) + " " + Integer.toString(height) + "\n255\n");
+    var y: int = 0;
+    while (y < height) {
+        var x: int = 0;
+        while (x < width) {
+            let p: int = canvas.getPixel(x, y);
+            out.add(p & 0xFF);
+            out.add((p >> 8) & 0xFF);
+            out.add((p >> 16) & 0xFF);
+            x = x + 1;
+        }
+        y = y + 1;
+    }
+    File_writeBytes(path, _bytesToHex(out));
+    return true;
+}
+
+// --- PNG building blocks ---
+
+// Wrap `data` in a zlib stream using only stored deflate blocks.
+fn _zlibStored(data: ArrayList<int>): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    out.add(0x78); // CMF: deflate, 32K window
+    out.add(0x01); // FLG: no dict, fastest
+    let total: int = data.size();
+    var offset: int = 0;
+    while (true) {
+        var len: int = total - offset;
+        if (len > 65535) { len = 65535; }
+        let final: int = offset + len >= total ? 1 : 0;
+        out.add(final); // BFINAL in bit 0, BTYPE=00 (stored)
+        out.add(len & 0xFF);
+        out.add((len >> 8) & 0xFF);
+        let nlen: int = (~len) & 0xFFFF;
+        out.add(nlen & 0xFF);
+        out.add((nlen >> 8) & 0xFF);
+        var i: int = 0;
+        while (i < len) {
+            out.add(data.get(offset + i));
+            i = i + 1;
+        }
+        offset = offset + len;
+        if (final == 1) { break; }
+    }
+    let adler: long = _adler32(data);
+    out.add(((adler >> 24) & 0xFF) as int);
+    out.add(((adler >> 16) & 0xFF) as int);
+    out.add(((adler >> 8) & 0xFF) as int);
+    out.add((adler & 0xFF) as int);
+    return out;
+}
+
+fn _adler32(data: ArrayList<int>): long {
+    var a: long = 1;
+    var b: long = 0;
+    var i: int = 0;
+    while (i < data.size()) {
+        a = (a + (data.get(i) as long)) % 65521;
+        b = (b + a) % 65521;
+        i = i + 1;
+    }
+    return (b << 16) | a;
+}
+
+fn _writeChunk(out: ArrayList<int>, kind: string, data: ArrayList<int>): void {
+    _writeBE32(out, data.size());
+    let body: ArrayList<int> = new ArrayList<int>();
+    _writeText(body, kind);
+    _append(body, data);
+    _append(out, body);
+    _writeBE32L(out, _crc32(body));
+}
+
+fn _crc32(data: ArrayList<int>): long {
+    var crc: long = 4294967295;
+    var i: int = 0;
+    while (i < data.size()) {
+        crc = crc ^ (data.get(i) as long);
+        var k: int = 0;
+        while (k < 8) {
+            if ((crc & 1) != 0) {
+                crc = (crc >> 1) ^ 3988292384;
+            } else {
+                crc = crc >> 1;
+            }
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    return (crc ^ 4294967295) & 4294967295;
+}
+
+fn _writeBE32(out: ArrayList<int>, v: int): void {
+    out.add((v >> 24) & 0xFF);
+    out.add((v >> 16) & 0xFF);
+    out.add((v >> 8) & 0xFF);
+    out.add(v & 0xFF);
+}
+
+fn _writeBE32L(out: ArrayList<int>, v: long): void {
+    out.add(((v >> 24) & 0xFF) as int);
+    out.add(((v >> 16) & 0xFF) as int);
+    out.add(((v >> 8) & 0xFF) as int);
+    out.add((v & 0xFF) as int);
+}
+
+fn _append(out: ArrayList<int>, values: ArrayList<int>): void {
+    var i: int = 0;
+    while (i < values.size()) {
+        out.add(values.get(i));
+        i = i + 1;
+    }
+}
+
+fn _writeText(out: ArrayList<int>, s: string): void {
+    var i: int = 0;
+    while (i < String.length(s)) {
+        out.add(String.charAt(s, i) as int);
+        i = i + 1;
+    }
+}
+
+// Convert bytes to a lowercase hex string for File_writeBytes.
+fn _bytesToHex(bytes: ArrayList<int>): string {
+    var hex: string = "";
+    var i: int = 0;
+    while (i < bytes.size()) {
+        let b: int = bytes.get(i) & 0xFF;
+        hex = hex + _hexChar((b >> 4) & 0xF) + _hexChar(b & 0xF);
+        i = i + 1;
+    }
+    return hex;
+}
+
+fn _hexChar(n: int): string {
+    if (n < 10) { return String.fromCharCode(48 + n); }
+    return String.fromCharCode(97 + (n - 10));
+}

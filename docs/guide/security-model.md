@@ -14,22 +14,36 @@ Sources: `trc/src/runtime_policy.rs`, `trc/src/security/*.rs`,
 `RuntimePolicy` is held per VM (`trc/src/bytecode/vm/mod.rs`). A VM starts with
 `RuntimePolicy::trusted()`; `Vm::set_policy` replaces it. `trc/src/main.rs`
 installs `RuntimePolicy::untrusted(sandbox)` only when the `--untrusted` flag is
-present, and the sandbox root is the process current directory (falling back to
-the source root directory). `--untrusted` is rejected together with
-`--native` or `--emit-ir`: it is a bytecode-VM-only mode (`trc/src/main.rs`).
+present. **Current gap:** the sandbox root is the process current directory
+(falling back to the source root directory), not the script's directory, so an
+untrusted program run from elsewhere is confined to the wrong tree. The fix in
+`trc/src/main.rs` is one line: replace
+`let sandbox = env::current_dir().unwrap_or_else(|_| root_dir.clone());`
+with `let sandbox = root_dir.clone();` (`root_dir` is already the canonical
+source file's parent). `--untrusted` is rejected together with `--native` or
+`--emit-ir`: it is a bytecode-VM-only mode (`trc/src/main.rs`).
 
-`RuntimePolicy` has three private fields (`trc/src/runtime_policy.rs`):
+`RuntimePolicy` has four private fields (`trc/src/runtime_policy.rs`):
 
 | Field | Type | Trusted value | Untrusted value |
 |---|---|---|---|
 | `trusted` | `bool` | `true` | `false` |
 | `budgets` | `ResourceBudgets` | `u64::MAX`, `usize::MAX`, `usize::MAX` | 1,000,000 steps; 8 MiB output; 64 MiB allocation |
 | `sandbox_root` | `Option<PathBuf>` | `None` | `Some(root)` from `untrusted(root)` |
+| `max_call_depth` | `usize` | `DEFAULT_MAX_CALL_DEPTH` (10,000) | `UNTRUSTED_MAX_CALL_DEPTH` (1,000) |
 
 The untrusted constants are `UNTRUSTED_MAX_STEPS = 1_000_000`,
-`UNTRUSTED_MAX_OUTPUT_BYTES = 8 * 1024 * 1024` and
-`UNTRUSTED_MAX_ALLOCATION = 64 * 1024 * 1024`. `with_budgets` can replace them;
-the comment says it is for tightening, but nothing in the type enforces that.
+`UNTRUSTED_MAX_OUTPUT_BYTES = 8 * 1024 * 1024`,
+`UNTRUSTED_MAX_ALLOCATION = 64 * 1024 * 1024` and
+`UNTRUSTED_MAX_CALL_DEPTH = 1_000`. `with_budgets` and `with_max_call_depth`
+can replace them; the comment on `with_budgets` says it is for tightening, but
+nothing in the type enforces that.
+
+`max_call_depth` sits on `RuntimePolicy` rather than on `ResourceBudgets`
+because `ResourceBudgets` is built with field-exhaustive struct literals
+elsewhere (`trc/src/bytecode/vm/mod.rs`), which a new field would break. The VM
+does not read it yet; see section 6 for the one-line wiring.
+
 
 `ResourceBudgets` is converted to the security module's `ResourceBudget` in
 `RuntimePolicy::security_policy`. The security module has its own
@@ -86,30 +100,34 @@ Filesystem access is granted because paths are supposed to be confined by the
 path gate. `ResourceBudget` is withheld from the default set, but budget
 enforcement is separate from the native capability gate (section 6).
 
-Native names are classified by prefix (`CLASSIFICATION_RULES` in
-`capability.rs`):
+Native names are classified by family (`CLASSIFICATION_RULES` and
+`classify_filesystem` in `capability.rs`):
 
-| Prefixes | Capability |
+| Prefixes / names | Capability |
 |---|---|
 | `Ctypes_`, `Struct_`, `Mmap_` | `Ffi` |
 | `Subprocess_`, `Process_`, `Multiprocessing_` | `Process` |
 | `Sys_exit`, `Os_`, `Platform_` | `SystemControl` |
 | `Signal_` | `Signals` |
 | `WinReg_` | `Registry` |
-| `Net_`, `Http_`, `Socket_`, `UdpSocket_`, `Ssl_`, `Ftp_` | `Network` |
-| `File_write`, `File_append`, `File_delete`, `Dir_create`, `Dir_delete`, `TempFile_` | `FileSystemWrite` |
-| `File_`, `Dir_`, `Path_` | `FileSystemRead` |
+| `Net_`, `Http_`, `Socket_`, `UdpSocket_`, `Udp_`, `Tcp_`, `Dns_`, `Ssl_`, `Ftp_`, `Ws_`, `WebSocket_` | `Network` |
+| `File_` with `write*`, `append`, `create*`, `delete`, `copy`, `rename`, `move`, `remove`, `truncate`, `chmod`, `set*`, `open`, `seek`, `flush`, `tryLock`, `unlock`; `Dir_` with `create`, `mkdir`, `remove*`, `copy`, `move`; `Path_` with `remove`, `set*`; `TempFile_` | `FileSystemWrite` |
+| other `File_`, `Dir_`, `Path_` | `FileSystemRead` |
 | `Sqlite_` | `Database` |
 | `Graphics_`, `Window_`, `Render_` | `Graphics` |
 | `Audio_`, `Sound_` | `Audio` |
 | `Thread_` | `Threading` |
 | `Env_`, `Environment_` | `Environment` |
+| `io_`, `IO_` | `Io` |
+| `Math_`, `MathAdvanced_`, `MathTrig_`, `String_`, `Integer_`, `Long_`, `Double_`, `Boolean_`, `Char_`, `ArrayList_`, `HashMap_`, `HashSet_`, `Iterator_`, `Array_`, `Json_`, `JsonValue_`, `Base64_`, `Hex_`, `Url_`, `Hash_`, `Hasher_`, `Regex_`, `Random_`, `Time_`, `Gc_`, `TypeName_`; exact `println`, `print`, `toString`, `parseInt`, `Ok`, `Err` | `Pure` |
 
-Anything unmatched is classified as `Pure`. This default is deliberate but
-conservative in only one direction: known dangerous families are listed
-explicitly, and a host that adds a native is expected to register an explicit
-capability with `CapabilityRegistry::register`. Without that, the runtime
-allowlist is the only thing preventing a new name from being callable.
+Anything unmatched is classified as `Ffi`, which the untrusted policy does not
+grant, so an unknown native is denied. This is the safe default: a host can
+bind any native, so an unregistered name must be assumed to reach arbitrary
+host code. A host adding a benign native registers it explicitly with
+`CapabilityRegistry::register`. The runtime allowlist (section 2) remains a
+second gate on top of the capability check.
+
 
 ## 4. Path confinement
 
@@ -197,6 +215,14 @@ The three budgets are applied in different places:
   LZMA native via `ctx.allocation_budget`, honor it. `SecurityEnforcer` also
   has `enforce_allocation`, `enforce_steps` and `enforce_output`, but the VM
   does not call them; they are exercised by the security tests.
+- **Call depth.** `RuntimePolicy::max_call_depth` carries the limit (10,000
+  trusted, 1,000 untrusted) and the VM frame stack in `call.rs` checks
+  `frames.len() >= max_call_depth`. **Current gap:** `Vm::set_policy` does not
+  copy the policy value into the VM, so the VM keeps its own default. The
+  wiring is one line at the end of `Vm::set_policy`
+  (`trc/src/bytecode/vm/mod.rs`, after `self.policy = policy;`):
+  `self.max_call_depth = self.policy.max_call_depth();`.
+
 
 ## 7. Pure-.tr security helpers
 
@@ -251,19 +277,31 @@ sandbox:
   says so. The allocation budget reaches only natives that consult it, and the
   overall cap is `MAX_IO_BYTES` (512 MiB); the VM has no tracing GC by design
   (ownership/regions are the memory model, and `Gc.collect()` is a hint).
+- **Path confinement is check-only (TOCTOU).** The gate canonicalizes and
+  checks containment, then the native opens the path later. A program that can
+  create or rename entries inside the sandbox can swap a checked path for a
+  link between check and use; the check and the open are not one atomic
+  operation. Closing this needs directory-handle-relative opens
+  (`openat`/`O_NOFOLLOW` on Unix, `CreateFile` with reparse-point avoidance on
+  Windows), not another canonicalize.
 - **Path confinement is partly lexical.** Absolute-path re-rooting, `File`
   object methods and native resolution through `confine_to_root` normalize
   components without resolving symlinks. The canonicalizing `confine_path`
-  gate applies only to relative first arguments of `File_`/`Dir_`/`Path_`
-  natives; the symlink-escape test is Unix-only. Check-then-open is not atomic.
-  Only the first argument is inspected.
+  gate applies only to relative first arguments of `File_`/`Dir_/`/`Path_`
+  natives; the symlink-escape test is Unix-only. Only the first argument is
+  inspected by the VM-level gate (copy/rename/move also check the second).
+- **No compile-time confinement.** Capability checks happen at native dispatch
+  in the VM. There is no static analysis that rejects an untrusted program's
+  forbidden native calls before execution, so a denial surfaces as a runtime
+  E5001 error (fatal for the program) rather than a compile error.
 - **The audit log is not retained on the VM path.** `RuntimePolicy` creates and
   drops a `SecurityEnforcer` per call, so audit events from normal untrusted
   execution are not persisted or exported. There is no file sink, rotation, or
   retention policy in the source.
-- **Unknown native names default to `Pure`.** Classification is prefix-based.
-  Safety depends on the additional runtime allowlist and on hosts registering
-  capabilities for new natives.
+- **Unknown native names are denied as `Ffi`.** Classification is
+  family-based; a host-added native is denied in untrusted mode unless the
+  host registers a capability with `CapabilityRegistry::register`.
+
 - **Untrusted mode is limited to the bytecode VM.** `--untrusted` is rejected
   with `--native` and `--emit-ir` (`trc/src/main.rs`).
 - **The pure-.tr helpers are not enforcement.** `Secret` stores an ordinary

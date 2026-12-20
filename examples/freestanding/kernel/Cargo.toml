@@ -1,0 +1,17 @@
+[package]
+name = "kernel"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal serial-output Titrate kernel for x86_64-unknown-none"
+
+[dependencies]
+titrate_rt = { path = "../../../titrate_rt" }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+
+# Standalone example crate: it is not part of the repository workspace.
+[workspace]

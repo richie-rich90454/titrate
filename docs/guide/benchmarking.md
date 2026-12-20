@@ -6,9 +6,8 @@ backends against equivalent Rust kernels. Every kernel verifies its output
 before any timing runs, so a benchmark that reports a number also proved that
 the number came from correct work.
 
-This page documents the suite as it exists in the source. It contains no
-performance figures. For the VM-only benchmark page, see
-[Benchmarks](./benchmarks).
+This page documents the suite as it exists in the source. Published figures
+live in [Benchmarks](./benchmarks).
 
 ## Prerequisites
 
@@ -27,9 +26,16 @@ reported as `not measured`; the suite never substitutes a guess.
 | Target | File | Measures |
 |---|---|---|
 | `vm_kernels` | `trc/benches/vm_kernels.rs` | Bytecode VM execution of fixed Titrate programs |
-| `sys_latency` | `trc/benches/sys_latency.rs` | VM startup and per-stage compile latency |
-| `native_vs_rust` | `trc/benches/native_vs_rust.rs` | Titrate native vs equivalent Rust kernels |
+| `sys_latency` | `trc/benches/sys_latency.rs` | VM startup and per-stage compile latency (no timings recorded yet - see below) |
+| `native_vs_rust` | `trc/benches/native_vs_rust.rs` | Titrate native vs equivalent Rust kernels (no timings recorded yet - see below) |
 | `comparison_kernels` | `trc/benches/comparison_kernels.rs` | Bytecode, native, and Rust over identical inputs |
+
+`vm_kernels` and `comparison_kernels` are declared with `harness = false` in
+`trc/Cargo.toml`, so they record Criterion timings. `sys_latency` and
+`native_vs_rust` are auto-discovered with the default `harness = true`: libtest
+owns `main` and they report `running 0 tests`, timing nothing. Adding
+`[[bench]]` entries with `harness = false` for those two enables the
+measurements described below.
 
 ### `vm_kernels`
 
@@ -63,7 +69,9 @@ Three kernels (`sum_squares`, `fib_iter`, `grid_acc`) each have a fixed input
 and a single integer output. Before timing, the bytecode output and the
 compiled native executable output must both match the Rust kernel exactly.
 Criterion groups time the Rust function and the native executable; afterwards
-the bench prints median-based losses to stdout (5 samples per backend).
+the bench prints median-based losses to stdout (5 samples per backend). This
+only happens once the target runs under Criterion - with the current
+`harness = true` it reports `running 0 tests`.
 
 The native measurement includes process launch, because the native backend has
 no in-process execution API to measure instead.
@@ -89,13 +97,13 @@ Run the whole suite:
 cargo bench -p trc
 ```
 
-Run one target:
+Run one target (timings are recorded only for the `harness = false` targets):
 
 ```bash
 cargo bench -p trc --bench vm_kernels
-cargo bench -p trc --bench sys_latency
-cargo bench -p trc --bench native_vs_rust
 cargo bench -p trc --bench comparison_kernels
+cargo bench -p trc --bench sys_latency        # currently 0 tests
+cargo bench -p trc --bench native_vs_rust     # currently 0 tests
 ```
 
 Compile without running (what CI uses to catch breakage):
@@ -138,18 +146,27 @@ On Windows PowerShell, set them with `$env:TITRATE_BENCH_SMOKE = "1"` first.
 ## Reading results
 
 Criterion writes results under `target/criterion/<group>/<benchmark>/`, with
-the latest run in `new/estimates.json`. The repo ships two helpers:
+the latest run in `new/estimates.json`. The repo ships three helpers:
 
 - `scripts/bench-report.ps1` aggregates `new/estimates.json` files into a
   Markdown table with environment metadata (commit, toolchain, OS, CPU, RAM).
   Filters: `-Since`, `-Group`, `-Benchmark`; `-OutFile` writes the report.
+  As of Criterion 0.8 this script matches nothing: 0.8 stores the mean as
+  `mean.point_estimate` (values always in ns) while the script reads
+  `mean.estimate`, so `estimates.json` must be read directly until the script
+  is updated.
 - `scripts/bench-comparison.ps1` runs `comparison_kernels` and prints a
   per-kernel table with losses against Rust. Flags: `-Smoke`, `-CompileOnly`,
   `-NoNative`.
+- `scripts/bench-compare.ps1` measures the same integer kernels in Rust, C++,
+  Go, Python and Node (whichever toolchains are installed) and prints a
+  Markdown table. A missing toolchain is reported as `not measured`. Flags:
+  `-Runs`, `-Kernel`, `-KeepSources`.
 
 ```powershell
 .\scripts\bench-comparison.ps1
 .\scripts\bench-comparison.ps1 -Smoke
+.\scripts\bench-compare.ps1 -Runs 9
 .\scripts\bench-report.ps1 -Group comparison_kernels -OutFile .\bench-report.md
 ```
 
@@ -214,9 +231,9 @@ requires a deliberate process:
 1. Run the suite on fixed, quiet hardware (no other heavy processes, stable
    CPU frequency, plugged in).
 2. Run it several times and take the median, not one sample.
-3. Record the medians in `HANDOFF.md` together with the full environment:
-   CPU model and core count, RAM, OS and version, `rustc --version`, Titrate
-   commit SHA, and the exact command and flags used.
+3. Record the medians in [Benchmarks](./benchmarks) together with the full
+   environment: CPU model and core count, RAM, OS and version,
+   `rustc --version`, Titrate commit SHA, and the exact command and flags used.
 4. State which backends were measured and which were `not measured`, and why.
 
 Never invent numbers, and never copy a figure from another machine, toolchain,

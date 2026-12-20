@@ -1,38 +1,132 @@
 # Benchmarks
 
-The `trc` crate ships Criterion benchmarks for representative bytecode VM
-workloads: recursive Fibonacci, sum of squares, string concatenation,
-ArrayList build/iterate, HashMap put/get, and NDArray-style nested loops.
-Each benchmark embeds its Titrate source and measures the compile + execute
-pipeline through `trc::bytecode::execute`. No network or file access is
-involved.
+Real numbers from the Criterion suite in `trc/benches/`, measured on one
+machine. This page records exactly what was measured, what was not, and why.
+Every figure below comes from a Criterion `estimates.json` produced by an
+actual run - none are copied from elsewhere or estimated.
 
-## Running
+## Environment
+
+Record this with any figure you quote; numbers from another machine are not
+comparable.
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-20 |
+| Commit | `3229c42a37cc23ec8059579454577516577982e4` (working tree had uncommitted changes from concurrent work) |
+| rustc | 1.99.1 (58cf8f9c3 2026-10-13) |
+| cargo | 1.99.1 (5f94df478 2026-08-27) |
+| CPU | Intel Core Ultra 7 255H (16 logical processors) |
+| RAM | 31.4 GiB |
+| OS | Microsoft Windows NT 10.0.26300.0 (Windows 11) |
+| Build | `cargo bench -p trc` (bench profile, optimized) |
+
+Caveat: this was a **single run on a shared machine** that was also compiling
+other work, not quiet benchmarking hardware. Criterion flagged outliers in
+every group and several confidence intervals are wide. Treat these as
+indicative, not as final performance claims.
+
+## Reproducing
 
 ```bash
-cargo bench -p trc
+cargo bench -p trc --bench vm_kernels
+cargo bench -p trc --bench comparison_kernels
 ```
 
-To compile the benchmarks without running them (used in CI to catch breakage):
+`comparison_kernels` needs a release `trc` binary (`cargo build -p trc --release`)
+for the native column; without it the native backend is reported as
+`not measured`. Results land under `target/criterion/`.
 
-```bash
-cargo bench -p trc --no-run
+## VM kernels (`vm_kernels`)
+
+Bytecode VM execution only: each program is parsed and analyzed once in setup,
+then `bytecode::execute` is timed. Mean per iteration:
+
+| Benchmark | Mean |
+|---|---:|
+| `fibonacci_recursive` (`fib(18)`) | 2.01 ms |
+| `sum_of_squares` (1000 iterations) | 468 µs |
+| `string_concat` (500 appends) | 371 µs |
+| `arraylist_build_iterate` (2000 add + iterate) | 27.3 ms |
+| `hashmap_put_get` (400 put + 400 get) | 9.38 ms |
+| `ndarray_nested_loops` (64x64x8) | 13.5 ms |
+
+## Backend comparison (`comparison_kernels`)
+
+Identical inputs in three implementations: Titrate bytecode (in-process VM),
+Titrate native (LLVM-compiled executable), and an equivalent Rust function
+(in-process). Outputs are verified against each other before timing.
+
+| Kernel | VM | native | Rust reference | VM / Rust | native / Rust |
+|---|---:|---:|---:|---:|---:|
+| `sum_of_squares` | 17.8 ms | 29.4 ms | 49.4 ns | 359,000x | 596,000x |
+| `water_box` | 12.3 ms | 10.7 ms | 80.6 µs | 153x | 133x |
+| `container_iteration` | 30.9 ms | 110.7 ms | 424 ns | 72,900x | 261,000x |
+| `string_processing` | 550 µs | 70.7 ms | 336 ns | 1,635x | 210,000x |
+
+How to read this:
+
+- The **native** figure is the wall time of launching the executable once per
+  iteration, because the native backend has no in-process execution API. For
+  small kernels it is dominated by process launch and runtime startup, which is
+  why native is slower than the in-process VM on `sum_of_squares` and
+  `container_iteration`. The huge ratios say "startup is expensive", not "the
+  compiled code is 600,000 times slower".
+- `water_box` is the one compute-heavy kernel (a Lennard-Jones loop with a
+  20-step square-root iteration), so its 133x is the most meaningful
+  native-vs-Rust number here - though process launch is still part of it.
+- The **VM** figure is in-process and includes VM load plus run, but not
+  compilation.
+- The Rust kernels are heavily optimized (`sum` over a range is auto-vectorized),
+  so the comparison is against a strong baseline, as it should be.
+
+## Cross-language baselines
+
+The Criterion suite only compares against Rust. On this machine the C++
+(`g++`), Go, Python and Node toolchains were all installed, so the same three
+integer kernels were run in each language as one process invocation per
+measurement, with `scripts/bench-compare.ps1`.
+
+| Kernel | N | Rust | C++ | Go | Python | Node |
+|---|---:|---:|---:|---:|---:|---:|
+| `sum_squares` | 100000 | 11.21 ms | 9.27 ms (0.83x) | 12.74 ms (1.14x) | 45.73 ms (4.08x) | 53.61 ms (4.78x) |
+| `fib_iter` | 70 | 9.11 ms | 10.49 ms (1.15x) | 11.24 ms (1.23x) | 50.44 ms (5.53x) | 58.89 ms (6.46x) |
+| `grid_acc` | 300 | 9.72 ms | 9.27 ms (0.95x) | 13.16 ms (1.35x) | 44.42 ms (4.57x) | 52.44 ms (5.40x) |
+
+Median of 5 process invocations; ratio is language / Rust (lower is faster).
+Process startup is included and, on this shared machine, frequently dominates -
+especially for the interpreted runtimes - so the Python and Node ratios mostly
+measure startup, not compute. Re-runs under different load vary widely.
+
+The brief for this work assumed those toolchains would be absent. They were
+present, so they were measured. On a machine where a toolchain is missing,
+`bench-compare.ps1` prints that language as **not measured** - it never
+estimates:
+
+```powershell
+.\scripts\bench-compare.ps1            # all kernels, all available languages
+.\scripts\bench-compare.ps1 -Runs 9    # more samples
 ```
 
-Criterion writes detailed results under `target/criterion/`.
+## Not measured
 
-## Publishing numbers
+- **`sys_latency` and `native_vs_rust` produce no timings.** They are
+  auto-discovered bench targets with Cargo's default `harness = true`, so
+  libtest owns `main` and reports `running 0 tests`. Criterion needs
+  `harness = false` to record anything. The fix is two entries in
+  `trc/Cargo.toml`:
 
-Benchmark output is not published automatically. Before sharing any figures,
-record them together with:
+  ```toml
+  [[bench]]
+  name = "sys_latency"
+  harness = false
 
-- CPU model and core count
-- Amount of RAM
-- Operating system and version
-- Rust toolchain version (`rustc --version`)
-- Titrate commit SHA
-- The exact command used and any relevant build flags
+  [[bench]]
+  name = "native_vs_rust"
+  harness = false
+  ```
 
-Numbers from different machines or toolchains are not comparable. Always
-quote the full environment alongside a result, and prefer a range across
-several runs over a single sample.
+  Until then, startup/compile latency and the `native_vs_rust` median table
+  cannot be published.
+- **No other hardware.** These are one machine's numbers.
+- **No JIT numbers.** The JIT tier is feature-gated and was not enabled.

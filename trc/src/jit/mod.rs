@@ -2,6 +2,7 @@
 
 pub mod profile;
 pub mod orc;
+pub mod execute;
 #[cfg(feature = "jit")]
 pub mod compile;
 

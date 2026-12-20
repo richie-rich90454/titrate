@@ -10,6 +10,7 @@ use crate::ast::*;
 
     fn make_fn_decl(name: &str, params: Vec<Param>, body: Vec<Stmt>) -> FnDecl {
         FnDecl {
+            is_async: false,
             access: Access::Public,
             name: name.to_string(),
             type_params: vec![],

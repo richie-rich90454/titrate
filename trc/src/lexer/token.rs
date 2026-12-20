@@ -26,6 +26,10 @@ pub enum Token {
     Var,
     Const,
 
+    // Async keywords
+    Async,
+    Await,
+
     // Control flow keywords
     Do,
     If,
@@ -189,6 +193,8 @@ impl fmt::Display for Token {
             Token::Let => write!(f, "let"),
             Token::Var => write!(f, "var"),
             Token::Const => write!(f, "const"),
+            Token::Async => write!(f, "async"),
+            Token::Await => write!(f, "await"),
             Token::Do => write!(f, "do"),
             Token::If => write!(f, "if"),
             Token::Else => write!(f, "else"),

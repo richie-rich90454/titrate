@@ -13,8 +13,10 @@ name = "trc"
 path = "src/lib.rs"
 
 [features]
-# Enables the ORC-backed JIT tier in trc/src/jit/. The default build keeps the
-# explicit "compilation not available" path and does not create an LLVM engine.
+# Enables the ORC-backed JIT tier in trc/src/jit/. It is on by default so
+# `trc --jit` is usable out of the box; `--no-default-features` keeps the
+# explicit "compilation not available" path and never creates an LLVM engine.
+default = ["jit"]
 jit = []
 
 [dependencies]

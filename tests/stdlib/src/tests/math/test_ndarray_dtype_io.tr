@@ -1,0 +1,10 @@
+// Harness wrapper for the NDArray dtype/IO/factory aggregators.
+import tt::math::ndarray::NDArray;
+import tt::math::ndarray::NDArrayDtype;
+import tt::math::ndarray::NDArrayIO;
+
+public fn run_all_ndarray_dtype_io_tests(): void {
+    NDArray.run_all_ndarray_factory_tests();
+    NDArrayDtype.run_all_ndarray_dtype_tests();
+    NDArrayIO.run_all_ndarray_io_tests();
+}

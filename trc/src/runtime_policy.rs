@@ -17,6 +17,13 @@ pub const UNTRUSTED_MAX_ALLOCATION: usize = 64 * 1024 * 1024;
 /// single blocking native (a sleep or a blocking read).
 pub const UNTRUSTED_MAX_WALL_SECS: u64 = 60;
 
+/// Call-depth limit for trusted runs: unchanged from the VM's historical
+/// default of 10,000 frames.
+pub const DEFAULT_MAX_CALL_DEPTH: usize = 10_000;
+/// Call-depth limit for untrusted programs. Frames live on the heap, so this
+/// is a resource bound rather than a host-stack guard.
+pub const UNTRUSTED_MAX_CALL_DEPTH: usize = 1_000;
+
 /// Resource limits applied by the VM to a program run.
 #[derive(Clone, Debug)]
 pub struct ResourceBudgets {
@@ -34,6 +41,9 @@ pub struct RuntimePolicy {
     trusted: bool,
     budgets: ResourceBudgets,
     sandbox_root: Option<PathBuf>,
+    /// Frame-stack limit for this run. The VM owns the frames, so it applies
+    /// this value; the policy is the single source of the limit.
+    max_call_depth: usize,
 }
 
 impl RuntimePolicy {
@@ -48,6 +58,7 @@ impl RuntimePolicy {
                 max_wall_time: None,
             },
             sandbox_root: None,
+            max_call_depth: DEFAULT_MAX_CALL_DEPTH,
         }
     }
 
@@ -62,12 +73,19 @@ impl RuntimePolicy {
                 max_wall_time: Some(std::time::Duration::from_secs(UNTRUSTED_MAX_WALL_SECS)),
             },
             sandbox_root: Some(sandbox_root),
+            max_call_depth: UNTRUSTED_MAX_CALL_DEPTH,
         }
     }
 
     /// Override the default budgets (used to tighten limits further).
     pub fn with_budgets(mut self, budgets: ResourceBudgets) -> Self {
         self.budgets = budgets;
+        self
+    }
+
+    /// Override the call-depth limit.
+    pub fn with_max_call_depth(mut self, depth: usize) -> Self {
+        self.max_call_depth = depth;
         self
     }
 
@@ -127,6 +145,12 @@ impl RuntimePolicy {
 
     pub fn sandbox_root(&self) -> Option<&Path> {
         self.sandbox_root.as_deref()
+    }
+
+    /// Frame-stack limit for this run. The VM enforces it against
+    /// `Vm::max_call_depth`.
+    pub fn max_call_depth(&self) -> usize {
+        self.max_call_depth
     }
 
     /// Whether a native may be invoked under this policy. Untrusted uses both

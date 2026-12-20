@@ -28,6 +28,8 @@ struct Lowerer {
     vtables: Vec<VTable>,
     building: HashSet<ClassId>,
     current_capabilities: Capabilities,
+    current_class: Option<ClassId>,
+    temp_counter: u32,
 }
 
 impl Lowerer {
@@ -45,6 +47,14 @@ impl Lowerer {
         let raw = u16::try_from(self.class_decls.len())
             .map_err(|_| "too many classes to lower (u16 id space exhausted)".to_string())?;
         Ok(ClassId::new(raw))
+    }
+
+    /// A fresh compiler-generated local name. The counter keeps names unique
+    /// within a program so desugared locals never collide with each other.
+    fn next_temp(&mut self, prefix: &str) -> Result<NameId, String> {
+        let raw = self.temp_counter;
+        self.temp_counter += 1;
+        self.names.intern(&format!("__{}{}", prefix, raw))
     }
 
     fn register(&mut self, program: &ast::Program) -> Result<(), String> {
@@ -65,20 +75,38 @@ impl Lowerer {
                     self.class_decls.push(class.clone());
                     self.class_order.push(id);
                     for member in &class.members {
-                        if let ast::ClassMember::Method(method) = member {
-                            let method_id = self.next_function_id()?;
-                            if self
-                                .method_by_class
-                                .insert((class.name.clone(), method.name.clone()), method_id)
-                                .is_some()
-                            {
-                                return Err(format!(
-                                    "duplicate method '{}' on class '{}'",
-                                    method.name, class.name
-                                ));
+                        match member {
+                            ast::ClassMember::Method(method) => {
+                                let method_id = self.next_function_id()?;
+                                if self
+                                    .method_by_class
+                                    .insert((class.name.clone(), method.name.clone()), method_id)
+                                    .is_some()
+                                {
+                                    return Err(format!(
+                                        "duplicate method '{}' on class '{}'",
+                                        method.name, class.name
+                                    ));
+                                }
+                                self.function_slots
+                                    .push(FunctionSlot::Method(id, method.clone()));
                             }
-                            self.function_slots
-                                .push(FunctionSlot::Method(id, method.clone()));
+                            ast::ClassMember::Constructor(ctor) => {
+                                let method_id = self.next_function_id()?;
+                                if self
+                                    .method_by_class
+                                    .insert((class.name.clone(), "init".to_string()), method_id)
+                                    .is_some()
+                                {
+                                    return Err(format!(
+                                        "duplicate constructor on class '{}'",
+                                        class.name
+                                    ));
+                                }
+                                self.function_slots
+                                    .push(FunctionSlot::Method(id, ctor.clone()));
+                            }
+                            ast::ClassMember::Field(_) => {}
                         }
                     }
                 }
@@ -124,6 +152,7 @@ impl Lowerer {
     }
 
     fn lower_function(&mut self, id: FunctionId, slot: FunctionSlot) -> Result<TirFunction, String> {
+        let mut method_class = None;
         let (raw_name, type_params, params, return_type, body, access) = match slot {
             FunctionSlot::Free(decl) => (
                 decl.name,
@@ -134,9 +163,18 @@ impl Lowerer {
                 decl.access,
             ),
             FunctionSlot::Method(class_id, decl) => {
+                method_class = Some(class_id);
                 let class_name = self.class_decls[class_id.as_u16() as usize].name.clone();
+                // The parser classifies `fn init` and `fn ClassName` as
+                // constructors. Name them `<Class>.<init>` to match the
+                // bytecode compiler's function table.
+                let member_name = if decl.name == "init" || decl.name == class_name {
+                    "<init>".to_string()
+                } else {
+                    decl.name
+                };
                 (
-                    format!("{}.{}", class_name, decl.name),
+                    format!("{}.{}", class_name, member_name),
                     decl.type_params,
                     decl.params,
                     decl.return_type,
@@ -161,7 +199,10 @@ impl Lowerer {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let return_type = return_type.as_ref().map(|t| self.lower_type(t)).transpose()?;
-        let body = self.lower_block(&body)?;
+        let saved_class = std::mem::replace(&mut self.current_class, method_class);
+        let body = self.lower_block(&body);
+        self.current_class = saved_class;
+        let body = body?;
         let capability = std::mem::replace(&mut self.current_capabilities, Capabilities::NONE);
         let simd = if has_loop(&body) {
             SimdHint::Allow
@@ -209,6 +250,12 @@ impl Lowerer {
     fn lower_stmt(&mut self, stmt: &ast::Stmt) -> Result<TirStmt, String> {
         Ok(match stmt {
             ast::Stmt::Block(block) => TirStmt::Block(self.lower_block(block)?),
+            // `unsafe` and `region` blocks are lexical scopes; the VM runs them
+            // as plain blocks. Ownership is enforced by the analyzer, not TIR.
+            ast::Stmt::Expr(ast::Expr::UnsafeBlock(block, _))
+            | ast::Stmt::Expr(ast::Expr::RegionBlock(block, _)) => {
+                TirStmt::Block(self.lower_block(block)?)
+            }
             ast::Stmt::Expr(expr) => TirStmt::Expr(self.lower_expr(expr)?),
             ast::Stmt::VarDecl(decl) => TirStmt::Let {
                 name: self.names.intern(&decl.name)?,
@@ -245,13 +292,13 @@ impl Lowerer {
                 simd: SimdHint::None,
                 span: stmt.span,
             },
-            ast::Stmt::For(stmt) => TirStmt::For {
-                var: self.names.intern(&stmt.var)?,
-                iterable: self.lower_expr(&stmt.iterable)?,
-                body: self.lower_block(&stmt.body)?,
-                simd: SimdHint::Allow,
-                span: stmt.span,
-            },
+            ast::Stmt::For(stmt) => self.lower_for(stmt)?,
+            ast::Stmt::DoWhile(stmt) => self.lower_do_while(stmt)?,
+            ast::Stmt::WhileLet(stmt) => self.lower_while_let(stmt)?,
+            ast::Stmt::With(stmt) => self.lower_with(stmt)?,
+            ast::Stmt::TupleDestructure { names, expr, span, .. } => {
+                self.lower_tuple_destructure(names, expr, *span)?
+            }
             other => {
                 return Err(format!(
                     "TIR lowering does not support {} statement at {}",
@@ -260,6 +307,247 @@ impl Lowerer {
                 ));
             }
         })
+    }
+
+    fn lower_for(&mut self, stmt: &ast::ForStmt) -> Result<TirStmt, String> {
+        let (start, end, inclusive) = match &stmt.iterable {
+            ast::Expr::Range(start, end, _) => (start, end, false),
+            ast::Expr::RangeInclusive(start, end, _) => (start, end, true),
+            _ => {
+                return Ok(TirStmt::For {
+                    var: self.names.intern(&stmt.var)?,
+                    iterable: self.lower_expr(&stmt.iterable)?,
+                    body: self.lower_block(&stmt.body)?,
+                    simd: SimdHint::Allow,
+                    span: stmt.span,
+                })
+            }
+        };
+
+        // Range iteration mirrors the bytecode compiler: the bounds are
+        // evaluated once, a counter runs from start to end, and `continue`
+        // must still run the increment.
+        let end_expr = self.lower_expr(end)?;
+        let start_expr = self.lower_expr(start)?;
+        let end_name = self.next_temp("range_end")?;
+        let index_name = self.next_temp("range_idx")?;
+        let var = self.names.intern(&stmt.var)?;
+        let mut body = self.lower_block(&stmt.body)?;
+
+        let increment = TirStmt::Expr(TirExpr::Assign {
+            target: Box::new(TirExpr::Var(index_name, stmt.span)),
+            value: Box::new(TirExpr::Binary {
+                op: ast::Operator::Add,
+                left: Box::new(TirExpr::Var(index_name, stmt.span)),
+                right: Box::new(TirExpr::Literal(ast::Literal::Int(1), stmt.span)),
+                span: stmt.span,
+            }),
+            span: stmt.span,
+        });
+        redirect_continues(&mut body, &increment);
+
+        let condition = TirExpr::Binary {
+            op: if inclusive {
+                ast::Operator::Le
+            } else {
+                ast::Operator::Lt
+            },
+            left: Box::new(TirExpr::Var(index_name, stmt.span)),
+            right: Box::new(TirExpr::Var(end_name, stmt.span)),
+            span: stmt.span,
+        };
+
+        let mut loop_body = vec![TirStmt::Let {
+            name: var,
+            typ: None,
+            init: Some(TirExpr::Var(index_name, stmt.span)),
+            mutable: false,
+            span: stmt.span,
+        }];
+        loop_body.extend(body);
+        loop_body.push(increment);
+
+        Ok(TirStmt::Block(vec![
+            TirStmt::Let {
+                name: end_name,
+                typ: None,
+                init: Some(end_expr),
+                mutable: false,
+                span: stmt.span,
+            },
+            TirStmt::Let {
+                name: index_name,
+                typ: None,
+                init: Some(start_expr),
+                mutable: true,
+                span: stmt.span,
+            },
+            TirStmt::While {
+                cond: condition,
+                body: loop_body,
+                simd: SimdHint::Allow,
+                span: stmt.span,
+            },
+        ]))
+    }
+
+    /// `do { body } while (cond)` becomes
+    /// `var first = true; while (first || cond) { first = false; body }`.
+    ///
+    /// The flag makes the condition run exactly once per completed iteration,
+    /// and short-circuiting keeps it unevaluated before the first iteration.
+    /// `continue` lands on the loop condition, matching a do-while.
+    fn lower_do_while(&mut self, stmt: &ast::DoWhileStmt) -> Result<TirStmt, String> {
+        let first = self.next_temp("do_first")?;
+        let condition = self.lower_expr(&stmt.condition)?;
+        let mut body = self.lower_block(&stmt.body)?;
+        body.insert(
+            0,
+            TirStmt::Expr(TirExpr::Assign {
+                target: Box::new(TirExpr::Var(first, stmt.span)),
+                value: Box::new(TirExpr::Literal(ast::Literal::Bool(false), stmt.span)),
+                span: stmt.span,
+            }),
+        );
+        Ok(TirStmt::Block(vec![
+            TirStmt::Let {
+                name: first,
+                typ: None,
+                init: Some(TirExpr::Literal(ast::Literal::Bool(true), stmt.span)),
+                mutable: true,
+                span: stmt.span,
+            },
+            TirStmt::While {
+                cond: TirExpr::Binary {
+                    op: ast::Operator::Or,
+                    left: Box::new(TirExpr::Var(first, stmt.span)),
+                    right: Box::new(condition),
+                    span: stmt.span,
+                },
+                body,
+                simd: SimdHint::None,
+                span: stmt.span,
+            },
+        ]))
+    }
+
+    /// `while let v = expr { body }` becomes
+    /// `while (true) { let r = expr; if (r.isErr()) { break; } let v = r.unwrap(); body }`.
+    ///
+    /// This mirrors the VM's MATCH_ERR/MATCH_OK pair using the `Result`
+    /// methods the conformance suite itself calls.
+    fn lower_while_let(&mut self, stmt: &ast::WhileLetStmt) -> Result<TirStmt, String> {
+        let result = self.next_temp("while_let")?;
+        let var = self.names.intern(&stmt.var_name)?;
+        let source = self.lower_expr(&stmt.expr)?;
+        let result_name = self.names.get(result).unwrap_or_default().to_string();
+        let mut body = vec![
+            TirStmt::Let {
+                name: result,
+                typ: None,
+                init: Some(source),
+                mutable: false,
+                span: stmt.span,
+            },
+            TirStmt::If {
+                cond: TirExpr::Call {
+                    target: CallTarget::Native {
+                        name: self.names.intern(&format!("{}.isErr", result_name))?,
+                    },
+                    type_args: Vec::new(),
+                    args: Vec::new(),
+                    span: stmt.span,
+                },
+                then_branch: vec![TirStmt::Break],
+                else_branch: None,
+                span: stmt.span,
+            },
+            TirStmt::Let {
+                name: var,
+                typ: None,
+                init: Some(TirExpr::Call {
+                    target: CallTarget::Native {
+                        name: self.names.intern(&format!("{}.unwrap", result_name))?,
+                    },
+                    type_args: Vec::new(),
+                    args: Vec::new(),
+                    span: stmt.span,
+                }),
+                mutable: false,
+                span: stmt.span,
+            },
+        ];
+        body.extend(self.lower_block(&stmt.body)?);
+        Ok(TirStmt::While {
+            cond: TirExpr::Literal(ast::Literal::Bool(true), stmt.span),
+            body,
+            simd: SimdHint::None,
+            span: stmt.span,
+        })
+    }
+
+    /// `with (r) { body }` becomes a block that binds the resource, runs the
+    /// body and then calls `r.close()`, matching the VM's compile_with.
+    fn lower_with(&mut self, stmt: &ast::WithStmt) -> Result<TirStmt, String> {
+        let resource = self.lower_expr(&stmt.resource_expr)?;
+        let (raw_name, typ) = match (&stmt.var_name, &stmt.var_type) {
+            (Some(name), typ) => (
+                name.clone(),
+                typ.as_ref().map(|t| self.lower_type(t)).transpose()?,
+            ),
+            (None, _) => ("__with_resource".to_string(), None),
+        };
+        let name = self.names.intern(&raw_name)?;
+        let mut block = vec![TirStmt::Let {
+            name,
+            typ,
+            init: Some(resource),
+            mutable: false,
+            span: stmt.span,
+        }];
+        block.extend(self.lower_block(&stmt.body)?);
+        block.push(TirStmt::Expr(TirExpr::Call {
+            target: CallTarget::Native {
+                name: self.names.intern(&format!("{}.close", raw_name))?,
+            },
+            type_args: Vec::new(),
+            args: Vec::new(),
+            span: stmt.span,
+        }));
+        Ok(TirStmt::Block(block))
+    }
+
+    /// `let (a, b) = expr;` becomes `let t = expr; let a = t.0; let b = t.1;`.
+    fn lower_tuple_destructure(
+        &mut self,
+        names: &[String],
+        expr: &ast::Expr,
+        span: Span,
+    ) -> Result<TirStmt, String> {
+        let temp = self.next_temp("tuple")?;
+        let temp_name = self.names.get(temp).unwrap_or_default().to_string();
+        let mut block = vec![TirStmt::Let {
+            name: temp,
+            typ: None,
+            init: Some(self.lower_expr(expr)?),
+            mutable: false,
+            span,
+        }];
+        for (index, name) in names.iter().enumerate() {
+            let access = ast::Expr::MemberAccess(
+                Box::new(ast::Expr::Identifier(temp_name.clone(), span)),
+                index.to_string(),
+                span,
+            );
+            block.push(TirStmt::Let {
+                name: self.names.intern(name)?,
+                typ: None,
+                init: Some(self.lower_expr(&access)?),
+                mutable: false,
+                span,
+            });
+        }
+        Ok(TirStmt::Block(block))
     }
 
     fn lower_expr(&mut self, expr: &ast::Expr) -> Result<TirExpr, String> {
@@ -386,9 +674,9 @@ impl Lowerer {
             },
             other => {
                 return Err(format!(
-                    "TIR lowering does not support expression at {}: {:?}",
-                    expression_span(other),
-                    other
+                    "TIR lowering does not support {} expression at {}",
+                    expression_kind(other),
+                    expression_span(other)
                 ));
             }
         })
@@ -404,6 +692,11 @@ impl Lowerer {
             }
             ast::Expr::MemberAccess(base, method, _) => {
                 let method_id = self.names.intern(method)?;
+                if matches!(&**base, ast::Expr::Super(_)) {
+                    return Ok(self.resolve_super_call(method).unwrap_or(CallTarget::External {
+                        name: method_id,
+                    }));
+                }
                 if let ast::Expr::Identifier(qualifier, _) = &**base {
                     if let Some(&id) = self.method_by_class.get(&(qualifier.clone(), method.clone()))
                     {
@@ -433,6 +726,18 @@ impl Lowerer {
             }
             other => Err(format!("unsupported call callee at {}: {:?}", expression_span(other), other)),
         }
+    }
+
+    /// Resolve `super.method` against the parent class of the method being
+    /// lowered. Returns `None` when there is no enclosing class or parent, so
+    /// the caller falls back to an external name.
+    fn resolve_super_call(&self, method: &str) -> Option<CallTarget> {
+        let class_id = self.current_class?;
+        let parent = self.class_decls[class_id.as_u16() as usize].parent.as_ref()?;
+        let target = *self
+            .method_by_class
+            .get(&(parent.name().to_string(), method.to_string()))?;
+        Some(CallTarget::Direct(target))
     }
 
     fn note_target_effects(&mut self, target: &CallTarget) {
@@ -597,8 +902,30 @@ impl Lowerer {
     }
 }
 
-fn has_loop(statements: &[TirStmt]) -> bool {
-    statements.iter().any(|stmt| match stmt {
+/// Replace every `continue` that targets the enclosing loop with
+/// `{ increment; continue }`, so a desugared loop still runs its increment.
+/// `continue` inside a nested loop belongs to that loop and is left alone.
+fn redirect_continues(statements: &mut [TirStmt], increment: &TirStmt) {
+    for statement in statements {
+        match statement {
+            TirStmt::Continue => {
+                *statement = TirStmt::Block(vec![increment.clone(), TirStmt::Continue]);
+            }
+            TirStmt::Block(body) => redirect_continues(body, increment),
+            TirStmt::If { then_branch, else_branch, .. } => {
+                redirect_continues(then_branch, increment);
+                if let Some(body) = else_branch {
+                    redirect_continues(body, increment);
+                }
+            }
+            // A nested loop owns its own `continue`.
+            TirStmt::While { .. } | TirStmt::For { .. } => {}
+            _ => {}
+        }
+    }
+}
+
+fn has_loop(statements: &[TirStmt]) -> bool {    statements.iter().any(|stmt| match stmt {
         TirStmt::While { .. } | TirStmt::For { .. } => true,
         TirStmt::Block(body) => has_loop(body),
         TirStmt::If { then_branch, else_branch, .. } => {
@@ -680,8 +1007,25 @@ fn statement_span(statement: &ast::Stmt) -> Span {
     }
 }
 
-fn expression_span(expression: &ast::Expr) -> Span {
+fn expression_kind(expression: &ast::Expr) -> &'static str {
     match expression {
+        ast::Expr::Index(..) => "index",
+        ast::Expr::Super(_) => "super",
+        ast::Expr::OwnedDeref(..) => "owned deref",
+        ast::Expr::OwnedBox(..) => "owned box",
+        ast::Expr::RegionAlloc(..) => "region allocation",
+        ast::Expr::UnsafeBlock(..) => "unsafe block",
+        ast::Expr::RegionBlock(..) => "region block",
+        ast::Expr::ErrorPropagation(..) => "error propagation",
+        ast::Expr::Range(..) => "range",
+        ast::Expr::RangeInclusive(..) => "inclusive range",
+        ast::Expr::Closure { .. } => "closure",
+        ast::Expr::Await(..) => "await",
+        _ => "other",
+    }
+}
+
+fn expression_span(expression: &ast::Expr) -> Span {    match expression {
         ast::Expr::Literal(_, span)
         | ast::Expr::Identifier(_, span)
         | ast::Expr::Binary(_, _, _, span)
@@ -699,6 +1043,7 @@ fn expression_span(expression: &ast::Expr) -> Span {
         | ast::Expr::UnsafeBlock(_, span)
         | ast::Expr::RegionBlock(_, span)
         | ast::Expr::ErrorPropagation(_, span)
+        | ast::Expr::Await(_, span)
         | ast::Expr::Cast(_, _, span)
         | ast::Expr::Is(_, _, span)
         | ast::Expr::Assign(_, _, span)
@@ -780,6 +1125,7 @@ mod tests {
             return_type: None,
             body,
             sugar: false,
+            is_async: false,
             where_clause: vec![],
             span: span(),
         })
@@ -810,6 +1156,7 @@ mod tests {
         };
 
         let tir = lower(&program).unwrap();
+        tir.validate().unwrap();
         assert_eq!(tir.classes.len(), 1);
         let layout = &tir.classes[0];
         assert_eq!(tir.name(layout.name), Some("Point"));

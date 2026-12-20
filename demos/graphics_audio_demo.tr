@@ -14,10 +14,17 @@ import tt::graphics::Camera2D;
 import tt::graphics::ColorGradient;
 import tt::graphics::Polygon2D;
 import tt::graphics::FontMetrics;
+import tt::graphics::ImageWriter;
+import tt::graphics::Window;
 import tt::audio::SynthWave;
+import tt::audio::Synth;
 import tt::audio::EnvelopeAdsr;
 import tt::audio::BiquadFilter;
 import tt::audio::Mixer;
+import tt::audio::WavWriter;
+import tt::audio::AudioDevice;
+import tt::sys::Os;
+import tt::lang::Result;
 
 public fn main(): void {
     io::println("Graphics + Audio Demo");
@@ -33,6 +40,9 @@ public fn main(): void {
     demoBiquadFilter();
     demoMixer();
     demoPixelHash();
+    demoImageExport();
+    demoWavExport();
+    demoDeviceBoundary();
     io::println("Graphics + Audio Demo complete");
 }
 
@@ -306,4 +316,58 @@ fn demoPixelHash(): void {
     c.setPixel(0, 0, Color.rgba(1, 2, 3, 4));
     check("Canvas pixel hash sensitive", pixelHash(c) != h1);
     c.destroy();
+}
+
+// Scratch directory for headless file output. Uses the OS temp dir so the
+// demo never litters the repository; falls back to the current directory.
+fn outputDir(): string {
+    var tmp: string = Os.getEnv("TEMP");
+    if (String.length(tmp) == 0) { tmp = Os.getEnv("TMPDIR"); }
+    if (String.length(tmp) == 0) { return "."; }
+    let dir: string = tmp + "/titrate_graphics_audio_demo";
+    Os.makedirs(dir);
+    return dir;
+}
+
+// Rasterize a canvas and encode it to real PPM and PNG files.
+fn demoImageExport(): void {
+    let c: Canvas = new Canvas(16, 16);
+    if (!c.isValid()) {
+        io::println("FAIL: image export allocation");
+        return;
+    }
+    c.clear(0);
+    let r: Renderer2D = new Renderer2D(c);
+    r.fillRect(2, 2, 6, 6, Color.rgba(200, 100, 50, 255));
+    r.drawLine(0, 15, 15, 0, Color.rgba(10, 20, 30, 255));
+
+    let dir: string = outputDir();
+    let ppm: string = dir + "/canvas.ppm";
+    let png: string = dir + "/canvas.png";
+    check("ImageWriter PPM export", ImageWriter.savePPM(c, ppm) && Fs_exists(ppm));
+    check("ImageWriter PNG export", ImageWriter.savePNG(c, png) && Fs_exists(png));
+    c.destroy();
+}
+
+// Synthesize a short tone and render it to a PCM WAV file.
+fn demoWavExport(): void {
+    let synth: Synth = new Synth(8000, 0.5);
+    let tone: ArrayList<double> = synth.sine(440.0, 800);
+    let dir: string = outputDir();
+    let wav: string = dir + "/tone.wav";
+    WavWriter.writeSamples(wav, tone, 8000, 16);
+    check("WAV export", Os.exists(wav) && Os.getFileSize(wav) > 44);
+}
+
+// The device-backed primitives stay honest: they report unavailability
+// rather than pretending to open a window or play sound.
+fn demoDeviceBoundary(): void {
+    let w: Window = new Window("demo", 320, 240);
+    let windowResult: Result<bool, string> = w.create();
+    check("Window reports unavailable headlessly", windowResult.isErr());
+
+    let device: AudioDevice = new AudioDevice(44100.0, 2);
+    let empty: ArrayList<double> = new ArrayList<double>();
+    let playResult: Result<bool, string> = device.play(empty);
+    check("Audio device reports unavailable", playResult.isErr());
 }

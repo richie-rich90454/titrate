@@ -119,6 +119,10 @@ impl Compiler {
                 self.compile_expr(inner)?;
                 self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
             }
+            ast::Expr::Await(inner, span) => {
+                self.compile_expr(inner)?;
+                self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
+            }
             ast::Expr::Cast(inner, target_type, span) => {
                 self.compile_expr(inner)?;
                 let target_name = target_type.name();
@@ -686,6 +690,9 @@ impl FreeVarAnalyzer {
                 self.analyze_block(block, declared);
             }
             ast::Expr::ErrorPropagation(inner, _) => {
+                self.analyze_expr(inner, declared);
+            }
+            ast::Expr::Await(inner, _) => {
                 self.analyze_expr(inner, declared);
             }
             ast::Expr::Cast(inner, _, _) => {

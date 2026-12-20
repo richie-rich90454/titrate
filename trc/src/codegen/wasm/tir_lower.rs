@@ -1737,6 +1737,7 @@ mod tests {
             declarations: vec![
                 class_decl(),
                 ast::Declaration::Function(FnDecl {
+                    is_async: false,
                     access: Access::Public,
                     name: "main".to_string(),
                     type_params: vec![],
@@ -1760,6 +1761,7 @@ mod tests {
                     span: span(),
                 }),
                 ast::Declaration::Function(FnDecl {
+                    is_async: false,
                     access: Access::Private,
                     name: "helper".to_string(),
                     type_params: vec![],

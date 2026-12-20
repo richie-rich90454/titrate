@@ -72,6 +72,8 @@ pub struct FnDecl {
     pub return_type: Option<Type>,
     pub body: Block,
     pub sugar: bool,
+    /// `true` for `async fn` declarations. Only async functions may `await`.
+    pub is_async: bool,
     pub where_clause: Vec<TypeParam>,
     pub span: Span,
 }
@@ -297,6 +299,9 @@ pub enum Expr {
     UnsafeBlock(Block, Span),
     RegionBlock(Block, Span),
     ErrorPropagation(Box<Expr>, Span),
+    /// `await expr` — only valid inside an async function. The operand must
+    /// have a `Result<T, E>` type, and the awaited value has type `T`.
+    Await(Box<Expr>, Span),
     Cast(Box<Expr>, Type, Span),
     Is(Box<Expr>, Type, Span),
     StaticCall { class_name: String, method: String, args: Vec<Expr>, span: Span },

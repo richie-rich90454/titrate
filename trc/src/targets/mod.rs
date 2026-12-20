@@ -12,6 +12,26 @@ pub use crate::freestanding::{
 
 use std::fmt;
 
+/// Directory holding target specification JSON, relative to the `trc` crate root.
+pub const TARGET_SPEC_DIR: &str = "targets";
+
+/// Linker script for the image, relative to the repository root.
+pub const LINKER_SCRIPT_PATH: &str = "trc/src/freestanding/x86_64-none.ld";
+
+/// Target specification JSON for a triple, if one is shipped.
+///
+/// `x86_64-unknown-none` is also a built-in rustc target, so the JSON is only
+/// needed by toolchains that take a custom spec (`-Z build-std`). The `-elf`
+/// spelling describes the same image, so it resolves to the same spec.
+pub fn target_specification(triple: &str) -> Option<&'static str> {
+    match triple {
+        "x86_64-unknown-none" | "x86_64-unknown-none-elf" => {
+            Some(include_str!("../../targets/x86_64-unknown-none.json"))
+        }
+        _ => None,
+    }
+}
+
 /// Byte order of values in the target's memory.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Endian {
@@ -129,6 +149,11 @@ impl TargetSpec {
     pub fn boot_protocol(&self) -> &'static str {
         "multiboot2"
     }
+
+    /// Target specification JSON for this triple, if one is shipped.
+    pub fn target_specification(&self) -> Option<&'static str> {
+        target_specification(&self.triple)
+    }
 }
 
 impl fmt::Display for TargetSpec {
@@ -157,6 +182,107 @@ pub fn parse_build_request(
 ) -> Result<TargetSpec, TargetError> {
     validate_build_request(triple, panic)?;
     Ok(TargetSpec::from_validated(triple, panic))
+}
+
+/// Kind of artifact a freestanding compilation emits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtifactKind {
+    /// A single relocatable object (`rustc --emit=obj`).
+    Object,
+    /// A static archive (`rustc --crate-type staticlib`).
+    StaticLib,
+}
+
+impl ArtifactKind {
+    /// Canonical lowercase spelling used in diagnostics.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Object => "object",
+            Self::StaticLib => "staticlib",
+        }
+    }
+
+    /// Arguments that select this artifact on the `rustc` command line.
+    fn rustc_args(self) -> &'static [&'static str] {
+        match self {
+            Self::Object => &["--emit=obj"],
+            Self::StaticLib => &["--crate-type", "staticlib"],
+        }
+    }
+}
+
+impl fmt::Display for ArtifactKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Host-side description of a freestanding compilation.
+///
+/// This is data, not an executed command. The CLI flag that consumes it is not
+/// wired yet: `trc --target x86_64-unknown-none` is the intended one-line
+/// follow-up in the CLI (see `docs/guide/freestanding.md`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FreestandingBuild {
+    target: TargetSpec,
+    artifact: ArtifactKind,
+}
+
+impl FreestandingBuild {
+    /// Validated target description.
+    pub fn target(&self) -> &TargetSpec {
+        &self.target
+    }
+
+    /// Artifact this plan emits.
+    pub fn artifact(&self) -> ArtifactKind {
+        self.artifact
+    }
+
+    /// Target specification JSON for a custom-spec toolchain.
+    pub fn target_specification(&self) -> Option<&'static str> {
+        self.target.target_specification()
+    }
+
+    /// Linker script that lays out the final image.
+    pub fn linker_script(&self) -> &'static str {
+        include_str!("../freestanding/x86_64-none.ld")
+    }
+
+    /// Arguments for the `rustc` invocation that emits the artifact.
+    pub fn rustc_args(&self) -> Vec<String> {
+        let mut args = vec![
+            "--target".to_string(),
+            self.target.triple().to_string(),
+            "-C".to_string(),
+            "panic=abort".to_string(),
+        ];
+        args.extend(self.artifact.rustc_args().iter().map(|arg| arg.to_string()));
+        args
+    }
+
+    /// Arguments for the final link of the image against the runtime.
+    pub fn linker_args(&self) -> Vec<String> {
+        vec![
+            "-nostdlib".to_string(),
+            "-nostartfiles".to_string(),
+            "-nodefaultlibs".to_string(),
+            format!("-T{}", LINKER_SCRIPT_PATH),
+        ]
+    }
+}
+
+/// Plan a freestanding compilation for a triple.
+///
+/// The triple is validated exactly as `--target` would validate it and the
+/// panic strategy is fixed to abort, so a plan never describes an image the
+/// runtime cannot boot.
+pub fn plan_freestanding_build(
+    triple: &str,
+    artifact: ArtifactKind,
+) -> Result<FreestandingBuild, TargetError> {
+    let target = parse_build_request(triple, PanicStrategy::Abort)?;
+    Ok(FreestandingBuild { target, artifact })
 }
 
 #[cfg(test)]
@@ -227,5 +353,68 @@ mod tests {
         assert_eq!(via_module.triple(), via_spec.triple());
         let direct = FreestandingTarget::parse("x86_64-unknown-none").unwrap();
         assert_eq!(direct.triple(), via_spec.triple());
+    }
+
+    #[test]
+    fn target_specification_matches_the_validated_architecture() {
+        for triple in SUPPORTED_TRIPLES {
+            let spec = parse(triple).unwrap();
+            let json = spec.target_specification().expect("supported triple ships a spec");
+            for field in [
+                "\"arch\": \"x86_64\"",
+                "\"os\": \"none\"",
+                "\"vendor\": \"unknown\"",
+                "\"panic-strategy\": \"abort\"",
+                "\"llvm-target\": \"x86_64-unknown-none\"",
+                "\"target-pointer-width\": \"64\"",
+                "\"target-endian\": \"little\"",
+            ] {
+                assert!(json.contains(field), "{} missing from spec for {}", field, triple);
+            }
+        }
+        assert_eq!(target_specification("aarch64-unknown-none"), None);
+        assert_eq!(TARGET_SPEC_DIR, "targets");
+    }
+
+    #[test]
+    fn object_plan_carries_target_and_artifact_arguments() {
+        let plan = plan_freestanding_build("x86_64-unknown-none", ArtifactKind::Object)
+            .expect("supported triple plans");
+        assert_eq!(plan.artifact(), ArtifactKind::Object);
+        assert_eq!(plan.target().triple(), "x86_64-unknown-none");
+        assert_eq!(
+            plan.rustc_args(),
+            ["--target", "x86_64-unknown-none", "-C", "panic=abort", "--emit=obj"]
+        );
+        assert!(plan.target_specification().is_some());
+    }
+
+    #[test]
+    fn staticlib_plan_links_against_the_runtime_layout() {
+        let plan = plan_freestanding_build("x86_64-unknown-none-elf", ArtifactKind::StaticLib)
+            .expect("elf triple plans");
+        let args = plan.rustc_args();
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "--crate-type" && pair[1] == "staticlib"));
+        assert_eq!(plan.artifact().as_str(), "staticlib");
+        assert_eq!(ArtifactKind::Object.to_string(), "object");
+
+        let linker = plan.linker_args();
+        assert!(linker.iter().any(|arg| arg == "-nostdlib"));
+        assert!(linker.iter().any(|arg| arg == "-Ttrc/src/freestanding/x86_64-none.ld"));
+        let script = plan.linker_script();
+        assert!(script.contains("ENTRY(_start)"));
+        assert!(script.contains("OUTPUT_FORMAT(elf64-x86-64)"));
+    }
+
+    #[test]
+    fn plan_rejects_unbootable_targets() {
+        let hosted = plan_freestanding_build("x86_64-pc-windows-msvc", ArtifactKind::Object)
+            .unwrap_err();
+        assert_eq!(hosted.kind(), TargetErrorKind::HostedTarget);
+        let arch = plan_freestanding_build("aarch64-unknown-none", ArtifactKind::Object)
+            .unwrap_err();
+        assert_eq!(arch.kind(), TargetErrorKind::UnsupportedArchitecture);
     }
 }

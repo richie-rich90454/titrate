@@ -554,6 +554,7 @@ use crate::ast::*;
                 println_call(Expr::Literal(Literal::String("should not reach".to_string()), Span::unknown())),
             ])),
             Declaration::Function(FnDecl {
+                is_async: false,
                 access: Access::Public,
                 name: "makeErr".to_string(),
                 type_params: vec![],

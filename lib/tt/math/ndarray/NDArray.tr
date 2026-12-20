@@ -390,3 +390,54 @@ public fn filled(shape: ArrayList<int>, value: double): NDArray<double> {
     }
     return a;
 }
+
+// Allocate an array of the given shape. Unlike NumPy's uninitialized `empty`,
+// the values are deterministic: every element is `defaultValue`.
+public fn empty<T>(shape: ArrayList<int>, defaultValue: T): NDArray<T> {
+    let a: NDArray<T> = new NDArray<T>();
+    var i: int = 0;
+    while (i < shape.size()) {
+        a.shape.add(shape.get(i));
+        i = i + 1;
+    }
+    a.computeStrides();
+    let total: int = a.totalElements();
+    i = 0;
+    while (i < total) {
+        a.data.add(defaultValue);
+        i = i + 1;
+    }
+    return a;
+}
+
+// ---- Tests ----
+
+fn testEmptyShapeAndSize(): void {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(2);
+    shape.add(3);
+    let a: NDArray<double> = empty<double>(shape, 0.0);
+    if (a.ndim() == 2 && a.size() == 6 && a.shape.get(0) == 2 && a.shape.get(1) == 3) {
+        io::println("PASS testEmptyShapeAndSize: shape [2,3] has 6 elements");
+    } else {
+        io::println("FAIL testEmptyShapeAndSize");
+    }
+}
+
+fn testEmptyDefaultValue(): void {
+    let shape: ArrayList<int> = new ArrayList<int>();
+    shape.add(2);
+    shape.add(2);
+    let a: NDArray<string> = empty<string>(shape, "x");
+    if (a.size() == 4 && a.get2D(1, 1) == "x") {
+        io::println("PASS testEmptyDefaultValue: generic default fills every element");
+    } else {
+        io::println("FAIL testEmptyDefaultValue");
+    }
+}
+
+public fn run_all_ndarray_factory_tests(): void {
+    io::println("=== NDArray factory tests ===");
+    testEmptyShapeAndSize();
+    testEmptyDefaultValue();
+}

@@ -1,22 +1,34 @@
 # Freestanding substrate
 
 The freestanding substrate is the `no_std` half of the platform/OS work
-(ROADMAP Phase 14, gate G10). It is a set of core-only Rust modules inside the
-`trc` library plus host-side validation of a `--target` request. It is not yet
-a bootable kernel: the stub reports its state over the serial port and halts.
+(ROADMAP Phase 14, gate G10). It now consists of:
 
-Everything below is implemented in `trc/src/freestanding/`:
+- core-only Rust modules in `trc/src/freestanding/` that are also compiled
+  into the separate `titrate_rt` runtime crate,
+- a target specification at `trc/targets/x86_64-unknown-none.json` and the
+  build-plan API in `trc/src/targets/mod.rs`,
+- a minimal serial-output kernel at `examples/freestanding/kernel/`.
 
-| File | Role |
+It is still not a verified bootable kernel: a real boot in QEMU has not been
+run in this environment, and the kernel installs no page tables, IDT, timer, or
+driver beyond COM1. It prints its handoff state over the serial port and halts.
+
+## Layout
+
+| Path | Role |
 |---|---|
-| `mod.rs` | Target validation, panic-strategy validation, re-exports |
-| `runtime.rs` | Serial writer, panic handler, `_start`, multiboot2 header, UEFI stub |
-| `arch.rs` | Volatile read/write, MMIO, x86 port I/O, `cli`/`sti`/`pause` |
-| `alloc.rs` | Bump allocator, scoped `Region` allocator, global allocator |
-| `idt.rs` | 256-entry interrupt descriptor table |
-| `x86_64-none.ld` | Linker script for the image |
-
-Structured target description lives in `trc/src/targets/mod.rs`.
+| `trc/src/freestanding/mod.rs` | Target validation, panic-strategy validation, re-exports |
+| `trc/src/freestanding/runtime.rs` | Serial writer, panic handler, multiboot2 header, UEFI stub |
+| `trc/src/freestanding/entry.rs` | `trc` stub entry: `_start` and `trt_entry` |
+| `trc/src/freestanding/arch.rs` | Volatile read/write, MMIO, x86 port I/O, `cli`/`sti`/`pause` |
+| `trc/src/freestanding/alloc.rs` | Bump allocator, scoped `Region` allocator, global allocator |
+| `trc/src/freestanding/idt.rs` | 256-entry interrupt descriptor table |
+| `trc/src/freestanding/boot.rs` | Host-side `BootChecklist` preflight |
+| `trc/src/freestanding/x86_64-none.ld` | Linker script for the image |
+| `trc/src/targets/mod.rs` | Structured target description and build planning |
+| `trc/targets/x86_64-unknown-none.json` | Target specification JSON |
+| `titrate_rt/` | `no_std` runtime crate (see below) |
+| `examples/freestanding/kernel/` | Serial-output kernel example and `build.ps1` |
 
 ## Supported target triple
 
@@ -41,18 +53,83 @@ For an accepted triple, `TargetSpec` reports 64-bit pointers, little-endian,
 entry symbol `_start`, boot protocol `multiboot2`, and linker script
 `x86_64-none.ld`.
 
+## Target specification
+
+`x86_64-unknown-none` is also a built-in rustc target, so a normal
+`rustup target add x86_64-unknown-none` toolchain needs no JSON at all.
+`trc/targets/x86_64-unknown-none.json` restates the same specification
+(`llvm-target: x86_64-unknown-none`, `os: none`, `panic-strategy: abort`,
+static relocation, `rust-lld`) so a custom-spec toolchain (`-Z build-std`) and
+the CLI consume one description instead of re-deriving it.
+
+`trc/src/targets/mod.rs` recognizes it:
+
+- `target_specification(triple)` and `TargetSpec::target_specification()`
+  return the JSON text for both accepted spellings;
+- `TARGET_SPEC_DIR` names the directory relative to the `trc` crate root;
+- `LINKER_SCRIPT_PATH` is the in-tree linker script path.
+
+## `titrate_rt` runtime crate
+
+`titrate_rt` is a `#![no_std]` library and a workspace member. It does not copy
+the substrate: `lib.rs` compiles `trc/src/freestanding/{runtime,alloc,arch,idt}.rs`
+directly through `#[path]` attributes, so the compiler and the image share one
+source of truth. `titrate_rt/src/entry.rs` is the runtime's own entry point:
+
+- `_start` is the ELF entry symbol named by the linker script. It moves the
+  multiboot2 handoff (`eax` magic, `ebx` information pointer) into the SysV
+  argument registers, aligns the stack to 16 bytes, and calls `kmain`.
+- `kmain(magic, info) -> !` is provided by the final image. The runtime only
+  declares it.
+- On `target_os = "none"` the included files also provide the panic handler,
+  the global bump allocator (`HEAP_SIZE` = 4 MiB), and the multiboot2 header in
+  `.multiboot`. On a hosted build all of these are cfg-gated out, so the crate
+  builds as an ordinary library for the workspace.
+
+## Compilation API
+
+`plan_freestanding_build(triple, artifact)` in `trc/src/targets/mod.rs`
+validates the triple exactly as `--target` would (panic strategy fixed to
+abort) and returns a `FreestandingBuild`:
+
+- `rustc_args()` — `--target <triple> -C panic=abort` plus `--emit=obj`
+  (`ArtifactKind::Object`) or `--crate-type staticlib`
+  (`ArtifactKind::StaticLib`);
+- `linker_args()` — `-nostdlib -nostartfiles -nodefaultlibs
+  -T trc/src/freestanding/x86_64-none.ld` for the final image link;
+- `target_specification()` and `linker_script()` return the JSON and the
+  linker script contents.
+
+The CLI flag that consumes this is not wired yet. The intended follow-up is a
+single line in `trc/src/main.rs`: when `--target` names a freestanding triple,
+call `plan_freestanding_build` instead of the hosted pipeline (`trc --target
+x86_64-unknown-none`).
+
+## Kernel example
+
+`examples/freestanding/kernel/` is a standalone crate (its own `[workspace]`,
+depending on `titrate_rt` by path):
+
+- `src/main.rs` defines `kmain`: it disables interrupts, rejects a bad
+  multiboot2 magic, prints `titrate: kernel booted` and the information pointer
+  in hex over COM1, and halts.
+- `build.ps1` sets `RUSTFLAGS` to pass the linker script, builds, and prints
+  the QEMU command. It requires the target's `rust-std` component
+  (`rustup target add x86_64-unknown-none`) and QEMU to be installed already;
+  it installs neither.
+
 ## Multiboot2 and UEFI stubs today
 
-Multiboot2 (`runtime.rs`):
+Multiboot2 (`runtime.rs` and `entry.rs`):
 
 - `Multiboot2Header` is a 24-byte `repr(C, align(8))` header with magic
   `0xE85250D6`, architecture `0`, length 24, a checksum that makes the fields
   sum to zero, and a terminating end tag. It is placed in `.multiboot` with
   `#[used]` when `target_os = "none"`.
-- `_start` (global asm) compares `eax` with the multiboot2 magic. On a match it
-  moves the magic and the information pointer into argument registers, aligns
-  the stack to 16 bytes, and calls `trt_entry`. On a mismatch it runs `cli;
-  hlt` in a loop.
+- In `trc`, `_start` (global asm) compares `eax` with the multiboot2 magic. On a
+  match it moves the magic and the information pointer into argument
+  registers, aligns the stack to 16 bytes, and calls `trt_entry`. On a
+  mismatch it runs `cli; hlt` in a loop.
 - `trt_entry(magic, info)` writes to COM1. It rejects a bad magic with
   `titrate: invalid multiboot2 magic 0x...`; otherwise it writes
   `titrate: multiboot2 stub reached; no kernel image is loaded` and halts.
@@ -96,38 +173,31 @@ image description only; it does not link or boot anything.
   helpers, x86 byte port I/O, and `cli`/`sti`/`pause`, each with a non-x86
   fallback.
 
-## Boot in QEMU
+## Boot in QEMU: what works and what remains
 
-> **Status: not yet bootable.** No bootable kernel image is produced today.
-> There is no `titrate_rt` crate, no target JSON, and no build pipeline that
-> emits an ELF kernel; the CLI does not wire `--target` into a freestanding
-> build. The substrate above is compiled as part of the hosted `trc` library,
-> with the hardware paths gated behind `target_os = "none"`. Booting in QEMU is
-> the remaining G10 step.
+Working now:
 
-The intended procedure, once the `titrate_rt` crate exists, follows the module
-documentation in `runtime.rs`:
+- the target triple is validated and described, with a matching target JSON;
+- `titrate_rt` builds as a `no_std` runtime with `_start`, a panic handler, a
+  bump allocator, serial output, and the multiboot2 header;
+- the kernel example is set up to build an ELF image for `x86_64-unknown-none`
+  with the shipped linker script (not built here: the target's `rust-std`
+  component is not installed in this environment).
 
-1. Create a `#![no_std]` crate named `titrate_rt` with `panic = "abort"` and
-   copy `runtime.rs`, `alloc.rs`, `arch.rs`, and `idt.rs` into it.
-2. Build for the freestanding triple:
-   ```
-   cargo build -Z build-std=core --target x86_64-unknown-none \
-       -C panic=abort -C link-arg=-nostdlib -C link-arg=-nostartfiles \
-       -C link-arg=-nodefaultlibs \
-       -C link-arg=-Ttrc/src/freestanding/x86_64-none.ld
-   ```
-3. Boot the resulting ELF in QEMU (multiboot2 is loaded via `-kernel`):
-   ```
-   qemu-system-x86_64 -kernel target/x86_64-unknown-none/debug/titrate_rt \
-       -serial stdio -display none
-   ```
+Still needed for a verified boot (G10):
 
-These commands are the plan, not a verified recipe: the build needs a
-nightly `-Z build-std`, a `titrate_rt` crate, and a target specification that
-do not exist in the tree yet. Do not run them expecting a boot until G10 lands.
+1. **Run the boot.** `qemu-system-x86_64` is not installed here, so
+   `qemu-system-x86_64 -kernel <elf> -serial stdio -display none` has not been
+   executed. The expected output is `titrate: kernel booted` and the
+   information pointer.
+2. **Clear `.bss` and set a stack in `_start`.** QEMU's ELF loader zero-fills
+   `.bss` and provides a stack, but a generic multiboot2 loader need not, so
+   the entry should not depend on it.
+3. **Page tables, IDT loading, ISR stubs, timer, and a scheduler**, per
+   `docs/plans/kernel-substrate.md`.
+4. **Wire `--target` in the CLI** to `plan_freestanding_build`.
 
-Until then the substrate is exercised only by host-side unit tests:
-`cargo test --lib` covers target validation, serial formatting, allocator
-behavior, the IDT layouts, the multiboot2 header checksum, and the UEFI stub's
-unsupported status.
+Until the boot is verified, the substrate is exercised only by host-side unit
+tests: `cargo test --lib` covers target validation, target-specification and
+build-plan contents, serial formatting, allocator behavior, the IDT layouts,
+the multiboot2 header checksum, and the UEFI stub's unsupported status.

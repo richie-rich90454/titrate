@@ -416,6 +416,7 @@ struct CatchContext<'ctx> {
             | Expr::RegionAlloc(_, e, _)
             | Expr::RefExpr(e, _, _)
             | Expr::ErrorPropagation(e, _)
+            | Expr::Await(e, _)
             | Expr::Cast(e, _, _)
             | Expr::Is(e, _, _) => expr_contains_return(e),
             Expr::Call(callee, args, _, _) => {
@@ -511,6 +512,7 @@ struct CatchContext<'ctx> {
             | Expr::RegionAlloc(_, e, _)
             | Expr::RefExpr(e, _, _)
             | Expr::ErrorPropagation(e, _)
+            | Expr::Await(e, _)
             | Expr::Cast(e, _, _)
             | Expr::Is(e, _, _) => expr_binds_name(e, name),
             Expr::Call(callee, args, _, _) => {
@@ -720,3 +722,4 @@ pub fn compile_with_ir(
 
 #[cfg(test)]
 mod tests;
+

@@ -55,6 +55,7 @@ mod tests {
 
     fn fn_decl(name: &str) -> ast::Declaration {
         ast::Declaration::Function(FnDecl {
+            is_async: false,
             access: Access::Public,
             name: name.to_string(),
             type_params: vec![],

@@ -1,0 +1,355 @@
+{
+  "generated": "scripts/gen-stdlib-coverage.ps1",
+  "source": "CPython 3.12 standard library",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full module-surface audit.",
+  "summary": {
+    "modules": 5,
+    "compared": 38,
+    "implemented": 34,
+    "partial": 4,
+    "missing": 0
+  },
+  "modules": [
+    {
+      "name": "math",
+      "compared": 17,
+      "implemented": 17,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "name": "json",
+      "compared": 4,
+      "implemented": 2,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "name": "os",
+      "compared": 10,
+      "implemented": 8,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "name": "sys",
+      "compared": 3,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "name": "datetime",
+      "compared": 4,
+      "implemented": 4,
+      "partial": 0,
+      "missing": 0
+    }
+  ],
+  "entries": [
+    {
+      "module": "math",
+      "name": "sqrt",
+      "status": "implemented",
+      "target": "MathAdvanced.sqrt",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "sin",
+      "status": "implemented",
+      "target": "MathTrig.sin",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "cos",
+      "status": "implemented",
+      "target": "MathTrig.cos",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "tan",
+      "status": "implemented",
+      "target": "MathTrig.tan",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "floor",
+      "status": "implemented",
+      "target": "Math.floor",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "ceil",
+      "status": "implemented",
+      "target": "Math.ceil",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "pow",
+      "status": "implemented",
+      "target": "MathAdvanced.pow",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "log",
+      "status": "implemented",
+      "target": "MathAdvanced.ln",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "natural log; MathAdvanced.log takes an explicit base"
+    },
+    {
+      "module": "math",
+      "name": "exp",
+      "status": "implemented",
+      "target": "MathAdvanced.exp",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "fabs",
+      "status": "implemented",
+      "target": "Math.fabs",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "isclose",
+      "status": "implemented",
+      "target": "Math.isclose",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "gcd",
+      "status": "implemented",
+      "target": "Math.gcd",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "factorial",
+      "status": "implemented",
+      "target": "Math.factorial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "isfinite",
+      "status": "implemented",
+      "target": "Math.isfinite",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "isinf",
+      "status": "implemented",
+      "target": "Math.isinf",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "isnan",
+      "status": "implemented",
+      "target": "Math.isnan",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "math",
+      "name": "hypot",
+      "status": "implemented",
+      "target": "Math.hypot",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "json",
+      "name": "loads",
+      "status": "partial",
+      "target": "Json.parse",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "returns a JsonValue tree, not native values"
+    },
+    {
+      "module": "json",
+      "name": "dumps",
+      "status": "partial",
+      "target": "Json.dumps",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "serializes JsonValue, not arbitrary native values"
+    },
+    {
+      "module": "json",
+      "name": "load",
+      "status": "implemented",
+      "target": "Json.load",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "reads a JSON file"
+    },
+    {
+      "module": "json",
+      "name": "dump",
+      "status": "implemented",
+      "target": "Json.dump",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "writes a JSON file"
+    },
+    {
+      "module": "os",
+      "name": "getcwd",
+      "status": "implemented",
+      "target": "Os.getcwd",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "os",
+      "name": "chdir",
+      "status": "implemented",
+      "target": "Os.chdir",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "os",
+      "name": "mkdir",
+      "status": "implemented",
+      "target": "Os.mkdir",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of raising"
+    },
+    {
+      "module": "os",
+      "name": "makedirs",
+      "status": "implemented",
+      "target": "Os.makedirs",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of raising"
+    },
+    {
+      "module": "os",
+      "name": "remove",
+      "status": "implemented",
+      "target": "Os.remove",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of raising"
+    },
+    {
+      "module": "os",
+      "name": "rename",
+      "status": "implemented",
+      "target": "Os.rename",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of raising"
+    },
+    {
+      "module": "os",
+      "name": "stat",
+      "status": "partial",
+      "target": "Os.stat",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result<HashMap<string,int>,string>, not os.stat_result"
+    },
+    {
+      "module": "os",
+      "name": "environ",
+      "status": "partial",
+      "target": "Os.environMap",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "read-only map; Sys.setEnv sets variables"
+    },
+    {
+      "module": "os",
+      "name": "sep",
+      "status": "implemented",
+      "target": "Os.separator",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "path separator"
+    },
+    {
+      "module": "os",
+      "name": "linesep",
+      "status": "implemented",
+      "target": "Os.linesep",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "line separator"
+    },
+    {
+      "module": "sys",
+      "name": "argv",
+      "status": "implemented",
+      "target": "Sys.args",
+      "file": "lib/tt/sys/Sys.tr",
+      "reason": "command-line arguments"
+    },
+    {
+      "module": "sys",
+      "name": "exit",
+      "status": "implemented",
+      "target": "Sys.exit",
+      "file": "lib/tt/sys/Sys.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "sys",
+      "name": "platform",
+      "status": "implemented",
+      "target": "Sys.platform",
+      "file": "lib/tt/sys/Sys.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "datetime",
+      "name": "datetime.now",
+      "status": "implemented",
+      "target": "DateTime.now",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "current local date-time"
+    },
+    {
+      "module": "datetime",
+      "name": "datetime.fromtimestamp",
+      "status": "implemented",
+      "target": "DateTime.fromTimestamp",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "seconds since epoch"
+    },
+    {
+      "module": "datetime",
+      "name": "datetime.strftime",
+      "status": "implemented",
+      "target": "DateTime.strftime",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "format with a pattern"
+    },
+    {
+      "module": "datetime",
+      "name": "datetime.strptime",
+      "status": "implemented",
+      "target": "DateTime.strptime",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "parse with a pattern"
+    }
+  ]
+}

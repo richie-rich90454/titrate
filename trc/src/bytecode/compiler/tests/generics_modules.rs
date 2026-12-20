@@ -59,6 +59,7 @@ use crate::ast;
     #[test]
     fn test_instantiate_generic_function() {
         let generic_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "id".to_string(),
             type_params: vec![ast::TypeParam { name: "T".to_string(), constraint: None }],
@@ -74,6 +75,7 @@ use crate::ast;
         };
 
         let caller_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "caller".to_string(),
             type_params: vec![],
@@ -173,6 +175,7 @@ use crate::ast;
         };
 
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "make_box".to_string(),
             type_params: vec![],
@@ -213,6 +216,7 @@ use crate::ast;
     #[test]
     fn test_generic_builtin_class() {
         let fn_decl = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "test_builtin".to_string(),
             type_params: vec![],
@@ -257,6 +261,7 @@ use crate::ast;
     #[test]
     fn test_generic_function_auto_instantiate_without_type_args() {
         let generic_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "id".to_string(),
             type_params: vec![ast::TypeParam { name: "T".to_string(), constraint: None }],
@@ -273,6 +278,7 @@ use crate::ast;
 
         // Calling id(42) without type arguments should auto-instantiate with Variant.
         let caller_fn = ast::FnDecl {
+            is_async: false,
             access: ast::Access::Public,
             name: "caller".to_string(),
             type_params: vec![],
@@ -452,6 +458,7 @@ use crate::ast;
                 span: su(),
             }],
             declarations: vec![ast::Declaration::Function(ast::FnDecl {
+                is_async: false,
                 access: ast::Access::Public,
                 name: "main".to_string(),
                 type_params: vec![],
@@ -496,6 +503,7 @@ use crate::ast;
             imports: vec![],
             declarations: vec![
                 ast::Declaration::Function(ast::FnDecl {
+                    is_async: false,
                     access: ast::Access::Public,
                     name: "visible_fn".to_string(),
                     type_params: vec![],
@@ -507,6 +515,7 @@ use crate::ast;
                     span: su(),
                 }),
                 ast::Declaration::Function(ast::FnDecl {
+                    is_async: false,
                     access: ast::Access::Private,
                     name: "hidden_fn".to_string(),
                     type_params: vec![],

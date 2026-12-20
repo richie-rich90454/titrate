@@ -595,6 +595,51 @@ import tt.chem.Molecule;"#;
         assert_eq!(prog.imports[1].path, vec!["tt", "chem", "Molecule"]);
     }
 
+    // ---------------------------------------------------------------------
+    // async / await tests
+    // ---------------------------------------------------------------------
+    #[test]
+    fn test_async_fn_flag() {
+        let src = r#"async fn fetch(): Result<int, string> { }"#;
+        let prog = parse_src(src).expect("parse should succeed");
+        match &prog.declarations[0] {
+            ast::Declaration::Function(fd) => {
+                assert!(fd.is_async);
+                assert_eq!(fd.name, "fetch");
+            }
+            other => panic!("Expected Function, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_plain_fn_is_not_async() {
+        let src = r#"fn plain(): void { }"#;
+        let prog = parse_src(src).expect("parse should succeed");
+        match &prog.declarations[0] {
+            ast::Declaration::Function(fd) => assert!(!fd.is_async),
+            other => panic!("Expected Function, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_async_without_fn_is_error() {
+        assert!(parse_src("async let x = 1;").is_err());
+    }
+
+    #[test]
+    fn test_await_without_operand_is_error() {
+        assert!(parse_src("async fn f(): void { await; }").is_err());
+    }
+
+    #[test]
+    fn test_async_await_pretty_print_round_trip() {
+        let src = r#"async fn fetch(): Result<int, string> { let x = await load(); return x; }"#;
+        let prog = parse_src(src).expect("parse should succeed");
+        let printed = ast::pretty_print(&prog);
+        let reparsed = parse_src(&printed).expect("reparse should succeed");
+        assert_eq!(printed, ast::pretty_print(&reparsed));
+    }
+
     #[test]
     fn test_import_dot_notation_does_not_affect_expressions() {
         // Ensure that `a.b` in expressions is still parsed as member access, not import path

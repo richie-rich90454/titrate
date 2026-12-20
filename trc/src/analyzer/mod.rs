@@ -46,6 +46,8 @@ pub(super) struct Analyzer {
     pub(super) current_return_type: Option<ast::Type>,
     /// Current function name (for better error messages).
     pub(super) current_fn_name: Option<String>,
+    /// Whether we are inside an `async fn` (gates `await` expressions).
+    pub(super) in_async_fn: bool,
     /// Whether we are inside an unsafe block.
     pub(super) in_unsafe: bool,
     /// Depth of region blocks currently entered.
@@ -71,6 +73,7 @@ impl Analyzer {
             local_vars: Vec::new(),
             current_return_type: None,
             current_fn_name: None,
+            in_async_fn: false,
             in_unsafe: false,
             region_depth: 0,
             region_allocated_vars: HashSet::new(),
@@ -88,6 +91,7 @@ impl Analyzer {
             local_vars: Vec::new(),
             current_return_type: None,
             current_fn_name: None,
+            in_async_fn: false,
             in_unsafe: false,
             region_depth: 0,
             region_allocated_vars: HashSet::new(),

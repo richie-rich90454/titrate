@@ -36,6 +36,9 @@ struct Args {
     wasm: bool,
     /// Keep the legacy permissive analysis for multi-file programs.
     compat: bool,
+    /// Try to execute `main` natively through the JIT tier, falling back to the
+    /// VM when the program is outside the supported subset.
+    jit: bool,
     /// Run with the restricted untrusted runtime policy.
     untrusted: bool,
     /// Positional arguments after the input file, forwarded to the script via
@@ -55,6 +58,7 @@ struct Args {
 ///   --release  – enable LLVM optimizations (implies --native-style output)
 ///   --emit-ir  – write the LLVM IR to a `.ll` file beside the source
 ///   --compat   – keep permissive analysis for legacy multi-file programs
+///   --jit      – execute main through the JIT tier, falling back to the VM
 ///   --untrusted – deny FFI/process/network natives, confine filesystem paths
 ///                to the working directory, and apply resource budgets
 ///   --diagnostics-format=json|text – emit compiler errors as JSON lines
@@ -69,6 +73,7 @@ fn parse_args(args: &[String]) -> Args {
         emit_ir: false,
         wasm: false,
         compat: false,
+        jit: false,
         untrusted: false,
         program_args: Vec::new(),
         diagnostics_format: DiagnosticsFormat::Text,
@@ -84,6 +89,7 @@ fn parse_args(args: &[String]) -> Args {
             "--emit-ir" => parsed.emit_ir = true,
             "--wasm" => parsed.wasm = true,
             "--compat" => parsed.compat = true,
+            "--jit" => parsed.jit = true,
             "--untrusted" => parsed.untrusted = true,
             "--write" => parsed.write = true,
             s if s.starts_with("--diagnostics-format=") => {
@@ -563,6 +569,7 @@ fn print_usage() {
     eprintln!("    --emit-ir     Write LLVM IR to a .ll file beside the source");
     eprintln!("    --wasm        Write a WebAssembly module to a .wasm file beside the source");
     eprintln!("    --compat      Keep permissive analysis for legacy multi-file programs");
+    eprintln!("    --jit         Run main through the JIT tier, falling back to the VM");
     eprintln!("    --untrusted   Deny FFI/process/network, confine paths, cap resources");
     eprintln!("    --diagnostics-format=json|text");
     eprintln!("                  Emit compiler errors as JSON lines (default: text)");
@@ -723,6 +730,20 @@ fn main() {
         return;
     }
 
+    // --jit: try to execute `main` natively through the JIT tier. Any failure
+    // (unsupported construct, unavailable backend, compile error) is logged
+    // explicitly and the program continues on the VM below.
+    if parsed.jit {
+        if parsed.untrusted {
+            eprintln!("jit: --jit is not supported with --untrusted; using the VM");
+        } else {
+            match trc::jit::execute::run_main(&typed_ast) {
+                Ok(()) => return,
+                Err(reason) => eprintln!("jit: {}; falling back to the VM", reason),
+            }
+        }
+    }
+
     // Expose program arguments to the script: `Sys_args()[0]` is the program
     // name and the remaining entries are the positional arguments passed after
     // the source file (the script path itself is excluded).
@@ -753,7 +774,7 @@ fn main() {
                 process::exit(1);
             }
         };
-        let sandbox = env::current_dir().unwrap_or_else(|_| root_dir.clone());
+        let sandbox = root_dir.clone();
         let mut vm = bytecode::Vm::new();
         vm.set_policy(trc::runtime_policy::RuntimePolicy::untrusted(sandbox));
         vm.load_program(compiled);

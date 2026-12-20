@@ -281,6 +281,8 @@ pub fn tokenize(src: &str) -> Result<Vec<SpannedToken>, String> {
                     "let" => Token::Let,
                     "var" => Token::Var,
                     "const" => Token::Const,
+                    "async" => Token::Async,
+                    "await" => Token::Await,
                     "do" => Token::Do,
                     "if" => Token::If,
                     "else" => Token::Else,

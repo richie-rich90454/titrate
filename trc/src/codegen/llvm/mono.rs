@@ -619,6 +619,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             name: mangled.clone(),
             type_params: vec![],
             params: specialized_params,
+            is_async: decl.is_async,
             return_type: specialized_return_type,
             body: specialized_body,
             sugar: decl.sugar,

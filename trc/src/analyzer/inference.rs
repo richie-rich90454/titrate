@@ -344,6 +344,17 @@ impl Analyzer {
                 }
                 inner_type
             }
+            ast::Expr::Await(inner, _) => {
+                // `await` on `Result<T, E>` yields `T`; other operands keep
+                // their type here (the error is reported during analysis).
+                let inner_type = self.infer_expr_type(inner, scope);
+                if is_result_type(&inner_type) {
+                    if let Some(ok_type) = inner_type.params().first() {
+                        return ok_type.clone();
+                    }
+                }
+                inner_type
+            }
             ast::Expr::Cast(_inner, target_type, _) => target_type.clone(),
             ast::Expr::Is(_, _, _) => ast::Type::simple("bool"),
             ast::Expr::StaticCall {

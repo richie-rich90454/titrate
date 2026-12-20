@@ -2,6 +2,9 @@
 //
 // The host owns only the pixel storage. Color packing, bounds policy
 // expressed as bool results, and buffer lifetime all live here in Titrate.
+// This is the software rendering surface: rasterize with Renderer2D, then
+// encode the result to a real image file with ImageWriter (PPM/PNG).
+// No window or GPU is involved.
 import tt::graphics::Color;
 
 public class Canvas {

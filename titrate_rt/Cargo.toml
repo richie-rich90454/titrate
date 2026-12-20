@@ -1,0 +1,9 @@
+[package]
+name = "titrate_rt"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal no_std runtime for Titrate freestanding images"
+
+[lib]
+name = "titrate_rt"
+path = "src/lib.rs"

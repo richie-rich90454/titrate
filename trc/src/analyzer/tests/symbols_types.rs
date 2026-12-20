@@ -27,7 +27,7 @@ use crate::ast::*;
             params: vec![],
             return_type: Some(Type::simple("int")),
             body: vec![Stmt::Return(Some(Expr::Literal(Literal::Int(1), Span::unknown())))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -82,7 +82,7 @@ use crate::ast::*;
             params: vec![],
             return_type: Some(Type::simple("void")),
             body: vec![Stmt::Expr(Expr::Identifier("unknown_var".to_string(), Span::unknown()))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -109,7 +109,7 @@ use crate::ast::*;
                 }),
                 Stmt::Expr(Expr::Identifier("x".to_string(), Span::unknown())),
             ],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -160,7 +160,7 @@ use crate::ast::*;
                 else_branch: None,
                 span: Span::unknown(),
             })],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -182,7 +182,7 @@ use crate::ast::*;
                 body: vec![],
                 span: Span::unknown(),
             })],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -200,7 +200,7 @@ use crate::ast::*;
             params: vec![],
             return_type: Some(Type::simple("int")),
             body: vec![Stmt::Return(Some(Expr::Literal(Literal::Bool(true), Span::unknown())))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -218,7 +218,7 @@ use crate::ast::*;
             params: vec![],
             return_type: Some(Type::simple("int")),
             body: vec![Stmt::Return(Some(Expr::Literal(Literal::Int(42), Span::unknown())))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -239,7 +239,7 @@ use crate::ast::*;
                 Box::new(Expr::Literal(Literal::Int(1), Span::unknown())),
                 Span::unknown(),
             ))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -261,7 +261,7 @@ use crate::ast::*;
                 Box::new(Expr::Literal(Literal::Bool(true), Span::unknown())),
                 Span::unknown(),
             ))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -299,7 +299,7 @@ use crate::ast::*;
                 }),
                 Stmt::Expr(Expr::Identifier("x".to_string(), Span::unknown())),
             ],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -342,7 +342,7 @@ use crate::ast::*;
                     Span::unknown(),
                 )),
             ],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -375,7 +375,7 @@ use crate::ast::*;
                     Span::unknown(),
                 ))),
             ],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -423,7 +423,7 @@ use crate::ast::*;
                     span: Span::unknown(),
                 }),
             ],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));
@@ -457,7 +457,7 @@ use crate::ast::*;
                 }),
                 Stmt::Expr(Expr::Identifier("x".to_string(), Span::unknown())),
             ], Span::unknown()))],
-            sugar: false,
+            sugar: false, is_async: false,
             where_clause: vec![],
             span: Span::unknown(),
         }));

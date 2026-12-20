@@ -4,7 +4,10 @@ use trc::bytecode;
 use trc::bytecode::vm::natives;
 use trc::lexer;
 use trc::parser;
-use trc::runtime_policy::{ResourceBudgets, RuntimePolicy};
+use trc::runtime_policy::{
+    ResourceBudgets, RuntimePolicy, DEFAULT_MAX_CALL_DEPTH, UNTRUSTED_MAX_CALL_DEPTH,
+};
+use trc::security::{classify_native, Capability};
 
 fn compile_source(src: &str) -> bytecode::CompiledProgram {
     let tokens = lexer::tokenize(src).expect("lex error");
@@ -33,6 +36,9 @@ const DANGEROUS_NATIVES: &[&str] = &[
     "Http_get",
     "Socket_new",
     "UdpSocket_new",
+    "Ws_connect",
+    "Tcp_connect",
+    "Dns_lookup",
     "Ssl_connect",
     "Ftp_connect",
     "WinReg_OpenKey",
@@ -51,6 +57,87 @@ fn untrusted_denies_dangerous_natives_trusted_allows() {
     assert!(untrusted.allows_native("println"));
     assert!(untrusted.allows_native("Math_sqrt"));
 }
+
+#[test]
+fn untrusted_denies_websocket_and_transport_natives() {
+    let untrusted = RuntimePolicy::untrusted(sandbox());
+    for name in [
+        "Ws_connect",
+        "Ws_send",
+        "WebSocket_open",
+        "Tcp_connect",
+        "Udp_send",
+        "Dns_lookup",
+    ] {
+        assert_eq!(classify_native(name), Capability::Network, "{}", name);
+        assert!(!untrusted.allows_native(name), "{} must be denied", name);
+    }
+    let trusted = RuntimePolicy::trusted();
+    for name in ["Ws_connect", "Tcp_connect", "Dns_lookup"] {
+        assert!(trusted.allows_native(name), "{} must be allowed", name);
+    }
+}
+
+#[test]
+fn mutating_file_natives_are_classified_as_writes() {
+    for name in [
+        "File_copy",
+        "File_rename",
+        "File_writeFile",
+        "File_append",
+        "File_truncate",
+        "Dir_create",
+        "Dir_remove",
+        "Dir_move",
+    ] {
+        assert_eq!(
+            classify_native(name),
+            Capability::FileSystemWrite,
+            "{}",
+            name
+        );
+    }
+    assert_eq!(classify_native("File_readFile"), Capability::FileSystemRead);
+    // The positive allowlist still lets confined filesystem work run.
+    let untrusted = RuntimePolicy::untrusted(sandbox());
+    assert!(untrusted.allows_native("File_readFile"));
+    assert!(untrusted.allows_native("File_writeFile"));
+}
+
+#[test]
+fn unknown_natives_are_not_callable_untrusted() {
+    assert_eq!(classify_native("Host_mystery"), Capability::Ffi);
+    assert!(!RuntimePolicy::untrusted(sandbox()).allows_native("Host_mystery"));
+}
+
+#[test]
+fn call_depth_is_policy_driven() {
+    assert_eq!(
+        RuntimePolicy::trusted().max_call_depth(),
+        DEFAULT_MAX_CALL_DEPTH
+    );
+    let untrusted = RuntimePolicy::untrusted(sandbox());
+    assert_eq!(untrusted.max_call_depth(), UNTRUSTED_MAX_CALL_DEPTH);
+    assert!(untrusted.max_call_depth() < DEFAULT_MAX_CALL_DEPTH);
+    assert_eq!(untrusted.with_max_call_depth(64).max_call_depth(), 64);
+}
+
+#[test]
+fn depth_budget_stops_runaway_recursion() {
+    let mut vm = bytecode::Vm::new();
+    let policy = RuntimePolicy::untrusted(sandbox()).with_max_call_depth(64);
+    vm.set_policy(policy.clone());
+    // The VM does not read the policy depth yet; apply it the way the VM
+    // wiring will (see the follow-up in the security model docs).
+    vm.set_max_call_depth(policy.max_call_depth());
+    vm.load_program(compile_source(
+        "public fn main(): void { recurse(0); }\n\
+         public fn recurse(n: int): int { return 1 + recurse(n + 1); }",
+    ));
+    let err = vm.run().expect_err("depth cap must stop runaway recursion");
+    assert!(err.contains("call depth"), "unexpected error: {}", err);
+}
+
 
 #[test]
 fn vm_blocks_denied_native_dispatch() {

@@ -1,33 +1,70 @@
 # Native stdlib parity status
 
-> **G1 update (2026-11-28, `feat/g1-no-p0-defects`):** G1 PASSED. Native hard
-> crashes fell **65 → 0** across the fix waves. Remaining failures are
-> wrong-output and unsupported-construct issues measured earlier; full native
-> stdlib parity (598/598) is deferred to G2. The root-cause checklist below is
-> the historical audit, and any "count is being measured" line there is
-> superseded by this note and `HANDOFF.md` §10.
+This is the machine-readable tracker for native (LLVM) versus bytecode-VM parity
+on the stdlib corpus. It records the harness, the environment gates, the CI
+jobs, the latest known result, and a qualitative root-cause checklist.
+`scripts/classify-native-failures.ps1` counts failures in a `.local/*.log`
+harness log and emits a Markdown table with counts and percentages. Counts are
+deliberately not hardcoded here beyond the recorded run below: regenerate them
+from a fresh log.
 
-> **G2 triage (2026-11-30):** the last full native measurement recorded **177
-> failures**. The dominant buckets, in order: generic-class vtable missing a
-> method (`NDArray__double.map`, 14), unsupported call target expression (7),
-> constructor arity mismatch (`JThread_new`, 4), missing native bridge entries
-> (`Random_nextDouble`, `Ws_connect`, `Fs_deleteFile`, ...), shift amount wider
-> than the operand (`BitShl`, 3), interface dispatch degradation, and two LLVM
-> module verification failures. Two hard crashes from that run
-> (`calculus/test_series.tr`, `chem/test_atom.tr`) are fixed: the first was an
-> uninitialized closure capture cell (now initialized at function entry), the
-> second a 10s harness timeout on a 13s program (now 30s). Every remaining
-> bucket needs a regression test before it can be marked fixed.
+Do not claim parity from this document alone. Re-run the harness.
 
-This is the machine-readable tracker for the remaining native stdlib parity
-gaps. `scripts/classify-native-failures.ps1` counts failures in a
-`.local/*.log` harness log and emits a Markdown table with counts and
-percentages; this document holds the qualitative root-cause checklist. Counts
-are deliberately not hardcoded here: regenerate them from a fresh log.
+## Corpus and harness
 
-Native stdlib parity is not a gating test. `stdlib_runtest_native` is
-`#[ignore]`d and runs report-only in CI; see `HANDOFF.md` §6 and `ROADMAP.md`
-§6 and §8. Do not claim parity from this document alone.
+- Corpus: every `.tr` file under `tests/stdlib/src/tests/` (recursive),
+  currently **623 files**. The harness root is `TESTS_DIR` in
+  `trc/tests/stdlib_runtest.rs`.
+- Harness: `stdlib_runtest_native` in `trc/tests/stdlib_runtest.rs`. For each
+  file it injects a synthetic `main` that calls the file's
+  `run_all_*_tests()` aggregators (or its public parameterless `test_*`
+  functions), then compiles and runs the file on both the bytecode VM and the
+  native backend and compares the results.
+- Per-file timeout: 30 seconds (`PER_FILE_TIMEOUT_SECS`); a hang is recorded as
+  a failure.
+
+## Environment gates
+
+A plain `cargo test` skips the native leg. `stdlib_runtest_native` runs only
+when one of these is set:
+
+| Variable | Meaning |
+|---|---|
+| `TITRATE_STDLIB_SHARD` | `index/count` to run one shard, or `skip` to disable. CI uses this. |
+| `TITRATE_NATIVE_PARITY` | Any value (CI nightly uses `1`) runs the full corpus. |
+| `TITRATE_STDLIB_WORKERS` | Parallel files; default is available parallelism capped at 8. |
+| `TITRATE_NATIVE_FAILURE_LOG` | Path for the failure summary log. |
+| `STDLIB_NATIVE_DUMP` | Path for the full per-file native stdout dump. |
+| `STDLIB_RUNTEST_ONE` | Runs a single file through `stdlib_runtest_one`. |
+
+It also needs the `trc` binary and the `titrate_native` library (the debug
+profile for the parity job) built first; `native_capability::native_ready`
+skips locally when they or the LLVM dev files are missing, and panics in CI.
+
+## CI jobs
+
+- `.github/workflows/ci.yml`, job `native-parity`: Windows and Ubuntu, 4 shards
+  each (`TITRATE_STDLIB_SHARD=<shard>/4`), with `TITRATE_NATIVE_FAILURE_LOG` and
+  `STDLIB_NATIVE_DUMP` set. It builds `trc` and `titrate_native` (debug), runs
+  `cargo test -p trc --test stdlib_runtest stdlib_runtest_native -- --exact`,
+  and uploads the failure log and dump. This is a gating check.
+- `.github/workflows/ci.yml`, job `stdlib-corpus`: Windows and Ubuntu, 6 shards,
+  runs the VM-only `stdlib_runtest_all`.
+- `.github/workflows/nightly-native-stdlib.yml`: daily at 03:17 UTC on Ubuntu
+  with `TITRATE_NATIVE_PARITY=1`; uploads `native-stdlib-parity.log`.
+
+## Latest known result
+
+From `HANDOFF.md` §6: the full 4-shard run on **2026-12-19** reported 0 failures
+in every shard (**610/610**) on the then-610-file corpus. The last two blockers
+were the runtime container-kind registry (`Container_kind`/`Container_tag`) and
+insert iterators capturing their target list by closure instead of a by-value
+copy. The corpus has since grown to 623 files, so this result predates the
+current corpus: re-run the harness to confirm 623/623.
+
+Historical progression (from `HANDOFF.md` §6): 207/598 at the pre-G1 baseline,
+then 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608 →
+610. G1 (2026-11-28) reduced native hard crashes from 65 to 0.
 
 ## Refresh the counts
 
@@ -37,7 +74,7 @@ pwsh scripts/classify-native-failures.ps1 .local/native_dump_run.log
 
 With no argument the script picks the newest `native*.log` under `.local/`.
 Redirect stdout to a `.md` file to archive a snapshot. The harness writes a
-full dump when `STDLIB_NATIVE_DUMP` is set; see `trc/tests/stdlib_runtest.rs`.
+full dump when `STDLIB_NATIVE_DUMP` is set.
 
 ## Root-cause checklist
 
@@ -46,35 +83,35 @@ Status key: **Fixed** = the root cause was removed by the audit fix; **Open**
 visible when the same signature reappears in a fresh log. Statuses record the
 root-cause audit at the time of writing and must be re-verified by a fresh run.
 
-- [x] **Iterator_default LNK1120 (linker)** — **Status: Fixed.** A generic
+- [x] **Iterator_default LNK1120 (linker)** -- **Status: Fixed.** A generic
   default method body emitted no symbol for implementers of the iterator
   interface, producing an unresolved external at link time. The headless
   emission fix removed it. Watch for `LNK1120`/`LNK2019` in fresh logs.
-- [ ] **`.clone()` / LNK** — **Status: Open.** Cloning a generic container can
+- [ ] **`.clone()` / LNK** -- **Status: Open.** Cloning a generic container can
   still leave an unresolved native symbol at link time. Tracked separately
   from Iterator_default because the call site and fix are different.
-- [ ] **Cast failures** — **Status: Open.** `return type cast failed` and
+- [ ] **Cast failures** -- **Status: Open.** `return type cast failed` and
   `cannot convert value of type 'X' to 'ptr'` at native call sites remain.
-- [x] **Variant private fields** — **Status: Fixed.** Private field access
+- [x] **Variant private fields** -- **Status: Fixed.** Private field access
   through a `Variant` no longer produces a codegen failure.
-- [x] **StructExt** — **Status: Fixed.** The struct-extension packing and
+- [x] **StructExt** -- **Status: Fixed.** The struct-extension packing and
   unpacking path no longer produces the recorded native failure.
-- [ ] **fn-field (function-valued fields)** — **Status: Open.** Calls through
+- [ ] **fn-field (function-valued fields)** -- **Status: Open.** Calls through
   a function-valued field still fail to extract or bitcast the function
   pointer on some receivers.
-- [ ] **Crashes / nonzero exit codes** — **Status: Partial (G1).** Hard-crash
-  count fell from 65 to 51 in the first G1 wave after fixing skeleton-class
-  null vtables, LLVM select/PHI assertions, stale container slots (infinite
-  loops), accumulated loop allocas (stack overflows), use-after-delete/domtree
-  misuse, and the 37-file Variant `readLine` vtable cascade. A second wave fixed
-  qualified class resolution, container/Variant coercion, function-value native
-  marshalling, cross-function throw and try/catch IR terminators, generic
-  self-call arity, overload/constructor binding, missing native bridges, i32/ptr
-  coercion, and NaN/null-sentinel semantics. Final count is being measured on
-  `feat/g1-no-p0-defects`; see `HANDOFF.md` §10.
-- [x] **Audio ABI** — **Status: Fixed.** The audio native ABI mismatch behind
+- [x] **Crashes / nonzero exit codes** -- **Status: Fixed (G1).** Native hard
+  crashes fell from 65 to 0 across the G1 fix waves: skeleton-class null
+  vtables, LLVM select/PHI assertions, stale container slots (infinite loops),
+  accumulated loop allocas (stack overflows), use-after-delete/domtree misuse,
+  the 37-file Variant `readLine` vtable cascade, qualified class resolution,
+  container/Variant coercion, function-value native marshalling,
+  cross-function throw and try/catch IR terminators, generic self-call arity,
+  overload/constructor binding, missing native bridges, i32/ptr coercion, and
+  NaN/null-sentinel semantics. The remaining `FAIL:` lines are functional
+  output mismatches, not crashes.
+- [x] **Audio ABI** -- **Status: Fixed.** The audio native ABI mismatch behind
   the recorded failures was corrected.
-- [ ] **Stack overflows** — **Status: Open.** Recursion and mangling
+- [ ] **Stack overflows** -- **Status: Open.** Recursion and mangling
   collisions can still overflow the native stack.
 
 ## Mapping to the classifier
@@ -86,7 +123,7 @@ root-cause audit at the time of writing and must be re-verified by a fresh run.
 | unsupported expression | `codegen: unsupported expression` signatures |
 | unsupported assignment target | `codegen: unsupported assignment target` signatures |
 | cast failures | Cast failures (open) |
-| crashes (exit codes) | Crashes (open), stack overflows (open) |
+| crashes (exit codes) | Crashes (fixed), stack overflows (open) |
 | FAIL lines | Audio ABI (fixed) and other wrong-output cases |
 | other | Vtable and synthetic-main failures not covered above |
 

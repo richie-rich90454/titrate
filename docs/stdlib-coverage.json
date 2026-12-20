@@ -4,16 +4,16 @@
   "sourceRoot": "lib/tt",
   "disclaimer": "Source-derived inventory of public declarations under lib/tt. Status 'implemented' means a declaration exists in source; it is not evidence of behavioral correctness, test coverage, cross-backend parity, or parity with any reference list. No Java, Python, or NumPy parity is claimed.",
   "totals": {
-    "modules": 1129,
-    "apis": 17123
+    "modules": 1145,
+    "apis": 17264
   },
   "domains": [
     {
       "id": "core-util",
       "name": "Core/util",
       "referenceList": "CPython stdlib modules + Java SE packages",
-      "moduleCount": 402,
-      "apiCount": 6393,
+      "moduleCount": 410,
+      "apiCount": 6464,
       "apis": [
         {
           "name": "bellmanFordExt",
@@ -263,7 +263,7 @@
           "kind": "fn",
           "module": "tt::algo::GraphFlow",
           "source": "lib/tt/algo/GraphFlow.tr",
-          "line": 133,
+          "line": 132,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -272,7 +272,7 @@
           "kind": "fn",
           "module": "tt::algo::GraphFlow",
           "source": "lib/tt/algo/GraphFlow.tr",
-          "line": 221,
+          "line": 220,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -281,7 +281,7 @@
           "kind": "fn",
           "module": "tt::algo::GraphFlow",
           "source": "lib/tt/algo/GraphFlow.tr",
-          "line": 262,
+          "line": 261,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -290,7 +290,7 @@
           "kind": "fn",
           "module": "tt::algo::GraphFlow",
           "source": "lib/tt/algo/GraphFlow.tr",
-          "line": 305,
+          "line": 304,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2270,7 +2270,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 303,
+          "line": 305,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2279,7 +2279,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 404,
+          "line": 406,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2288,7 +2288,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 423,
+          "line": 425,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2297,7 +2297,7 @@
           "kind": "class",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 475,
+          "line": 477,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2306,7 +2306,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 478,
+          "line": 480,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2315,7 +2315,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 482,
+          "line": 484,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2324,7 +2324,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 486,
+          "line": 488,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2333,7 +2333,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 490,
+          "line": 492,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2342,7 +2342,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 494,
+          "line": 496,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -2351,7 +2351,7 @@
           "kind": "fn",
           "module": "tt::argparse::ArgumentParser",
           "source": "lib/tt/argparse/ArgumentParser.tr",
-          "line": 501,
+          "line": 503,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4322,7 +4322,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 90,
+          "line": 93,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4331,7 +4331,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 94,
+          "line": 97,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4340,7 +4340,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 102,
+          "line": 105,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4349,7 +4349,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 106,
+          "line": 109,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4358,7 +4358,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 115,
+          "line": 118,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4367,7 +4367,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 119,
+          "line": 122,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4376,7 +4376,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 127,
+          "line": 131,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4385,7 +4385,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 136,
+          "line": 140,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4394,7 +4394,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 174,
+          "line": 178,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4403,7 +4403,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 180,
+          "line": 184,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4412,7 +4412,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 204,
+          "line": 208,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -4421,7 +4421,7 @@
           "kind": "fn",
           "module": "tt::config::ConfigParser",
           "source": "lib/tt/config/ConfigParser.tr",
-          "line": 245,
+          "line": 249,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -5726,7 +5726,7 @@
           "kind": "fn",
           "module": "tt::crypto::RawHash",
           "source": "lib/tt/crypto/RawHash.tr",
-          "line": 22,
+          "line": 28,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -5735,7 +5735,7 @@
           "kind": "fn",
           "module": "tt::crypto::RawHash",
           "source": "lib/tt/crypto/RawHash.tr",
-          "line": 139,
+          "line": 145,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -5744,7 +5744,7 @@
           "kind": "fn",
           "module": "tt::crypto::RawHash",
           "source": "lib/tt/crypto/RawHash.tr",
-          "line": 427,
+          "line": 433,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -5753,7 +5753,7 @@
           "kind": "fn",
           "module": "tt::crypto::RawHash",
           "source": "lib/tt/crypto/RawHash.tr",
-          "line": 432,
+          "line": 438,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -5762,7 +5762,7 @@
           "kind": "fn",
           "module": "tt::crypto::RawHash",
           "source": "lib/tt/crypto/RawHash.tr",
-          "line": 524,
+          "line": 530,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -11473,6 +11473,195 @@
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
         {
+          "name": "LatencyHistogram",
+          "kind": "class",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "record",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 17,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "count",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 28,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "numBuckets",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "bucketCount",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "mean",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 42,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "percentile",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 48,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_latency_histogram",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 72,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_latency_histogram_tests",
+          "kind": "fn",
+          "module": "tt::hft::LatencyHistogram",
+          "source": "lib/tt/hft/LatencyHistogram.tr",
+          "line": 112,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "OrderBookSnapshot",
+          "kind": "class",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 13,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "spread",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 32,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "midPrice",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 37,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "totalBidDepth",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 42,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "totalAskDepth",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 46,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "bidDepth",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 50,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "askDepth",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 54,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "depthImbalance",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 58,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_order_book_snapshot",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 111,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_order_book_snapshot_tests",
+          "kind": "fn",
+          "module": "tt::hft::OrderBookSnapshot",
+          "source": "lib/tt/hft/OrderBookSnapshot.tr",
+          "line": 173,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
           "name": "Order",
           "kind": "class",
           "module": "tt::hft::OrderRouter",
@@ -11568,6 +11757,78 @@
           "module": "tt::hft::OrderRouter",
           "source": "lib/tt/hft/OrderRouter.tr",
           "line": 110,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "PositionTracker",
+          "kind": "class",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 3,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 8,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "buy",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "sell",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "unrealizedPnL",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 31,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "totalPnL",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 35,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_position_tracker",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_position_tracker_tests",
+          "kind": "fn",
+          "module": "tt::hft::PositionTracker",
+          "source": "lib/tt/hft/PositionTracker.tr",
+          "line": 80,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14132,7 +14393,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 618,
+          "line": 623,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14141,7 +14402,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 669,
+          "line": 674,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14150,7 +14411,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 674,
+          "line": 679,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14159,7 +14420,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 680,
+          "line": 685,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14168,7 +14429,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 686,
+          "line": 691,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14177,7 +14438,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 692,
+          "line": 697,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14186,7 +14447,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 698,
+          "line": 703,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14195,7 +14456,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 712,
+          "line": 717,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14204,7 +14465,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 763,
+          "line": 768,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14213,7 +14474,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 909,
+          "line": 914,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14222,7 +14483,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 915,
+          "line": 920,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14231,7 +14492,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 925,
+          "line": 930,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14240,7 +14501,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 938,
+          "line": 943,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14249,7 +14510,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 949,
+          "line": 954,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14258,7 +14519,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 962,
+          "line": 967,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -14267,7 +14528,7 @@
           "kind": "fn",
           "module": "tt::json::JsonValue",
           "source": "lib/tt/json/JsonValue.tr",
-          "line": 975,
+          "line": 980,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20207,7 +20468,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 358,
+          "line": 360,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20216,7 +20477,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 371,
+          "line": 373,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20225,7 +20486,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 380,
+          "line": 383,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20234,7 +20495,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 393,
+          "line": 396,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20243,7 +20504,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 399,
+          "line": 402,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20252,7 +20513,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 404,
+          "line": 407,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20261,7 +20522,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 411,
+          "line": 414,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20270,7 +20531,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 412,
+          "line": 415,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20279,7 +20540,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 413,
+          "line": 416,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20288,7 +20549,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 417,
+          "line": 420,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20297,7 +20558,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 418,
+          "line": 421,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20306,7 +20567,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 419,
+          "line": 422,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20315,7 +20576,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 423,
+          "line": 426,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20324,7 +20585,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 424,
+          "line": 427,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20333,7 +20594,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 425,
+          "line": 428,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20342,7 +20603,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 429,
+          "line": 432,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20351,7 +20612,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 430,
+          "line": 433,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20360,7 +20621,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 431,
+          "line": 434,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20369,7 +20630,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 435,
+          "line": 438,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20378,7 +20639,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 436,
+          "line": 439,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20387,7 +20648,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 437,
+          "line": 440,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20396,7 +20657,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 444,
+          "line": 447,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20405,7 +20666,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 453,
+          "line": 456,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20414,7 +20675,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 457,
+          "line": 460,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20423,7 +20684,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 473,
+          "line": 476,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20432,7 +20693,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 479,
+          "line": 482,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20441,7 +20702,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 487,
+          "line": 490,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20450,7 +20711,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 495,
+          "line": 498,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20459,7 +20720,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 499,
+          "line": 502,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20468,7 +20729,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 514,
+          "line": 517,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20477,7 +20738,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 521,
+          "line": 524,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20486,7 +20747,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 531,
+          "line": 534,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20495,7 +20756,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 534,
+          "line": 537,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20504,7 +20765,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 548,
+          "line": 551,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20513,7 +20774,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 558,
+          "line": 561,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20522,7 +20783,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 564,
+          "line": 567,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20531,7 +20792,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 617,
+          "line": 620,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20540,7 +20801,7 @@
           "kind": "class",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 623,
+          "line": 626,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20549,7 +20810,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 628,
+          "line": 631,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20558,7 +20819,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 644,
+          "line": 647,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20567,7 +20828,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 661,
+          "line": 664,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -20576,7 +20837,7 @@
           "kind": "fn",
           "module": "tt::lang::Iterator",
           "source": "lib/tt/lang/Iterator.tr",
-          "line": 666,
+          "line": 669,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24122,7 +24383,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 124,
+          "line": 123,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24131,7 +24392,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 132,
+          "line": 131,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24140,7 +24401,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 142,
+          "line": 141,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24149,7 +24410,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 154,
+          "line": 153,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24158,7 +24419,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 164,
+          "line": 163,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -24167,7 +24428,7 @@
           "kind": "fn",
           "module": "tt::lang::SourceLocation",
           "source": "lib/tt/lang/SourceLocation.tr",
-          "line": 169,
+          "line": 168,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -30062,7 +30323,7 @@
           "kind": "fn",
           "module": "tt::lang::Uvast",
           "source": "lib/tt/lang/Uvast.tr",
-          "line": 1,
+          "line": 4,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -30071,7 +30332,7 @@
           "kind": "fn",
           "module": "tt::lang::Uvast",
           "source": "lib/tt/lang/Uvast.tr",
-          "line": 5,
+          "line": 16,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -30611,7 +30872,7 @@
           "kind": "fn",
           "module": "tt::lang::Vast",
           "source": "lib/tt/lang/Vast.tr",
-          "line": 1,
+          "line": 4,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -30620,7 +30881,7 @@
           "kind": "fn",
           "module": "tt::lang::Vast",
           "source": "lib/tt/lang/Vast.tr",
-          "line": 5,
+          "line": 24,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31291,11 +31552,11 @@
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
         {
-          "name": "WeakRef",
+          "name": "WeakRefSlot",
           "kind": "class",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 11,
+          "line": 12,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31309,11 +31570,29 @@
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
         {
+          "name": "WeakRef",
+          "kind": "class",
+          "module": "tt::lang::WeakRef",
+          "source": "lib/tt/lang/WeakRef.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::lang::WeakRef",
+          "source": "lib/tt/lang/WeakRef.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
           "name": "get",
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 22,
+          "line": 34,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31322,7 +31601,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 30,
+          "line": 42,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31331,7 +31610,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 36,
+          "line": 48,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31340,7 +31619,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 42,
+          "line": 54,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31349,7 +31628,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 49,
+          "line": 61,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31358,7 +31637,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 64,
+          "line": 76,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -31367,7 +31646,7 @@
           "kind": "fn",
           "module": "tt::lang::WeakRef",
           "source": "lib/tt/lang/WeakRef.tr",
-          "line": 77,
+          "line": 89,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -32610,6 +32889,87 @@
           "module": "tt::math::FixedPoint",
           "source": "lib/tt/math/FixedPoint.tr",
           "line": 157,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "Point2",
+          "kind": "class",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 6,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "pointSegmentDistance",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "segmentsIntersect",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 55,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "polygonArea",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 73,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_geometryplanar_empty",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 95,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_geometryplanar_singleton",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 104,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_geometryplanar_multi",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 117,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_geometryplanar_tests",
+          "kind": "fn",
+          "module": "tt::math::GeometryPlanar",
+          "source": "lib/tt/math/GeometryPlanar.tr",
+          "line": 144,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35318,7 +35678,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 224,
+          "line": 227,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35327,7 +35687,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 256,
+          "line": 259,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35336,7 +35696,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 289,
+          "line": 292,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35345,7 +35705,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 299,
+          "line": 302,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35354,7 +35714,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 334,
+          "line": 337,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35363,7 +35723,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 359,
+          "line": 362,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35372,7 +35732,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 371,
+          "line": 374,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35381,7 +35741,7 @@
           "kind": "fn",
           "module": "tt::math::NumberTheory",
           "source": "lib/tt/math/NumberTheory.tr",
-          "line": 410,
+          "line": 413,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -35508,6 +35868,105 @@
           "module": "tt::math::Optimization",
           "source": "lib/tt/math/Optimization.tr",
           "line": 138,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "Quaternion",
+          "kind": "class",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 11,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "quatMultiply",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 20,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "quatConjugate",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 30,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "quatNormSquared",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 35,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "quatNormalize",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 40,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "quatRotateVector",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 49,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_quaternion_empty",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 68,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_quaternion_singleton",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 81,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_quaternion_multi",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 93,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_quaternion_tests",
+          "kind": "fn",
+          "module": "tt::math::Quaternion",
+          "source": "lib/tt/math/Quaternion.tr",
+          "line": 110,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -37263,6 +37722,105 @@
           "module": "tt::math::ValArray",
           "source": "lib/tt/math/ValArray.tr",
           "line": 877,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "Vec3",
+          "kind": "class",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "vec3Dot",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 17,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "vec3Cross",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 22,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "vec3LengthSquared",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 31,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "vec3Length",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 36,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "vec3Normalize",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_vector3ext_empty",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 56,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_vector3ext_singleton",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 67,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "test_vector3ext_multi",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 79,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_vector3ext_tests",
+          "kind": "fn",
+          "module": "tt::math::Vector3Ext",
+          "source": "lib/tt/math/Vector3Ext.tr",
+          "line": 94,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -40381,6 +40939,33 @@
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
         {
+          "name": "empty",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArray",
+          "source": "lib/tt/math/ndarray/NDArray.tr",
+          "line": 396,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "empty",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArray",
+          "source": "lib/tt/math/ndarray/NDArray.tr",
+          "line": 414,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_ndarray_factory_tests",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArray",
+          "source": "lib/tt/math/ndarray/NDArray.tr",
+          "line": 444,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
           "name": "histogram",
           "kind": "fn",
           "module": "tt::math::ndarray::NDArrayAnalysis",
@@ -40444,6 +41029,33 @@
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
         {
+          "name": "dtype",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayDtype",
+          "source": "lib/tt/math/ndarray/NDArrayDtype.tr",
+          "line": 11,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "astype",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayDtype",
+          "source": "lib/tt/math/ndarray/NDArrayDtype.tr",
+          "line": 27,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_ndarray_dtype_tests",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayDtype",
+          "source": "lib/tt/math/ndarray/NDArrayDtype.tr",
+          "line": 122,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
           "name": "linspace",
           "kind": "fn",
           "module": "tt::math::ndarray::NDArrayGen",
@@ -40494,6 +41106,33 @@
           "module": "tt::math::ndarray::NDArrayGen",
           "source": "lib/tt/math/ndarray/NDArrayGen.tr",
           "line": 96,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "load",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayIO",
+          "source": "lib/tt/math/ndarray/NDArrayIO.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "loadtxt",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayIO",
+          "source": "lib/tt/math/ndarray/NDArrayIO.tr",
+          "line": 26,
+          "status": "implemented",
+          "referenceList": "CPython stdlib modules + Java SE packages"
+        },
+        {
+          "name": "run_all_ndarray_io_tests",
+          "kind": "fn",
+          "module": "tt::math::ndarray::NDArrayIO",
+          "source": "lib/tt/math/ndarray/NDArrayIO.tr",
+          "line": 180,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44777,7 +45416,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 30,
+          "line": 31,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44786,7 +45425,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 35,
+          "line": 36,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44795,7 +45434,7 @@
           "kind": "class",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 118,
+          "line": 119,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44804,7 +45443,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 125,
+          "line": 126,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44813,7 +45452,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 134,
+          "line": 135,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44822,7 +45461,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 139,
+          "line": 140,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44831,7 +45470,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 276,
+          "line": 277,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44840,7 +45479,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 282,
+          "line": 283,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44849,7 +45488,7 @@
           "kind": "class",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 384,
+          "line": 385,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44858,7 +45497,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 397,
+          "line": 398,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44867,7 +45506,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 412,
+          "line": 413,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44876,7 +45515,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 418,
+          "line": 419,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44885,7 +45524,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 439,
+          "line": 440,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44894,7 +45533,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 449,
+          "line": 450,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44903,7 +45542,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 467,
+          "line": 468,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -44912,7 +45551,7 @@
           "kind": "fn",
           "module": "tt::pprint::Pprint",
           "source": "lib/tt/pprint/Pprint.tr",
-          "line": 488,
+          "line": 489,
           "status": "implemented",
           "referenceList": "CPython stdlib modules + Java SE packages"
         },
@@ -57558,8 +58197,8 @@
       "id": "collections",
       "name": "Collections",
       "referenceList": "Java Collections Framework + Python collections/itertools/functools",
-      "moduleCount": 283,
-      "apiCount": 3820,
+      "moduleCount": 287,
+      "apiCount": 3872,
       "apis": [
         {
           "name": "bisectLeft",
@@ -61792,6 +62431,123 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "CircularQueue",
+          "kind": "class",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "enqueue",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 23,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "dequeue",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 30,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peek",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 39,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "toArray",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 44,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 54,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "capacity",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 55,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isEmpty",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 56,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isFull",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 57,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "clear",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 59,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_circular_queue",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 72,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_circular_queue_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::CircularQueue",
+          "source": "lib/tt/datastruct/CircularQueue.tr",
+          "line": 112,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "countFrequencies",
           "kind": "fn",
           "module": "tt::datastruct::CollectionHelpers",
@@ -64740,6 +65496,123 @@
           "module": "tt::datastruct::DenseSet",
           "source": "lib/tt/datastruct/DenseSet.tr",
           "line": 116,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "DequeStack",
+          "kind": "class",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 4,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "pushBack",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 11,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "pushFront",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 15,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "popBack",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 19,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "popFront",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 24,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peekFront",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 29,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peekBack",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 34,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 39,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isEmpty",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 43,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "clear",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 47,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_deque_stack",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 54,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_deque_stack_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::DequeStack",
+          "source": "lib/tt/datastruct/DequeStack.tr",
+          "line": 90,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -68470,6 +69343,123 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "IndexedPriorityQueue",
+          "kind": "class",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 10,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "push",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 49,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "update",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 61,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "pop",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 70,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "peek",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 86,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 91,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "contains",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 110,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 114,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isEmpty",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 118,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "clear",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 122,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_indexed_priority_queue",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 131,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_indexed_priority_queue_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::IndexedPriorityQueue",
+          "source": "lib/tt/datastruct/IndexedPriorityQueue.tr",
+          "line": 172,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "IndexedSet",
           "kind": "class",
           "module": "tt::datastruct::IndexedSet",
@@ -70266,6 +71256,123 @@
           "module": "tt::datastruct::LinkedHashSet",
           "source": "lib/tt/datastruct/LinkedHashSet.tr",
           "line": 147,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "LinkedMap",
+          "kind": "class",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 5,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "init",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 9,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "put",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 14,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "get",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 21,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "containsKey",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 25,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "remove",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 29,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "keys",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 37,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "values",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 41,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "size",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 51,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "isEmpty",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 55,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "clear",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 59,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "test_linked_map",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 67,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
+          "name": "run_all_linked_map_tests",
+          "kind": "fn",
+          "module": "tt::datastruct::LinkedMap",
+          "source": "lib/tt/datastruct/LinkedMap.tr",
+          "line": 108,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85565,7 +86672,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 56,
+          "line": 60,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85574,21 +86681,12 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 84,
+          "line": 89,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
           "name": "neighbors",
-          "kind": "fn",
-          "module": "tt::util::Graph",
-          "source": "lib/tt/util/Graph.tr",
-          "line": 99,
-          "status": "implemented",
-          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
-        },
-        {
-          "name": "degree",
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
@@ -85597,25 +86695,25 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "degree",
+          "kind": "fn",
+          "module": "tt::util::Graph",
+          "source": "lib/tt/util/Graph.tr",
+          "line": 115,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "hasVertex",
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 114,
+          "line": 122,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
           "name": "hasEdge",
-          "kind": "fn",
-          "module": "tt::util::Graph",
-          "source": "lib/tt/util/Graph.tr",
-          "line": 118,
-          "status": "implemented",
-          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
-        },
-        {
-          "name": "vertices",
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
@@ -85624,11 +86722,20 @@
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
         {
+          "name": "vertices",
+          "kind": "fn",
+          "module": "tt::util::Graph",
+          "source": "lib/tt/util/Graph.tr",
+          "line": 134,
+          "status": "implemented",
+          "referenceList": "Java Collections Framework + Python collections/itertools/functools"
+        },
+        {
           "name": "edges",
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 130,
+          "line": 138,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85637,7 +86744,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 157,
+          "line": 165,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85646,7 +86753,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 183,
+          "line": 191,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85655,7 +86762,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 238,
+          "line": 246,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85664,7 +86771,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 286,
+          "line": 294,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85673,7 +86780,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 327,
+          "line": 335,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85682,7 +86789,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 371,
+          "line": 379,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85691,7 +86798,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 380,
+          "line": 388,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85700,7 +86807,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 424,
+          "line": 432,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85709,7 +86816,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 495,
+          "line": 503,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85718,7 +86825,7 @@
           "kind": "fn",
           "module": "tt::util::Graph",
           "source": "lib/tt/util/Graph.tr",
-          "line": 586,
+          "line": 594,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85727,7 +86834,7 @@
           "kind": "class",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 6,
+          "line": 7,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85736,7 +86843,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 11,
+          "line": 12,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85745,7 +86852,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 18,
+          "line": 19,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85754,7 +86861,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 25,
+          "line": 26,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85763,7 +86870,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 60,
+          "line": 65,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85772,7 +86879,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 87,
+          "line": 93,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85781,7 +86888,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 115,
+          "line": 123,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85790,7 +86897,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 123,
+          "line": 131,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85799,7 +86906,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 129,
+          "line": 137,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85808,7 +86915,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 134,
+          "line": 142,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85817,7 +86924,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 146,
+          "line": 154,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85826,7 +86933,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 151,
+          "line": 159,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85835,7 +86942,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 166,
+          "line": 174,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85844,7 +86951,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 213,
+          "line": 225,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -85853,7 +86960,7 @@
           "kind": "fn",
           "module": "tt::util::GraphUtil",
           "source": "lib/tt/util/GraphUtil.tr",
-          "line": 218,
+          "line": 230,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87086,7 +88193,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 23,
+          "line": 24,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87095,7 +88202,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 31,
+          "line": 32,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87104,7 +88211,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 39,
+          "line": 40,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87113,7 +88220,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 52,
+          "line": 55,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87122,7 +88229,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 61,
+          "line": 64,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87131,7 +88238,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 65,
+          "line": 68,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87140,7 +88247,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 69,
+          "line": 72,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87149,7 +88256,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 74,
+          "line": 77,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87158,7 +88265,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 86,
+          "line": 89,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87167,7 +88274,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 93,
+          "line": 96,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87176,7 +88283,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 108,
+          "line": 111,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87185,7 +88292,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 123,
+          "line": 126,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87194,7 +88301,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 137,
+          "line": 140,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87203,7 +88310,7 @@
           "kind": "fn",
           "module": "tt::util::MultiMap",
           "source": "lib/tt/util/MultiMap.tr",
-          "line": 151,
+          "line": 154,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87833,7 +88940,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 12,
+          "line": 15,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87842,7 +88949,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 19,
+          "line": 22,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87851,7 +88958,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 28,
+          "line": 31,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87860,7 +88967,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 49,
+          "line": 52,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87869,7 +88976,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 57,
+          "line": 60,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87878,7 +88985,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 65,
+          "line": 68,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87887,7 +88994,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 80,
+          "line": 83,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87896,7 +89003,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 105,
+          "line": 108,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87905,7 +89012,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 110,
+          "line": 113,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87914,7 +89021,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 115,
+          "line": 118,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87923,7 +89030,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 126,
+          "line": 129,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87932,7 +89039,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 132,
+          "line": 135,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -87941,7 +89048,7 @@
           "kind": "fn",
           "module": "tt::util::PriorityQueueExt",
           "source": "lib/tt/util/PriorityQueueExt.tr",
-          "line": 138,
+          "line": 141,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91082,7 +92189,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 68,
+          "line": 75,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91091,7 +92198,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 81,
+          "line": 88,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91100,7 +92207,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 94,
+          "line": 101,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91109,7 +92216,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 99,
+          "line": 106,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91118,7 +92225,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 108,
+          "line": 115,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91127,7 +92234,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 113,
+          "line": 120,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91136,7 +92243,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 118,
+          "line": 125,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91145,7 +92252,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 123,
+          "line": 130,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91154,7 +92261,7 @@
           "kind": "fn",
           "module": "tt::util::UserList",
           "source": "lib/tt/util/UserList.tr",
-          "line": 128,
+          "line": 135,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91910,7 +93017,7 @@
           "kind": "fn",
           "module": "tt::util::namedTuple",
           "source": "lib/tt/util/namedTuple.tr",
-          "line": 95,
+          "line": 101,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91919,7 +93026,7 @@
           "kind": "fn",
           "module": "tt::util::namedTuple",
           "source": "lib/tt/util/namedTuple.tr",
-          "line": 106,
+          "line": 112,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91928,7 +93035,7 @@
           "kind": "fn",
           "module": "tt::util::namedTuple",
           "source": "lib/tt/util/namedTuple.tr",
-          "line": 117,
+          "line": 123,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         },
@@ -91937,7 +93044,7 @@
           "kind": "fn",
           "module": "tt::util::namedTuple",
           "source": "lib/tt/util/namedTuple.tr",
-          "line": 132,
+          "line": 138,
           "status": "implemented",
           "referenceList": "Java Collections Framework + Python collections/itertools/functools"
         }
@@ -91947,8 +93054,8 @@
       "id": "data-science",
       "name": "Data/science",
       "referenceList": "NumPy top-level + pandas-like tabular",
-      "moduleCount": 130,
-      "apiCount": 1618,
+      "moduleCount": 133,
+      "apiCount": 1633,
       "apis": [
         {
           "name": "AlignmentResult",
@@ -99758,7 +100865,7 @@
           "kind": "fn",
           "module": "tt::nlp::Classifier",
           "source": "lib/tt/nlp/Classifier.tr",
-          "line": 117,
+          "line": 118,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -99826,6 +100933,51 @@
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
         {
+          "name": "generateNgrams",
+          "kind": "fn",
+          "module": "tt::nlp::Ngrams",
+          "source": "lib/tt/nlp/Ngrams.tr",
+          "line": 7,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "ngramCounts",
+          "kind": "fn",
+          "module": "tt::nlp::Ngrams",
+          "source": "lib/tt/nlp/Ngrams.tr",
+          "line": 26,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_generateNgrams",
+          "kind": "fn",
+          "module": "tt::nlp::Ngrams",
+          "source": "lib/tt/nlp/Ngrams.tr",
+          "line": 42,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_ngramCounts",
+          "kind": "fn",
+          "module": "tt::nlp::Ngrams",
+          "source": "lib/tt/nlp/Ngrams.tr",
+          "line": 65,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "run_all_ngrams_tests",
+          "kind": "fn",
+          "module": "tt::nlp::Ngrams",
+          "source": "lib/tt/nlp/Ngrams.tr",
+          "line": 88,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
           "name": "porterStem",
           "kind": "fn",
           "module": "tt::nlp::Stemmer",
@@ -99849,6 +101001,51 @@
           "module": "tt::nlp::Stemmer",
           "source": "lib/tt/nlp/Stemmer.tr",
           "line": 188,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "jaccardSimilarity",
+          "kind": "fn",
+          "module": "tt::nlp::TextSimilarity",
+          "source": "lib/tt/nlp/TextSimilarity.tr",
+          "line": 34,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "cosineSimilarity",
+          "kind": "fn",
+          "module": "tt::nlp::TextSimilarity",
+          "source": "lib/tt/nlp/TextSimilarity.tr",
+          "line": 50,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_jaccardSimilarity",
+          "kind": "fn",
+          "module": "tt::nlp::TextSimilarity",
+          "source": "lib/tt/nlp/TextSimilarity.tr",
+          "line": 77,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_cosineSimilarity",
+          "kind": "fn",
+          "module": "tt::nlp::TextSimilarity",
+          "source": "lib/tt/nlp/TextSimilarity.tr",
+          "line": 103,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "run_all_text_similarity_tests",
+          "kind": "fn",
+          "module": "tt::nlp::TextSimilarity",
+          "source": "lib/tt/nlp/TextSimilarity.tr",
+          "line": 129,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -99903,6 +101100,51 @@
           "module": "tt::nlp::Tokenizer",
           "source": "lib/tt/nlp/Tokenizer.tr",
           "line": 130,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "tokenizeWhitespace",
+          "kind": "fn",
+          "module": "tt::nlp::TokenizerExt",
+          "source": "lib/tt/nlp/TokenizerExt.tr",
+          "line": 19,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "tokenizePunctuation",
+          "kind": "fn",
+          "module": "tt::nlp::TokenizerExt",
+          "source": "lib/tt/nlp/TokenizerExt.tr",
+          "line": 42,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_tokenizeWhitespace",
+          "kind": "fn",
+          "module": "tt::nlp::TokenizerExt",
+          "source": "lib/tt/nlp/TokenizerExt.tr",
+          "line": 64,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "test_tokenizePunctuation",
+          "kind": "fn",
+          "module": "tt::nlp::TokenizerExt",
+          "source": "lib/tt/nlp/TokenizerExt.tr",
+          "line": 80,
+          "status": "implemented",
+          "referenceList": "NumPy top-level + pandas-like tabular"
+        },
+        {
+          "name": "run_all_tokenizer_ext_tests",
+          "kind": "fn",
+          "module": "tt::nlp::TokenizerExt",
+          "source": "lib/tt/nlp/TokenizerExt.tr",
+          "line": 97,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -103511,7 +104753,7 @@
           "kind": "fn",
           "module": "tt::statistics::Survival",
           "source": "lib/tt/statistics/Survival.tr",
-          "line": 103,
+          "line": 107,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -103520,7 +104762,7 @@
           "kind": "fn",
           "module": "tt::statistics::Survival",
           "source": "lib/tt/statistics/Survival.tr",
-          "line": 225,
+          "line": 229,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -103529,7 +104771,7 @@
           "kind": "fn",
           "module": "tt::statistics::Survival",
           "source": "lib/tt/statistics/Survival.tr",
-          "line": 262,
+          "line": 266,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -103538,7 +104780,7 @@
           "kind": "fn",
           "module": "tt::statistics::Survival",
           "source": "lib/tt/statistics/Survival.tr",
-          "line": 269,
+          "line": 273,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -103547,7 +104789,7 @@
           "kind": "fn",
           "module": "tt::statistics::Survival",
           "source": "lib/tt/statistics/Survival.tr",
-          "line": 288,
+          "line": 292,
           "status": "implemented",
           "referenceList": "NumPy top-level + pandas-like tabular"
         },
@@ -112511,7 +113753,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 95,
+          "line": 97,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112520,7 +113762,7 @@
           "kind": "class",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 105,
+          "line": 107,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112529,7 +113771,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 108,
+          "line": 110,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112538,7 +113780,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 113,
+          "line": 115,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112547,7 +113789,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 119,
+          "line": 121,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112556,7 +113798,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 127,
+          "line": 129,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112565,7 +113807,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 135,
+          "line": 137,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112574,7 +113816,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 140,
+          "line": 142,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112583,7 +113825,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 148,
+          "line": 150,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112592,7 +113834,7 @@
           "kind": "class",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 155,
+          "line": 157,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112601,7 +113843,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 158,
+          "line": 160,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112610,7 +113852,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 163,
+          "line": 165,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112619,7 +113861,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 168,
+          "line": 170,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112628,7 +113870,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 179,
+          "line": 181,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112637,7 +113879,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 191,
+          "line": 193,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112646,7 +113888,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 196,
+          "line": 198,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112655,7 +113897,7 @@
           "kind": "class",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 205,
+          "line": 207,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112664,7 +113906,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 209,
+          "line": 211,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112673,7 +113915,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 216,
+          "line": 218,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112682,7 +113924,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 227,
+          "line": 229,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112691,7 +113933,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 238,
+          "line": 240,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112700,7 +113942,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 243,
+          "line": 245,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112709,7 +113951,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 250,
+          "line": 252,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -112718,7 +113960,7 @@
           "kind": "fn",
           "module": "tt::concurrent::StopToken",
           "source": "lib/tt/concurrent/StopToken.tr",
-          "line": 259,
+          "line": 261,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113150,7 +114392,7 @@
           "kind": "fn",
           "module": "tt::concurrent::Thread",
           "source": "lib/tt/concurrent/Thread.tr",
-          "line": 249,
+          "line": 253,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113654,7 +114896,7 @@
           "kind": "class",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 49,
+          "line": 54,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113663,7 +114905,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 53,
+          "line": 58,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113672,7 +114914,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 77,
+          "line": 82,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113681,7 +114923,7 @@
           "kind": "class",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 201,
+          "line": 206,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113690,7 +114932,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 207,
+          "line": 212,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113699,7 +114941,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 215,
+          "line": 220,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113708,7 +114950,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 227,
+          "line": 232,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113717,7 +114959,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 245,
+          "line": 250,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113726,7 +114968,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 255,
+          "line": 260,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113735,7 +114977,7 @@
           "kind": "class",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 297,
+          "line": 302,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113744,7 +114986,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 301,
+          "line": 306,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113753,7 +114995,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 308,
+          "line": 313,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113762,7 +115004,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 369,
+          "line": 374,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113771,7 +115013,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 375,
+          "line": 380,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113780,7 +115022,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 380,
+          "line": 385,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113789,7 +115031,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 398,
+          "line": 403,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113798,7 +115040,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 417,
+          "line": 422,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113807,7 +115049,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 430,
+          "line": 435,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113816,7 +115058,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 563,
+          "line": 568,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113825,7 +115067,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 568,
+          "line": 573,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113834,7 +115076,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 575,
+          "line": 580,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113843,7 +115085,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 581,
+          "line": 586,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -113852,7 +115094,7 @@
           "kind": "fn",
           "module": "tt::html::Html",
           "source": "lib/tt/html/Html.tr",
-          "line": 588,
+          "line": 593,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116336,7 +117578,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 192,
+          "line": 193,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116345,7 +117587,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 202,
+          "line": 204,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116354,7 +117596,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 211,
+          "line": 213,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116363,7 +117605,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 225,
+          "line": 227,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116372,7 +117614,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 230,
+          "line": 232,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116381,7 +117623,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 235,
+          "line": 237,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116390,7 +117632,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 244,
+          "line": 246,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116399,7 +117641,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 253,
+          "line": 255,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116408,7 +117650,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 260,
+          "line": 262,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116417,7 +117659,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 294,
+          "line": 297,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116426,7 +117668,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 323,
+          "line": 326,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116435,7 +117677,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 358,
+          "line": 361,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116444,7 +117686,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 370,
+          "line": 373,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116453,7 +117695,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 376,
+          "line": 379,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116462,7 +117704,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 401,
+          "line": 404,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -116471,7 +117713,7 @@
           "kind": "fn",
           "module": "tt::net::Cgi",
           "source": "lib/tt/net/Cgi.tr",
-          "line": 429,
+          "line": 432,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118289,7 +119531,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 225,
+          "line": 228,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118298,7 +119540,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 237,
+          "line": 242,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118307,7 +119549,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 242,
+          "line": 247,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118316,7 +119558,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 257,
+          "line": 262,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118325,7 +119567,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 275,
+          "line": 280,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -118334,7 +119576,7 @@
           "kind": "fn",
           "module": "tt::net::HttpUtil",
           "source": "lib/tt/net/HttpUtil.tr",
-          "line": 290,
+          "line": 295,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119423,7 +120665,7 @@
           "kind": "class",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 287,
+          "line": 289,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119432,7 +120674,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 292,
+          "line": 294,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119441,7 +120683,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 299,
+          "line": 301,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119450,7 +120692,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 316,
+          "line": 318,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119459,7 +120701,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 328,
+          "line": 330,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119468,7 +120710,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 343,
+          "line": 345,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119477,7 +120719,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 357,
+          "line": 360,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119486,7 +120728,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 444,
+          "line": 448,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -119495,7 +120737,7 @@
           "kind": "fn",
           "module": "tt::net::MimeTypes",
           "source": "lib/tt/net/MimeTypes.tr",
-          "line": 459,
+          "line": 463,
           "status": "implemented",
           "referenceList": "Python http/urllib/asyncio/selectors + java.net"
         },
@@ -125966,7 +127208,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 51,
+          "line": 54,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -125975,7 +127217,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 55,
+          "line": 58,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -125984,7 +127226,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 59,
+          "line": 62,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -125993,7 +127235,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 63,
+          "line": 66,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126002,7 +127244,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 67,
+          "line": 70,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126011,7 +127253,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 72,
+          "line": 75,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126020,7 +127262,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 89,
+          "line": 92,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126029,7 +127271,7 @@
           "kind": "fn",
           "module": "tt::file::Directory",
           "source": "lib/tt/file/Directory.tr",
-          "line": 93,
+          "line": 96,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126218,7 +127460,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 173,
+          "line": 174,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126227,7 +127469,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 209,
+          "line": 212,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126236,7 +127478,7 @@
           "kind": "class",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 236,
+          "line": 239,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126245,7 +127487,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 241,
+          "line": 244,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126254,7 +127496,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 249,
+          "line": 252,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126263,7 +127505,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 269,
+          "line": 272,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126272,7 +127514,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 277,
+          "line": 280,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126281,7 +127523,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 284,
+          "line": 287,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126290,7 +127532,7 @@
           "kind": "class",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 330,
+          "line": 333,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126299,7 +127541,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 333,
+          "line": 336,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126308,7 +127550,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 341,
+          "line": 344,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126317,7 +127559,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 356,
+          "line": 359,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126326,7 +127568,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 363,
+          "line": 366,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126335,7 +127577,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 407,
+          "line": 410,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126344,7 +127586,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 433,
+          "line": 436,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126353,7 +127595,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 440,
+          "line": 443,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126362,7 +127604,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 446,
+          "line": 449,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126371,7 +127613,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 458,
+          "line": 461,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -126380,7 +127622,7 @@
           "kind": "fn",
           "module": "tt::file::FileUtils",
           "source": "lib/tt/file/FileUtils.tr",
-          "line": 484,
+          "line": 487,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128027,16 +129269,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 34,
-          "status": "implemented",
-          "referenceList": "Python os/sys/subprocess/logging + java.nio"
-        },
-        {
-          "name": "copyTo",
-          "kind": "fn",
-          "module": "tt::io::File",
-          "source": "lib/tt/io/File.tr",
-          "line": 43,
+          "line": 37,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128045,7 +129278,16 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 47,
+          "line": 46,
+          "status": "implemented",
+          "referenceList": "Python os/sys/subprocess/logging + java.nio"
+        },
+        {
+          "name": "copyTo",
+          "kind": "fn",
+          "module": "tt::io::File",
+          "source": "lib/tt/io/File.tr",
+          "line": 53,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128054,7 +129296,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 51,
+          "line": 63,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128063,7 +129305,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 56,
+          "line": 68,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128072,7 +129314,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 65,
+          "line": 77,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128081,7 +129323,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 69,
+          "line": 81,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128090,7 +129332,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 73,
+          "line": 85,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128099,7 +129341,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 79,
+          "line": 91,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128108,7 +129350,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 97,
+          "line": 109,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128117,7 +129359,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 102,
+          "line": 114,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128126,7 +129368,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 107,
+          "line": 119,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128135,7 +129377,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 112,
+          "line": 124,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128144,7 +129386,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 117,
+          "line": 129,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128153,7 +129395,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 122,
+          "line": 134,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128162,7 +129404,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 127,
+          "line": 139,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128171,7 +129413,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 132,
+          "line": 144,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128180,7 +129422,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 137,
+          "line": 149,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128189,7 +129431,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 143,
+          "line": 155,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128198,7 +129440,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 153,
+          "line": 165,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128207,7 +129449,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 164,
+          "line": 176,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128216,7 +129458,7 @@
           "kind": "fn",
           "module": "tt::io::File",
           "source": "lib/tt/io/File.tr",
-          "line": 175,
+          "line": 187,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128990,7 +130232,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 773,
+          "line": 781,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -128999,7 +130241,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 777,
+          "line": 785,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129008,7 +130250,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 784,
+          "line": 792,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129017,7 +130259,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 791,
+          "line": 799,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129026,7 +130268,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 797,
+          "line": 805,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129035,7 +130277,7 @@
           "kind": "class",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 811,
+          "line": 815,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129044,7 +130286,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 814,
+          "line": 818,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129053,7 +130295,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 819,
+          "line": 823,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129062,7 +130304,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 846,
+          "line": 850,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129071,7 +130313,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 850,
+          "line": 854,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129080,7 +130322,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 856,
+          "line": 860,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129089,7 +130331,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 865,
+          "line": 869,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129098,7 +130340,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 874,
+          "line": 878,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129107,7 +130349,7 @@
           "kind": "class",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 889,
+          "line": 893,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129116,7 +130358,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 893,
+          "line": 897,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129125,7 +130367,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 901,
+          "line": 905,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129134,7 +130376,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 914,
+          "line": 918,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -129143,7 +130385,7 @@
           "kind": "fn",
           "module": "tt::io::Format",
           "source": "lib/tt/io/Format.tr",
-          "line": 920,
+          "line": 924,
           "status": "implemented",
           "referenceList": "Python os/sys/subprocess/logging + java.nio"
         },
@@ -141492,8 +142734,8 @@
       "id": "graphics",
       "name": "Graphics",
       "referenceList": "raylib/SDL-style surface",
-      "moduleCount": 38,
-      "apiCount": 625,
+      "moduleCount": 39,
+      "apiCount": 627,
       "apis": [
         {
           "name": "Camera2D",
@@ -142221,6 +143463,24 @@
           "module": "tt::graphics::Gui",
           "source": "lib/tt/graphics/Gui.tr",
           "line": 82,
+          "status": "implemented",
+          "referenceList": "raylib/SDL-style surface"
+        },
+        {
+          "name": "savePNG",
+          "kind": "fn",
+          "module": "tt::graphics::ImageWriter",
+          "source": "lib/tt/graphics/ImageWriter.tr",
+          "line": 17,
+          "status": "implemented",
+          "referenceList": "raylib/SDL-style surface"
+        },
+        {
+          "name": "savePPM",
+          "kind": "fn",
+          "module": "tt::graphics::ImageWriter",
+          "source": "lib/tt/graphics/ImageWriter.tr",
+          "line": 67,
           "status": "implemented",
           "referenceList": "raylib/SDL-style surface"
         },
@@ -147127,7 +148387,7 @@
       "name": "Audio",
       "referenceList": "WebAudio/SDL_mixer-style surface",
       "moduleCount": 28,
-      "apiCount": 326,
+      "apiCount": 327,
       "apis": [
         {
           "name": "AifcAudio",
@@ -149762,7 +151022,7 @@
           "kind": "fn",
           "module": "tt::audio::WavWriter",
           "source": "lib/tt/audio/WavWriter.tr",
-          "line": 5,
+          "line": 12,
           "status": "implemented",
           "referenceList": "WebAudio/SDL_mixer-style surface"
         },
@@ -149771,7 +151031,16 @@
           "kind": "fn",
           "module": "tt::audio::WavWriter",
           "source": "lib/tt/audio/WavWriter.tr",
-          "line": 50,
+          "line": 57,
+          "status": "implemented",
+          "referenceList": "WebAudio/SDL_mixer-style surface"
+        },
+        {
+          "name": "writeSamples",
+          "kind": "fn",
+          "module": "tt::audio::WavWriter",
+          "source": "lib/tt/audio/WavWriter.tr",
+          "line": 93,
           "status": "implemented",
           "referenceList": "WebAudio/SDL_mixer-style surface"
         },
@@ -152543,7 +153812,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 12,
+          "line": 13,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152552,7 +153821,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 18,
+          "line": 20,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152561,7 +153830,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 22,
+          "line": 24,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152570,7 +153839,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 26,
+          "line": 28,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152579,7 +153848,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 46,
+          "line": 50,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152588,7 +153857,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 63,
+          "line": 67,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152597,7 +153866,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 107,
+          "line": 111,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },
@@ -152606,7 +153875,7 @@
           "kind": "fn",
           "module": "tt::ml::Model",
           "source": "lib/tt/ml/Model.tr",
-          "line": 148,
+          "line": 152,
           "status": "implemented",
           "referenceList": "scikit-learn estimator API + tensor/autograd surface"
         },

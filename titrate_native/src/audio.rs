@@ -8,6 +8,11 @@
 //! `std` exposes no audio output device, so this module never guesses at a
 //! playback backend. It reports output availability explicitly; the `.tr`
 //! layer does the sequencing.
+//!
+//! Headless audio *is* fully supported: wave generation, mixing and the
+//! software mixer in `tt::audio` run with std only, and `tt::audio` encodes
+//! the result to a PCM WAV file through `File_writeBytes`. Only real-time
+//! playback to a speaker needs a device backend.
 
 use trc::bytecode::value::Value;
 use trc::bytecode::vm::natives::lookup_builtin_native;
