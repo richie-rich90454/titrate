@@ -1,0 +1,379 @@
+// Conformance tests for AGENTS.md section 8 (control flow).
+// if/else if/else, while, do-while, while-let, for-in (ranges and collections),
+// break/continue, switch/case patterns (int, string, enum, Result, wildcard),
+// with-statement on a class resource, ternary and range expressions.
+import tt::util::ArrayList;
+
+enum CfcColor {
+    CfcRed,
+    CfcGreen,
+    CfcBlue,
+}
+
+enum CfcToken {
+    CfcNumber(int),
+    CfcWord(string),
+    CfcBlank,
+}
+
+public class CfcResource {
+    public bool closed;
+    public int value;
+
+    public fn init(v: int) {
+        this.closed = false;
+        this.value = v;
+    }
+
+    public fn close(): void {
+        this.closed = true;
+    }
+}
+
+public class CfcCounter {
+    public int remaining;
+
+    public fn init(n: int) {
+        this.remaining = n;
+    }
+
+    public fn next(): Result<int, string> {
+        if (this.remaining <= 0) {
+            return Err("done");
+        }
+        let v: int = this.remaining;
+        this.remaining = this.remaining - 1;
+        return Ok(v);
+    }
+}
+
+fn cfcCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_cf_if_else_chain(): void {
+    var label: string = "";
+
+    let positive: int = 5;
+    if (positive < 0) {
+        label = "negative";
+    } else if (positive == 0) {
+        label = "zero";
+    } else {
+        label = "positive";
+    }
+    cfcCheck(label == "positive", "if/else if/else runs else branch");
+
+    let zero: int = 0;
+    if (zero < 0) {
+        label = "negative";
+    } else if (zero == 0) {
+        label = "zero";
+    } else {
+        label = "positive";
+    }
+    cfcCheck(label == "zero", "else if branch selected");
+
+    let negative: int = -3;
+    if (negative < 0) {
+        label = "negative";
+    } else if (negative == 0) {
+        label = "zero";
+    } else {
+        label = "positive";
+    }
+    cfcCheck(label == "negative", "if branch selected");
+
+    var touched: bool = false;
+    if (false) {
+        touched = true;
+    }
+    cfcCheck(!touched, "false condition skips then branch");
+
+    if (true) {
+        touched = true;
+    }
+    cfcCheck(touched, "true condition runs then branch");
+}
+
+public fn test_cf_while(): void {
+    var i: int = 0;
+    var sum: int = 0;
+    while (i < 5) {
+        sum = sum + i;
+        i = i + 1;
+    }
+    cfcCheck(sum == 10, "while accumulates 0 through 4");
+    cfcCheck(i == 5, "while exits with counter at the bound");
+
+    var never: bool = false;
+    while (false) {
+        never = true;
+    }
+    cfcCheck(!never, "while with false condition never runs the body");
+}
+
+public fn test_cf_do_while(): void {
+    var dw: int = 0;
+    do {
+        dw = dw + 1;
+    } while (dw < 3);
+    cfcCheck(dw == 3, "do-while repeats until condition is false");
+
+    var runs: int = 0;
+    do {
+        runs = runs + 1;
+    } while (false);
+    cfcCheck(runs == 1, "do-while body runs at least once");
+}
+
+public fn test_cf_while_let(): void {
+    let counter: CfcCounter = new CfcCounter(3);
+    var sum: int = 0;
+    var count: int = 0;
+    while let n = counter.next() {
+        sum = sum + n;
+        count = count + 1;
+    }
+    cfcCheck(sum == 6, "while-let binds each Ok value");
+    cfcCheck(count == 3, "while-let stops on Err");
+    cfcCheck(counter.remaining == 0, "while-let consumed the source");
+}
+
+public fn test_cf_for_range(): void {
+    var exclusive: int = 0;
+    for (i in 1..5) {
+        exclusive = exclusive + i;
+    }
+    cfcCheck(exclusive == 10, "exclusive range 1..5 sums 10");
+
+    var inclusive: int = 0;
+    for (j in 1..=4) {
+        inclusive = inclusive + j;
+    }
+    cfcCheck(inclusive == 10, "inclusive range 1..=4 sums 10");
+
+    var empty: int = 0;
+    for (k in 0..0) {
+        empty = empty + 1;
+    }
+    cfcCheck(empty == 0, "empty range 0..0 iterates zero times");
+
+    let lo: int = 2;
+    let hi: int = 5;
+    var fromVars: int = 0;
+    for (m in lo..hi) {
+        fromVars = fromVars + m;
+    }
+    cfcCheck(fromVars == 9, "range bounds from variables 2..5 sums 9");
+
+    var last: int = -1;
+    for (q in 1..=1) {
+        last = q;
+    }
+    cfcCheck(last == 1, "inclusive range visits the end value");
+}
+
+public fn test_cf_for_collection(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(10);
+    list.add(20);
+    list.add(30);
+
+    var sum: int = 0;
+    var count: int = 0;
+    for (item in list) {
+        sum = sum + item;
+        count = count + 1;
+    }
+    cfcCheck(sum == 60, "for-in over ArrayList sums elements");
+    cfcCheck(count == 3, "for-in over ArrayList visits each element");
+
+    let empty: ArrayList<int> = new ArrayList<int>();
+    var hits: int = 0;
+    for (item in empty) {
+        hits = hits + 1;
+    }
+    cfcCheck(hits == 0, "for-in over empty ArrayList runs zero times");
+}
+
+public fn test_cf_break_continue(): void {
+    var sum: int = 0;
+    for (k in 0..10) {
+        if (k == 3) {
+            continue;
+        }
+        if (k == 6) {
+            break;
+        }
+        sum = sum + k;
+    }
+    cfcCheck(sum == 12, "break and continue in range for");
+
+    var i: int = 0;
+    var wsum: int = 0;
+    while (i < 10) {
+        i = i + 1;
+        if (i % 2 == 0) {
+            continue;
+        }
+        if (i > 7) {
+            break;
+        }
+        wsum = wsum + i;
+    }
+    cfcCheck(wsum == 16, "break and continue in while");
+}
+
+public fn test_cf_switch_int(): void {
+    var out: string = "";
+    let v: int = 2;
+    switch (v) {
+        case 1 => out = "one";
+        case 2 => out = "two";
+        case 3 => out = "three";
+        case _ => out = "other";
+    }
+    cfcCheck(out == "two", "switch int matches the case");
+
+    let w: int = 9;
+    switch (w) {
+        case 1 => out = "one";
+        case _ => out = "other";
+    }
+    cfcCheck(out == "other", "switch int falls back to wildcard");
+
+    var flow: string = "";
+    switch (1) {
+        case 1 => flow = flow + "a";
+        case 2 => flow = flow + "b";
+        case _ => flow = flow + "c";
+    }
+    cfcCheck(flow == "a", "switch executes only the matched case");
+}
+
+public fn test_cf_switch_string(): void {
+    var out: string = "";
+    let s: string = "hello";
+    switch (s) {
+        case "hi" => out = "greeting";
+        case "hello" => out = "salute";
+        case _ => out = "unknown";
+    }
+    cfcCheck(out == "salute", "switch string matches a literal");
+
+    switch ("zzz") {
+        case "a" => out = "a";
+        case _ => out = "default";
+    }
+    cfcCheck(out == "default", "switch string falls back to wildcard");
+}
+
+public fn test_cf_switch_enum(): void {
+    var idx: int = -1;
+    let c: CfcColor = CfcGreen();
+    switch (c) {
+        case CfcRed => idx = 0;
+        case CfcGreen => idx = 1;
+        case CfcBlue => idx = 2;
+        case _ => idx = -1;
+    }
+    cfcCheck(idx == 1, "switch enum matches a unit variant");
+
+    var matched: int = 0;
+    let t: CfcToken = CfcNumber(42);
+    switch (t) {
+        case CfcNumber(n) => matched = n;
+        case CfcWord(word) => matched = -1;
+        case CfcBlank => matched = -2;
+        case _ => matched = -3;
+    }
+    cfcCheck(matched == 42, "switch enum binds an int payload");
+
+    var text: string = "";
+    let w: CfcToken = CfcWord("abc");
+    switch (w) {
+        case CfcNumber(num) => text = "number";
+        case CfcWord(wtext) => text = wtext;
+        case _ => text = "other";
+    }
+    cfcCheck(text == "abc", "switch enum binds a string payload");
+
+    var tag: string = "";
+    let b: CfcColor = CfcBlue();
+    switch (b) {
+        case CfcRed => tag = "red";
+        case CfcGreen => tag = "green";
+        case _ => tag = "wildcard";
+    }
+    cfcCheck(tag == "wildcard", "switch enum unmatched variant hits wildcard");
+}
+
+public fn test_cf_switch_result(): void {
+    var tag: string = "";
+    var got: int = 0;
+    let okv: Result<int, string> = Ok(7);
+    switch (okv) {
+        case Ok(v) => {
+            tag = "ok";
+            got = v;
+        }
+        case Err(e) => tag = "err";
+    }
+    cfcCheck(tag == "ok" && got == 7, "switch Result Ok binds the value");
+
+    let errv: Result<int, string> = Err("boom");
+    switch (errv) {
+        case Ok(_) => tag = "ok";
+        case Err(msg) => tag = "err:" + msg;
+    }
+    cfcCheck(tag == "err:boom", "switch Result Err binds the message");
+}
+
+public fn test_cf_with(): void {
+    let res: CfcResource = new CfcResource(5);
+    with (res) {
+        cfcCheck(!res.closed, "with body runs before close");
+        res.value = res.value + 1;
+    }
+    cfcCheck(res.closed, "with calls close after the body");
+    cfcCheck(res.value == 6, "with body mutation is visible afterwards");
+
+    let res2: CfcResource = new CfcResource(1);
+    with (let r: CfcResource = res2) {
+        cfcCheck(!r.closed && r.value == 1, "with let binds the named resource");
+        r.value = 10;
+    }
+    cfcCheck(res2.closed, "with let closes the bound resource");
+    cfcCheck(res2.value == 10, "with let body mutation is visible afterwards");
+}
+
+public fn test_cf_ternary(): void {
+    let x: int = 5;
+    cfcCheck((x > 0 ? "pos" : "nonpos") == "pos", "ternary picks the true branch");
+    cfcCheck((x < 0 ? "neg" : "nonneg") == "nonneg", "ternary picks the false branch");
+
+    let nested: string = x > 10 ? "big" : x > 0 ? "small" : "zero";
+    cfcCheck(nested == "small", "nested ternary is right-associative");
+}
+
+public fn run_all_conformance_control_flow_tests(): void {
+    io::println("=== Conformance: control flow (AGENTS.md 8) ===");
+    test_cf_if_else_chain();
+    test_cf_while();
+    test_cf_do_while();
+    test_cf_while_let();
+    test_cf_for_range();
+    test_cf_for_collection();
+    test_cf_break_continue();
+    test_cf_switch_int();
+    test_cf_switch_string();
+    test_cf_switch_enum();
+    test_cf_switch_result();
+    test_cf_with();
+    test_cf_ternary();
+}

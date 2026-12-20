@@ -453,7 +453,8 @@ impl Compiler {
                     // Private functions are needed for internal calls within the module.
                     let mangled = format!("{}.{}", module_name, fn_decl.name);
                     // u16 index: the bytecode encodes function indices as 16-bit operands.
-                    let idx = self.functions.len() as u16;
+                    let idx = u16::try_from(self.functions.len())
+                        .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                     self.function_map.insert(mangled.clone(), idx);
                     let param_types: Vec<String> = fn_decl.params.iter()
                         .map(|p| p.typ.name().to_string())
@@ -490,7 +491,8 @@ impl Compiler {
                     if self.class_map.contains_key(&mangled) {
                         continue;
                     }
-                    let class_idx = self.classes.len() as u16;
+                    let class_idx = u16::try_from(self.classes.len())
+                        .map_err(|_| format!("Too many classes ({} > 65535)", self.classes.len()))?;
                     self.class_map.insert(mangled.clone(), class_idx);
 
                     // Parent classes in modules are registered under mangled
@@ -532,7 +534,8 @@ impl Compiler {
                             }
                             ast::ClassMember::Method(method_decl) => {
                                 let method_mangled = format!("{}.{}", mangled, method_decl.name);
-                                let fn_idx = self.functions.len() as u16;
+                                let fn_idx = u16::try_from(self.functions.len())
+                                    .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                                 let param_types: Vec<String> = method_decl.params.iter()
                                     .map(|p| p.typ.name().to_string())
                                     .collect();
@@ -549,7 +552,8 @@ impl Compiler {
                             }
                             ast::ClassMember::Constructor(ctor_decl) => {
                                 let ctor_mangled = format!("{}.<init>", mangled);
-                                let fn_idx = self.functions.len() as u16;
+                                let fn_idx = u16::try_from(self.functions.len())
+                                    .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                                 let param_types: Vec<String> = ctor_decl.params.iter()
                                     .map(|p| p.typ.name().to_string())
                                     .collect();
@@ -589,7 +593,8 @@ impl Compiler {
                     if self.enum_map.contains_key(&mangled) {
                         continue;
                     }
-                    let enum_idx = self.enums.len() as u16;
+                    let enum_idx = u16::try_from(self.enums.len())
+                        .map_err(|_| format!("Too many enums ({} > 65535)", self.enums.len()))?;
                     self.enum_map.insert(mangled.clone(), enum_idx);
 
                     let variants: Vec<super::VariantDef> = enum_decl
@@ -616,7 +621,8 @@ impl Compiler {
                     // to avoid collisions between modules with same-named variables.
                     let mangled = format!("{}.{}", module_name, var_decl.name);
                     if !self.global_map.contains_key(&mangled) {
-                        let idx = self.globals.len() as u16;
+                        let idx = u16::try_from(self.globals.len())
+                            .map_err(|_| format!("Too many globals ({} > 65535)", self.globals.len()))?;
                         self.globals.push(mangled.clone());
                         self.global_map.insert(mangled, idx);
                     }
@@ -625,7 +631,8 @@ impl Compiler {
                     // Register module-level constants as globals with mangled names.
                     let mangled = format!("{}.{}", module_name, const_decl.name);
                     if !self.global_map.contains_key(&mangled) {
-                        let idx = self.globals.len() as u16;
+                        let idx = u16::try_from(self.globals.len())
+                            .map_err(|_| format!("Too many globals ({} > 65535)", self.globals.len()))?;
                         self.globals.push(mangled.clone());
                         self.global_map.insert(mangled, idx);
                     }
@@ -724,7 +731,8 @@ impl Compiler {
                                         // standard compile_expr machinery, then
                                         // move the compiled chunk into the
                                         // class's `field_inits` slot.
-                                        let temp_fn_idx = self.functions.len() as u16;
+                                        let temp_fn_idx = u16::try_from(self.functions.len())
+                                            .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                                         self.functions.push(super::FunctionDef {
                                             name: format!("<init_{}>", field_decl.name),
                                             arity: 0,

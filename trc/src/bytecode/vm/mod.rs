@@ -71,6 +71,12 @@ pub struct Vm {
     pub(super) step_count: u64,
     /// Maximum steps per program run (0 = unlimited).
     pub(super) max_steps: u64,
+    /// Running heap bytes charged against this run's allocation budget.
+    pub(super) heap_used: usize,
+    /// Total heap byte budget for this run (`usize::MAX` when trusted).
+    pub(super) heap_budget: usize,
+    /// Wall-clock deadline for the current run, when the policy sets one.
+    pub(super) deadline: Option<std::time::Instant>,
     /// Unrecoverable VM error that must bypass try/catch routing.
     pub(super) fatal_error: Option<String>,
     /// Module-level global variables
@@ -93,6 +99,61 @@ fn max_steps_from_env() -> u64 {
         Ok(v) => v.parse::<u64>().unwrap_or(DEFAULT_MAX_STEPS),
         Err(_) => DEFAULT_MAX_STEPS,
     }
+}
+
+/// Approximate heap footprint of a value, charged against the run's budget.
+/// Depth-limited so cyclic `Rc` graphs cannot recurse forever.
+pub(super) fn value_size(value: &Value) -> usize {
+    value_size_at(value, 0)
+}
+
+fn value_size_at(value: &Value, depth: usize) -> usize {
+    const MAX_DEPTH: usize = 32;
+    let slot = std::mem::size_of::<Value>();
+    if depth > MAX_DEPTH {
+        return slot;
+    }
+    match value {
+        Value::String(s) => s.len(),
+        Value::Array { elements } | Value::Tuple { elements } => {
+            elements.len() * slot
+                + elements
+                    .iter()
+                    .map(|e| value_size_at(e, depth + 1))
+                    .sum::<usize>()
+        }
+        Value::ClassInstance { class_name, fields, .. } => {
+            class_name.len()
+                + fields
+                    .borrow()
+                    .iter()
+                    .map(|(k, v)| k.len() + value_size_at(v, depth + 1))
+                    .sum::<usize>()
+        }
+        Value::EnumInstance { enum_name, variant, fields } => {
+            enum_name.len()
+                + variant.len()
+                + fields
+                    .iter()
+                    .map(|e| value_size_at(e, depth + 1))
+                    .sum::<usize>()
+        }
+        Value::Owned(inner) | Value::ResultOk(inner) | Value::ResultErr(inner) => {
+            slot + value_size_at(inner, depth + 1)
+        }
+        Value::Closure { upvalues, .. } => upvalues.len() * slot,
+        Value::Cell(cell) => value_size_at(&cell.borrow(), depth + 1),
+        _ => slot,
+    }
+}
+
+/// Natives whose result grows heap data and must be charged to the budget.
+fn native_grows_heap(name: &str) -> bool {
+    name.starts_with("String_replace")
+        || name.starts_with("String_split")
+        || name.starts_with("Json_parse")
+        || name.starts_with("File_read")
+        || name.starts_with("IO_read")
 }
 
 impl Vm {
@@ -118,6 +179,9 @@ impl Vm {
             thread_spawn_idx: 0xFFFF,
             step_count: 0,
             max_steps: max_steps_from_env(),
+            heap_used: 0,
+            heap_budget: usize::MAX,
+            deadline: None,
             fatal_error: None,
             globals: Vec::new(),
             exception_handlers: Vec::new(),
@@ -563,7 +627,7 @@ impl Vm {
     }
 
     /// Dispatch a registered native with this VM's confinement context.
-    pub(super) fn invoke_native(&self, idx: u16, args: &[Value]) -> Result<Value, String> {
+    pub(super) fn invoke_native(&mut self, idx: u16, args: &[Value]) -> Result<Value, String> {
         // Every dispatch path (CALL_NATIVE, STATIC_CALL, direct lookup) funnels
         // through here, so path escapes are denied once, with E5001. The check
         // canonicalizes, so links inside the sandbox cannot redirect a path
@@ -590,12 +654,22 @@ impl Vm {
                 }
             }
         }
-        if let Some(ctx_fn) = self.native_ctx_fns.get(&idx) {
+        let result = if let Some(ctx_fn) = self.native_ctx_fns.get(&idx).copied() {
             let ctx = self.native_context.borrow();
             ctx_fn(&ctx, args)
         } else {
             self.natives[idx as usize](args)
+        }?;
+        // Natives that grow data are charged against the run's heap budget.
+        let name = self
+            .native_name_by_idx
+            .get(idx as usize)
+            .map(String::as_str)
+            .unwrap_or("");
+        if native_grows_heap(name) {
+            self.charge_allocation(value_size(&result))?;
         }
+        Ok(result)
     }
 
     // -----------------------------------------------------------------------
@@ -624,6 +698,7 @@ impl Vm {
     pub fn load_program(&mut self, program: super::compiler::CompiledProgram) {
         self.step_count = 0;
         self.fatal_error = None;
+        self.heap_used = 0;
         self.functions = program.functions;
         self.classes = program.classes;
         self.enums = program.enums;
@@ -668,6 +743,22 @@ impl Vm {
         Ok(())
     }
 
+    /// Charge `bytes` of heap growth against this run's budget. Over-budget is
+    /// fatal (like the step cap), never a catchable exception. Trusted runs are
+    /// unlimited, so this is a no-op there.
+    pub(super) fn charge_allocation(&mut self, bytes: usize) -> Result<(), String> {
+        if self.heap_budget == usize::MAX {
+            return Ok(());
+        }
+        self.heap_used = self.heap_used.saturating_add(bytes);
+        if self.heap_used > self.heap_budget {
+            let msg = format!("VM heap budget of {} bytes exceeded", self.heap_budget);
+            self.fatal_error = Some(msg.clone());
+            return Err(msg);
+        }
+        Ok(())
+    }
+
     pub fn set_policy(&mut self, policy: RuntimePolicy) {
         *self.native_context.borrow_mut() = natives::NativeContext::from_policy(&policy);
         // Legacy one-argument helpers are still exposed publicly; keep them in
@@ -683,6 +774,18 @@ impl Vm {
         } else {
             policy.budgets().max_steps.max(1)
         };
+        // Trusted runs are unlimited; untrusted runs get the policy's heap
+        // budget, charged incrementally by `charge_allocation`.
+        self.heap_budget = if policy.is_trusted() {
+            usize::MAX
+        } else {
+            policy.budgets().max_allocation
+        };
+        self.deadline = policy
+            .budgets()
+            .max_wall_time
+            .map(|d| std::time::Instant::now() + d);
+        natives::set_wall_deadline(self.deadline);
         self.policy = policy;
     }
 
@@ -878,6 +981,7 @@ impl Vm {
 
         self.step_count = 0;
         self.fatal_error = None;
+        self.heap_used = 0;
         let base = 0;
         self.frames.push(Frame::new(0, base));
 
@@ -1018,6 +1122,7 @@ mod policy_isolation_tests {
                 max_steps: 1_000,
                 max_output_bytes: 8,
                 max_allocation: 4,
+                max_wall_time: None,
             }),
         );
         let mut loose = Vm::new();
@@ -1028,3 +1133,4 @@ mod policy_isolation_tests {
         assert!(natives::checked_len_ctx(&loose.native_context.borrow(), 8, "test").is_ok());
     }
 }
+

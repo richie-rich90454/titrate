@@ -1,0 +1,87 @@
+// Conformance tests for AGENTS.md section 9 (error handling).
+// Result Ok/Err, `?` propagation inside Result-returning functions, throw/try/catch.
+import tt::lang::Result;
+import tt::lang::String;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn conformanceOkValue(): Result<int, string> {
+    return Ok(7);
+}
+
+public fn conformanceErrValue(): Result<int, string> {
+    return Err("boom");
+}
+
+public fn conformancePropagateOk(): Result<int, string> {
+    let v: int = conformanceOkValue()?;
+    return Ok(v + 1);
+}
+
+public fn conformancePropagateErr(): Result<int, string> {
+    let v: int = conformanceErrValue()?;
+    return Ok(v + 1);
+}
+
+public fn test_errors_ok(): void {
+    let r: Result<int, string> = Result<int, string>::ok(42);
+    check(r.isOk() && !r.isErr() && r.unwrap() == 42, "Result Ok");
+}
+
+public fn test_errors_err(): void {
+    let r: Result<int, string> = Result<int, string>::err("bad");
+    check(r.isErr() && !r.isOk(), "Result Err");
+}
+
+public fn test_errors_unwrap_or(): void {
+    let r: Result<int, string> = Result<int, string>::err("bad");
+    check(r.unwrapOr(99) == 99, "Result unwrapOr on Err");
+}
+
+public fn test_errors_propagate_ok(): void {
+    let r: Result<int, string> = conformancePropagateOk();
+    check(r.isOk() && r.unwrap() == 8, "? propagates Ok");
+}
+
+public fn test_errors_propagate_err(): void {
+    let r: Result<int, string> = conformancePropagateErr();
+    check(r.isErr() && r.unwrapErr() == "boom", "? propagates Err");
+}
+
+public fn test_errors_throw_catch(): void {
+    var caught: string = "";
+    try {
+        throw "oops";
+    } catch (e: string) {
+        caught = e;
+    }
+    check(caught == "oops", "throw/try/catch");
+}
+
+public fn test_errors_try_no_throw(): void {
+    var caught: bool = false;
+    try {
+        let r: Result<int, string> = conformanceOkValue();
+        let v: int = r.unwrap();
+    } catch (e: string) {
+        caught = true;
+    }
+    check(!caught, "try without throw is not caught");
+}
+
+public fn run_all_conformance_errors_tests(): void {
+    io::println("=== Conformance: error handling ===");
+    test_errors_ok();
+    test_errors_err();
+    test_errors_unwrap_or();
+    test_errors_propagate_ok();
+    test_errors_propagate_err();
+    test_errors_throw_catch();
+    test_errors_try_no_throw();
+}

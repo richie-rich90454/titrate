@@ -130,16 +130,17 @@ impl Compiler {
     // First-pass registration
     // -----------------------------------------------------------------------
 
-    pub(super) fn register_function(&mut self, fn_decl: &ast::FnDecl) {
+    pub(super) fn register_function(&mut self, fn_decl: &ast::FnDecl) -> Result<(), String> {
         if !fn_decl.type_params.is_empty() {
             // Generic function: store for later instantiation.
             let idx = self.generic_functions.len();
             self.generic_function_map.insert(fn_decl.name.clone(), idx);
             self.generic_functions.push(fn_decl.clone());
-            return;
+            return Ok(());
         }
 
-        let idx = self.functions.len() as u16;
+        let idx = u16::try_from(self.functions.len())
+            .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
         self.function_map.insert(fn_decl.name.clone(), idx);
         self.functions.push(super::FunctionDef {
             name: fn_decl.name.clone(),
@@ -150,6 +151,7 @@ impl Compiler {
             local_count: 0,
             param_types: fn_decl.params.iter().map(|p| p.typ.name().to_string()).collect(),
         });
+        Ok(())
     }
 
     pub(super) fn register_class(&mut self, class_decl: &ast::ClassDecl) -> Result<(), String> {
@@ -161,7 +163,8 @@ impl Compiler {
             return Ok(());
         }
 
-        let class_idx = self.classes.len() as u16;
+        let class_idx = u16::try_from(self.classes.len())
+            .map_err(|_| format!("Too many classes ({} > 65535)", self.classes.len()))?;
 
         if self.class_map.contains_key(&class_decl.name) {
             // Specialized generic classes may already be registered via
@@ -200,7 +203,8 @@ impl Compiler {
                     });
                 }
                 ast::ClassMember::Method(method_decl) => {
-                    let fn_idx = self.functions.len() as u16;
+                    let fn_idx = u16::try_from(self.functions.len())
+                        .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                     // If the first parameter is named "self", it is a Rust-style
                     // receiver that aliases `this` (slot 0).  Do not count it in
                     // the arity — callers pass only the explicit arguments.
@@ -225,7 +229,8 @@ impl Compiler {
                     methods.entry(method_decl.name.clone()).or_insert_with(Vec::new).push(fn_idx);
                 }
                 ast::ClassMember::Constructor(ctor_decl) => {
-                    let fn_idx = self.functions.len() as u16;
+                    let fn_idx = u16::try_from(self.functions.len())
+                        .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                     let param_types: Vec<String> = ctor_decl.params.iter()
                         .map(|p| p.typ.name().to_string())
                         .collect();
@@ -262,8 +267,9 @@ impl Compiler {
         Ok(())
     }
 
-    pub(super) fn register_enum(&mut self, enum_decl: &ast::EnumDecl) {
-        let enum_idx = self.enums.len() as u16;
+    pub(super) fn register_enum(&mut self, enum_decl: &ast::EnumDecl) -> Result<(), String> {
+        let enum_idx = u16::try_from(self.enums.len())
+            .map_err(|_| format!("Too many enums ({} > 65535)", self.enums.len()))?;
         self.enum_map.insert(enum_decl.name.clone(), enum_idx);
 
         let variants: Vec<super::VariantDef> = enum_decl
@@ -285,5 +291,6 @@ impl Compiler {
             name: enum_decl.name.clone(),
             variants,
         });
+        Ok(())
     }
 }

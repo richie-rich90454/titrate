@@ -27,6 +27,18 @@ impl Vm {
             self.fatal_error = Some(msg.clone());
             return Err(msg);
         }
+        // The step cap does not bound wall-clock time: a single native can
+        // block or compute for arbitrarily long. Check the deadline cheaply,
+        // every 1024 steps.
+        if self.step_count.is_multiple_of(1024) {
+            if let Some(deadline) = self.deadline {
+                if std::time::Instant::now() > deadline {
+                    let msg = "VM wall-clock limit exceeded (possible blocking native or excessively long computation)".to_string();
+                    self.fatal_error = Some(msg.clone());
+                    return Err(msg);
+                }
+            }
+        }
         let op_byte = self.read_u8()?;
         let op = OpCode::try_from(op_byte)
             .map_err(|v| format!("Unknown opcode: {}", v))?;

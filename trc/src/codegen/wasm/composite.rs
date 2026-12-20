@@ -192,6 +192,16 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("list_reverse")?;
                 Ok(WTy::Void)
             }
+            "sort" => {
+                if !args.is_empty() {
+                    return Err(
+                        "wasm: ArrayList.sort with a comparator is unsupported".to_string()
+                    );
+                }
+                self.compile_expr(obj)?;
+                self.call_host("list_sort")?;
+                Ok(WTy::Void)
+            }
             "toString" => {
                 self.compile_expr(obj)?;
                 self.call_host("list_display")?;
@@ -572,6 +582,13 @@ impl<'a> WasmBackend<'a> {
                 self.compile_expr(obj)?;
                 self.compile_map_key(&args[0], key)?;
                 self.call_host(&format!("map_get_{}_{}", ks, val.suffix()))?;
+                Ok(val.wty())
+            }
+            "getOrDefault" => {
+                self.compile_expr(obj)?;
+                self.compile_map_key(&args[0], key)?;
+                self.push_boxed_value(&args[1])?;
+                self.call_host(&format!("map_get_or_default_{}_{}", ks, val.suffix()))?;
                 Ok(val.wty())
             }
             "remove" => {
@@ -1365,7 +1382,15 @@ impl<'a> WasmBackend<'a> {
         let bt = if ok == DType::Void {
             BlockType::Empty
         } else {
-            BlockType::Result(ok.wty().val_type().unwrap())
+            match ok.wty().val_type() {
+                Some(v) => BlockType::Result(v),
+                None => {
+                    return Err(format!(
+                        "wasm: '?' cannot carry an unknown Result payload type ({:?})",
+                        ok
+                    ))
+                }
+            }
         };
         self.labels.push(CtrlLabel::Block);
         self.push(If(bt));

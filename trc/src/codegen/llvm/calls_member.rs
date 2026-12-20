@@ -2129,7 +2129,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_int_mul(new_len, i64_ty.const_int(24, false), "slot.add.bytes")
                     .map_err(|e| format!("slot add bytes failed: {:?}", e))?;
-                let malloc_fn = self.get_function("titrate_malloc");
+                let malloc_fn = self.get_function("titrate_malloc")?;
                 let raw = self
                     .builder
                     .build_call(malloc_fn, &[bytes.into()], "slot.add.alloc")
@@ -2338,7 +2338,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_int_mul(new_len, stride, "app.bytes")
             .map_err(|e| format!("append bytes failed: {:?}", e))?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[bytes.into()], "app.alloc")
@@ -2476,7 +2476,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_int_mul(new_len, stride, "slot.ins.bytes")
             .map_err(|e| format!("slot insert bytes failed: {:?}", e))?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[alloc_bytes.into()], "slot.ins.alloc")
@@ -2899,20 +2899,60 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_load(i8_ptr, payload, "result.vt")
             .map_err(|e| format!("result vtable load failed: {:?}", e))?
             .into_pointer_value();
-        let expected = vtable.as_pointer_value().const_cast(i8_ptr);
-        let is_class = self
-            .builder
-            .build_int_compare(inkwell::IntPredicate::EQ, vt_val, expected, "result.isclass")
-            .map_err(|e| format!("result vtable compare failed: {:?}", e))?;
+        // The dynamic specialization can differ from the static one: a call
+        // like `Result.ok("a")` with no `E` hint builds `Result<string,
+        // Variant>` and is then stored in a `Result<string, string>`. Every
+        // Result specialization is still a class-backed payload, so accept
+        // them all and dispatch through the payload's own vtable below.
+        let mut result_vtables: Vec<_> = self
+            .class_infos
+            .values()
+            .filter(|ci| ci.name == "Result" || ci.name.starts_with("Result__"))
+            .filter_map(|ci| ci.vtable_global)
+            .collect();
+        result_vtables.sort_by_key(|g| g.get_name().to_string_lossy().to_string());
+        result_vtables.dedup_by_key(|g| g.get_name().to_string_lossy().to_string());
+        let mut is_class = None;
+        for vt in &result_vtables {
+            let cmp = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    vt_val,
+                    vt.as_pointer_value().const_cast(i8_ptr),
+                    "result.isclass",
+                )
+                .map_err(|e| format!("result vtable compare failed: {:?}", e))?;
+            is_class = Some(match is_class {
+                Some(acc) => self
+                    .builder
+                    .build_or(acc, cmp, "result.isclass.or")
+                    .map_err(|e| format!("result vtable or failed: {:?}", e))?,
+                None => cmp,
+            });
+        }
+        let is_class = match is_class {
+            Some(v) => v,
+            None => self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    vt_val,
+                    vtable.as_pointer_value().const_cast(i8_ptr),
+                    "result.isclass",
+                )
+                .map_err(|e| format!("result vtable compare failed: {:?}", e))?,
+        };
         self.builder
             .build_conditional_branch(is_class, class_bb, raw_bb)
             .map_err(|e| format!("result class branch failed: {:?}", e))?;
 
         // Class-backed: call the stdlib method with the payload as `this`.
+        // Dispatch through the payload's vtable so the actual specialization's
+        // method runs even when it differs from the static type.
         self.builder.position_at_end(class_bb);
         let param_types = method_fn.get_type().get_param_types();
-        let mut call_args: Vec<BasicMetadataValueEnum<'ctx>> = Vec::new();
-        call_args.push(payload.into());
+        let mut call_args: Vec<BasicValueEnum<'ctx>> = Vec::new();
         for (i, arg) in arg_vals.iter().enumerate() {
             let pty: Option<BasicTypeEnum<'ctx>> = param_types.get(i + 1).and_then(|pty| {
                 match pty {
@@ -2929,18 +2969,33 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Some(pty) => self.cast_value_to_type(*arg, pty)?,
                 None => *arg,
             };
-            call_args.push(coerced.into());
+            call_args.push(coerced);
         }
-        let call = self
-            .builder
-            .build_call(method_fn, &call_args, "result.class.call")
-            .map_err(|e| format!("result class call failed: {:?}", e))?;
-        let called = call.try_as_basic_value().unwrap_basic();
+        let info = self
+            .class_infos
+            .get(&class_name)
+            .cloned()
+            .ok_or_else(|| format!("codegen: Result class '{}' not compiled", class_name))?;
+        let called = super::vtable::emit_virtual_call(
+            self.context,
+            &self.builder,
+            &info,
+            payload,
+            method,
+            &call_args,
+            Some(raw_llvm),
+        )?;
         let called = if called.get_type() == raw_llvm {
             called
         } else {
             self.cast_value_to_type(called, raw_llvm)?
         };
+        // Null guards in emit_virtual_call may append blocks; the phi must
+        // name the block the builder actually ends in, not class_bb.
+        let class_end = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: Result class path lost its block".to_string())?;
         self.builder
             .build_unconditional_branch(merge_bb)
             .map_err(|e| format!("result class merge branch failed: {:?}", e))?;
@@ -2968,7 +3023,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_phi(called.get_type(), "result.value")
             .map_err(|e| format!("result phi failed: {:?}", e))?;
-        phi.add_incoming(&[(&called, class_bb), (&raw, raw_end)]);
+        phi.add_incoming(&[(&called, class_end), (&raw, raw_end)]);
         Ok(phi.as_basic_value())
     }
 
@@ -3067,7 +3122,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .get_type()
             .size_of()
             .ok_or_else(|| "codegen: cannot size thrown payload".to_string())?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[size.into()], "throw.slot")

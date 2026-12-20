@@ -820,7 +820,9 @@ impl Vm {
                 let a = self.pop();
                 match (&a, &b) {
                     (Value::String(x), Value::String(y)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", x, y))));
+                        let result = format!("{}{}", x, y);
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)));
                     }
                     _ => return Err(format!(
                         "String.concat: expected (String, String), got ({:?}, {:?})",

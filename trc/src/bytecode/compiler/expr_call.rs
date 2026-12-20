@@ -64,7 +64,7 @@ impl Compiler {
                     // Use CALL_SUPER which sets base to `this` position
                     self.emit_opcode(OpCode::CALL_SUPER, line);
                     self.emit_u16(ctor_fn_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     // The constructor returns the instance; pop it.
                     self.emit_opcode(OpCode::POP, line);
                     self.emit_opcode(OpCode::PUSH_VOID, line);
@@ -106,7 +106,7 @@ impl Compiler {
                     // Use CALL_SUPER which sets base to `this` position
                     self.emit_opcode(OpCode::CALL_SUPER, line);
                     self.emit_u16(fn_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     // The delegated constructor returns void; pop it.
                     self.emit_opcode(OpCode::POP, line);
                     self.emit_opcode(OpCode::PUSH_VOID, line);
@@ -146,7 +146,7 @@ impl Compiler {
                 self.emit_opcode(OpCode::ENUM_NEW, line);
                 self.emit_u16(enum_name_idx, line);
                 self.emit_u16(variant_name_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
 
@@ -157,7 +157,7 @@ impl Compiler {
                 }
                 self.emit_call_opcode(tail, line);
                 self.emit_u16(fn_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
 
@@ -182,7 +182,7 @@ impl Compiler {
                     }
                     self.emit_call_opcode(tail, line);
                     self.emit_u16(fn_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     return Ok(());
                 }
                 // The same rule for the module's own generic functions: an
@@ -198,7 +198,7 @@ impl Compiler {
                     }
                     self.emit_call_opcode(tail, line);
                     self.emit_u16(fn_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     return Ok(());
                 }
             }
@@ -217,7 +217,7 @@ impl Compiler {
                         }
                         self.emit_call_opcode(tail, line);
                         self.emit_u16(fn_idx, line);
-                        self.emit_u8(args.len() as u8, line);
+                        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                         return Ok(());
                     }
                     Symbol::GenericFunction(idx) => {
@@ -230,7 +230,7 @@ impl Compiler {
                         }
                         self.emit_call_opcode(tail, line);
                         self.emit_u16(fn_idx, line);
-                        self.emit_u8(args.len() as u8, line);
+                        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                         return Ok(());
                     }
                     _ => {}
@@ -273,7 +273,7 @@ impl Compiler {
                         }
                         self.emit_call_opcode(tail, line);
                         self.emit_u16(fn_idx, line);
-                        self.emit_u8(args.len() as u8, line);
+                        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                         return Ok(());
                     }
                 }
@@ -304,7 +304,7 @@ impl Compiler {
                 }
                 self.emit_call_opcode(tail, line);
                 self.emit_u16(fn_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
 
@@ -325,7 +325,7 @@ impl Compiler {
                     self.emit_opcode(OpCode::STATIC_CALL, line);
                     self.emit_u16(class_idx, line);
                     self.emit_u16(method_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     return Ok(());
                 }
             }
@@ -338,7 +338,7 @@ impl Compiler {
                 }
                 self.emit_opcode(OpCode::CALL_NATIVE, line);
                 self.emit_u16(native_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
 
@@ -376,7 +376,7 @@ impl Compiler {
                     let method_idx = self.intern_string(name);
                     self.emit_opcode(OpCode::INVOKE_VIRTUAL, line);
                     self.emit_u16(method_idx, line);
-                    self.emit_u8(args.len() as u8, line);
+                    self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                     return Ok(());
                 }
             }
@@ -418,7 +418,7 @@ impl Compiler {
                             }
                             self.emit_opcode(OpCode::CALL_SUPER, line);
                             self.emit_u16(ctor_fn_idx, line);
-                            self.emit_u8(args.len() as u8, line);
+                            self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                             self.emit_opcode(OpCode::POP, line);
                             self.emit_opcode(OpCode::PUSH_VOID, line);
                         }
@@ -452,7 +452,7 @@ impl Compiler {
                         }
                         self.emit_opcode(OpCode::CALL_SUPER, line);
                         self.emit_u16(fn_idx, line);
-                        self.emit_u8(args.len() as u8, line);
+                        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                         return Ok(());
                     }
                     None => {
@@ -503,7 +503,7 @@ impl Compiler {
                             }
                             self.emit_call_opcode(tail, line);
                             self.emit_u16(fn_idx, line);
-                            self.emit_u8(args.len() as u8, line);
+                            self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                             return Ok(());
                         }
                     }
@@ -526,7 +526,7 @@ impl Compiler {
                         }
                         self.emit_call_opcode(tail, line);
                         self.emit_u16(fn_idx, line);
-                        self.emit_u8(args.len() as u8, line);
+                        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                         return Ok(());
                     }
                     // Fall back to symbol table (imported functions registered by name).
@@ -538,7 +538,7 @@ impl Compiler {
                                 }
                                 self.emit_call_opcode(tail, line);
                                 self.emit_u16(fn_idx, line);
-                                self.emit_u8(args.len() as u8, line);
+                                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                                 return Ok(());
                             }
                             Symbol::GenericFunction(idx) => {
@@ -551,7 +551,7 @@ impl Compiler {
                                 }
                                 self.emit_call_opcode(tail, line);
                                 self.emit_u16(fn_idx, line);
-                                self.emit_u8(args.len() as u8, line);
+                                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                                 return Ok(());
                             }
                             _ => {}
@@ -581,7 +581,7 @@ impl Compiler {
             let method_idx = self.intern_string(method);
             self.emit_opcode(OpCode::INVOKE_VIRTUAL, line);
             self.emit_u16(method_idx, line);
-            self.emit_u8(args.len() as u8, line);
+            self.emit_u8(Self::arity_u8(args.len(), line)?, line);
             return Ok(());
         }
 
@@ -608,7 +608,7 @@ impl Compiler {
                     self.compile_expr(arg)?;
                 }
                 self.emit_opcode(OpCode::CALL_CLOSURE, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
             // Check if it's a global variable (possibly holding a closure).
@@ -619,7 +619,7 @@ impl Compiler {
                     self.compile_expr(arg)?;
                 }
                 self.emit_opcode(OpCode::CALL_CLOSURE, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
             return Err(format!("Cannot resolve function '{}' at line {}", name, line));
@@ -631,7 +631,7 @@ impl Compiler {
             self.compile_expr(arg)?;
         }
         self.emit_opcode(OpCode::CALL_CLOSURE, line);
-        self.emit_u8(args.len() as u8, line);
+        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
 
         Ok(())
     }

@@ -305,6 +305,18 @@ impl Compiler {
     // Main entry point
     // -----------------------------------------------------------------------
 
+    /// Arity operand for a call instruction. The encoding is one byte, so a
+    /// call with more than 255 arguments must be a compile error instead of a
+    /// wrapped count (256 would encode as 0 and corrupt the frame).
+    pub(super) fn arity_u8(count: usize, line: u32) -> Result<u8, String> {
+        u8::try_from(count).map_err(|_| {
+            format!(
+                "too many arguments: {} (the limit is 255) at line {}",
+                count, line
+            )
+        })
+    }
+
     /// Look up a global variable by name, trying the mangled (module-qualified)
     /// name first, then the short name.  Returns the global slot index.
     pub(super) fn lookup_global(&self, name: &str) -> Option<u16> {
@@ -335,12 +347,12 @@ impl Compiler {
         for decl in &program.declarations {
             match decl {
                 ast::Declaration::Class(class_decl) => self.register_class(class_decl)?,
-                ast::Declaration::Enum(enum_decl) => self.register_enum(enum_decl),
+                ast::Declaration::Enum(enum_decl) => self.register_enum(enum_decl)?,
                 ast::Declaration::Interface(iface_decl) => {
                     self.interfaces
                         .insert(iface_decl.name.clone(), iface_decl.clone());
                 }
-                ast::Declaration::Function(fn_decl) => self.register_function(fn_decl),
+                ast::Declaration::Function(fn_decl) => self.register_function(fn_decl)?,
                 _ => {}
             }
         }
@@ -534,23 +546,25 @@ impl Compiler {
         for decl in &program.declarations {
             match decl {
                 ast::Declaration::Class(class_decl) => self.register_class(class_decl)?,
-                ast::Declaration::Enum(enum_decl) => self.register_enum(enum_decl),
+                ast::Declaration::Enum(enum_decl) => self.register_enum(enum_decl)?,
                 ast::Declaration::Interface(iface_decl) => {
                     self.interfaces
                         .insert(iface_decl.name.clone(), iface_decl.clone());
                 }
                 ast::Declaration::Function(fn_decl) => {
-                    self.register_function(fn_decl);
+                    self.register_function(fn_decl)?;
                 }
                 ast::Declaration::VarDecl(var_decl) => {
                     if !self.global_map.contains_key(&var_decl.name) {
-                        let idx = self.globals.len() as u16;
+                        let idx = u16::try_from(self.globals.len())
+                        .map_err(|_| format!("Too many globals ({} > 65535)", self.globals.len()))?;
                         self.globals.push(var_decl.name.clone());
                         self.global_map.insert(var_decl.name.clone(), idx);
                     }
                 }
                 ast::Declaration::ConstDecl(const_decl) if !self.global_map.contains_key(&const_decl.name) => {
-                    let idx = self.globals.len() as u16;
+                    let idx = u16::try_from(self.globals.len())
+                        .map_err(|_| format!("Too many globals ({} > 65535)", self.globals.len()))?;
                     self.globals.push(const_decl.name.clone());
                     self.global_map.insert(const_decl.name.clone(), idx);
                 }

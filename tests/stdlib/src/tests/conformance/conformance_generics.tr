@@ -1,0 +1,137 @@
+// Conformance tests for AGENTS.md section 13: generic functions, generic
+// classes, monomorphized instantiations, and explicit type parameters.
+
+public class CgenBox<T> {
+    public T value;
+    public int tag;
+
+    public fn init(value: T) {
+        this.value = value;
+        this.tag = 0;
+    }
+
+    public fn get(): T {
+        return this.value;
+    }
+
+    public fn set(value: T): T {
+        let old: T = this.value;
+        this.value = value;
+        return old;
+    }
+
+    public fn copy(): CgenBox<T> {
+        return new CgenBox<T>(this.value);
+    }
+}
+
+public class CgenPair<A, B> {
+    public A first;
+    public B second;
+
+    public fn init(first: A, second: B) {
+        this.first = first;
+        this.second = second;
+    }
+
+    public fn swap(): CgenPair<B, A> {
+        return new CgenPair<B, A>(this.second, this.first);
+    }
+}
+
+public class CgenNamed {
+    public int n;
+
+    public fn CgenNamed(n: int) {
+        this.n = n;
+    }
+}
+
+public fn cgenIdentity<T>(x: T): T {
+    return x;
+}
+
+public fn cgenApply<T>(f: fn(T): T, x: T): T {
+    return f(x);
+}
+
+public fn cgenFirst<A, B>(pair: CgenPair<A, B>): A {
+    return pair.first;
+}
+
+public fn cgenWrap<T>(value: T): CgenBox<T> {
+    return new CgenBox<T>(value);
+}
+
+public fn cgenCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_generic_function(): void {
+    cgenCheck(cgenIdentity<int>(7) == 7, "generic function int");
+    cgenCheck(cgenIdentity<string>("hello") == "hello", "generic function string");
+    cgenCheck(cgenApply<int>(fn(n: int): int => n * 2, 21) == 42, "generic function with closure");
+}
+
+public fn test_generic_class_field_and_method(): void {
+    let b: CgenBox<int> = new CgenBox<int>(41);
+    cgenCheck(b.value == 41, "generic class field");
+    cgenCheck(b.get() == 41, "generic class method returns T");
+    b.value = b.value + 1;
+    cgenCheck(b.get() == 42, "generic class field mutation");
+}
+
+public fn test_generic_class_set_returns_old(): void {
+    let b: CgenBox<string> = new CgenBox<string>("old");
+    let old: string = b.set("new");
+    cgenCheck(old == "old" && b.get() == "new", "generic set returns previous T");
+}
+
+public fn test_monomorphization_independent(): void {
+    let bi: CgenBox<int> = new CgenBox<int>(1);
+    let bs: CgenBox<string> = new CgenBox<string>("a");
+    bi.set(99);
+    cgenCheck(bi.get() == 99, "int instantiation updated");
+    cgenCheck(bs.get() == "a", "string instantiation unaffected");
+}
+
+public fn test_generic_class_copy(): void {
+    let b: CgenBox<int> = new CgenBox<int>(5);
+    let c: CgenBox<int> = b.copy();
+    c.set(8);
+    cgenCheck(b.get() == 5 && c.get() == 8, "generic copy is independent");
+}
+
+public fn test_two_type_parameters(): void {
+    let p: CgenPair<int, string> = new CgenPair<int, string>(1, "one");
+    cgenCheck(p.first == 1 && p.second == "one", "generic pair fields");
+    let q: CgenPair<string, int> = p.swap();
+    cgenCheck(q.first == "one" && q.second == 1, "generic swap changes type arguments");
+    cgenCheck(cgenFirst<int, string>(p) == 1, "generic function over generic class");
+}
+
+public fn test_generic_wrap_function(): void {
+    let b: CgenBox<string> = cgenWrap<string>("wrapped");
+    cgenCheck(b.get() == "wrapped", "generic factory function");
+}
+
+public fn test_named_constructor(): void {
+    let n: CgenNamed = new CgenNamed(7);
+    cgenCheck(n.n == 7, "constructor named after class");
+}
+
+public fn run_all_conformance_generics_tests(): void {
+    io::println("=== Conformance: Generics (AGENTS.md 13) ===");
+    test_generic_function();
+    test_generic_class_field_and_method();
+    test_generic_class_set_returns_old();
+    test_monomorphization_independent();
+    test_generic_class_copy();
+    test_two_type_parameters();
+    test_generic_wrap_function();
+    test_named_constructor();
+}

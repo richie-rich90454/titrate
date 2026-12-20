@@ -107,6 +107,7 @@ fn untrusted_output_and_allocation_budgets_are_enforced() {
             max_steps: 1_000_000,
             max_output_bytes: 8,
             max_allocation: 16,
+            max_wall_time: None,
         }),
     );
     vm.load_program(compile_source("public fn main(): void { println(\"hello world\"); }"));
@@ -308,6 +309,57 @@ fn untrusted_file_access_cannot_follow_links_out_of_the_sandbox() {
 }
 
 #[test]
+fn untrusted_heap_budget_stops_string_doubling() {
+    let mut vm = bytecode::Vm::new();
+    vm.set_policy(RuntimePolicy::untrusted(sandbox()).with_budgets(ResourceBudgets {
+        max_steps: 1_000_000,
+        max_output_bytes: 8 * 1024 * 1024,
+        max_allocation: 1 << 20,
+        max_wall_time: None,
+    }));
+    vm.load_program(compile_source(
+        "public fn main(): void { let s = \"x\"; while (true) { s = s + s; } }",
+    ));
+    let err = vm.run().expect_err("heap budget must stop the doubling loop");
+    assert!(err.contains("heap budget"), "unexpected error: {}", err);
+    assert!(
+        !err.contains("step limit"),
+        "heap cap must trip before the step cap: {}",
+        err
+    );
+}
+
+#[test]
+fn trusted_vm_has_no_heap_budget() {
+    let mut vm = bytecode::Vm::new();
+    vm.set_policy(RuntimePolicy::trusted());
+    vm.load_program(compile_source(
+        "public fn main(): void { let s = \"x\"; let i = 0; while (i < 20) { s = s + s; i = i + 1; } println(s); }",
+    ));
+    vm.run().expect("trusted run must not be capped");
+    assert_eq!(vm.output.len(), 1);
+    assert_eq!(vm.output[0].len(), 1 << 20);
+}
+
+#[test]
+fn untrusted_small_program_runs_under_heap_budget() {
+    let mut vm = bytecode::Vm::new();
+    vm.set_policy(RuntimePolicy::untrusted(sandbox()));
+    vm.load_program(compile_source(
+        "import tt::util::ArrayList;\n\
+         public fn main(): void {\n\
+             let list: ArrayList<string> = new ArrayList<string>();\n\
+             list.add(\"a\");\n\
+             list.add(\"b\");\n\
+             let s = \"hello\" + \" \" + \"world\";\n\
+             println(s);\n\
+         }",
+    ));
+    vm.run().expect("small program must run under the heap budget");
+    assert_eq!(vm.output, vec!["hello world".to_string()]);
+}
+
+#[test]
 fn trusted_mode_compiles_and_loads_denied_native_sources() {
     let sources = [
         "public fn main(): void { Subprocess_runFull(\"echo\"); }",
@@ -322,3 +374,4 @@ fn trusted_mode_compiles_and_loads_denied_native_sources() {
         vm.load_program(compiled);
     }
 }
+

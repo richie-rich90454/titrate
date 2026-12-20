@@ -99,13 +99,13 @@ impl Compiler {
         // Handle built-in types that aren't user-defined classes
         match class_name {
             "ArrayList" | "HashMap" => {
-                let class_idx = self.get_or_create_builtin_class(class_name, type_params);
+                let class_idx = self.get_or_create_builtin_class(class_name, type_params)?;
                 for arg in args {
                     self.compile_expr(arg)?;
                 }
                 self.emit_opcode(OpCode::NEW, line);
                 self.emit_u16(class_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
             _ => {}
@@ -147,7 +147,7 @@ impl Compiler {
                 }
                 self.emit_opcode(OpCode::NEW, line);
                 self.emit_u16(class_idx, line);
-                self.emit_u8(args.len() as u8, line);
+                self.emit_u8(Self::arity_u8(args.len(), line)?, line);
                 return Ok(());
             }
         }
@@ -211,7 +211,7 @@ impl Compiler {
 
         self.emit_opcode(OpCode::NEW, line);
         self.emit_u16(class_idx, line);
-        self.emit_u8(args.len() as u8, line);
+        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
 
         // If the class has a constructor, the VM will call it after allocation.
         // The constructor call is implicit in the NEW opcode.
@@ -267,7 +267,7 @@ impl Compiler {
         self.emit_opcode(OpCode::STATIC_CALL, line);
         self.emit_u16(class_idx, line);
         self.emit_u16(method_idx, line);
-        self.emit_u8(args.len() as u8, line);
+        self.emit_u8(Self::arity_u8(args.len(), line)?, line);
 
         Ok(())
     }
@@ -504,7 +504,7 @@ impl Compiler {
         //     order, then reverses them) to populate the closure's upvalues.
         self.emit_opcode(OpCode::CLOSURE_NEW, line);
         self.emit_u16(fn_idx, line);
-        self.emit_u8(captured.len() as u8, line);
+        self.emit_u8(Self::arity_u8(captured.len(), line)?, line);
 
         Ok(())
     }

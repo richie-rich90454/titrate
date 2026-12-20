@@ -42,6 +42,9 @@ impl Vm {
                     }
                 }
                 if !found {
+                    self.charge_allocation(
+                        super::value_size(&key) + super::value_size(&value),
+                    )?;
                     keys.push(key);
                     values.push(value);
                 }

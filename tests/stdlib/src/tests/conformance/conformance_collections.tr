@@ -1,0 +1,226 @@
+// Conformance tests for collections and iteration.
+// ArrayList core/search/mutation, for-in over ArrayList, HashMap
+// core/keys/remove, for-in over HashMap keys, nested containers and
+// ArrayListIterator basics.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::util::ArrayListIterator;
+
+fn ccCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_cc_arraylist_core(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(10);
+    list.add(20);
+    list.add(30);
+
+    ccCheck(list.size() == 3, "ArrayList add grows size");
+    ccCheck(list.get(0) == 10 && list.get(1) == 20 && list.get(2) == 30,
+        "ArrayList get returns elements in insertion order");
+
+    list.set(1, 99);
+    ccCheck(list.get(1) == 99 && list.size() == 3,
+        "ArrayList set updates in place without resizing");
+
+    ccCheck(!list.isEmpty(), "ArrayList isEmpty is false when non-empty");
+
+    let empty: ArrayList<int> = new ArrayList<int>();
+    ccCheck(empty.isEmpty(), "ArrayList isEmpty is true for a new list");
+}
+
+public fn test_cc_arraylist_search(): void {
+    let list: ArrayList<string> = new ArrayList<string>();
+    list.add("alpha");
+    list.add("beta");
+    list.add("alpha");
+
+    ccCheck(list.contains("beta"), "ArrayList contains finds an existing element");
+    ccCheck(!list.contains("gamma"), "ArrayList contains is false for a missing element");
+    ccCheck(list.indexOf("alpha") == 0, "ArrayList indexOf returns the first match");
+    ccCheck(list.indexOf("gamma") == -1, "ArrayList indexOf returns -1 when absent");
+}
+
+public fn test_cc_arraylist_mutation(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(1);
+    list.add(2);
+    list.add(3);
+
+    let removed: int = list.remove(1);
+    ccCheck(removed == 2, "ArrayList remove(index) returns the removed element");
+    ccCheck(list.size() == 2 && list.get(0) == 1 && list.get(1) == 3,
+        "ArrayList remove(index) shifts the tail down");
+
+    let popped: int = list.pop();
+    ccCheck(popped == 3, "ArrayList pop returns the last element");
+    ccCheck(list.size() == 1 && list.get(0) == 1, "ArrayList pop shrinks the list");
+
+    let all: ArrayList<int> = new ArrayList<int>();
+    all.add(1);
+    all.add(2);
+    let tail: ArrayList<int> = new ArrayList<int>();
+    tail.add(3);
+    tail.add(4);
+    all.addAll(tail);
+    ccCheck(all.size() == 4, "ArrayList addAll grows by the other list's size");
+    ccCheck(all.get(2) == 3 && all.get(3) == 4,
+        "ArrayList addAll appends in order");
+
+    all.clear();
+    ccCheck(all.isEmpty() && all.size() == 0, "ArrayList clear empties the list");
+}
+
+public fn test_cc_arraylist_for_in(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(5);
+    list.add(10);
+    list.add(15);
+
+    var sum: int = 0;
+    var count: int = 0;
+    for (item in list) {
+        sum = sum + item;
+        count = count + 1;
+    }
+    ccCheck(sum == 30, "for-in over ArrayList visits every element for the sum");
+    ccCheck(count == 3, "for-in over ArrayList visits each element once");
+
+    let empty: ArrayList<int> = new ArrayList<int>();
+    var hits: int = 0;
+    for (item in empty) {
+        hits = hits + 1;
+    }
+    ccCheck(hits == 0, "for-in over an empty ArrayList runs zero times");
+}
+
+public fn test_cc_hashmap_core(): void {
+    let map: HashMap<string, int> = new HashMap<string, int>();
+    map.put("a", 1);
+    map.put("b", 2);
+
+    ccCheck(map.get("a") == 1 && map.get("b") == 2,
+        "HashMap put/get round-trips values");
+    ccCheck(map.size() == 2, "HashMap size counts distinct keys");
+
+    map.put("a", 9);
+    ccCheck(map.get("a") == 9 && map.size() == 2,
+        "HashMap put overwrites without growing size");
+
+    ccCheck(map.containsKey("b"), "HashMap containsKey finds a present key");
+    ccCheck(!map.containsKey("zzz"), "HashMap containsKey is false for a missing key");
+}
+
+public fn test_cc_hashmap_keys_remove(): void {
+    let map: HashMap<string, int> = new HashMap<string, int>();
+    map.put("x", 10);
+    map.put("y", 20);
+    map.put("z", 30);
+
+    let keys: ArrayList<string> = map.keys();
+    ccCheck(keys.size() == 3, "HashMap keys returns one entry per key");
+    ccCheck(keys.contains("x") && keys.contains("y") && keys.contains("z"),
+        "HashMap keys contains every key");
+
+    map.remove("y");
+    ccCheck(!map.containsKey("y"), "HashMap remove drops the key");
+    ccCheck(map.size() == 2, "HashMap remove shrinks size");
+}
+
+public fn test_cc_hashmap_for_in(): void {
+    let map: HashMap<string, int> = new HashMap<string, int>();
+    map.put("one", 1);
+    map.put("two", 2);
+    map.put("three", 3);
+
+    var keyCount: int = 0;
+    var valueSum: int = 0;
+    for (key in map) {
+        keyCount = keyCount + 1;
+        valueSum = valueSum + map.get(key);
+    }
+    ccCheck(keyCount == 3, "for-in over HashMap visits every key");
+    ccCheck(valueSum == 6, "for-in over HashMap keys resolves every value");
+}
+
+public fn test_cc_nested_arraylist(): void {
+    let matrix: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+    let row0: ArrayList<int> = new ArrayList<int>();
+    row0.add(1);
+    row0.add(2);
+    let row1: ArrayList<int> = new ArrayList<int>();
+    row1.add(3);
+    row1.add(4);
+    matrix.add(row0);
+    matrix.add(row1);
+
+    ccCheck(matrix.size() == 2, "ArrayList<ArrayList> outer size");
+    ccCheck(matrix.get(0).get(1) == 2, "ArrayList<ArrayList> inner get");
+    ccCheck(matrix.get(1).get(0) == 3, "ArrayList<ArrayList> second row is independent");
+
+    matrix.get(0).add(5);
+    ccCheck(matrix.get(0).size() == 3, "ArrayList<ArrayList> inner mutation is visible");
+    ccCheck(matrix.get(1).size() == 2, "ArrayList<ArrayList> inner mutation stays local");
+}
+
+public fn test_cc_nested_hashmap(): void {
+    let groups: HashMap<string, ArrayList<int>> = new HashMap<string, ArrayList<int>>();
+    let evens: ArrayList<int> = new ArrayList<int>();
+    evens.add(2);
+    evens.add(4);
+    groups.put("even", evens);
+    groups.put("odd", new ArrayList<int>());
+
+    ccCheck(groups.get("even").size() == 2, "HashMap<string, ArrayList> get returns the list");
+    groups.get("even").add(6);
+    ccCheck(groups.get("even").size() == 3,
+        "HashMap<string, ArrayList> nested mutation is visible");
+
+    groups.get("odd").add(1);
+    ccCheck(groups.get("odd").get(0) == 1,
+        "HashMap<string, ArrayList> second key is independent");
+    ccCheck(groups.size() == 2, "HashMap<string, ArrayList> size counts keys");
+}
+
+public fn test_cc_iterator(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let emptyIt: ArrayListIterator<int> = empty.iterator();
+    ccCheck(!emptyIt.hasNext(), "Iterator hasNext is false on an empty list");
+
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(7);
+    list.add(8);
+    list.add(9);
+    let it: ArrayListIterator<int> = list.iterator();
+    ccCheck(it.next() == 7, "Iterator next returns the first element");
+    ccCheck(it.next() == 8, "Iterator next advances in order");
+    it.next();
+    ccCheck(!it.hasNext(), "Iterator hasNext is false after consuming all");
+
+    it.reset();
+    ccCheck(it.hasNext() && it.next() == 7, "Iterator reset rewinds to the start");
+
+    let rest: ArrayList<int> = new ArrayList<int>();
+    it.forEachRemaining(fn(x: int): void { rest.add(x); });
+    ccCheck(rest.size() == 2 && rest.get(0) == 8 && rest.get(1) == 9,
+        "Iterator forEachRemaining visits the remaining elements");
+}
+
+public fn run_all_conformance_collections_tests(): void {
+    io::println("=== Conformance: collections and iteration ===");
+    test_cc_arraylist_core();
+    test_cc_arraylist_search();
+    test_cc_arraylist_mutation();
+    test_cc_arraylist_for_in();
+    test_cc_hashmap_core();
+    test_cc_hashmap_keys_remove();
+    test_cc_hashmap_for_in();
+    test_cc_nested_arraylist();
+    test_cc_nested_hashmap();
+    test_cc_iterator();
+}

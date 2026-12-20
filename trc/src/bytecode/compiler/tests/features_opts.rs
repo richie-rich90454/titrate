@@ -473,7 +473,7 @@ use crate::bytecode::opcodes::OpCode;
 
         let mut compiler2 = Compiler::new();
         // Register the generic function (should not fail on registration)
-        compiler2.register_function(&generic_fn);
+        compiler2.register_function(&generic_fn).unwrap();
         // Generic functions are stored in generic_function_map, not function_map
         assert!(
             compiler2.generic_function_map.contains_key("bar"),

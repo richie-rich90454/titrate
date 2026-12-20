@@ -1,0 +1,54 @@
+// Conformance tests for AGENTS.md section 11 (tuples).
+// Tuple literals and types, destructuring, tuple returns and the unit value.
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn conformancePair(): (int, string) {
+    return (1, "one");
+}
+
+public fn conformanceTriple(): (int, int, int) {
+    return (1, 2, 3);
+}
+
+public fn test_tuples_literal(): void {
+    let pair: (int, string) = (1, "one");
+    let (n, s): (int, string) = pair;
+    check(n == 1 && s == "one", "tuple literal and destructuring");
+}
+
+public fn test_tuples_return(): void {
+    let (n, s) = conformancePair();
+    check(n == 1 && s == "one", "tuple returned from fn");
+}
+
+public fn test_tuples_triple(): void {
+    let (a, b, c) = conformanceTriple();
+    check(a == 1 && b == 2 && c == 3, "three-element tuple");
+}
+
+public fn test_tuples_mixed_types(): void {
+    let entry: (string, double, bool) = ("pi", 3.14, true);
+    let (name, value, flag) = entry;
+    check(name == "pi" && value == 3.14 && flag, "tuple with mixed types");
+}
+
+public fn test_tuples_unit(): void {
+    let unit: void = ();
+    check(true, "unit literal ()");
+}
+
+public fn run_all_conformance_tuples_tests(): void {
+    io::println("=== Conformance: tuples ===");
+    test_tuples_literal();
+    test_tuples_return();
+    test_tuples_triple();
+    test_tuples_mixed_types();
+    test_tuples_unit();
+}

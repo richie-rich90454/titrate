@@ -232,6 +232,9 @@ impl<'a> WasmBackend<'a> {
                         }
                     }
                     let od = self.dtype_of(obj);
+                    if od == DType::Str {
+                        return self.infer_named_dtype("String", method);
+                    }
                     match &od {
                         DType::List(elem) => match method.as_str() {
                             "reduce" => DType::Obj("__Dyn".to_string()),
@@ -338,6 +341,9 @@ impl<'a> WasmBackend<'a> {
             Expr::Ternary { then_expr, .. } => self.dtype_of(then_expr),
             Expr::MemberAccess(obj, f, _) => {
                 let od = self.dtype_of(obj);
+                if od == DType::Str {
+                    return self.infer_named_dtype("String", f);
+                }
                 if let DType::Obj(cls) = &od {
                     if let Some(t) = self.field_type(cls, f) {
                         return self.dtype_of_type(&t);
@@ -405,7 +411,8 @@ impl<'a> WasmBackend<'a> {
             ("Integer" | "Long" | "Int", _) => DType::I64,
             ("Double" | "Float", _) => DType::F64,
             ("String", "length" | "indexOf" | "compareTo" | "lastIndexOf") => DType::I64,
-            ("String", "startsWith" | "endsWith" | "equals") => DType::Bool,
+            ("String", "startsWith" | "endsWith" | "equals" | "contains" | "isEmpty") => DType::Bool,
+            ("String", "split") => DType::List(Box::new(DType::Str)),
             ("String", _) => DType::Str,
             ("Math" | "MathAdvanced" | "MathTrig" | "Boolean" | "Char", _) => DType::F64,
             ("File", "readFile" | "read") => DType::Str,

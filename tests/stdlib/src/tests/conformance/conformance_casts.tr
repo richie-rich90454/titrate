@@ -1,0 +1,76 @@
+// Conformance tests for AGENTS.md sections 2.2/2.3 (casts and type checks).
+// No main: the harness synthesizes it and calls run_all_*_tests().
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_int_to_double(): void {
+    let d: double = 7 as double;
+    check(d == 7.0, "int to double");
+    check((3 as double) == 3.0, "int to double expression");
+}
+
+public fn test_int_to_long(): void {
+    let l: long = 7 as long;
+    check((l as int) == 7, "int to long and back");
+}
+
+public fn test_int_to_byte(): void {
+    let b: byte = 65 as byte;
+    check((b as int) == 65, "int to byte and back");
+}
+
+public fn test_double_to_int(): void {
+    let i: int = 2.0 as int;
+    check(i == 2, "double to int exact");
+    let j: int = 42 as double as int;
+    check(j == 42, "int double int roundtrip");
+}
+
+public fn test_char_int(): void {
+    check(('A' as int) == 65, "char to int");
+    check(((65 as char) as int) == 65, "int to char and back");
+}
+
+public fn test_width_casts(): void {
+    let h: half = 1.5 as half;
+    check((h as double) == 1.5, "half to double");
+    let q: quad = 2.5 as quad;
+    check((q as double) == 2.5, "quad to double");
+    let f: float = 1.5 as float;
+    check((f as double) == 1.5, "float to double");
+}
+
+public fn test_string_cast(): void {
+    // AGENTS.md 2.3 does not define int -> string as a cast; use the module.
+    check(Integer.toString(42) == "42", "int to string");
+}
+
+public fn test_is_checks(): void {
+    let x: int = 5;
+    check(x is int, "int is int");
+    check(!(x is string), "int is not string");
+    let s: string = "hi";
+    check(s is string, "string is string");
+    let d: double = 2.0;
+    check(d is double, "double is double");
+    let flag: bool = true;
+    check(flag is bool, "bool is bool");
+}
+
+public fn run_all_conformance_casts_tests(): void {
+    io::println("=== conformance casts ===");
+    test_int_to_double();
+    test_int_to_long();
+    test_int_to_byte();
+    test_double_to_int();
+    test_char_int();
+    test_width_casts();
+    test_string_cast();
+    test_is_checks();
+}

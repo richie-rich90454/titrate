@@ -503,7 +503,8 @@ impl Compiler {
         };
 
         // Register the specialized function.
-        let fn_idx = self.functions.len() as u16;
+        let fn_idx = u16::try_from(self.functions.len())
+            .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
         self.function_map.insert(mangled.clone(), fn_idx);
         let param_types: Vec<String> = specialized_fn.params.iter()
             .map(|p| p.typ.name().to_string())

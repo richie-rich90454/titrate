@@ -1,0 +1,102 @@
+// Conformance tests for AGENTS.md section 1.4 (literals).
+// No main: the harness synthesizes it and calls run_all_*_tests().
+
+import tt::lang::String;
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_int_decimal(): void {
+    check(42 == 42, "int decimal 42");
+    check(0 == 0, "int zero");
+}
+
+public fn test_int_hex(): void {
+    check(0xFF == 255, "int hex 0xFF");
+    check(0x1F == 31, "int hex 0x1F");
+    check(0x10 == 16, "int hex 0x10");
+}
+
+public fn test_int_octal(): void {
+    check(0o77 == 63, "int octal 0o77");
+    check(0o10 == 8, "int octal 0o10");
+}
+
+public fn test_int_binary(): void {
+    check(0b1010 == 10, "int binary 0b1010");
+    check(0b1111_0000 == 240, "int binary with underscore");
+}
+
+public fn test_int_underscores(): void {
+    check(1_000_000 == 1000000, "int underscores 1_000_000");
+    check(1_2_3 == 123, "int underscores between digits");
+}
+
+public fn test_float_literals(): void {
+    check(3.14 == 3.14, "double literal 3.14");
+    check(1_000.5 == 1000.5, "double literal with underscores");
+    check(2.0 == 2.0, "double literal 2.0");
+}
+
+public fn test_string_escapes(): void {
+    check(String.length("\n") == 1, "escape newline length");
+    check(String.length("\t") == 1, "escape tab length");
+    check(String.length("\r") == 1, "escape carriage return length");
+    check(String.length("\\") == 1, "escape backslash length");
+    check(String.length("\"") == 1, "escape quote length");
+    check(String.length("\0") == 1, "escape nul length");
+    check("\n" != "\\n", "escaped newline differs from backslash-n");
+    check("\t" != "\\t", "escaped tab differs from backslash-t");
+    check("a\"b" == "a" + "\"" + "b", "escaped quote concatenates");
+}
+
+public fn test_raw_strings(): void {
+    check(r"\n" == "\\n", "raw string keeps backslash-n");
+    check(String.length(r"\n") == 2, "raw string length is 2");
+    check(r#"say "hi""# == "say \"hi\"", "raw string with hash delimiter");
+    check(r"a\tb" == "a\\tb", "raw string keeps tab escape");
+}
+
+public fn test_char_literals(): void {
+    check(('a' as int) == 97, "char 'a'");
+    check(('\n' as int) == 10, "char newline");
+    check(('\\' as int) == 92, "char backslash");
+    check('z' == 'z', "char equality");
+}
+
+public fn test_byte_literals(): void {
+    check(b'A' == 65, "byte 'A'");
+    check(b'\n' == 10, "byte newline");
+    check(b'\x41' == 65, "byte hex escape");
+    check(b'0' == 48, "byte '0'");
+}
+
+public fn test_bool_null(): void {
+    check(true == true, "bool true");
+    check(!false, "bool not false");
+    // A null obtained from a Result (the analyzer rejects `string = null`).
+    let r: Result<string, string> = Err("missing");
+    let n: string = r.unwrapOr(null as string);
+    check(n == null, "null equality");
+    check(!(n != null), "null inequality");
+}
+
+public fn run_all_conformance_literals_tests(): void {
+    io::println("=== conformance literals ===");
+    test_int_decimal();
+    test_int_hex();
+    test_int_octal();
+    test_int_binary();
+    test_int_underscores();
+    test_float_literals();
+    test_string_escapes();
+    test_raw_strings();
+    test_char_literals();
+    test_byte_literals();
+    test_bool_null();
+}

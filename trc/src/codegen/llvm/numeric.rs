@@ -357,7 +357,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .get_type()
             .size_of()
             .ok_or_else(|| "codegen: cannot size division-by-zero payload".to_string())?;
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let raw = self
             .builder
             .build_call(malloc_fn, &[size.into()], "divzero.slot")

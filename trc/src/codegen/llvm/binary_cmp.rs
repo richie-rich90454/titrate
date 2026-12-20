@@ -1039,7 +1039,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     /// Compare two `{int, ptr}` string slots by length and content.
-    fn emit_enum_string_eq(
+    pub(super) fn emit_enum_string_eq(
         &mut self,
         x: inkwell::values::StructValue<'ctx>,
         y: inkwell::values::StructValue<'ctx>,

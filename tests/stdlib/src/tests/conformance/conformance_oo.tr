@@ -1,0 +1,212 @@
+// Conformance tests for AGENTS.md sections 5-7: classes, inheritance,
+// interfaces, enums, operator overloading, and observable access modifiers.
+
+public class CooPoint {
+    public double x;
+    public double y;
+
+    public fn init(x: double, y: double) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public fn sum(): double {
+        return this.x + this.y;
+    }
+}
+
+public class CooAccount {
+    public var balance: int;
+    private int pin;
+
+    public fn init(balance: int, pin: int) {
+        this.balance = balance;
+        this.pin = pin;
+    }
+
+    private fn matches(pin: int): bool {
+        return this.pin == pin;
+    }
+
+    public fn authenticate(pin: int): bool {
+        return this.matches(pin);
+    }
+
+    public fn deposit(amount: int): int {
+        this.balance = this.balance + amount;
+        return this.balance;
+    }
+}
+
+public class CooAnimal {
+    public string name;
+
+    public fn init(name: string) {
+        this.name = name;
+    }
+
+    public fn speak(): string {
+        return "grunt-" + this.name;
+    }
+}
+
+public class CooDog extends CooAnimal {
+    public fn init(name: string) {
+        super.init(name);
+    }
+
+    public fn speak(): string {
+        return "woof-" + this.name;
+    }
+
+    public fn speakLoud(): string {
+        return super.speak() + "!";
+    }
+}
+
+interface CooMeasurable {
+    fn area(): double;
+
+    fn twiceArea(): double {
+        return this.area() * 2.0;
+    }
+}
+
+public class CooSquare implements CooMeasurable {
+    public double side;
+
+    public fn init(side: double) {
+        this.side = side;
+    }
+
+    public fn area(): double {
+        return this.side * this.side;
+    }
+}
+
+enum CooColor {
+    CooRed,
+    CooGreen,
+    CooBlue,
+}
+
+enum CooShape {
+    CooCircle(double),
+    CooRect(double, double),
+    CooDot,
+}
+
+public fn cooColorIndex(color: CooColor): int {
+    switch (color) {
+        case CooRed => return 0;
+        case CooGreen => return 1;
+        case CooBlue => return 2;
+        case _ => return -1;
+    }
+    return -1;
+}
+
+public fn cooShapeArea(shape: CooShape): double {
+    switch (shape) {
+        case CooCircle(r) => return r * r;
+        case CooRect(w, h) => return w * h;
+        case CooDot => return 1.0;
+        case _ => return 0.0;
+    }
+    return 0.0;
+}
+
+public class CooVec2 {
+    public double x;
+    public double y;
+
+    public fn init(x: double, y: double) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public fn operator+(other: CooVec2): CooVec2 {
+        return new CooVec2(this.x + other.x, this.y + other.y);
+    }
+
+    public fn operator*(scale: double): CooVec2 {
+        return new CooVec2(this.x * scale, this.y * scale);
+    }
+
+    public fn operator==(other: CooVec2): bool {
+        return this.x == other.x && this.y == other.y;
+    }
+}
+
+public fn cooCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_class_fields_and_method(): void {
+    let p: CooPoint = new CooPoint(1.5, 2.5);
+    cooCheck(p.x == 1.5 && p.y == 2.5, "class fields set by init");
+    cooCheck(p.sum() == 4.0, "class method reads this fields");
+    p.x = 10.0;
+    cooCheck(p.sum() == 12.5, "field assignment visible to method");
+}
+
+public fn test_access_modifiers(): void {
+    let a: CooAccount = new CooAccount(100, 1234);
+    cooCheck(a.balance == 100, "public field readable outside class");
+    cooCheck(a.authenticate(1234), "private method callable inside class");
+    cooCheck(!a.authenticate(9999), "private method rejects wrong pin");
+    cooCheck(a.deposit(50) == 150 && a.balance == 150, "public method mutates public field");
+}
+
+public fn test_inheritance(): void {
+    let dog: CooDog = new CooDog("Rex");
+    cooCheck(dog.name == "Rex", "inherited field set via super.init");
+    let pet: CooAnimal = dog;
+    cooCheck(pet.speak() == "woof-Rex", "virtual dispatch on base reference");
+    cooCheck(dog.speakLoud() == "grunt-Rex!", "super method call");
+    cooCheck(dog is CooDog, "is check on class type");
+}
+
+public fn test_interface(): void {
+    let m: CooMeasurable = new CooSquare(3.0);
+    cooCheck(m.area() == 9.0, "interface method dispatch");
+    cooCheck(m.twiceArea() == 18.0, "interface default method body");
+}
+
+public fn test_enum_unit_variants(): void {
+    cooCheck(cooColorIndex(CooRed()) == 0, "enum unit variant 0");
+    cooCheck(cooColorIndex(CooGreen()) == 1, "enum unit variant 1");
+    cooCheck(cooColorIndex(CooBlue()) == 2, "enum unit variant 2");
+}
+
+public fn test_enum_payload_variants(): void {
+    cooCheck(cooShapeArea(CooCircle(3.0)) == 9.0, "enum payload single");
+    cooCheck(cooShapeArea(CooRect(2.0, 5.0)) == 10.0, "enum payload multiple");
+    cooCheck(cooShapeArea(CooDot()) == 1.0, "enum unit variant constructed");
+}
+
+public fn test_operator_overloading(): void {
+    let a: CooVec2 = new CooVec2(1.0, 2.0);
+    let b: CooVec2 = new CooVec2(3.0, 4.0);
+    let sum: CooVec2 = a + b;
+    cooCheck(sum.x == 4.0 && sum.y == 6.0, "operator+ overload");
+    cooCheck(sum == new CooVec2(4.0, 6.0), "operator== overload true");
+    cooCheck(!(a == b), "operator== overload false");
+    let scaled: CooVec2 = a * 3.0;
+    cooCheck(scaled.x == 3.0 && scaled.y == 6.0, "operator* overload");
+}
+
+public fn run_all_conformance_oo_tests(): void {
+    io::println("=== Conformance: OO (AGENTS.md 5-7) ===");
+    test_class_fields_and_method();
+    test_access_modifiers();
+    test_inheritance();
+    test_interface();
+    test_enum_unit_variants();
+    test_enum_payload_variants();
+    test_operator_overloading();
+}

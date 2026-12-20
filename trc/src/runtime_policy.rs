@@ -13,12 +13,18 @@ pub const UNTRUSTED_MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum single allocation/IO size for untrusted programs.
 pub const UNTRUSTED_MAX_ALLOCATION: usize = 64 * 1024 * 1024;
 
+/// Wall-clock limit for an untrusted run: the step cap alone cannot stop a
+/// single blocking native (a sleep or a blocking read).
+pub const UNTRUSTED_MAX_WALL_SECS: u64 = 60;
+
 /// Resource limits applied by the VM to a program run.
 #[derive(Clone, Debug)]
 pub struct ResourceBudgets {
     pub max_steps: u64,
     pub max_output_bytes: usize,
     pub max_allocation: usize,
+    /// Wall-clock limit for the whole run. `None` means unlimited.
+    pub max_wall_time: Option<std::time::Duration>,
 }
 
 /// Capability set for a VM run. Trusted keeps the historical behavior; untrusted
@@ -39,6 +45,7 @@ impl RuntimePolicy {
                 max_steps: u64::MAX,
                 max_output_bytes: usize::MAX,
                 max_allocation: usize::MAX,
+                max_wall_time: None,
             },
             sandbox_root: None,
         }
@@ -52,6 +59,7 @@ impl RuntimePolicy {
                 max_steps: UNTRUSTED_MAX_STEPS,
                 max_output_bytes: UNTRUSTED_MAX_OUTPUT_BYTES,
                 max_allocation: UNTRUSTED_MAX_ALLOCATION,
+                max_wall_time: Some(std::time::Duration::from_secs(UNTRUSTED_MAX_WALL_SECS)),
             },
             sandbox_root: Some(sandbox_root),
         }
@@ -145,3 +153,4 @@ impl RuntimePolicy {
             || ALLOWED_FAMILIES.iter().any(|prefix| name.starts_with(prefix))
     }
 }
+

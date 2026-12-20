@@ -1,0 +1,145 @@
+// Conformance tests for AGENTS.md section 1.5/1.6 (operators and precedence).
+// No main: the harness synthesizes it and calls run_all_*_tests().
+
+fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_arithmetic(): void {
+    check(2 + 3 == 5, "addition");
+    check(7 - 4 == 3, "subtraction");
+    check(6 * 7 == 42, "multiplication");
+    check(7 / 2 == 3, "integer division truncates");
+    check(8 / 4 == 2, "integer division exact");
+    check(7 % 3 == 1, "modulo");
+    check(2 + 3 * 4 == 14, "multiplication before addition");
+    check((2 + 3) * 4 == 20, "parentheses override precedence");
+    check(10 - 2 - 3 == 5, "subtraction left associative");
+    check(2 * 3 % 4 == 2, "multiplication and modulo left associative");
+    check(-2 + 3 == 1, "unary minus");
+    check(-(2 + 3) == -5, "unary minus on group");
+}
+
+public fn test_comparison(): void {
+    check(1 == 1, "equal");
+    check(1 != 2, "not equal");
+    check(2 < 3, "less than");
+    check(3 > 2, "greater than");
+    check(2 <= 2, "less or equal");
+    check(!(2 >= 3), "greater or equal false");
+    check(!(1 > 2), "greater than false");
+    check(1 + 2 < 4, "addition before comparison");
+}
+
+public fn test_logical(): void {
+    check(true && true, "and true");
+    check(!(true && false), "and false");
+    check(true || false, "or true");
+    check(!(false || false), "or false");
+    check(!false, "logical not");
+    check(true || false && false, "and before or");
+}
+
+public fn test_bitwise(): void {
+    check((6 & 3) == 2, "bitwise and");
+    check((4 | 1) == 5, "bitwise or");
+    check((5 ^ 3) == 6, "bitwise xor");
+    check((1 << 4) == 16, "left shift");
+    check((16 >> 2) == 4, "right shift");
+    check((~0) == -1, "bitwise not");
+    check((0xF0 & 0x0F) == 0, "bitwise and hex");
+    check((0x0F | 0xF0) == 0xFF, "bitwise or hex");
+}
+
+public fn test_compound_assignment(): void {
+    var x: int = 10;
+    x += 5;
+    check(x == 15, "compound add");
+    x -= 3;
+    check(x == 12, "compound sub");
+    x *= 2;
+    check(x == 24, "compound mul");
+    x /= 4;
+    check(x == 6, "compound div");
+    x %= 4;
+    check(x == 2, "compound mod");
+    var y: int = 6;
+    y &= 3;
+    check(y == 2, "compound and");
+    y |= 8;
+    check(y == 10, "compound or");
+    y ^= 3;
+    check(y == 9, "compound xor");
+    y <<= 2;
+    check(y == 36, "compound shl");
+    y >>= 1;
+    check(y == 18, "compound shr");
+}
+
+public fn test_inc_dec(): void {
+    var a: int = 4;
+    a++;
+    check(a == 5, "postfix increment");
+    var b: int = 4;
+    b--;
+    check(b == 3, "postfix decrement");
+    var c: int = 4;
+    ++c;
+    check(c == 5, "prefix increment");
+    var d: int = 4;
+    --d;
+    check(d == 3, "prefix decrement");
+}
+
+public fn test_ternary(): void {
+    let a: int = 5 > 3 ? 10 : 20;
+    check(a == 10, "ternary true branch");
+    let b: int = 5 < 3 ? 10 : 20;
+    check(b == 20, "ternary false branch");
+    let c: int = false ? 1 : true ? 2 : 3;
+    check(c == 2, "ternary right associative");
+}
+
+public fn test_ranges(): void {
+    var sum: int = 0;
+    for (i in 1..5) {
+        sum = sum + i;
+    }
+    check(sum == 10, "exclusive range 1..5");
+    var sumInc: int = 0;
+    for (j in 1..=4) {
+        sumInc = sumInc + j;
+    }
+    check(sumInc == 10, "inclusive range 1..=4");
+    var count: int = 0;
+    for (k in 0..0) {
+        count = count + 1;
+    }
+    check(count == 0, "empty exclusive range");
+    check(3 in 1..5, "3 in 1..5");
+    check(!(5 in 1..5), "5 not in 1..5 exclusive");
+    check(5 in 1..=5, "5 in 1..=5 inclusive");
+}
+
+public fn test_string_operators(): void {
+    check("ab" == "ab", "string equality");
+    check(!("ab" == "ac"), "string inequality");
+    check("a" + "b" == "ab", "string concatenation");
+}
+
+public fn run_all_conformance_operators_tests(): void {
+    io::println("=== conformance operators ===");
+    test_arithmetic();
+    test_comparison();
+    test_logical();
+    test_bitwise();
+    test_compound_assignment();
+    test_inc_dec();
+    test_ternary();
+    test_ranges();
+    test_string_operators();
+}

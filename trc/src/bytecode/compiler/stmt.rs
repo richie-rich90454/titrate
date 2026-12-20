@@ -90,7 +90,8 @@ impl Compiler {
                     // so we can use the standard compile_expr machinery,
                     // then move the compiled chunk into the class's
                     // `field_inits` slot (replacing the placeholder).
-                    let temp_fn_idx = self.functions.len() as u16;
+                    let temp_fn_idx = u16::try_from(self.functions.len())
+                        .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                     self.functions.push(super::FunctionDef {
                         name: format!("<init_{}>", field_decl.name),
                         arity: 0,
@@ -262,7 +263,8 @@ impl Compiler {
                 {
                     continue;
                 }
-                let fn_idx = self.functions.len() as u16;
+                let fn_idx = u16::try_from(self.functions.len())
+                    .map_err(|_| format!("Too many functions ({} > 65535)", self.functions.len()))?;
                 let param_types: Vec<String> = sig
                     .params
                     .iter()

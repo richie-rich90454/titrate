@@ -291,10 +291,10 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     /// Look up a native function by name.
-    pub(super) fn get_function(&self, name: &str) -> FunctionValue<'ctx> {
+    pub(super) fn get_function(&self, name: &str) -> Result<FunctionValue<'ctx>, String> {
         self.module
             .get_function(name)
-            .unwrap_or_else(|| panic!("function '{}' not declared", name))
+            .ok_or_else(|| format!("codegen: runtime symbol '{}' not declared", name))
     }
 
     /// Compact the spaced JSON produced by the native `Json_stringify` so it
@@ -1385,6 +1385,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .into_pointer_value();
                 self.render_boxed_numeric(len, ptr)
             }
+            // A borrow is erased to a pointer, but the VM displays it as
+            // `ref(n)`. Use the index recorded for the binding, matching the
+            // `println(r)` path, instead of rendering the raw address.
+            Expr::Identifier(name, _) if self.ref_indices.contains_key(name) => {
+                let idx = self.ref_indices[name];
+                Ok(self.make_string_global(&format!("ref({})", idx)))
+            }
             Expr::Binary(left, Operator::Add, right, _) => {
                 // String concatenation: compile both sides as strings.
                 // We don't gate on infer_expr_type because native function calls
@@ -1426,7 +1433,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Allocate space for the output length.
         let out_len_alloca = self.build_entry_alloca(i64_type.into(), "concat.out_len")?;
 
-        let concat_fn = self.get_function("titrate_string_concat");
+        let concat_fn = self.get_function("titrate_string_concat")?;
         // Bitcast all pointers to i8* to match the function signature.
         let a_ptr = if a.ptr.get_type() == i8_ptr {
             a.ptr
@@ -1492,7 +1499,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Emit a call to `titrate_println(len, ptr)`.
     pub(super) fn build_println_string(&self, s: StringValue<'ctx>) -> Result<(), String> {
-        let println_fn = self.get_function("titrate_println");
+        let println_fn = self.get_function("titrate_println")?;
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
         // Bitcast the data pointer to i8* to match the function signature.
         let ptr = if s.ptr.get_type() == i8_ptr {
@@ -1551,7 +1558,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_int_z_extend(int_val, i32_type, "zext")
                         .map_err(|e| format!("build_int_z_extend bool failed: {:?}", e))?;
-                    let f = self.get_function("titrate_println_bool");
+                    let f = self.get_function("titrate_println_bool")?;
                     self.builder
                         .build_call(f, &[vv.into()], "println.b")
                         .map_err(|e| format!("build_call println_bool failed: {:?}", e))?;
@@ -1561,7 +1568,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_int_z_extend(int_val, i64_type, "zext")
                         .map_err(|e| format!("build_int_z_extend println failed: {:?}", e))?;
-                    let f = self.get_function("titrate_println_int");
+                    let f = self.get_function("titrate_println_int")?;
                     self.builder
                         .build_call(f, &[vv.into()], "println.i")
                         .map_err(|e| format!("build_call println_int failed: {:?}", e))?;
@@ -1574,7 +1581,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_float_ext(v.into_float_value(), f64_type, "ext")
                     .map_err(|e| format!("build_float_ext println failed: {:?}", e))?;
-                let f = self.get_function("titrate_println_double");
+                let f = self.get_function("titrate_println_double")?;
                 self.builder
                     .build_call(f, &[vv.into()], "println.d")
                     .map_err(|e| format!("build_call println_double failed: {:?}", e))?;
@@ -1612,7 +1619,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .build_float_ext(v.into_float_value(), f64_type, "ext")
                         .map_err(|e| format!("build_float_ext failed: {:?}", e))?
                 };
-                let f = self.get_function("titrate_println_double");
+                let f = self.get_function("titrate_println_double")?;
                 self.builder
                     .build_call(f, &[v.into()], "println.d")
                     .map_err(|e| format!("build_call println_double failed: {:?}", e))?;
@@ -1623,13 +1630,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_int_z_extend(v.into_int_value(), i32_type, "zext")
                     .map_err(|e| format!("build_int_z_extend failed: {:?}", e))?;
-                let f = self.get_function("titrate_println_bool");
+                let f = self.get_function("titrate_println_bool")?;
                 self.builder
                     .build_call(f, &[v.into()], "println.b")
                     .map_err(|e| format!("build_call println_bool failed: {:?}", e))?;
             }
             "char" => {
-                let f = self.get_function("titrate_println_char");
+                let f = self.get_function("titrate_println_char")?;
                 self.builder
                     .build_call(f, &[v.into()], "println.c")
                     .map_err(|e| format!("build_call println_char failed: {:?}", e))?;
@@ -1646,7 +1653,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 } else {
                     v.into_int_value()
                 };
-                let f = self.get_function("titrate_println_int");
+                let f = self.get_function("titrate_println_int")?;
                 self.builder
                     .build_call(f, &[v.into()], "println.i")
                     .map_err(|e| format!("build_call println_int failed: {:?}", e))?;
@@ -1660,7 +1667,7 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Emit a call to `titrate_print(len, ptr)`.
     pub(super) fn build_print_string(&self, s: StringValue<'ctx>) -> Result<(), String> {
-        let print_fn = self.get_function("titrate_print");
+        let print_fn = self.get_function("titrate_print")?;
         let i8_ptr = self.context.ptr_type(AddressSpace::default());
         let ptr = if s.ptr.get_type() == i8_ptr {
             s.ptr
@@ -1708,7 +1715,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_int_z_extend(int_val, i32_type, "zext")
                         .map_err(|e| format!("build_int_z_extend bool failed: {:?}", e))?;
-                    let f = self.get_function("titrate_print_bool");
+                    let f = self.get_function("titrate_print_bool")?;
                     self.builder
                         .build_call(f, &[vv.into()], "print.b")
                         .map_err(|e| format!("build_call print_bool failed: {:?}", e))?;
@@ -1718,7 +1725,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_int_z_extend(int_val, i64_type, "zext")
                         .map_err(|e| format!("build_int_z_extend print failed: {:?}", e))?;
-                    let f = self.get_function("titrate_print_int");
+                    let f = self.get_function("titrate_print_int")?;
                     self.builder
                         .build_call(f, &[vv.into()], "print.i")
                         .map_err(|e| format!("build_call print_int failed: {:?}", e))?;
@@ -1731,7 +1738,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_float_ext(v.into_float_value(), f64_type, "ext")
                     .map_err(|e| format!("build_float_ext print failed: {:?}", e))?;
-                let f = self.get_function("titrate_print_double");
+                let f = self.get_function("titrate_print_double")?;
                 self.builder
                     .build_call(f, &[vv.into()], "print.d")
                     .map_err(|e| format!("build_call print_double failed: {:?}", e))?;
@@ -1768,7 +1775,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .build_float_ext(v.into_float_value(), f64_type, "ext")
                         .map_err(|e| format!("build_float_ext failed: {:?}", e))?
                 };
-                let f = self.get_function("titrate_print_double");
+                let f = self.get_function("titrate_print_double")?;
                 self.builder
                     .build_call(f, &[v.into()], "print.d")
                     .map_err(|e| format!("build_call print_double failed: {:?}", e))?;
@@ -1779,13 +1786,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_int_z_extend(v.into_int_value(), i32_type, "zext")
                     .map_err(|e| format!("build_int_z_extend failed: {:?}", e))?;
-                let f = self.get_function("titrate_print_bool");
+                let f = self.get_function("titrate_print_bool")?;
                 self.builder
                     .build_call(f, &[v.into()], "print.b")
                     .map_err(|e| format!("build_call print_bool failed: {:?}", e))?;
             }
             "char" => {
-                let f = self.get_function("titrate_print_char");
+                let f = self.get_function("titrate_print_char")?;
                 self.builder
                     .build_call(f, &[v.into()], "print.c")
                     .map_err(|e| format!("build_call print_char failed: {:?}", e))?;
@@ -1801,7 +1808,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 } else {
                     v.into_int_value()
                 };
-                let f = self.get_function("titrate_print_int");
+                let f = self.get_function("titrate_print_int")?;
                 self.builder
                     .build_call(f, &[v.into()], "print.i")
                     .map_err(|e| format!("build_call print_int failed: {:?}", e))?;

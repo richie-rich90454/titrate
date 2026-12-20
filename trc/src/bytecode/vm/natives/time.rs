@@ -20,7 +20,17 @@ pub(crate) fn native_time_sleep(args: &[Value]) -> Result<Value, String> {
     }
     let ms = args[0].to_i64().unwrap_or(0);
     let ms = u64::try_from(ms).map_err(|_| "Time_sleep: negative duration".to_string())?;
-    std::thread::sleep(std::time::Duration::from_millis(ms));
+    let requested = std::time::Duration::from_millis(ms);
+    // A sleep is a single VM step, so the step cap cannot bound it; clamp it
+    // to the run's wall-clock deadline instead.
+    if let Some(deadline) = super::wall_deadline() {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if requested > remaining {
+            std::thread::sleep(remaining);
+            return Err("Time_sleep: wall-clock limit exceeded".to_string());
+        }
+    }
+    std::thread::sleep(requested);
     Ok(Value::Void)
 }
 

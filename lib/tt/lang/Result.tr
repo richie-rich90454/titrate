@@ -18,7 +18,7 @@ public class Result<T, E> {
         if (this.isOk) {
             return this.okValue;
         }
-        return null;
+        throw "called unwrap on an Err value: " + (this.errValue as string);
     }
 
     public fn unwrapOr(defaultValue: T): T {
@@ -60,21 +60,21 @@ public class Result<T, E> {
         if (!this.isOk) {
             return this.errValue;
         }
-        return null;
+        throw "called unwrapErr on an Ok value: " + (this.okValue as string);
     }
 
     public fn expect(msg: string): T {
         if (this.isOk) {
             return this.okValue;
         }
-        return null;
+        throw msg;
     }
 
     public fn expectErr(msg: string): E {
         if (!this.isOk) {
             return this.errValue;
         }
-        return null;
+        throw msg;
     }
 
     // Flatten a nested Result<Result<T, E>, E> into Result<T, E>

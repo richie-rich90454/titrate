@@ -59,6 +59,39 @@ use crate::parser;
         assert!(backend.module.verify().is_ok(), "{}", ir);
     }
 
+    /// `?` propagates Err by returning the Result unchanged (VM semantics),
+    /// not by raising an exception the function's own `try` could intercept.
+    #[test]
+    fn error_propagation_returns_err_result_instead_of_raising() {
+        let source = r#"
+            public fn getErr(): Result<int, string> {
+                return Err("boom");
+            }
+            public fn propagate(): Result<int, string> {
+                let v: int = getErr()?;
+                return Ok(v + 1);
+            }
+            public fn main(): void {
+                let r: Result<int, string> = propagate();
+            }
+        "#;
+        let ir = compile_program_to_ir(source).expect("compile propagation");
+        let prop = &ir[ir.find("@propagate(").expect("propagate fn")..];
+        let prop = &prop[..prop.find("\n}").unwrap_or(prop.len())];
+        let err_block = prop.split("q.err:").nth(1).expect("q.err block");
+        let err_block = err_block.split("\n\n").next().unwrap_or(err_block);
+        assert!(
+            err_block.contains("ret { i32, ptr }"),
+            "`?` on Err must return the Result unchanged:\n{}",
+            prop
+        );
+        assert!(
+            !prop.contains("__titrate_thrown"),
+            "`?` must not raise an exception:\n{}",
+            prop
+        );
+    }
+
     /// Concatenating an int identifier must not load a `{ i64, ptr }` string
     /// struct out of the 4-byte int slot (an AV in native builds).
     #[test]

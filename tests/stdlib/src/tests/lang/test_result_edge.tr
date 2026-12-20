@@ -30,13 +30,18 @@ public fn test_result_edge_unwrap_ok(): void {
     }
 }
 
-public fn test_result_edge_unwrap_err_returns_null(): void {
+public fn test_result_edge_unwrap_err_raises(): void {
     let r: Result<int, string> = Result<int, string>::err("bad");
-    let v: int = r.unwrap();
-    if (v != null) {
-        io::println("FAIL: Result.unwrap on Err expected null, got " + Integer.toString(v));
+    var raised: bool = false;
+    try {
+        let _v: int = r.unwrap();
+    } catch (e: string) {
+        raised = true;
+    }
+    if (!raised) {
+        io::println("FAIL: Result.unwrap on Err should raise");
     } else {
-        io::println("PASS: Result.unwrap on Err returns null");
+        io::println("PASS: Result.unwrap on Err raises");
     }
 }
 
@@ -102,6 +107,22 @@ public fn test_result_edge_andThen_err_propagates(): void {
     }
 }
 
+// Builtin Ok()/Err() values must agree with the class-backed Result:
+// unwrapOr returns the payload on Ok and the default on Err.
+public fn test_result_edge_builtin_unwrapOr(): void {
+    let e: Result<int, string> = Err("bad");
+    let o: Result<int, string> = Ok(5);
+    if (e.unwrapOr(99) != 99) {
+        io::println("FAIL: builtin Err.unwrapOr should return default");
+    } else if (o.unwrapOr(99) != 5) {
+        io::println("FAIL: builtin Ok.unwrapOr should return payload");
+    } else if (o.unwrap() != 5) {
+        io::println("FAIL: builtin Ok.unwrap should return payload");
+    } else {
+        io::println("PASS: builtin Ok/Err unwrapOr and unwrap");
+    }
+}
+
 public fn test_result_edge_unwrapErr(): void {
     let r: Result<int, string> = Result<int, string>::err("something went wrong");
     if (r.unwrapErr() != "something went wrong") {
@@ -116,12 +137,13 @@ public fn run_all_result_edge_tests(): void {
     test_result_edge_ok_construction();
     test_result_edge_err_construction();
     test_result_edge_unwrap_ok();
-    test_result_edge_unwrap_err_returns_null();
+    test_result_edge_unwrap_err_raises();
     test_result_edge_map_ok();
     test_result_edge_map_err();
     test_result_edge_unwrapOr_ok();
     test_result_edge_unwrapOr_err();
     test_result_edge_andThen_chain();
     test_result_edge_andThen_err_propagates();
+    test_result_edge_builtin_unwrapOr();
     test_result_edge_unwrapErr();
 }

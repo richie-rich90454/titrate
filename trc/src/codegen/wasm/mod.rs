@@ -1216,6 +1216,9 @@ impl<'a> WasmBackend<'a> {
             } => self.infer_named(class_name, method),
             Expr::This(_) => WTy::Handle,
             Expr::MemberAccess(o, m, _) => {
+                if self.dtype_of(o) == DType::Str {
+                    return self.infer_named("String", m);
+                }
                 if let Expr::Identifier(module, _) = o.as_ref() {
                     let named = self.infer_named(module, m);
                     if named != WTy::Unknown {
@@ -1256,6 +1259,9 @@ impl<'a> WasmBackend<'a> {
                 }
             }
             Expr::MemberAccess(o, m, _) => {
+                if self.dtype_of(o) == DType::Str {
+                    return self.infer_named("String", m);
+                }
                 if let Expr::Identifier(module, _) = o.as_ref() {
                     let named = self.infer_named(module, m);
                     if named != WTy::Unknown {
@@ -1282,7 +1288,8 @@ impl<'a> WasmBackend<'a> {
             ("Integer" | "Long" | "Int", "parseInt" | "parseLong" | "parseOr") => WTy::I64,
             ("Double" | "Float", "parseDouble" | "parseFloat" | "parse") => WTy::F64,
             ("String", "length" | "indexOf" | "compareTo") => WTy::I64,
-            ("String", "startsWith" | "endsWith" | "equals") => WTy::Bool,
+            ("String", "startsWith" | "endsWith" | "equals" | "contains" | "isEmpty") => WTy::Bool,
+            ("String", "split") => WTy::Handle,
             ("String", _) => WTy::Str,
             ("Math" | "MathAdvanced" | "MathTrig", _) => WTy::F64,
             ("File", "readFile" | "read") => WTy::Str,

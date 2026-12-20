@@ -61,13 +61,14 @@ impl Compiler {
 
     /// Get or create a built-in pseudo-class (ArrayList, HashMap, etc.)
     /// Uses monomorphization naming: ArrayList<int> → ArrayList__int
-    pub(super) fn get_or_create_builtin_class(&mut self, name: &str, type_args: &[ast::Type]) -> u16 {
+    pub(super) fn get_or_create_builtin_class(&mut self, name: &str, type_args: &[ast::Type]) -> Result<u16, String> {
         let mangled = Self::mangle_name(name, type_args);
 
         if let Some(&idx) = self.class_map.get(&mangled) {
-            return idx;
+            return Ok(idx);
         }
-        let idx = self.classes.len() as u16;
+        let idx = u16::try_from(self.classes.len())
+            .map_err(|_| format!("Too many classes ({} > 65535)", self.classes.len()))?;
         let class_def = ClassDef {
             name: mangled.clone(),
             parent: None,
@@ -82,6 +83,6 @@ impl Compiler {
         // Also cache in mono_cache.
         self.mono_cache.insert(mangled, idx);
 
-        idx
+        Ok(idx)
     }
 }

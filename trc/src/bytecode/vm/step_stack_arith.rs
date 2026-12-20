@@ -85,7 +85,9 @@ impl Vm {
                     // String/Char concat takes priority over numeric coercion
                     (Value::String(_), _) | (_, Value::String(_))
                         | (Value::Char(_), _) | (_, Value::Char(_)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", a.display_string(), b.display_string()))));
+                        let result = format!("{}{}", a.display_string(), b.display_string());
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)));
                     }
                     // Numeric coercion fallback
                     _ => {
@@ -112,16 +114,24 @@ impl Vm {
                     (Value::Int(x), Value::Double(y)) => self.push(Value::Double((*x as f64) + y)),
                     (Value::Float(x), Value::Float(y)) => self.push(Value::Float(x + y)),
                     (Value::String(x), Value::String(y)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", x, y))))
+                        let result = format!("{}{}", x, y);
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)))
                     }
                     (Value::String(x), Value::Char(y)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", x, y))))
+                        let result = format!("{}{}", x, y);
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)))
                     }
                     (Value::Char(x), Value::String(y)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", x, y))))
+                        let result = format!("{}{}", x, y);
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)))
                     }
                     (Value::Char(x), Value::Char(y)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", x, y))))
+                        let result = format!("{}{}", x, y);
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)))
                     }
                     (Value::Byte(x), Value::Byte(y)) => self.push(Value::Byte(x.wrapping_add(*y))),
                     (Value::Short(x), Value::Short(y)) => self.push(Value::Short(x.wrapping_add(*y))),
@@ -132,7 +142,9 @@ impl Vm {
                     // String/Char concat for any remaining combinations (e.g. Long + Char)
                     (Value::String(_), _) | (_, Value::String(_))
                         | (Value::Char(_), _) | (_, Value::Char(_)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", a.display_string(), b.display_string()))));
+                        let result = format!("{}{}", a.display_string(), b.display_string());
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)));
                     }
                     // Numeric coercion fallback (treats Null as 0)
                     _ => {
@@ -152,7 +164,9 @@ impl Vm {
                     // String/Char concat takes priority over numeric coercion
                     (Value::String(_), _) | (_, Value::String(_))
                         | (Value::Char(_), _) | (_, Value::Char(_)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", a.display_string(), b.display_string()))));
+                        let result = format!("{}{}", a.display_string(), b.display_string());
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)));
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_f64(), b.to_f64()) {
@@ -171,7 +185,9 @@ impl Vm {
                     // String/Char concat takes priority over numeric coercion
                     (Value::String(_), _) | (_, Value::String(_))
                         | (Value::Char(_), _) | (_, Value::Char(_)) => {
-                        self.push(Value::String(Rc::new(format!("{}{}", a.display_string(), b.display_string()))));
+                        let result = format!("{}{}", a.display_string(), b.display_string());
+                        self.charge_allocation(result.len())?;
+                        self.push(Value::String(Rc::new(result)));
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_f64(), b.to_f64()) {

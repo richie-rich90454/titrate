@@ -250,6 +250,20 @@ fn key_i64(_: &Caller<'_, Host>, k: i64) -> HV {
     HV::Int(k)
 }
 
+/// Numeric view used by `ArrayList.sort`, mirroring the VM's `Value::to_f64`
+/// fallback for non-string elements.
+fn hv_num(v: &HV) -> f64 {
+    match v {
+        HV::Int(x) => *x as f64,
+        HV::Float(x) => *x,
+        HV::Str(s) => s
+            .parse::<f64>()
+            .or_else(|_| s.parse::<i64>().map(|n| n as f64))
+            .unwrap_or(0.0),
+        _ => 0.0,
+    }
+}
+
 pub fn read_str(caller: &Caller<'_, Host>, ptr: i32) -> String {
     let mem = caller
         .get_export("memory")
@@ -459,6 +473,34 @@ pub fn register_host(linker: &mut Linker<Host>) {
     });
     reg!("str_ends_with", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
         read_str(&c, a).ends_with(&read_str(&c, b)) as i32
+    });
+    reg!("str_split", |mut c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
+        let s = read_str(&c, a);
+        let delim = read_str(&c, b);
+        // Matches the VM, which uses Rust's `str::split` (trailing empties kept).
+        let parts: Vec<HV> = s.split(delim.as_str()).map(|p| HV::Str(p.to_string())).collect();
+        let h = c.data().objects.len() + 1;
+        c.data_mut().objects.push(HObj::List(parts));
+        h as i32
+    });
+    reg!("str_replace", |mut c: Caller<'_, Host>, a: i32, b: i32, d: i32| -> i32 {
+        let s = read_str(&c, a).replace(&read_str(&c, b), &read_str(&c, d));
+        alloc_str(&mut c, &s)
+    });
+    reg!("str_contains", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
+        read_str(&c, a).contains(&read_str(&c, b)) as i32
+    });
+    reg!("str_compare", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
+        // `Ordering as i32` is -1/0/1, matching the VM's String.compareTo.
+        read_str(&c, a).cmp(&read_str(&c, b)) as i32
+    });
+    reg!("str_is_empty", |c: Caller<'_, Host>, a: i32| -> i32 {
+        read_str(&c, a).is_empty() as i32
+    });
+    reg!("str_repeat", |mut c: Caller<'_, Host>, a: i32, n: i32| -> i32 {
+        let s = read_str(&c, a);
+        let out = if n <= 0 { String::new() } else { s.repeat(n as usize) };
+        alloc_str(&mut c, &out)
     });
     reg!("to_string_i64", |mut c: Caller<'_, Host>, v: i64| -> i32 {
         alloc_str(&mut c, &v.to_string())
@@ -766,6 +808,15 @@ pub fn register_host(linker: &mut Linker<Host>) {
     reg!("list_reverse", |mut c: Caller<'_, Host>, h: i32| {
         obj_at_mut(|o| if let HObj::List(xs) = o { xs.reverse() }, c.data_mut(), h);
     });
+    reg!("list_sort", |mut c: Caller<'_, Host>, h: i32| {
+        obj_at_mut(|o| if let HObj::List(xs) = o {
+            // Stable, mirroring the VM: strings lexicographic, others numeric.
+            xs.sort_by(|a, b| match (a, b) {
+                (HV::Str(x), HV::Str(y)) => x.cmp(y),
+                _ => hv_num(a).partial_cmp(&hv_num(b)).unwrap_or(std::cmp::Ordering::Equal),
+            })
+        }, c.data_mut(), h);
+    });
 
     // --- dynamic values -----------------------------------------------------
     reg!("null_new", |mut c: Caller<'_, Host>| -> i32 {
@@ -847,6 +898,39 @@ pub fn register_host(linker: &mut Linker<Host>) {
     map_get!("map_get_bool_bool", i32, key_bool, i32, cvt_bool);
     map_get!("map_get_bool_str", i32, key_bool, i32, cvt_str);
     map_get!("map_get_bool_obj", i32, key_bool, i32, cvt_obj);
+    macro_rules! map_get_or_default {
+        ($name:expr, $kt:ty, $kf:ident, $ty:ty, $cvt:ident) => {
+            reg!($name, |mut c: Caller<'_, Host>, h: i32, k: $kt, t: i32, i: i64, f: f64, p: i32| -> $ty {
+                let key = $kf(&c, k);
+                let default = from_parts(&c, t, i, f, p);
+                let v = obj_at(|o| match o {
+                    HObj::Map(xs) => xs.iter().find(|(ek, _)| ek.eq(&key)).map(|(_, v)| v.clone()),
+                    _ => None,
+                }, c.data(), h).unwrap_or(default);
+                $cvt(&mut c, v)
+            });
+        };
+    }
+    map_get_or_default!("map_get_or_default_str_i64", i32, key_str, i64, cvt_i64);
+    map_get_or_default!("map_get_or_default_str_f64", i32, key_str, f64, cvt_f64);
+    map_get_or_default!("map_get_or_default_str_bool", i32, key_str, i32, cvt_bool);
+    map_get_or_default!("map_get_or_default_str_str", i32, key_str, i32, cvt_str);
+    map_get_or_default!("map_get_or_default_str_obj", i32, key_str, i32, cvt_obj);
+    map_get_or_default!("map_get_or_default_i64_i64", i64, key_i64, i64, cvt_i64);
+    map_get_or_default!("map_get_or_default_i64_f64", i64, key_i64, f64, cvt_f64);
+    map_get_or_default!("map_get_or_default_i64_bool", i64, key_i64, i32, cvt_bool);
+    map_get_or_default!("map_get_or_default_i64_str", i64, key_i64, i32, cvt_str);
+    map_get_or_default!("map_get_or_default_i64_obj", i64, key_i64, i32, cvt_obj);
+    map_get_or_default!("map_get_or_default_f64_i64", f64, key_f64, i64, cvt_i64);
+    map_get_or_default!("map_get_or_default_f64_f64", f64, key_f64, f64, cvt_f64);
+    map_get_or_default!("map_get_or_default_f64_bool", f64, key_f64, i32, cvt_bool);
+    map_get_or_default!("map_get_or_default_f64_str", f64, key_f64, i32, cvt_str);
+    map_get_or_default!("map_get_or_default_f64_obj", f64, key_f64, i32, cvt_obj);
+    map_get_or_default!("map_get_or_default_bool_i64", i32, key_bool, i64, cvt_i64);
+    map_get_or_default!("map_get_or_default_bool_f64", i32, key_bool, f64, cvt_f64);
+    map_get_or_default!("map_get_or_default_bool_bool", i32, key_bool, i32, cvt_bool);
+    map_get_or_default!("map_get_or_default_bool_str", i32, key_bool, i32, cvt_str);
+    map_get_or_default!("map_get_or_default_bool_obj", i32, key_bool, i32, cvt_obj);
     reg!("map_size", |c: Caller<'_, Host>, h: i32| -> i64 {
         obj_at(|o| match o { HObj::Map(xs) => xs.len() as i64, _ => 0 }, c.data(), h)
     });

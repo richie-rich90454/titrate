@@ -425,12 +425,40 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Compile a `with` statement.
     ///
-    /// For Phase 1, this evaluates the resource expression, binds it to the
-    /// optional variable, compiles the body, and that's it. No automatic
-    /// `.close()` call is emitted (Phase 1 limitation).
+    /// Matches the bytecode VM's `compile_with`: evaluate the resource once,
+    /// bind it (optionally to a name), run the body, then invoke `close()`
+    /// virtually on the resource when the body completes normally. A `return`
+    /// or a thrown exception leaves the block early and skips the close, as in
+    /// the VM. Primitive resources are a no-op, also as in the VM.
     pub(super) fn compile_with(&mut self, with_stmt: &crate::ast::WithStmt) -> Result<(), String> {
-        // Evaluate the resource expression.
+        let span = with_stmt.span;
+        // Evaluate the resource expression exactly once.
         let resource_val = self.compile_expr(&with_stmt.resource_expr)?;
+        let resource_ty_name = self.infer_expr_type(&with_stmt.resource_expr).name().to_string();
+
+        // Hidden slot for the close() call. A private name means a body
+        // declaration that shadows the user's binding cannot redirect it.
+        let hidden_name = format!("__with_resource_{}_{}", span.line, span.column);
+        let hidden_ty = resource_val.get_type();
+        let hidden_alloca = self
+            .builder
+            .build_alloca(hidden_ty, &hidden_name)
+            .map_err(|e| format!("build_alloca with '{}' failed: {:?}", hidden_name, e))?;
+        self.builder
+            .build_store(hidden_alloca, resource_val)
+            .map_err(|e| format!("build_store with '{}' failed: {:?}", hidden_name, e))?;
+        self.locals.insert(
+            hidden_name.clone(),
+            LocalVar {
+                ptr: hidden_alloca,
+                ty: hidden_ty,
+                full_type: None,
+                titrate_type: Some(resource_ty_name.clone()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+
         // Bind it to the variable if a name was given.
         if let Some(name) = &with_stmt.var_name {
             let ty = with_stmt
@@ -460,15 +488,34 @@ impl<'ctx> LlvmBackend<'ctx> {
             );
         }
         // Compile the body with scope-based cleanup tracking. A `return`
-        // inside must not become a tail call: emit_scope_cleanup below is
-        // cleanup that a tail call would skip.
+        // inside must not become a tail call: the close() and
+        // emit_scope_cleanup below are cleanup that a tail call would skip.
         self.ownership.enter_scope();
         self.cleanup_scope_depth += 1;
         for s in &with_stmt.body {
             self.compile_stmt(s)?;
         }
         self.cleanup_scope_depth -= 1;
+
+        // Virtual close() on the normal-completion path. A terminated block
+        // means the body returned or rethrew, where the VM skips close too.
+        let has_terminator = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_terminator())
+            .is_some();
+        if !has_terminator
+            && resource_ty_name != "void"
+            && !llvm_types::is_primitive_name(&resource_ty_name)
+        {
+            let ident = Expr::Identifier(hidden_name.clone(), span);
+            let member = Expr::MemberAccess(Box::new(ident), "close".to_string(), span);
+            let call = Expr::Call(Box::new(member), Vec::new(), Vec::new(), span);
+            self.compile_expr(&call)?;
+        }
+
         self.emit_scope_cleanup()?;
+        self.locals.remove(&hidden_name);
         Ok(())
     }
 
@@ -859,7 +906,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // Phase 1: each captured variable is an i8* (8 bytes).
             let i64_ty = self.context.i64_type();
             let capture_size = i64_ty.const_int((captured_vars.len() * 8) as u64, false);
-            let malloc_fn = self.get_function("titrate_malloc");
+            let malloc_fn = self.get_function("titrate_malloc")?;
             let capture_buf = self
                 .builder
                 .build_call(
@@ -1151,7 +1198,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .ok_or_else(|| format!("cannot compute size of type {:?}", arg_ty))?;
 
         // Allocate heap memory for the payload.
-        let malloc_fn = self.get_function("titrate_malloc");
+        let malloc_fn = self.get_function("titrate_malloc")?;
         let payload_ptr = self
             .builder
             .build_call(malloc_fn, &[size.into()], &format!("{}.payload", name))
@@ -1192,9 +1239,10 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// Compile an error propagation expression (`expr?`).
     ///
     /// The operand must evaluate to a `Result<T, E>` struct `{ i32, i8* }`.
-    /// If the tag is 1 (Err), the payload is stored in `__titrate_exception`
-    /// and control branches to the nearest catch block. If the tag is 0 (Ok),
-    /// the payload is loaded from the heap and returned as the unwrapped value.
+    /// If the tag is 1 (Err), the Err Result is returned unchanged from the
+    /// current function (matching the VM: `?` is not an exception and must not
+    /// be intercepted by a `try`). If the tag is 0 (Ok), the payload is loaded
+    /// from the heap and returned as the unwrapped value.
     pub(super) fn compile_error_propagation(&mut self, inner: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
         let i32_ty = self.context.i32_type();
         let _i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
@@ -1264,33 +1312,22 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_unconditional_branch(end_block)
             .map_err(|e| format!("build_br ?.end failed: {:?}", e))?;
 
-        // Err block: extract payload, store in __titrate_exception, branch to catch.
+        // Err block: return the Err Result unchanged from this function. The
+        // caller's `?` (or Result check) sees it, exactly like the VM. `?` is
+        // not a throw, so a local `try` must not intercept it.
         self.builder.position_at_end(err_block);
-        let err_payload = self
-            .builder
-            .build_extract_value(result_struct, 1, "q.err.payload")
-            .map_err(|e| format!("build_extract_value err payload failed: {:?}", e))?;
-        let err_payload = err_payload.into_pointer_value();
-        let exception_global = self.get_exception_global();
-        self.builder
-            .build_store(exception_global, err_payload)
-            .map_err(|e| format!("build_store exception failed: {:?}", e))?;
-
-        // Branch to a catch block in this function; otherwise return and let
-        // the caller's `try` observe the throw flag.
-        let local_catch = self.catch_stack.last().filter(|ctx| {
-            err_block.get_parent() == ctx.catch_block.get_parent()
-        });
-        if let Some(ctx) = local_catch {
+        let ret_ty = err_block
+            .get_parent()
+            .and_then(|f| f.get_type().get_return_type());
+        if matches!(ret_ty, Some(BasicTypeEnum::StructType(_))) {
+            let result_value: BasicValueEnum = result_struct.into();
             self.builder
-                .build_unconditional_branch(ctx.catch_block)
-                .map_err(|e| format!("build_br catch failed: {:?}", e))?;
+                .build_return(Some(&result_value))
+                .map_err(|e| format!("? propagate return failed: {:?}", e))?;
         } else {
-            let i1_ty = self.context.bool_type();
-            self.builder
-                .build_store(self.get_exception_flag(), i1_ty.const_all_ones())
-                .map_err(|e| format!("store throw flag failed: {:?}", e))?;
-            self.build_throw_return()?;
+            // The analyzer rejects `?` outside a Result-returning function;
+            // keep defined behavior if invalid code ever reaches codegen.
+            self.emit_runtime_error("UNWRAP_OR_PROPAGATE: '?' outside a Result-returning function")?;
         }
 
         // End block: phi the ok value.
@@ -1331,7 +1368,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .get_type()
                 .size_of()
                 .ok_or_else(|| "codegen: cannot size thrown value".to_string())?;
-            let malloc_fn = self.get_function("titrate_malloc");
+            let malloc_fn = self.get_function("titrate_malloc")?;
             let raw = self
                 .builder
                 .build_call(malloc_fn, &[size.into()], "throw.slot")
@@ -2001,6 +2038,59 @@ mod tests {
         assert!(
             body.contains("load { ptr, ptr }, ptr %f"),
             "the non-capture branch must read the original parameter slot: {}",
+            body
+        );
+    }
+
+    /// `with (resource) { ... }` must invoke the resource's `close()` when the
+    /// body completes, matching the bytecode VM.
+    #[test]
+    fn with_statement_closes_the_resource() {
+        let ir = compile_program(
+            r#"
+            public class WithRes {
+                public int v;
+                public fn init(v: int) { this.v = v; }
+                public fn close(): void { this.v = 0; }
+            }
+            public fn main(): void {
+                let r: WithRes = new WithRes(3);
+                with (r) {
+                    io::println(Integer.toString(r.v));
+                }
+            }
+            "#,
+        );
+        let body = function_ir(&ir, "main");
+        assert!(
+            body.contains("WithRes_close") || body.contains("vcall.close"),
+            "with must close its resource: {}",
+            body
+        );
+    }
+
+    /// The unnamed form binds the resource to a hidden slot, and that slot is
+    /// what gets closed.
+    #[test]
+    fn with_statement_closes_an_unnamed_resource() {
+        let ir = compile_program(
+            r#"
+            public class WithRes2 {
+                public int v;
+                public fn init(v: int) { this.v = v; }
+                public fn close(): void { this.v = 0; }
+            }
+            public fn main(): void {
+                with (new WithRes2(3)) {
+                    io::println("body");
+                }
+            }
+            "#,
+        );
+        let body = function_ir(&ir, "main");
+        assert!(
+            body.contains("WithRes2_close") || body.contains("vcall.close"),
+            "unnamed with must close: {}",
             body
         );
     }
