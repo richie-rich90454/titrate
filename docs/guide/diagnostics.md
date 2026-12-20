@@ -108,6 +108,11 @@ Note that an unrecognized character is currently emitted as a lexer
 `Error` token rather than a lexer error, and an unterminated block comment is
 consumed silently to EOF; neither currently produces `E0023`/`E0022`.
 
+## Developer commands (`trc fmt`, `trc lint`)
+
+- `trc fmt <file>` prints formatted source to stdout; `trc fmt <file> --write` rewrites the file in place. The formatter is conservative and line-based: it strips trailing whitespace, expands leading tabs to four spaces, trims trailing blank lines, and ensures one final newline. It never reorders or rewrites tokens.
+- `trc lint <file>` prints advisory warnings and exits with status 1 when any are found. It runs the real lexer and parser, then reports `L0001` for an import whose last path segment is never used later in the file and `L0002` for a `TODO`/`FIXME` marker in a comment. Syntax errors are left to the compiler.
+
 ## Language server (`trc lsp`)
 
 `trc lsp` starts a language server that speaks LSP over stdio (JSON-RPC with

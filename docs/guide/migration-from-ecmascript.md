@@ -281,7 +281,7 @@ let sum = reduce(doubled, 0, fn(a: int, b: int): int { return a + b; });
 
 The standard library provides `map`, `filter`, and `reduce` as top-level generic functions that accept closures.
 
-## Template Literals → String Concatenation
+## Template Literals → String Interpolation
 
 ECMAScript uses template literals with backticks. Titrate uses string concatenation:
 
@@ -289,11 +289,14 @@ ECMAScript uses template literals with backticks. Titrate uses string concatenat
 // ECMAScript:
 const greeting = `Hello, ${name}! You are ${age} years old.`;
 
-// Titrate:
-let greeting = "Hello, " + name + "! You are " + Integer.toString(age) + " years old.";
+// Titrate supports `${expr}` interpolation:
+let greeting = "Hello, ${name}! You are ${age} years old.";
+
+// Or concatenate explicitly:
+let greeting2 = "Hello, " + name + "! You are " + Integer.toString(age) + " years old.";
 ```
 
-There is no string interpolation syntax in Titrate. Use `+` for concatenation and `Integer.toString()`, `Double.toString()`, etc. for converting values to strings.
+Titrate supports `${expr}` string interpolation. You can also use `+` for concatenation and `Integer.toString()`, `Double.toString()`, etc. for converting values to strings.
 
 ## String Methods → Static Module Methods
 

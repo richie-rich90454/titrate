@@ -129,4 +129,4 @@ estimates:
   Until then, startup/compile latency and the `native_vs_rust` median table
   cannot be published.
 - **No other hardware.** These are one machine's numbers.
-- **No JIT numbers.** The JIT tier is feature-gated and was not enabled.
+- **No JIT numbers.** The JIT tier (`trc --jit`) is not covered by these benchmarks.

@@ -9,7 +9,7 @@ This guide covers compiling the Titrate compiler (`trc`), build tool (`pipette`)
 | Tool | Version | Purpose |
 |------|---------|---------|
 | Rust | 1.99.1 | Compiler toolchain (version pinned by CI) |
-| LLVM | 22.1 | Native code generation backend |
+| LLVM | 23.1 | Native code generation backend |
 | Git | Any | Source control |
 
 ### Windows
@@ -49,13 +49,13 @@ sudo apt install -y build-essential cmake llvm-23-dev libclang-23-dev zlib1g-dev
 
 # Verify
 rustc --version
-llvm-config-22 --version
+llvm-config-23 --version
 ```
 
 ### Linux (Fedora/RHEL)
 
 ```bash
-sudo dnf install -y llvm22-devel clang22-devel cmake gcc-c++
+sudo dnf install -y llvm23-devel clang23-devel cmake gcc-c++
 ```
 
 ### Linux (Arch)
@@ -154,7 +154,7 @@ cargo clippy --all --jobs 1 -- -D warnings
 
 # Optional backend parity suites (need a release native runtime built first)
 cargo build -p titrate_native --release --jobs 1
-cargo test -p trc --test native_samples_parity --jobs 1 -- --ignored
+cargo test -p trc --test native_samples_parity --jobs 1
 cargo test -p trc --test wasm_conformance --jobs 1
 ```
 

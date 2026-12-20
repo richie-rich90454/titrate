@@ -80,21 +80,21 @@ free(arr);
 // Titrate:
 let arr: ArrayList<int> = new ArrayList<int>();
 // ... use arr ...
-// GC handles cleanup automatically
+// ownership ends at scope exit; the compiler inserts cleanup
 ```
 
-Titrate uses garbage collection. There is no `malloc`, `free`, `new`/`delete`, or smart pointers. The GC reclaims memory when objects are no longer reachable.
+Titrate has no tracing garbage collector: ownership, borrowing and region-based allocation are the memory model. There is no `malloc`, `free`, `new`/`delete`, or pointer arithmetic in ordinary Titrate code. A value has one owner, assignment moves ownership, and cleanup is inserted where the owner goes out of scope.
 
-### Ownership Hints
+### Ownership and references
 
-While the GC handles memory, Titrate lets you express ownership intent:
+- **`let`** - mutable binding with type inference (like a non-const variable in C++)
+- **`var`** - mutable binding with explicit type
+- **`const`** - immutable binding (like a `const` variable in C++)
+- **`&int` / `&mut int`** - shared and mutable references; the analyzer enforces the ownership rules rather than treating them as hints
+- **`Owned<T>`** - an explicitly owned value, useful when a move should be visible in the type
+- **`region { ... }`** - an arena whose allocations are released together at scope exit
 
-- **`let`** — mutable binding with type inference (like a non-const variable in C++)
-- **`var`** — mutable binding with explicit type
-- **`const`** — immutable binding (like a `const` variable in C++)
-- **`&int` / `&mut int`** — reference types for borrowing (advisory, not enforced like Rust)
-
-These hints help the optimizer and communicate intent, but the GC still manages the actual memory.
+These are checked by the compiler, not advisory hints.
 
 ## Pointers
 
@@ -369,7 +369,7 @@ if (shape is Circle) { ... }
 | `int main()` | `public fn main(): void` |
 | `void foo(int x)` | `fn foo(x: int): void` |
 | `malloc(n * sizeof(T))` | `new ArrayList<T>()` |
-| `free(ptr)` | (automatic GC) |
+| `free(ptr)` | (automatic cleanup at scope exit) |
 | `T* ptr` | `T` (no raw pointers) |
 | `NULL` | `Variant.None` or `err()` |
 | `struct Point { ... };` | `class Point { ... }` |
@@ -496,7 +496,7 @@ switch f {
 | `atof(s)` | `Double.parseDouble(s)` |
 | `strtol(s, &end, 10)` | `Integer.parseInt(s)` (use `try`/`catch` for invalid input) |
 | `malloc(n)` / `calloc(n, sz)` | `new ArrayList<T>()` or `new T[n]` |
-| `free(p)` | (automatic GC) |
+| `free(p)` | (automatic cleanup at scope exit) |
 | `qsort(arr, n, sz, cmp)` | `Algorithms.sort(arr)` or `Algorithms.sortWith(arr, cmp)` |
 | `bsearch(&k, arr, n, sz, cmp)` | `Bisect.bisectLeft(arr, k)` |
 | `rand()` | `Math.random()` |
@@ -637,7 +637,7 @@ std::weak_ptr<Foo> w = s;
 ```
 
 ```titrate
-// Titrate — Titrate has GC, but the wrappers exist for interop
+// Titrate has ownership, but these wrappers exist for C++ interop
 import tt.memory.UniquePtr;
 import tt.memory.SharedPtr;
 import tt.memory.WeakPtr;

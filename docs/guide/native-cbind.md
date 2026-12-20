@@ -1,7 +1,7 @@
 # Wrapping C Libraries
 
 The native backend does not just compile Titrate to machine code — it
-also needs to call the same 350+ native functions that the bytecode VM
+also needs to call the same 597 native functions that the bytecode VM
 uses for I/O, math, collections, networking, and more. This guide
 explains how the native bridge works, how `@native`-annotated functions
 map to C calls, and how to extend the bridge to wrap a new C library.
@@ -14,7 +14,7 @@ The bridge has three layers:
    crate that exposes `#[no_mangle] pub extern "C"` functions. These
    are the symbols the LLVM backend links against. The crate re-uses
    the bytecode VM's native function table (`lookup_builtin_native`)
-   so the same 576 functions work in both backends.
+   so the same 597 functions work in both backends.
 2. **Native bridge codegen** (`trc/src/codegen/llvm/native_bridge.rs`)
    — the LLVM-side code that marshals Titrate values into the C-ABI
    `TitrateValue` struct, calls the wrapper, and unmarshals the result.
@@ -60,7 +60,7 @@ Every native wrapper has the same C signature:
 TitrateValue titrate_<Name>(const TitrateValue* args, size_t arg_count);
 ```
 
-This uniformity is what lets the bridge wrap all 576 native functions
+This uniformity is what lets the bridge wrap all 597 native functions
 with a single codegen pattern.
 
 ### Marshalling
@@ -174,7 +174,7 @@ The direct helpers are the functions the codegen calls directly
 The generic dispatch path serializes arguments through the
 `TitrateValue` array, looks up the function by name in the bytecode
 VM's native table, calls it, and serializes the result back. It is
-correct for all 576 functions but slower than a dedicated wrapper.
+correct for all 597 functions but slower than a dedicated wrapper.
 
 ### `wrappers/` — Dedicated Wrappers
 

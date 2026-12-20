@@ -161,7 +161,7 @@ public fn main(): void {
 
 ## Working Directory
 
-Relative paths in file operations are resolved against the **current working directory** of the process. When running with `pipette run`, the working directory is the project root (where `Titrate.toml` lives).
+Relative paths in file operations are resolved against the **current working directory** of the process. When running with `pipette run`, the working directory is the project root (where `Titrate.toml` lives). With `--untrusted`, filesystem paths are additionally confined to the script's directory, so a path that resolves outside it is denied even though the process CWD is unchanged.
 
 ```titrate
 // Resolves to <project_root>/data/input.txt

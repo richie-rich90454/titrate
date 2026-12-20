@@ -115,6 +115,10 @@ Each file runs in a worker thread with a 30 second timeout (`PER_FILE_TIMEOUT_SE
 
 `trc/tests/batch_runtest.rs` runs an explicit list of `.tr` files from the `TR_FILES` environment variable using the same synthetic-main discovery and VM execution. It is useful for running one module's self-tests without the whole corpus.
 
+### Conformance suite
+
+`tests/stdlib/src/tests/conformance/` holds cross-cutting `.tr` programs (casts, collections, control flow, errors, functions, generics, literals, OO, operators, optional, ownership, strings, tuples) that encode the language rules in `AGENTS.md`. They are discovered by `stdlib_runtest_all` like any other test file, so a regression in a core rule fails the stdlib harness rather than only a Rust unit test.
+
 ## Running
 
 ```bash

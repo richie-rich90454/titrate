@@ -56,19 +56,21 @@ cargo test --test mega_test_03
 cargo test --test wasm_conformance        # also: wasm_features, wasm_enums, wasm_generics, and other wasm_* targets
 ```
 
-### Ignored native tests
+### Native tests and capability detection
 
-The LLVM native tests are marked `#[ignore]` because they need LLVM development files, a system linker, and the release native runtime library. The first release build of that library can take several minutes, which is why CI does not run them.
+Native tests are no longer marked `#[ignore]`. Each calls `native_ready` at the start; when LLVM development files or the required `titrate_native` static library are missing, it prints a warning and returns early. On a configured machine the full test runs and any mismatch fails normally.
+
+Build the runtime library once, then run the native suites:
 
 ```bash
 cargo build -p titrate_native --release --jobs 1
-cargo test -p trc --test native_registry -- --ignored   # wrapper / header / lookup 1:1:1 check
-cargo test -p trc --test native_gaps -- --ignored       # VM-parity regressions
-cargo test -p trc --test native_mega_test -- --ignored
-cargo test -p trc --test native_bench -- --ignored      # timing-based; noisy under load
+cargo test -p trc --test native_registry      # wrapper / header / lookup 1:1:1 check
+cargo test -p trc --test native_gaps          # VM-parity regressions
+cargo test -p trc --test native_mega_test
+cargo test -p trc --test native_bench         # timing-based; noisy under load
 ```
 
-To run a single ignored test by name, add the filter after `--ignored`, for example `cargo test -p trc --test native_gaps -- --ignored gap_closure_container_param`.
+The long-running stdlib legs run behind environment gates rather than `#[ignore]`: `stdlib_runtest_native` runs when `TITRATE_STDLIB_SHARD` or `TITRATE_NATIVE_PARITY` is set, and `stdlib_runtest_one` runs when `STDLIB_RUNTEST_ONE` is set.
 
 ## Code style
 
@@ -138,5 +140,5 @@ so container accessors read stale values.
 4. Keep one feature or fix per pull request. Open a separate pull request for any extra improvements you find.
 5. Respond to review feedback by pushing updates to the same branch.
 
-Use the bug report, feature request, and stdlib bug issue templates for new issues. The docs site can be previewed locally with `cd docs && pnpm install && pnpm run docs:dev`.
+Use the bug report, feature request, and stdlib bug issue templates for new issues. The docs site can be previewed locally with `cd docs && pnpm install && pnpm run docs:dev` (Node 24, as in CI).
 

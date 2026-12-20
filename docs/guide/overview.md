@@ -14,7 +14,7 @@ Titrate ships a large standard library named `tt`. It covers collections, file I
 |------------|---------------|---------|
 | Rust compiler and bytecode VM | Analyze source once, then run it on a portable stack-based VM | [Compiler architecture](./architecture) |
 | LLVM native backend | Emit a standalone native executable from the same source | [Native backend introduction](./native-intro) |
-| WASM backend | Lower a typed program to a `.wasm` module through a library API; generated modules import runtime facilities from the host | [WebAssembly backend](./wasm-backend) |
+| WASM backend | Lower a typed program to a `.wasm` module through a library API or `trc --wasm`; generated modules import runtime facilities from the host | [WebAssembly backend](./wasm-backend) |
 | Precise types | From `byte` and `half` to arbitrary-precision `vast` and 128-bit `quad` | [Type reference](../reference/types) |
 | Generics | Monomorphized at compile time with no runtime type checks | [Generics guide](./generics) |
 | Closures | Anonymous functions that capture their environment | [Closures guide](./closures) |
@@ -32,7 +32,7 @@ A Titrate program moves through a conventional compiler pipeline:
 3. The analyzer resolves names, checks types, and tracks closures and ownership.
 4. From there, the bytecode compiler emits instructions for the virtual machine, or the LLVM backend lowers the program to a native executable.
 
-The bytecode path is the default for quick iteration. Native compilation is useful for deployment and for programs that benefit from LLVM optimization. Both paths are exercised by the repository test suites; see the [build and test instructions](./building-from-source). The WASM backend uses the same typed AST and is covered by 89 passing tests across 16 integration test files, with its supported constructs and limitations described in the [WebAssembly backend guide](./wasm-backend). Most of those tests are VM parity checks that compare captured printed output with the bytecode VM; three use hardcoded expectations where the VM rejects the source construct (string ordering, substring, and tuple indexing), stderr is not compared, and the host shim emulates some natives with deterministic fixtures.
+The bytecode path is the default for quick iteration. Native compilation is useful for deployment and for programs that benefit from LLVM optimization. Both paths are exercised by the repository test suites; see the [build and test instructions](./building-from-source). The WASM backend uses the same typed AST and is covered by 102 passing tests across 16 integration test files, with its supported constructs and limitations described in the [WebAssembly backend guide](./wasm-backend). Most of those tests are VM parity checks that compare captured printed output with the bytecode VM; a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, and tuple indexing), stderr is not compared, and the host shim emulates some natives with deterministic fixtures.
 
 ## See Titrate in Action
 

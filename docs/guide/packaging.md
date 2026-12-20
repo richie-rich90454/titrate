@@ -152,7 +152,7 @@ cargo build --release --target x86_64-pc-windows-gnu
 Before distributing a Titrate package, verify:
 
 - [ ] `cargo test --lib` passes — 718+ tests
-- [ ] `cargo test --test stdlib_test` passes — 53 tests
+- [ ] `cargo test --test stdlib_test` passes — 54 tests
 - [ ] `cargo test --test mega_test` passes — 1 end-to-end test
 - [ ] `cargo clippy --all -- -D warnings` passes — zero warnings
 - [ ] `trc hello.tr` runs successfully — bytecode VM mode

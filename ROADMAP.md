@@ -1,7 +1,7 @@
 # Titrate — Comprehensive Roadmap to Full Completion
 
-**Status:** living document. Last updated 2026-11-29.
-**Branch this work was performed on:** `feat/full-productization-g0`.
+**Status:** living document. Last updated 2026-12-21.
+**Branch this work was performed on:** `feat/full-productization-g0` (historical); the current tree is on `main`.
 **Related documents:** `HANDOFF.md` (verified current state), `AGENTS.md` (authoritative syntax spec), `README.md` (public claims).
 
 This document is the definitive, long-form plan for taking Titrate from its current state to the user's stated goal: a fully functional, zero-known-bug systems language that is the fastest at its abstraction and ease-of-use level, with a complete standard library, support for both trusted and untrusted execution, cross-platform graphics/audio, ML frameworks, and eventual OS development capability. It records what has already been completed so that later work never repeats it, and it states honestly which parts are multi-year programs rather than bug-fix passes.
@@ -59,7 +59,7 @@ Success is not a feeling. It is defined by measurable contracts:
 | Fastest at this abstraction | Published criterion benchmarks against Rust, C++, Go, Python, and Node on a fixed suite, on fixed hardware, with real numbers including losses. |
 | Complete stdlib | `docs/stdlib-coverage.json` generated from source shows 100% of the agreed reference API lists, with no unapproved exclusions. |
 | Trusted and untrusted | A `RuntimePolicy` fixed at VM construction; untrusted mode is enforced by tests that prove denial of FFI, process, network, filesystem escape, and resource exhaustion. |
-| OS capable | `trc --target x86_64-unknown-none` produces a bootable image with no compiler, Rust std, CRT, or LLVM-C in the output; a minimal kernel boots in QEMU. |
+| OS capable | `trc --target x86_64-unknown-none` produces a bootable image with no compiler, Rust std, CRT, or LLVM-C in the output; a minimal kernel boots in QEMU. The target JSON and build-plan API exist; the CLI `--target` flag is not wired yet. |
 
 No engineer can honestly promise "zero issues whatsoever" for all future inputs and toolchains. The commitment is instead to the exit contract above: no *known* defect remains unaddressed, and every claim is backed by a command that actually ran.
 
@@ -90,13 +90,13 @@ Completed in the first implementation pass on `feat/full-productization-g0`:
 - Native robustness: bounded reads, UTF-8-safe hex, decompression caps, JSON depth/cycle limits, symlink-safe walks, poison-safe locks, process/socket timeouts, OS-seeded randomness.
 - WASM parity: string relational ops, `null`, substring, heterogeneous tuple indexing.
 - LLVM: half marshalling, generic interface default bodies, stdin natives (`IO_readLine`/`IO_readAll`), JSON fallback preserved.
-- Build: honest LLVM requirement, generated header (565 wrappers + 15 helpers = 580 exports), tracked `AGENTS.md`.
-- Tests: native suites un-ignored with capability detection; 123/123 native sample parity; 89 WASM tests; 9/9 native gaps; registry 1:1:1 check passes (HANDOFF §0).
+- Build: honest LLVM requirement, generated header (597 wrappers + 16 helpers = 613 declarations), tracked `AGENTS.md`.
+- Tests: native suites un-ignored with capability detection; 139/139 native sample parity; 102 WASM tests; 11 native gaps; registry 1:1:1 check passes (HANDOFF §0).
 - Docs: evidence-based `HANDOFF.md`, corrected counts and toolchain version everywhere.
 
-Verified gates: `cargo build --all --jobs 1`, `cargo clippy --all --jobs 1 -- -D warnings`, `cargo test --all --jobs 1` (1,527 passed, 0 failed across all binaries).
+Verified gates: `cargo build --all`, `cargo clippy --all -- -D warnings`, `cargo test --all` (1,527 passed, 0 failed at the time; the 2026-12-20 run reports 2,072 passed, 0 failed).
 
-**Known gap at time of writing:** `stdlib_runtest_native` is 207/598. It is report-only in CI and documented in `HANDOFF.md` §6. Closing it is Phase 2 continuation work below.
+**Known gap:** `stdlib_runtest_native` was 207/598 at the first baseline. It now runs as a sharded CI job over a 624-file corpus; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6).
 
 **Status now:** phases 2-14 are written out and wired in; Phase 15 types landed.
 G1 PASSED on `feat/g1-no-p0-defects` (2026-11-28): native hard crashes 65 → 0,
@@ -188,7 +188,7 @@ overload/constructor resolution, vtable dispatch, missing natives, i32/ptr
 coercion; plus C-ABI deserialization bounds and poisoned-lock reset). Native hard
 crashes fell 65 → 0; local gates green: `cargo test --all --jobs 1` 1,806 passed /
 0 failures, clippy clean, build pass. See `HANDOFF.md` §10. Full native stdlib
-parity (598/598) is the G2 gate, not G1.
+parity on the full corpus is the G2 gate, not G1.
 
 **Completed items:**
 - Import analyzer bypass (`main.rs`) replaced by module-aware analysis; `--compat` preserved.
@@ -213,9 +213,9 @@ parity (598/598) is the G2 gate, not G1.
 **Goal:** VM ≡ native ≡ WASM bytes on the entire corpus.
 
 **Completed:**
-- WASM string ordering, `null`, `substring`, tuple indexing; 89 tests pass.
+- WASM string ordering, `null`, `substring`, tuple indexing; 102 tests pass.
 - LLVM stdin bridge, half marshalling, generic interface defaults.
-- `native_samples_parity` 123/123; `native_gaps` 9/9.
+- `native_samples_parity` 139/139; `native_gaps` 11/11.
 
 **Continuation — native stdlib parity (207/598 at the 2026-11-25 baseline):**
 
@@ -235,9 +235,9 @@ Failure categories observed:
 - Triage by root cause, not by file. A single systemic fix should resolve many failures.
 - For each category: add an IR-level regression test first, then fix the codegen path, then re-run the full 598-file harness.
 - Prioritize crashes (safety) over wrong output over unsupported constructs.
-- Re-enable `stdlib_runtest_native` as a gating test only when 598/598 passes.
+- Re-enable `stdlib_runtest_native` as a gating test only when every file in the current corpus passes.
 
-**Done when:** 598/598 native stdlib programs pass; `stdlib_runtest_native` is no longer `#[ignore]`d; no `continue-on-error` remains in CI for it.
+**Done when:** every native stdlib program in the current corpus passes; `stdlib_runtest_native` no longer needs an `#[ignore]` (it now runs behind the `TITRATE_STDLIB_SHARD`/`TITRATE_NATIVE_PARITY` gates); no `continue-on-error` remains in CI for it.
 
 ---
 
@@ -322,7 +322,7 @@ Failure categories observed:
 
 **Startup:** cached TIR and precompiled stdlib; small runtime; target <50 ms to first output.
 **Compile latency:** content-addressed TIR cache, incremental module compilation, parallel codegen; target <2 s incremental, <15 s cold.
-**DX:** structured JSON diagnostics with machine-applicable fixes; LSP (completion, go-to-def, hover types, inline hints, quick fixes); `trc --eval`, `--watch`; DAP debugger with time-travel; built-in `--profile` flamegraphs; `trc fmt`, `trc lint`; `pipette` lockfile and SBOM; tree-sitter grammar; deterministic builds.
+**DX:** `trc fmt`, `trc lint`, and `trc lsp` (diagnostics, formatting, hover, completion, go-to-definition, document symbols, references) exist, as do structured JSON diagnostics (`--diagnostics-format=json`). Still planned: machine-applicable fixes, inline hints, quick fixes, `trc --eval`, `--watch`, a DAP debugger with time-travel, `--profile` flamegraphs, a `pipette` lockfile and SBOM, a tree-sitter grammar, and deterministic builds.
 
 **Done when:** all DX features have tests and the latency targets are measured.
 
@@ -330,12 +330,12 @@ Failure categories observed:
 
 ## 14. Phase 8 — JIT tier
 
-- LLVM ORC JIT in the VM for hot functions.
-- Lightweight profiling marks hot bytecode; compile TIR in background; switch to native with deopt back to VM.
-- Combination of sub-50 ms startup with near-native steady state.
-- Feature-flagged; VM remains fallback.
+**Status: first tier landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset; otherwise it logs the reason and runs the VM. `trc/src/jit/` also has hot-function profiling (`profile.rs`) and a compile queue (`orc.rs`). Still open:
 
-**Done when:** JIT-enabled runs are byte-identical to VM and faster on the hot-loop benchmarks.
+- Profile hot bytecode functions and switch to native mid-run with deopt back to the VM.
+- Combination of sub-50 ms startup with near-native steady state.
+
+**Done when:** JIT-enabled runs are byte-identical to VM and faster on the hot-loop benchmarks (the `jit_execution` tests cover the supported subset today).
 
 ---
 
@@ -500,7 +500,7 @@ recorded in `HANDOFF.md`. Until then this phase is ACTIVE and unverified.
 corpus that Phase 2's `stdlib_runtest_native` harness measures (207/598 at time
 of writing; `HANDOFF.md` §6). Passing on the VM is not enough: if the native
 backend cannot compile or run a new type, that is a Phase 2 failure-inventory
-entry and the type's regression test must join that harness. Phase 2's 598/598
+entry and the type's regression test must join that harness. Phase 2's native stdlib parity
 gate and this phase's "no issues" gate must both hold before either can be
 reported complete. Backend exclusions must be documented in `HANDOFF.md`, not
 hidden.
@@ -606,7 +606,7 @@ See `HANDOFF.md` §0–§5 for the verified list. Summary: 12 correctness defect
 
 ## 28. Appendix B — known gaps at time of writing
 
-1. **Native stdlib parity:** 207/598 (`HANDOFF.md` §6). Report-only in CI. Gating requires 598/598.
+1. **Native stdlib parity:** the corpus is 624 files; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6). Runs in sharded CI. Gating requires every file to pass.
 2. **TIR, JIT, stdlib expansion, graphics/audio, ML, OS:** phases 8-14 written
    out and wired in; Phase 15 code landed and G1 PASSED (see `HANDOFF.md` §9-§10).
    Published benchmark targets and full native stdlib parity remain G2+ gaps.

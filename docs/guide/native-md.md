@@ -103,20 +103,20 @@ The `trc` crate ships with a benchmark test file at
   bytecode VM computes the correct sum of squares.
 - `bytecode_water_box_benchmark_produces_finite_energy` — a sanity test
   that the bytecode VM produces a finite energy for the water-box kernel.
-- `native_is_faster_than_bytecode_for_sum_squares` — an `#[ignore]`d test
-  that benchmarks a tight integer loop and asserts ≥1.5× speedup.
-- `native_water_box_benchmark` — an `#[ignore]`d test that benchmarks the
-  water-box Lennard-Jones kernel and asserts ≥1.5× speedup.
+- `native_is_faster_than_bytecode_for_sum_squares`,
+  `native_water_box_benchmark` and `mega_test_03_native_speedup` - native
+  benchmarks that assert a speedup.
 
-The benchmark tests are ignored by default because they require LLVM
-development files, a system linker, and the `titrate_native` static library
-to be built. Run them explicitly with:
+The native benchmarks are not `#[ignore]`d. They call `native_ready` at the
+start and return early with a warning when LLVM development files or the release
+`titrate_native` library are missing. Build the library first, then run them:
 
 ```bash
-cargo test --test native_bench -- --ignored
+cargo build -p titrate_native --release --jobs 1
+cargo test --test native_bench
 ```
 
-The non-ignored sanity tests run as part of the normal test suite:
+The bytecode sanity tests run as part of the normal test suite:
 
 ```bash
 cargo test --test native_bench
@@ -262,8 +262,7 @@ The native backend currently has a few limitations to be aware of:
   installing LLVM via the official installer or chocolatey.
 - **Requires a system linker** — `link.exe` (MSVC), `clang`, `gcc`, or
   `lld`. The compiler invokes the linker to produce the final executable.
-- **No JIT** — the native backend is ahead-of-time only. There is no
-  just-in-time compilation path.
+- **Native backend is ahead-of-time** - `trc --native` compiles AOT. A separate JIT tier exists (`trc --jit`, a default Cargo feature), but it is not part of the native executable path.
 - **Native bridge marshalling** — calls between native code and the
   Titrate runtime go through a C-ABI tagged union, which has a small
   per-call cost. Pure-compute loops (no runtime calls) see the biggest

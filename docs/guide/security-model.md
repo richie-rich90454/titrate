@@ -14,21 +14,18 @@ Sources: `trc/src/runtime_policy.rs`, `trc/src/security/*.rs`,
 `RuntimePolicy` is held per VM (`trc/src/bytecode/vm/mod.rs`). A VM starts with
 `RuntimePolicy::trusted()`; `Vm::set_policy` replaces it. `trc/src/main.rs`
 installs `RuntimePolicy::untrusted(sandbox)` only when the `--untrusted` flag is
-present. **Current gap:** the sandbox root is the process current directory
-(falling back to the source root directory), not the script's directory, so an
-untrusted program run from elsewhere is confined to the wrong tree. The fix in
-`trc/src/main.rs` is one line: replace
-`let sandbox = env::current_dir().unwrap_or_else(|_| root_dir.clone());`
-with `let sandbox = root_dir.clone();` (`root_dir` is already the canonical
-source file's parent). `--untrusted` is rejected together with `--native` or
-`--emit-ir`: it is a bytecode-VM-only mode (`trc/src/main.rs`).
+present, with `sandbox` set to the source file's canonical parent directory
+(`root_dir`). An untrusted program is therefore confined to the tree the script
+lives in, not the process working directory. `--untrusted` is rejected together
+with `--native` or `--emit-ir`: it is a bytecode-VM-only mode, and `--jit` falls
+back to the VM under it (`trc/src/main.rs`).
 
 `RuntimePolicy` has four private fields (`trc/src/runtime_policy.rs`):
 
 | Field | Type | Trusted value | Untrusted value |
 |---|---|---|---|
 | `trusted` | `bool` | `true` | `false` |
-| `budgets` | `ResourceBudgets` | `u64::MAX`, `usize::MAX`, `usize::MAX` | 1,000,000 steps; 8 MiB output; 64 MiB allocation |
+| `budgets` | `ResourceBudgets` | `u64::MAX`, `usize::MAX`, `usize::MAX`, no wall-clock limit | 1,000,000 steps; 8 MiB output; 64 MiB allocation; 60 s wall clock |
 | `sandbox_root` | `Option<PathBuf>` | `None` | `Some(root)` from `untrusted(root)` |
 | `max_call_depth` | `usize` | `DEFAULT_MAX_CALL_DEPTH` (10,000) | `UNTRUSTED_MAX_CALL_DEPTH` (1,000) |
 
@@ -41,8 +38,8 @@ nothing in the type enforces that.
 
 `max_call_depth` sits on `RuntimePolicy` rather than on `ResourceBudgets`
 because `ResourceBudgets` is built with field-exhaustive struct literals
-elsewhere (`trc/src/bytecode/vm/mod.rs`), which a new field would break. The VM
-does not read it yet; see section 6 for the one-line wiring.
+elsewhere (`trc/src/bytecode/vm/mod.rs`), which a new field would break.
+`Vm::set_policy` copies it into the VM's frame limit (section 6).
 
 
 `ResourceBudgets` is converted to the security module's `ResourceBudget` in
@@ -209,19 +206,23 @@ The three budgets are applied in different places:
 - **Output.** `Vm::push_output` compares the sum of captured line lengths plus
   the new line against `max_output_bytes` and turns an overrun into a fatal
   error (`trc/src/bytecode/vm/mod.rs`). Newline separators are not counted.
-- **Allocation.** `Vm::set_policy` publishes
+- **Allocation and heap.** `Vm::set_policy` publishes
   `min(max_allocation, MAX_IO_BYTES)` through the natives' allocation budget
-  (`MAX_IO_BYTES` is 512 MiB). Natives that consult the budget, such as the
-  LZMA native via `ctx.allocation_budget`, honor it. `SecurityEnforcer` also
-  has `enforce_allocation`, `enforce_steps` and `enforce_output`, but the VM
-  does not call them; they are exercised by the security tests.
+  (`MAX_IO_BYTES` is 512 MiB) and stores `max_allocation` as the VM's
+  `heap_budget` for untrusted runs, charged incrementally by
+  `charge_allocation` at the VM's allocation sites. Natives that consult the
+  budget, such as the LZMA native via `ctx.allocation_budget`, honor it.
+  `SecurityEnforcer` also has `enforce_allocation`, `enforce_steps` and
+  `enforce_output`, but the VM does not call them; they are exercised by the
+  security tests.
+- **Wall clock.** `Vm::set_policy` turns `max_wall_time` into a deadline
+  (`Instant::now() + duration`) and shares it with natives. The VM checks it
+  each step (`step.rs`), and blocking natives can consult
+  `natives::set_wall_deadline`. Untrusted runs get 60 seconds; trusted runs have
+  no deadline by default.
 - **Call depth.** `RuntimePolicy::max_call_depth` carries the limit (10,000
-  trusted, 1,000 untrusted) and the VM frame stack in `call.rs` checks
-  `frames.len() >= max_call_depth`. **Current gap:** `Vm::set_policy` does not
-  copy the policy value into the VM, so the VM keeps its own default. The
-  wiring is one line at the end of `Vm::set_policy`
-  (`trc/src/bytecode/vm/mod.rs`, after `self.policy = policy;`):
-  `self.max_call_depth = self.policy.max_call_depth();`.
+  trusted, 1,000 untrusted), and `Vm::set_policy` copies it into the VM. The
+  frame stack in `call.rs` checks `frames.len() >= max_call_depth`.
 
 
 ## 7. Pure-.tr security helpers
@@ -273,10 +274,12 @@ sandbox:
 
 - **No external security review.** `HANDOFF.md` section 4 states that none has
   been done and says to treat untrusted mode as a best-effort barrier.
-- **General VM heap growth is only indirectly bounded.** `HANDOFF.md` section 4
-  says so. The allocation budget reaches only natives that consult it, and the
-  overall cap is `MAX_IO_BYTES` (512 MiB); the VM has no tracing GC by design
-  (ownership/regions are the memory model, and `Gc.collect()` is a hint).
+- **VM heap growth is bounded per allocation site.** Untrusted runs carry a
+  `heap_budget` equal to `max_allocation` (64 MiB by default), charged by
+  `charge_allocation` at the VM's allocation sites. Allocations outside those
+  sites, or inside natives that ignore the allocation budget, are not covered.
+  The VM has no tracing GC by design (ownership/regions are the memory model,
+  and `Gc.collect()` is a hint).
 - **Path confinement is check-only (TOCTOU).** The gate canonicalizes and
   checks containment, then the native opens the path later. A program that can
   create or rename entries inside the sandbox can swap a checked path for a

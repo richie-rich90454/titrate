@@ -56,17 +56,17 @@ cargo test --test mega_test_03
 cargo test --test wasm_conformance        # plus the other wasm_* integration targets
 ```
 
-The LLVM native tests are marked `#[ignore]` because they need LLVM development files, a system linker, and the release native runtime library. CI does not run them. To run them locally:
+Native tests are no longer marked `#[ignore]`. Each calls `native_ready` at the start; when LLVM development files or the required `titrate_native` static library are missing, it prints a warning and returns early. On a configured machine the full test runs and any mismatch fails normally.
 
 ```bash
 cargo build -p titrate_native --release --jobs 1
-cargo test -p trc --test native_registry -- --ignored
-cargo test -p trc --test native_gaps -- --ignored
-cargo test -p trc --test native_mega_test -- --ignored
-cargo test -p trc --test native_bench -- --ignored
+cargo test -p trc --test native_registry
+cargo test -p trc --test native_gaps
+cargo test -p trc --test native_mega_test
+cargo test -p trc --test native_bench
 ```
 
-`native_bench` is timing-based and can be noisy under load.
+`native_bench` is timing-based and can be noisy under load. The long-running stdlib legs run behind environment gates instead of `#[ignore]`: `stdlib_runtest_native` runs when `TITRATE_STDLIB_SHARD` or `TITRATE_NATIVE_PARITY` is set, and `stdlib_runtest_one` runs when `STDLIB_RUNTEST_ONE` is set.
 
 ## Code style
 
@@ -126,7 +126,7 @@ Use the bug report, feature request, and stdlib bug issue templates for new issu
 
 ## Documentation contributions
 
-Fixing errors, adding examples, and improving clarity are all valuable. The docs are built with VitePress; preview them locally with:
+Fixing errors, adding examples, and improving clarity are all valuable. The docs are built with VitePress and deployed with Node 24; preview them locally with:
 
 ```bash
 cd docs

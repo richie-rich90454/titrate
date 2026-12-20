@@ -164,11 +164,12 @@ git diff --no-index coverage-baseline.txt coverage-summary.txt
 ## Current baseline state
 
 The baseline is generated on demand because the coverage tools are not part
-of the regular CI image. As of Phase 6 Task 6.1, the workspace builds
-cleanly with **744 passing tests and 0 warnings**. The first `pipette
-coverage` run after installing a tool will produce the numeric baseline;
-record it in [Coverage Exceptions](./coverage-exceptions) and update the
-table as coverage improves.
+of the regular CI image. The 2026-12-20 CI run recorded **2,072 passing tests
+and 0 failures** (`.local/job_win_v_final2.log`); use that as the test-health
+reference. The first `pipette coverage` run after installing a tool will
+produce the numeric coverage baseline; record it in
+[Coverage Exceptions](./coverage-exceptions) and update the table as coverage
+improves.
 
 ## See also
 

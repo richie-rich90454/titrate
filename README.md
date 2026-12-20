@@ -87,13 +87,13 @@ cd myproject
 ../target/release/pipette run
 ```
 
-Run `trc --help` to see the supported flags (`--native`, `--release`, `--emit-ir`).
+Run `trc --help` for the full flag list. The main modes are `--native`/`--release` (LLVM executable), `--wasm` (writes `<stem>.wasm`), `--emit-ir`, and `--jit`; `--untrusted` restricts capabilities and resource use. Subcommands are `trc fmt <file>`, `trc lint <file>`, and `trc lsp`.
 
 ### Run the tests
 
 ```bash
 cargo test --all --jobs 1                              # full green gate
-cargo test -p trc --test native_samples_parity --jobs 1              # 123/123 normalized stdout parity
+cargo test -p trc --test native_samples_parity --jobs 1              # 139/139 exit-code + stdout/stderr parity
 cargo test -p trc --test wasm_conformance --jobs 1     # WASM backend parity
 ```
 
@@ -105,9 +105,11 @@ The same `.tr` program can be executed or compiled in three ways:
 
 1. **Bytecode VM (default).** `trc hello.tr` runs the program on Titrate's stack-based virtual machine. This is the default path for development and testing.
 2. **LLVM native backend.** `trc hello.tr --native --release` emits a standalone executable named after the source stem (`hello_native`), with LLVM optimizations enabled. See the [native build guide](docs/guide/native-build.md).
-3. **WASM backend.** The `trc::codegen::wasm::compile_to_wasm` API lowers a typed Titrate program to a `.wasm` binary exporting `main`, `memory`, and `heap_ptr`. Generated modules import runtime facilities from the host, so embedding one requires a small host shim; the supported constructs and current limitations are documented in the [WebAssembly backend guide](docs/guide/wasm-backend.md). There is no `trc` command-line flag for WASM output.
+3. **WASM backend.** The `trc::codegen::wasm::compile_to_wasm` API lowers a typed Titrate program to a `.wasm` binary exporting `main`, `memory`, and `heap_ptr`. Generated modules import runtime facilities from the host, so embedding one requires a small host shim; the supported constructs and current limitations are documented in the [WebAssembly backend guide](docs/guide/wasm-backend.md). `trc hello.tr --wasm` writes `hello.wasm` beside the source.
 
-The bytecode and native paths are compared on normalized stdout across every eligible sample program (CRLF stripped, stderr ignored); most WASM tests run generated modules on `wasmi` and compare their printed output with the bytecode VM, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
+The bytecode and native paths are compared on the exit code plus normalized stdout and stderr across every eligible sample program (CRLF stripped; backend-specific warning and codegen lines are dropped from stderr); most WASM tests run generated modules on `wasmi` and compare their printed output with the bytecode VM, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
+
+The workspace also ships a JIT tier (`trc --jit`, a default Cargo feature) that runs a supported subset of `main` natively and falls back to the VM with a logged reason, and `titrate_rt`, a `no_std` runtime for freestanding images. A target specification exists at `trc/targets/x86_64-unknown-none.json`, but the `--target` CLI flag is not wired yet.
 
 ## Demo Gallery
 
@@ -128,9 +130,9 @@ Browse all six in the [demo gallery](docs/guide/gallery.md), or see the full [li
 
 The language is functional and under active development. `trc` is at version `0.3.0-alpha` and `pipette` is at `0.2.0`.
 
-- **Verified baseline (2026-11-28, Windows, `feat/g1-no-p0-defects`):** `cargo build --all --jobs 1` pass, `cargo test --all --jobs 1` (**1,806 passed, 0 failed** across all binaries), and `cargo clippy --all --jobs 1 -- -D warnings` clean. G1 ("no known P0 defects") passed: native hard crashes were driven from 65 to 0 across the fix waves, each with a named regression test. See [HANDOFF.md](HANDOFF.md) §9–§10 for exact commands and results. Full native stdlib parity (598/598) is a G2 gate and is not claimed here.
-- **Native parity:** **123 of 123** eligible programs in `examples/` and `demos/` pass normalized-stdout bytecode/native parity in `cargo test --all`. Stderr is not compared.
-- **WASM tests:** the WebAssembly suite has **89** passing tests across 16 integration test files; most compare generated modules against the bytecode VM on the supported feature set, while three use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
+- **Verified baseline (2026-12-20, `main`, Windows CI run):** `cargo build --all` pass, `TITRATE_STDLIB_SHARD=skip cargo test --all` (**2,072 passed, 0 failed** across all binaries; the stdlib shards run separately), and `cargo clippy --all -- -D warnings` clean. The G1 pass ("no known P0 defects", native hard crashes 65 → 0, each fixed with a named regression test) is recorded in [HANDOFF.md](HANDOFF.md) §10. Full native stdlib parity across the 624-file corpus is a G2 gate and is not claimed here.
+- **Native parity:** **139 of 139** eligible programs in `examples/` and `demos/` pass exit-code and normalized stdout/stderr bytecode/native parity in `cargo test --all`.
+- **WASM tests:** the WebAssembly suite has **102** passing tests across 16 integration test files; most compare generated modules against the bytecode VM on the supported feature set, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
 
 For a historical inventory of implemented modules, native functions, and tests, see the [archived capability summary](docs/SUMMARY.md). For release notes, see the [change log](docs/CHANGELOG.md). Documentation in this repository describes `trc` 0.3.0-alpha.
 

@@ -33,7 +33,7 @@ features:
   - icon:
       src: /icons/compat.svg
     title: WASM Backend
-    details: Lower typed programs to WebAssembly modules verified by 89 tests. Generated modules import runtime facilities from the host; see the documented limitations.
+    details: Lower typed programs to WebAssembly modules with `trc --wasm` or the library API, verified by 102 tests. Generated modules import runtime facilities from the host; see the documented limitations.
   - icon:
       src: /icons/shield.svg
     title: Ownership and Regions
@@ -49,7 +49,7 @@ features:
   - icon:
       src: /icons/result.svg
     title: Result-Based Error Handling
-    details: No exceptions, no null pointer errors. Use Result`T, E` for explicit, type-safe error handling.
+    details: Use Result`T, E` for explicit, type-safe error handling; try/catch is available for unrecoverable errors.
   - icon:
       src: /icons/operator.svg
     title: Operator Overloading
@@ -89,7 +89,7 @@ public class Box<T> {
     public fn init(value: T) { this.value = value; }
 }
 
-// Result-based error handling -- no exceptions
+// Result-based error handling
 fn parseAndDouble(s: string): Result<int, string> {
     let n = Integer.parseInt(s);
     if (n == 0 && s != "0") {
@@ -228,4 +228,4 @@ double lj_force(Atom* a, Atom* b) {
 | Scientific Stdlib | Built-in | External packages | External libraries |
 | Error Handling | Result`T,E` | Exceptions | Exceptions/codes |
 | Native executable | Optional LLVM backend | Standard toolchain | Third-party tools |
-| WASM backend | Library code generator with parity tests | Third-party toolchains | Third-party toolchains |
+| WASM backend | Library code generator plus `trc --wasm`, with parity tests | Third-party toolchains | Third-party toolchains |

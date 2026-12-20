@@ -64,6 +64,8 @@ Understanding how the Titrate compiler works internally — from source text to 
 
 The compiler is written in Rust and lives in `trc/src/`. Each stage is a separate module with clear responsibilities. Titrate has three backends — a bytecode VM (the default), an LLVM native backend, and a WebAssembly backend — that share the same front-end (lexer, parser, analyzer) and standard library.
 
+Beyond the three backends, the same front end feeds a JIT tier (`trc/src/jit/`, used by `trc --jit`) and a freestanding path: `trc/src/freestanding/` is shared with the `titrate_rt` `no_std` runtime crate, and `trc/targets/x86_64-unknown-none.json` describes a bare-metal target (the `--target` CLI flag is not wired yet).
+
 ## The Compilation Pipeline
 
 ### Source → Lexer → Tokens
@@ -228,7 +230,7 @@ focused submodules:
 
 ### The Native Bridge
 
-The native backend does not reimplement the 353 native functions
+The native backend does not reimplement the 597 native functions
 (`Math_sin`, `String_length`, `HashMap_put`, etc.) that the bytecode
 VM uses. Instead, it links against the **`titrate_native` crate**
 (`titrate_native/src/lib.rs`), which exposes them as `extern "C"`

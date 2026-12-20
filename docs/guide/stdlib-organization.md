@@ -1,6 +1,6 @@
 # Standard library organization
 
-`lib/tt/` holds 85 top-level directories. This page is the authoritative
+`lib/tt/` holds 86 top-level directories (including `bundle`, which defines the bundles below). This page is the authoritative
 taxonomy: which domain each directory belongs to, how the domains are exposed
 as bundles, and the rules for adding new modules. Nothing listed here is
 removed or deprecated; organization is additive.

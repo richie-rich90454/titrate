@@ -92,5 +92,5 @@ Statements that handle thrown errors. `try` blocks contain code that might throw
 | Dynamic type | `Variant` | `Object` | `Box<dyn Any>` |
 | Error handling | `Result<T, E>` | Exceptions | `Result<T, E>` |
 | Null alternative | `Optional<T>` or `null` | `Optional<T>` | `Option<T>` |
-| Memory safety | Ownership (advisory) | Garbage collection | Ownership (enforced) |
+| Memory safety | Ownership (enforced) | Garbage collection | Ownership (enforced) |
 | Static methods | Top-level `fn` | `static` methods | No static, use modules |

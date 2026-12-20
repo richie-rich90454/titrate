@@ -624,7 +624,7 @@ public fn retry<T>(operation: fn(): Result<T, string>, maxAttempts: int, delayMs
         attempt = attempt + 1;
         if (attempt < maxAttempts) {
             io::println("Attempt " + Integer.toString(attempt) + " failed, retrying...");
-            // Note: Thread.sleep() is not yet available in the stdlib
+            // Add Thread.sleep(100) here for a backoff (milliseconds).
         } else {
             io::println("Attempt " + Integer.toString(attempt) + " failed, giving up.");
         }
