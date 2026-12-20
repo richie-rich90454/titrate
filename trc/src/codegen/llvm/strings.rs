@@ -1385,6 +1385,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .into_pointer_value();
                 self.render_boxed_numeric(len, ptr)
             }
+            // A borrow is erased to a pointer, but the VM displays it as
+            // `ref(n)`. Use the index recorded for the binding, matching the
+            // `println(r)` path, instead of rendering the raw address.
+            Expr::Identifier(name, _) if self.ref_indices.contains_key(name) => {
+                let idx = self.ref_indices[name];
+                Ok(self.make_string_global(&format!("ref({})", idx)))
+            }
             Expr::Binary(left, Operator::Add, right, _) => {
                 // String concatenation: compile both sides as strings.
                 // We don't gate on infer_expr_type because native function calls

@@ -244,12 +244,14 @@ impl<'ctx> LlvmBackend<'ctx> {
             if let Some(other) = other {
                 if let BasicValueEnum::StructValue(sv) = other {
                     if self.is_string_struct(&other) {
-                        let zero = self.context.i64_type().const_zero();
                         let len = self
                             .builder
                             .build_extract_value(sv, 0, "nullcmp.len")
                             .map_err(|e| format!("nullcmp len failed: {:?}", e))?
                             .into_int_value();
+                        // Use the length's own type: generic boxes are
+                        // { i32 tag, ptr payload }, not { i64, ptr } strings.
+                        let zero = len.get_type().const_zero();
                         let ptr = self
                             .builder
                             .build_extract_value(sv, 1, "nullcmp.ptr")

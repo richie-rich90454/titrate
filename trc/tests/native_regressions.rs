@@ -143,6 +143,32 @@ public fn main(): void {
 }
 
 #[test]
+fn result_factory_annotation_mismatch_and_ref_display_match_vm() {
+    // `Result.ok("a")` has no `E` hint, so it builds Result<string, Variant>
+    // and is then stored in a Result<string, string>. unwrap must still read
+    // the ok value, and a borrow must render as `ref(n)` when concatenated.
+    let source = r#"
+import tt::lang::Result;
+public fn main(): void {
+    let r: Result<string, string> = Result.ok("a");
+    io::println(r.unwrap());
+    let x: int = 5;
+    let b = &x;
+    io::println("r=" + b);
+}
+"#;
+    let dir = scratch("rns_result_variant");
+    let vm = vm_stdout(&dir, "result_variant", source);
+    assert_eq!(vm, "a\nr=ref(0)", "VM output: {}", vm);
+
+    if !native_capability::native_ready(native_capability::LibProfile::Release) {
+        return;
+    }
+    let native = native_stdout(&dir, "result_variant", source);
+    assert_eq!(native, vm, "native output: {}", native);
+}
+
+#[test]
 fn imported_program_with_use_after_move_is_rejected() {
     let source = r#"
 import tt::lang::Integer;
