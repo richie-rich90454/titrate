@@ -4,9 +4,9 @@ import tt::lang::Integer;
 
 public fn test_winsound_snd_flags(): void {
     let alias: int = Winsound.SND_ALIAS();
-    let async: int = Winsound.SND_ASYNC();
+    let asyncFlag: int = Winsound.SND_ASYNC();
     let filename: int = Winsound.SND_FILENAME();
-    if (alias > 0 && async > 0 && filename > 0) {
+    if (alias > 0 && asyncFlag > 0 && filename > 0) {
         io::println("PASS: SND_ALIAS/SND_ASYNC/SND_FILENAME positive");
     } else {
         io::println("FAIL: SND_* constants");
@@ -42,3 +42,4 @@ public fn run_all_winsound_tests(): void {
     test_winsound_beep();
     test_winsound_message_beep();
 }
+
