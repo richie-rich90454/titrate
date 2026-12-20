@@ -422,7 +422,20 @@ impl Parser {
             if next != Some(&lexer::Token::LeftParen) {
                 self.advance();
                 let span = self.make_span();
-                let mut name = self.expect_name()?;
+                // Keywords remain valid member names (`fn await()`, `fn size()`),
+                // matching how method calls already parse.
+                let mut name = match token_as_name(self.peek()) {
+                    Some(n) => {
+                        self.advance();
+                        n
+                    }
+                    None => {
+                        return Err(self.err(format!(
+                            "Expected method name, found {}",
+                            self.peek()
+                        )))
+                    }
+                };
                 // Support operator overloading: `fn operator+(...)` → name = "operator+"
                 if name == "operator" {
                     let op_str = self.operator_token_to_str();
