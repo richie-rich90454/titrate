@@ -59,9 +59,6 @@ mod closures;
 mod program;
 mod binary_num;
 
-/// LLVM metadata kind id for `llvm.loop`. This is the well-known id LLVM
-/// reserves for loop-vectorization metadata attached to branch instructions.
-
 use crate::ast::{ClassDecl, Expr, FnDecl, InterfaceDecl, Program, Stmt, Type};
 use super::llvm::enum_codegen::EnumInfo;
 use super::llvm::vtable::{ClassInfo, InterfaceInfo};
