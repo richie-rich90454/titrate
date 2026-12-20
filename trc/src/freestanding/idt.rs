@@ -288,7 +288,7 @@ mod tests {
                 .expect_err("gate must be rejected");
             assert_eq!(err.vector(), vector);
             assert!(err.reason().contains(reason));
-            assert!(!err.to_string().is_empty());
+            assert!(!err.reason().is_empty());
         }
     }
 

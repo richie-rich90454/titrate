@@ -183,6 +183,7 @@ fn random_program(rng: &mut Lcg) -> Program {
             name: "main".to_string(),
             type_params: Vec::new(),
             params: Vec::new(),
+            is_async: false,
             return_type: Some(Type::simple("void")),
             body: vec![
                 make_local("a"),
