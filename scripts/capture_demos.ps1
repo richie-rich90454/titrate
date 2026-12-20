@@ -156,6 +156,9 @@ if (-not $Check) {
 
 $stale = @()
 foreach ($name in $outputs.Keys) {
+    // site-stats is derived from source-tree counts that change with every
+    // commit, so checking it would fail constantly. Regenerate on demand.
+    if ($Check -and $name -eq 'site-stats') { continue }
     $content = $outputs[$name]
     $null = [xml]$content
     $path = Join-Path $Assets "$name.svg"
