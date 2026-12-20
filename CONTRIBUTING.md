@@ -138,4 +138,5 @@ so container accessors read stale values.
 4. Keep one feature or fix per pull request. Open a separate pull request for any extra improvements you find.
 5. Respond to review feedback by pushing updates to the same branch.
 
-Use the bug report, feature request, and stdlib bug issue templates for new issues. The docs site can be previewed locally with `cd docs && npm install && npm run docs:dev`.
+Use the bug report, feature request, and stdlib bug issue templates for new issues. The docs site can be previewed locally with `cd docs && pnpm install && pnpm run docs:dev`.
+

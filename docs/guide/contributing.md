@@ -130,8 +130,8 @@ Fixing errors, adding examples, and improving clarity are all valuable. The docs
 
 ```bash
 cd docs
-npm install
-npm run docs:dev
+pnpm install
+pnpm run docs:dev
 ```
 
 ## Thank you

@@ -8,7 +8,9 @@
     "docs:build": "vitepress build",
     "docs:preview": "vitepress preview"
   },
+  "pnpm": { "onlyBuiltDependencies": ["esbuild"] },
   "devDependencies": {
     "vitepress": "^1.0.0"
   }
 }
+
