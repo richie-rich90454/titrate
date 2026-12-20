@@ -50,15 +50,18 @@ jobs:
       # and point the build script at it.
       - name: Install LLVM 23.1 (Windows)
         if: runner.os == 'Windows'
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: "23.1"
-          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.0/LLVM-23.1.0-win64.exe
-
-      - name: Export Windows LLVM prefix
-        if: runner.os == 'Windows'
         shell: pwsh
-        run: '"LLVM_SYS_231_PREFIX=$env:LLVM_PATH" >> $env:GITHUB_ENV'
+        run: |
+          # LLVM 23 ships as a clang+llvm archive for Windows (no installer),
+          # so download and extract it instead of using the install action.
+          $ver = "23.1.1"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/clang+llvm-$ver-x86_64-pc-windows-msvc.tar.xz"
+          $dir = "C:\LLVM23"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\llvm.tar.xz"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          tar -xf "$env:TEMP\llvm.tar.xz" -C $dir --strip-components=1
+          "LLVM_SYS_231_PREFIX=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
 
       - name: Install LLVM 23 (Linux)
         if: runner.os == 'Linux'
@@ -125,15 +128,18 @@ jobs:
 
       - name: Install LLVM 23.1 (Windows)
         if: runner.os == 'Windows'
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: "23.1"
-          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.0/LLVM-23.1.0-win64.exe
-
-      - name: Export Windows LLVM prefix
-        if: runner.os == 'Windows'
         shell: pwsh
-        run: '"LLVM_SYS_231_PREFIX=$env:LLVM_PATH" >> $env:GITHUB_ENV'
+        run: |
+          # LLVM 23 ships as a clang+llvm archive for Windows (no installer),
+          # so download and extract it instead of using the install action.
+          $ver = "23.1.1"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/clang+llvm-$ver-x86_64-pc-windows-msvc.tar.xz"
+          $dir = "C:\LLVM23"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\llvm.tar.xz"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          tar -xf "$env:TEMP\llvm.tar.xz" -C $dir --strip-components=1
+          "LLVM_SYS_231_PREFIX=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
 
       - name: Install LLVM 23 (Linux)
         if: runner.os == 'Linux'
@@ -187,15 +193,18 @@ jobs:
 
       - name: Install LLVM 23.1 (Windows)
         if: runner.os == 'Windows'
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: "23.1"
-          force-url: https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.0/LLVM-23.1.0-win64.exe
-
-      - name: Export Windows LLVM prefix
-        if: runner.os == 'Windows'
         shell: pwsh
-        run: '"LLVM_SYS_231_PREFIX=$env:LLVM_PATH" >> $env:GITHUB_ENV'
+        run: |
+          # LLVM 23 ships as a clang+llvm archive for Windows (no installer),
+          # so download and extract it instead of using the install action.
+          $ver = "23.1.1"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/clang+llvm-$ver-x86_64-pc-windows-msvc.tar.xz"
+          $dir = "C:\LLVM23"
+          Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\llvm.tar.xz"
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          tar -xf "$env:TEMP\llvm.tar.xz" -C $dir --strip-components=1
+          "LLVM_SYS_231_PREFIX=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
 
       - name: Install LLVM 23 (Linux)
         if: runner.os == 'Linux'
