@@ -481,6 +481,8 @@ pub struct LspDiagnostic {
 }
 
 impl LspDiagnostic {
+    // Call sites map over references, so keep the borrowed receiver.
+    #[allow(clippy::wrong_self_convention)]
     fn to_json(&self) -> Json {
         jobj(vec![
             (
@@ -768,6 +770,8 @@ pub struct Range {
 }
 
 impl Range {
+    // Call sites map over references, so keep the borrowed receiver.
+    #[allow(clippy::wrong_self_convention)]
     fn to_json(&self) -> Json {
         jobj(vec![
             (
@@ -1062,7 +1066,7 @@ fn collect_scopes(program: &ast::Program) -> Vec<ScopeInfo> {
 }
 
 /// Innermost scope whose declaration starts at or before `line` (0-based).
-fn enclosing_scope<'a>(scopes: &'a [ScopeInfo], line: usize) -> Option<&'a ScopeInfo> {
+fn enclosing_scope(scopes: &[ScopeInfo], line: usize) -> Option<&ScopeInfo> {
     let cursor_line = line as u32 + 1;
     scopes
         .iter()
@@ -2346,3 +2350,5 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 }
+
+
