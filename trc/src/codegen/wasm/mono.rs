@@ -538,6 +538,22 @@ fn specialize(
                 unify(ret, exp, &tparam_names, &mut deduced);
             }
         }
+        // A closure argument carries its signature in the literal itself.
+        // Unify it against the declared parameter type so `fn apply<T>(f:
+        // fn(T): T, x: T)` can infer T from the callback.
+        for (arg, param) in args.iter().zip(base.params.iter()) {
+            if let Expr::Closure { params, return_type, .. } = arg {
+                let mut sig: Vec<Type> =
+                    params.iter().map(|(_, t)| substitute(t, &ctx.type_params)).collect();
+                sig.push(substitute(return_type, &ctx.type_params));
+                unify(
+                    &param.typ,
+                    &Type::Named { name: "fn".to_string(), params: sig },
+                    &tparam_names,
+                    &mut deduced,
+                );
+            }
+        }
         for (i, pname) in tparam_names.iter().enumerate().take(count) {
             let t = args
                 .get(i)

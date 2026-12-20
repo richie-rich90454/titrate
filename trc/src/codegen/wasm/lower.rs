@@ -18,8 +18,9 @@ fn field_setter(ty: WTy) -> &'static str {
     match ty {
         WTy::F64 => "field_set_f64",
         WTy::Bool => "field_set_bool",
-        WTy::Str => "field_set_str",
-        _ => "field_set_i64",
+        WTy::Str | WTy::Char => "field_set_str",
+        WTy::Handle => "field_set_obj",
+        WTy::I64 | WTy::Void | WTy::Unknown => "field_set_i64",
     }
 }
 
@@ -27,8 +28,9 @@ fn field_getter(ty: WTy) -> &'static str {
     match ty {
         WTy::F64 => "field_get_f64",
         WTy::Bool => "field_get_bool",
-        WTy::Str => "field_get_str",
-        _ => "field_get_i64",
+        WTy::Str | WTy::Char => "field_get_str",
+        WTy::Handle => "field_get_obj",
+        WTy::I64 | WTy::Void | WTy::Unknown => "field_get_i64",
     }
 }
 
@@ -1125,7 +1127,7 @@ impl<'a> WasmBackend<'a> {
                 ..
             } => self.compile_closure(*span, captured_vars),
             Expr::ErrorPropagation(inner, _) => self.compile_error_propagation(inner),
-            Expr::OwnedDeref(inner, _) | Expr::RegionAlloc(_, inner, _) | Expr::RefExpr(inner, _, _) => {
+            Expr::OwnedDeref(inner, _) | Expr::OwnedBox(_, inner, _) | Expr::RegionAlloc(_, inner, _) | Expr::RefExpr(inner, _, _) => {
                 self.compile_expr(inner)
             }
             Expr::UnsafeBlock(body, _) | Expr::RegionBlock(body, _) => {

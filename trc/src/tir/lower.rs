@@ -693,6 +693,7 @@ fn expression_span(expression: &ast::Expr) -> Span {
         | ast::Expr::This(span)
         | ast::Expr::Super(span)
         | ast::Expr::OwnedDeref(_, span)
+        | ast::Expr::OwnedBox(_, _, span)
         | ast::Expr::RegionAlloc(_, _, span)
         | ast::Expr::RefExpr(_, _, span)
         | ast::Expr::UnsafeBlock(_, span)

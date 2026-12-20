@@ -94,6 +94,52 @@ public fn main(): void {
 }
 
 #[test]
+fn fn_param_called() {
+    assert_parity(
+        r#"
+public fn apply(f: fn(int): int, x: int): int {
+    return f(x);
+}
+
+public fn main(): void {
+    io::println(Integer.toString(apply(fn(x: int): int => x + 1, 41)));
+}
+"#,
+    );
+}
+
+#[test]
+fn fn_param_generic() {
+    assert_parity(
+        r#"
+public fn apply<T>(f: fn(T): T, x: T): T {
+    return f(x);
+}
+
+public fn main(): void {
+    io::println(Integer.toString(apply(fn(x: int): int => x + 1, 41)));
+    io::println(apply(fn(s: string): string => s + "!", "hi"));
+}
+"#,
+    );
+}
+
+#[test]
+fn fn_param_called_twice() {
+    assert_parity(
+        r#"
+public fn twice(f: fn(int): int, x: int): int {
+    return f(f(x));
+}
+
+public fn main(): void {
+    io::println(Integer.toString(twice(fn(x: int): int => x * 3, 2)));
+}
+"#,
+    );
+}
+
+#[test]
 fn empty_reduce_yields_dynamic_null() {
     assert_parity(
         r#"

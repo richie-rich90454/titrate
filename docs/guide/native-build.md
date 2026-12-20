@@ -9,8 +9,8 @@ and troubleshooting the most common issues.
 
 The native backend needs three things the bytecode VM does not:
 
-1. **LLVM 22.1** — the compiler uses the `inkwell` crate, which
-   links against `LLVM-C.lib` and the LLVM headers. LLVM 22.1 is the
+1. **LLVM 23.1** — the compiler uses the `inkwell` crate, which
+   links against `LLVM-C.lib` and the LLVM headers. LLVM 23.1 is the
    supported version.
 2. **A system linker** — `link.exe` (MSVC) on Windows, `clang`/`gcc`/
    `ld` on Linux, or `ld64`/`clang` on macOS. The `lld` linker from
@@ -61,14 +61,14 @@ sudo dnf install llvm-devel clang lld
 #### macOS (Homebrew)
 
 ```bash
-brew install llvm@22
+brew install llvm@23
 ```
 
 Homebrew does not symlink LLVM by default, so you will need to put it on
-your path or set `LLVM_SYS_221_PREFIX`:
+your path or set `LLVM_SYS_231_PREFIX`:
 
 ```bash
-export LLVM_SYS_221_PREFIX=/opt/homebrew/opt/llvm@22
+export LLVM_SYS_231_PREFIX=/opt/homebrew/opt/llvm@23
 ```
 
 Apple's built-in `ld64` works as the linker; you do not need to install
@@ -201,8 +201,8 @@ The `inkwell` crate cannot find the LLVM development files. Fix:
 - **Windows**: install LLVM via Chocolatey or the official installer,
   and make sure `LLVM-C.lib` is on your `LIB` path.
 - **Linux**: install the `llvm-15-dev` (or equivalent) package.
-- **macOS**: `brew install llvm@22` and set
-  `LLVM_SYS_221_PREFIX=/opt/homebrew/opt/llvm@22`.
+- **macOS**: `brew install llvm@23` and set
+  `LLVM_SYS_231_PREFIX=/opt/homebrew/opt/llvm@23`.
 
 Verify with `llvm-config --version`.
 

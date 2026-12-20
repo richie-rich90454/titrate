@@ -125,6 +125,11 @@ impl Compiler {
                 Box::new(Self::substitute_expr(inner, type_args)),
                 *span,
             ),
+            ast::Expr::OwnedBox(typ, inner, span) => ast::Expr::OwnedBox(
+                Self::substitute_type(typ, type_args),
+                Box::new(Self::substitute_expr(inner, type_args)),
+                *span,
+            ),
             ast::Expr::RegionAlloc(typ, init, span) => ast::Expr::RegionAlloc(
                 Self::substitute_type(typ, type_args),
                 Box::new(Self::substitute_expr(init, type_args)),

@@ -25,7 +25,7 @@ All commands below were last run **2026-11-28**, including clippy.
 | `cargo test -p trc --test stdlib_runtest --jobs 1` | `stdlib_runtest_all` passes; native leg remains a KNOWN GAP (section 6) |
 
 Toolchain: rustc/cargo 1.99.1; LLVM at `C:\Program Files\LLVM` reports `23.0.0git`
-and builds because `trc/build.rs` links `LLVM-C` directly. LLVM 22.1 or newer is
+and builds because `trc/build.rs` links `LLVM-C` directly. LLVM 23.1 or newer is
 required. On Windows use `--jobs 1`; parallel jobs can exhaust the page file.
 
 `inkwell` is vendored under `vendor/inkwell` (wired in through

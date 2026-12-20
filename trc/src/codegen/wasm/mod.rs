@@ -465,6 +465,7 @@ impl<'a> WasmBackend<'a> {
             }
             Expr::ErrorPropagation(x, _)
             | Expr::OwnedDeref(x, _)
+            | Expr::OwnedBox(_, x, _)
             | Expr::RegionAlloc(_, x, _)
             | Expr::RefExpr(x, _, _) => self.collect_literals_in_expr(x),
             Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => self.collect_literals_in_block(b),

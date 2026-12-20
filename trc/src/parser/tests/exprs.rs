@@ -325,10 +325,11 @@ use crate::ast;
         let prog = parse_src(src).expect("parse should succeed");
         match &prog.declarations[0] {
             ast::Declaration::Function(fd) => match &fd.body[0] {
-                ast::Stmt::Expr(ast::Expr::OwnedDeref(inner, _)) => {
+                ast::Stmt::Expr(ast::Expr::OwnedBox(typ, inner, _)) => {
+                    assert_eq!(typ.name(), "Owned");
                     assert!(matches!(inner.as_ref(), ast::Expr::Identifier(s, _) if s == "x"));
                 }
-                other => panic!("Expected OwnedDeref, got {:?}", other),
+                other => panic!("Expected OwnedBox, got {:?}", other),
             },
             other => panic!("Expected Function, got {:?}", other),
         }

@@ -1,10 +1,10 @@
 // Conformance tests for AGENTS.md section 14 (advanced features).
 // Covers immutable/mutable references, region blocks and unsafe blocks.
-// Skipped because they do not run from source today:
-//   - Owned<T>: BOX_VALUE is never emitted, so an Owned value cannot be built;
-//   - reference dereference (`*r`): compiles to UNBOX_VALUE, which expects an
-//     Owned value and fails at runtime for a Ref;
-//   - region allocation (`REGION_ALLOC`): no source syntax produces it.
+// Owned<T> construction (`Owned(x)`, `Owned<T>(x)`) compiles to BOX_VALUE and
+// `*v` compiles to DEREF, which unboxes an Owned value and reads the heap slot
+// of a reference. Region allocation (REGION_ALLOC) still has no source syntax:
+// AGENTS.md 14.3 documents only the `region name { ... }` block form, which
+// runs as a scoped block, so no allocation expression is invented here.
 import tt::lang::String;
 
 fn check(ok: bool, label: string): void {
@@ -90,6 +90,38 @@ public fn test_ownership_unsafe_assignment(): void {
     check(v == 7, "unsafe block writes an outer local");
 }
 
+public fn test_ownership_owned_roundtrip(): void {
+    let o: Owned<int> = Owned(5);
+    let v: int = *o;
+    check(v == 5, "Owned(5) boxes and *o unboxes to 5");
+}
+
+public fn test_ownership_owned_explicit_type(): void {
+    let o: Owned<int> = Owned<int>(42);
+    let v: int = *o;
+    check(v == 42, "Owned<int>(42) boxes and *o unboxes to 42");
+}
+
+public fn test_ownership_owned_string(): void {
+    let o: Owned<string> = Owned("hi");
+    let s: string = *o;
+    check(s == "hi", "Owned(string) round-trips through *o");
+}
+
+public fn test_ownership_deref_ref(): void {
+    let x: int = 21;
+    let r = &x;
+    let v: int = *r;
+    check(v == 21, "*r reads the referenced value");
+}
+
+public fn test_ownership_deref_mut_ref(): void {
+    let x: int = 33;
+    let r = &mut x;
+    let v: int = *r;
+    check(v == 33, "*r reads a mutable reference");
+}
+
 public fn run_all_conformance_ownership_tests(): void {
     io::println("=== Conformance: ownership (AGENTS.md 14) ===");
     test_ownership_immutable_ref();
@@ -100,4 +132,9 @@ public fn run_all_conformance_ownership_tests(): void {
     test_ownership_region_block();
     test_ownership_nested_regions();
     test_ownership_unsafe_assignment();
+    test_ownership_owned_roundtrip();
+    test_ownership_owned_explicit_type();
+    test_ownership_owned_string();
+    test_ownership_deref_ref();
+    test_ownership_deref_mut_ref();
 }

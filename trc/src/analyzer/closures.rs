@@ -70,7 +70,7 @@ impl Analyzer {
                     self.collect_captured_vars_from_expr(arg, param_names, outer_scope, captured);
                 }
             }
-            ast::Expr::OwnedDeref(inner, _) | ast::Expr::ErrorPropagation(inner, _) | ast::Expr::Cast(inner, _, _) | ast::Expr::Is(inner, _, _) => {
+            ast::Expr::OwnedBox(_, inner, _) | ast::Expr::OwnedDeref(inner, _) | ast::Expr::ErrorPropagation(inner, _) | ast::Expr::Cast(inner, _, _) | ast::Expr::Is(inner, _, _) => {
                 self.collect_captured_vars_from_expr(inner, param_names, outer_scope, captured);
             }
             ast::Expr::RefExpr(inner, _, _) => {

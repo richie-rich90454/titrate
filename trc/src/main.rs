@@ -22,6 +22,7 @@ enum DiagnosticsFormat {
 enum Command {
     Fmt,
     Lint,
+    Lsp,
 }
 
 /// Parsed command-line arguments.
@@ -104,6 +105,7 @@ fn parse_args(args: &[String]) -> Args {
                     match s {
                         "fmt" => parsed.command = Some(Command::Fmt),
                         "lint" => parsed.command = Some(Command::Lint),
+                        "lsp" => parsed.command = Some(Command::Lsp),
                         _ => parsed.file = Some(s.to_string()),
                     }
                 } else if parsed.file.is_none() {
@@ -495,6 +497,13 @@ fn emit_semantic_errors(errs: &[String], file: &str, source: &str, format: Diagn
 /// `--write` is given. `lint` prints diagnostics and exits with status 1 when
 /// any warning was produced.
 fn run_dx(command: Command, parsed: &Args) {
+    if command == Command::Lsp {
+        if let Err(e) = trc::dx::lsp::run() {
+            eprintln!("LSP error: {}", e);
+            process::exit(1);
+        }
+        return;
+    }
     let path = match &parsed.file {
         Some(path) => path,
         None => {
@@ -530,6 +539,7 @@ fn run_dx(command: Command, parsed: &Args) {
                 process::exit(1);
             }
         }
+        Command::Lsp => unreachable!("lsp is handled before reading a file"),
     }
 }
 
@@ -537,6 +547,7 @@ fn command_name(command: Command) -> &'static str {
     match command {
         Command::Fmt => "fmt",
         Command::Lint => "lint",
+        Command::Lsp => "lsp",
     }
 }
 
@@ -561,6 +572,7 @@ fn print_usage() {
     eprintln!("COMMANDS:");
     eprintln!("    fmt <file>    Print formatted source (or rewrite it with --write)");
     eprintln!("    lint <file>   Print lint warnings; exits 1 when any are found");
+    eprintln!("    lsp           Run the language server on stdio (LSP)");
     eprintln!();
     eprintln!("MODES:");
     eprintln!("    Default        Run the file using the bytecode VM");

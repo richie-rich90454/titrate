@@ -58,6 +58,7 @@ fn scan_capture_expr(
         }
         Expr::Unary(_, x, _)
         | Expr::OwnedDeref(x, _)
+        | Expr::OwnedBox(_, x, _)
         | Expr::ErrorPropagation(x, _)
         | Expr::Cast(x, _, _)
         | Expr::Is(x, _, _)
@@ -236,6 +237,7 @@ fn expr_mentions_this(expr: &Expr) -> bool {
         | Expr::RangeInclusive(l, r, _) => expr_mentions_this(l) || expr_mentions_this(r),
         Expr::Unary(_, x, _)
         | Expr::OwnedDeref(x, _)
+        | Expr::OwnedBox(_, x, _)
         | Expr::ErrorPropagation(x, _)
         | Expr::Cast(x, _, _)
         | Expr::Is(x, _, _)
@@ -399,6 +401,27 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_load(i8_ptr_ty, ptr_alloca, "region.ptr")
             .map_err(|e| format!("build_load region.ptr failed: {:?}", e))?;
+        Ok(raw)
+    }
+
+    /// Compile an `Owned<T>(expr)` construction: heap-allocate the inner
+    /// value and return the owning pointer.
+    pub(super) fn compile_owned_box(&mut self, init: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
+        let init_val = self.compile_expr(init)?;
+        let inner_ty = init_val.get_type();
+        let (ptr_alloca, _drop_flag) = super::ownership::alloc_owned(
+            self.context,
+            &self.builder,
+            &self.module,
+            init_val,
+            inner_ty,
+            "owned.box",
+        )?;
+        let i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
+        let raw = self
+            .builder
+            .build_load(i8_ptr_ty, ptr_alloca, "owned.ptr")
+            .map_err(|e| format!("build_load owned.ptr failed: {:?}", e))?;
         Ok(raw)
     }
 

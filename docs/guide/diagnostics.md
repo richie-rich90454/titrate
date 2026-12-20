@@ -107,3 +107,25 @@ an unknown *char* escape is `E0003`.
 Note that an unrecognized character is currently emitted as a lexer
 `Error` token rather than a lexer error, and an unterminated block comment is
 consumed silently to EOF; neither currently produces `E0023`/`E0022`.
+
+## Language server (`trc lsp`)
+
+`trc lsp` starts a language server that speaks LSP over stdio (JSON-RPC with
+`Content-Length` framing), for editor integration.
+
+Supported requests and notifications:
+
+- lifecycle: `initialize`, `initialized`, `shutdown`, `exit`
+- documents: `textDocument/didOpen`, `didChange`, `didClose`
+- features: `textDocument/publishDiagnostics` (pushed after every document
+  change), `textDocument/formatting`, `textDocument/hover`
+
+Diagnostics are the same lexer, parser and analyzer errors the compiler
+produces, with positions translated from the compiler's 1-based line/column to
+LSP's 0-based line and UTF-16 character. Formatting applies the `trc fmt`
+formatter. Hover shows the signature of the declaration under the cursor, or the
+enclosing function when the cursor is on something else.
+
+The server keeps open documents in memory only; it does not read or write files
+on disk.
+

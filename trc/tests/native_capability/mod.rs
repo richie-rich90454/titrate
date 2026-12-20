@@ -63,7 +63,7 @@ fn default_llvm_prefix() -> Option<PathBuf> {
 
 /// Mirror `trc/build.rs`: the configured prefix, then the Windows default.
 fn llvm_prefix() -> Option<PathBuf> {
-    if let Some(value) = env::var_os("LLVM_SYS_221_PREFIX") {
+    if let Some(value) = env::var_os("LLVM_SYS_231_PREFIX") {
         let candidate = PathBuf::from(value);
         if candidate.join("lib").is_dir() {
             return Some(candidate);
@@ -97,7 +97,7 @@ pub fn native_ready(profile: LibProfile) -> bool {
     match llvm_prefix() {
         Some(prefix) if llvm_c_library_present(&prefix) => {}
         _ => missing.push(
-            "LLVM 22.1 development files not found (set LLVM_SYS_221_PREFIX or install LLVM)"
+            "LLVM 23.1 development files not found (set LLVM_SYS_231_PREFIX or install LLVM)"
                 .to_string(),
         ),
     }

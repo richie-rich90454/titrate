@@ -169,6 +169,7 @@ impl<'a> WasmBackend<'a> {
                 .local_dtypes
                 .get(n)
                 .or_else(|| self.global_dtypes.get(n))
+                .or_else(|| self.closure_captures.get(n))
                 .cloned()
                 .unwrap_or(DType::Unknown),
             Expr::This(_) => self
@@ -364,7 +365,7 @@ impl<'a> WasmBackend<'a> {
                 DType::ResultT(ok, _) => *ok,
                 _ => DType::Unknown,
             },
-            Expr::OwnedDeref(inner, _) | Expr::RegionAlloc(_, inner, _) => self.dtype_of(inner),
+            Expr::OwnedDeref(inner, _) | Expr::OwnedBox(_, inner, _) | Expr::RegionAlloc(_, inner, _) => self.dtype_of(inner),
             Expr::Range(_, _, _) | Expr::RangeInclusive(_, _, _) => DType::Obj("Range".to_string()),
             Expr::Unit(_) => DType::Void,
             _ => DType::Unknown,

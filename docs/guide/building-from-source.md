@@ -16,7 +16,7 @@ This guide covers compiling the Titrate compiler (`trc`), build tool (`pipette`)
 
 Install **Visual Studio 2022** with the "Desktop development with C++" workload, or the standalone [Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022).
 
-Install LLVM 22.1 from the [LLVM releases page](https://github.com/llvm/llvm-project/releases). Choose `LLVM-22.1.0-win64.exe` and install to `C:\Program Files\LLVM\`. Ensure "Add LLVM to the system PATH" is checked during installation.
+Install LLVM 23.1 from the [LLVM releases page](https://github.com/llvm/llvm-project/releases). Choose `LLVM-23.1.0-win64.exe` and install to `C:\Program Files\LLVM\`. Ensure "Add LLVM to the system PATH" is checked during installation.
 
 ```powershell
 # Verify
@@ -28,12 +28,12 @@ llvm-config --version
 
 ```bash
 # Install LLVM
-brew install llvm@22
+brew install llvm@23
 
 # Add to PATH (add to ~/.zshrc or ~/.bash_profile)
-export PATH="/opt/homebrew/opt/llvm@22/bin:$PATH"
-export LDFLAGS="-L/opt/homebrew/opt/llvm@22/lib"
-export CPPFLAGS="-I/opt/homebrew/opt/llvm@22/include"
+export PATH="/opt/homebrew/opt/llvm@23/bin:$PATH"
+export LDFLAGS="-L/opt/homebrew/opt/llvm@23/lib"
+export CPPFLAGS="-I/opt/homebrew/opt/llvm@23/include"
 
 # Verify
 rustc --version
@@ -45,7 +45,7 @@ llvm-config --version
 ```bash
 # Install build dependencies
 sudo apt update
-sudo apt install -y build-essential cmake llvm-22-dev libclang-22-dev zlib1g-dev
+sudo apt install -y build-essential cmake llvm-23-dev libclang-23-dev zlib1g-dev
 
 # Verify
 rustc --version
@@ -210,7 +210,7 @@ trc --native --release hello.tr
 
 **Symptom:** Build fails with `LLVM not found` or linker errors referencing `LLVM*`.
 
-**Solution:** Install LLVM 22.1 development files. On Ubuntu: `sudo apt install llvm-22-dev libclang-22-dev`. On macOS: `brew install llvm@22`. On Windows: download from [LLVM releases](https://github.com/llvm/llvm-project/releases).
+**Solution:** Install LLVM 23.1 development files. On Ubuntu: `sudo apt install llvm-23-dev libclang-23-dev`. On macOS: `brew install llvm@23`. On Windows: download from [LLVM releases](https://github.com/llvm/llvm-project/releases).
 
 Verify with `llvm-config --version`.
 
@@ -288,7 +288,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - name: Install LLVM
-        run: sudo apt install -y llvm-22-dev libclang-22-dev
+        run: sudo apt install -y llvm-23-dev libclang-23-dev
       - name: Build
         run: cargo build --all --jobs 1
       - name: Lint

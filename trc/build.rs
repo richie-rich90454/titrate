@@ -30,8 +30,8 @@ fn windows_llvm_prefix() -> Option<PathBuf> {
 }
 
 fn main() {
-    // Allow the user to override the LLVM prefix via LLVM_SYS_221_PREFIX.
-    let prefix = env::var_os("LLVM_SYS_221_PREFIX")
+    // Allow the user to override the LLVM prefix via LLVM_SYS_231_PREFIX.
+    let prefix = env::var_os("LLVM_SYS_231_PREFIX")
         .map(PathBuf::from)
         .or_else(windows_llvm_prefix);
 
@@ -47,8 +47,8 @@ fn main() {
         // Native codegen links against LLVM-C directly; without it the link
         // step fails, so stop here with an actionable message instead.
         panic!(
-            "LLVM development files not found (LLVM 22.1 or newer; LLVM 23.0.0git is also supported \
-             because trc links LLVM-C directly). Install LLVM and set LLVM_SYS_221_PREFIX to its \
+            "LLVM development files not found (LLVM 23.1 or newer; any LLVM 23 git build is also \
+             supported because trc links LLVM-C directly). Install LLVM and set LLVM_SYS_231_PREFIX to its \
              installation directory (on Windows the default is C:\\Program Files\\LLVM) so that its \
              lib directory contains the LLVM-C library, then rebuild trc."
         );

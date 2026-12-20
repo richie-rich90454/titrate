@@ -15,7 +15,7 @@ performance figures. For the VM-only benchmark page, see
 Nothing beyond a normal Rust toolchain is needed for the VM and latency
 benches. The native comparisons additionally need:
 
-- LLVM 22 available to the build (`llvm-sys` is pinned to LLVM 22).
+- LLVM 23 available to the build (`llvm-sys` is pinned to LLVM 23).
 - A release `trc` binary: `cargo build -p trc --release`.
 - A native runtime library: `cargo build -p titrate_native --release`.
 
@@ -162,7 +162,7 @@ name matches `-BaselineToken`, default `rust`).
 Two workflows touch the suite; neither publishes timing numbers.
 
 - `.github/workflows/bench.yml` runs on pull requests and manual dispatch. It
-  installs LLVM 22, compiles every bench target, then smoke-runs each one with
+  installs LLVM 23, compiles every bench target, then smoke-runs each one with
   `-- --test`.
 - `.github/workflows/nightly-perf.yml` runs nightly (and on dispatch). It does
   the same smoke run with output captured to `bench-smoke.log`, then uploads

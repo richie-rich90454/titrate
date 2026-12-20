@@ -609,7 +609,8 @@ impl Vm {
                         })?;
                         self.push(heap_val);
                     }
-                    _ => return Err(format!("DEREF: not a Ref: {:?}", val)),
+                    Value::Owned(inner) => self.push(*inner),
+                    _ => return Err(format!("DEREF: not a Ref or Owned value: {:?}", val)),
                 }
             }
 

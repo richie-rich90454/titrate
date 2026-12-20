@@ -416,6 +416,7 @@ struct CatchContext<'ctx> {
             }
             Expr::Unary(_, e, _)
             | Expr::OwnedDeref(e, _)
+            | Expr::OwnedBox(_, e, _)
             | Expr::RegionAlloc(_, e, _)
             | Expr::RefExpr(e, _, _)
             | Expr::ErrorPropagation(e, _)
@@ -510,6 +511,7 @@ struct CatchContext<'ctx> {
             }
             Expr::Unary(_, e, _)
             | Expr::OwnedDeref(e, _)
+            | Expr::OwnedBox(_, e, _)
             | Expr::RegionAlloc(_, e, _)
             | Expr::RefExpr(e, _, _)
             | Expr::ErrorPropagation(e, _)

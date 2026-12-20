@@ -31,8 +31,9 @@ fn setter_for(wty: WTy) -> &'static str {
     match wty {
         WTy::F64 => "field_set_f64",
         WTy::Bool => "field_set_bool",
-        WTy::Str => "field_set_str",
-        _ => "field_set_i64",
+        WTy::Str | WTy::Char => "field_set_str",
+        WTy::Handle => "field_set_obj",
+        WTy::I64 | WTy::Void | WTy::Unknown => "field_set_i64",
     }
 }
 

@@ -126,7 +126,7 @@ For native compilation (`--native` flag) to work in a packaged distribution, the
 | Platform | Library | Location |
 |----------|---------|----------|
 | Windows | `LLVM-C.dll` | `bin/` directory |
-| macOS | `libLLVM.dylib` | `/opt/homebrew/opt/llvm@22/lib/` |
+| macOS | `libLLVM.dylib` | `/opt/homebrew/opt/llvm@23/lib/` |
 | Linux | `libLLVM.so` | System library path |
 
 The Windows packaging script automatically copies `LLVM-C.dll` if found at `C:\Program Files\LLVM\bin\`. On macOS and Linux, LLVM shared libraries must be present on the target system.
@@ -207,8 +207,8 @@ For reproducible builds in a container:
 FROM rust:1.99.1-slim-bookworm
 
 RUN apt update && apt install -y \
-    llvm-22-dev \
-    libclang-22-dev \
+    llvm-23-dev \
+    libclang-23-dev \
     cmake \
     build-essential \
     && rm -rf /var/lib/apt/lists/*

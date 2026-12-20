@@ -16,6 +16,7 @@ use sha3::Sha3_384;
 use sha3::Sha3_512;
 use blake2::{Blake2b512, Blake2s256};
 use crc32fast::Hasher as Crc32Hasher;
+use keccak::Keccak;
 
 // Lowercase hex of a digest. digest 0.11 returns hybrid_array::Array, which has
 // no LowerHex impl (generic-array's was zero-padded, so keep that exact format).
@@ -183,6 +184,38 @@ pub(crate) fn native_hash_sha3_224(args: &[Value]) -> Result<Value, String> {
     }
 }
 
+// SHAKE is a Keccak sponge with 0x1F domain padding. sha3 0.12 moved the Shake
+// types to the `shake` crate, so drive the sponge directly through the keccak
+// permutation already in our dependency tree instead of pulling a new crate.
+fn shake_xof(rate: usize, input: &[u8], out_len: usize) -> Vec<u8> {
+    let keccak = Keccak::new();
+    let mut state = [0u64; 25];
+    let mut pos = 0;
+    for &b in input {
+        state[pos / 8] ^= u64::from(b) << (8 * (pos % 8));
+        pos += 1;
+        if pos == rate {
+            keccak.with_f1600(|f| f(&mut state));
+            pos = 0;
+        }
+    }
+    state[pos / 8] ^= 0x1f_u64 << (8 * (pos % 8));
+    state[rate / 8 - 1] ^= 1 << 63;
+    keccak.with_f1600(|f| f(&mut state));
+
+    let mut out = Vec::with_capacity(out_len);
+    while out.len() < out_len {
+        let take = (out_len - out.len()).min(rate);
+        for i in 0..take {
+            out.push((state[i / 8] >> (8 * (i % 8))) as u8);
+        }
+        if out.len() < out_len {
+            keccak.with_f1600(|f| f(&mut state));
+        }
+    }
+    out
+}
+
 pub(crate) fn native_hash_shake128_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
     let input = match args.first() {
         Some(Value::String(s)) => s.as_bytes(),
@@ -194,13 +227,7 @@ pub(crate) fn native_hash_shake128_ctx(ctx: &NativeContext, args: &[Value]) -> R
         _ => return Err("Hash_shake128: expected Int length as second argument".to_string()),
     };
     let length = super::checked_len_ctx(ctx,length_value, "Hash_shake128")?;
-    use sha3::Shake128;
-    use sha3::digest::{Update, ExtendableOutput, XofReader};
-    let mut hasher = Shake128::default();
-    hasher.update(input);
-    let mut reader = hasher.finalize_xof();
-    let mut buf = vec![0u8; length];
-    reader.read(&mut buf);
+    let buf = shake_xof(168, input, length);
     Ok(Value::String(Rc::new(buf.iter().map(|b| format!("{:02x}", b)).collect())))
 }
 
@@ -215,13 +242,7 @@ pub(crate) fn native_hash_shake256_ctx(ctx: &NativeContext, args: &[Value]) -> R
         _ => return Err("Hash_shake256: expected Int length as second argument".to_string()),
     };
     let length = super::checked_len_ctx(ctx,length_value, "Hash_shake256")?;
-    use sha3::Shake256;
-    use sha3::digest::{Update, ExtendableOutput, XofReader};
-    let mut hasher = Shake256::default();
-    hasher.update(input);
-    let mut reader = hasher.finalize_xof();
-    let mut buf = vec![0u8; length];
-    reader.read(&mut buf);
+    let buf = shake_xof(136, input, length);
     Ok(Value::String(Rc::new(buf.iter().map(|b| format!("{:02x}", b)).collect())))
 }
 
@@ -601,6 +622,19 @@ mod hash_native_tests {
         let c = Value::String(Rc::new("abcdeg".to_string()));
         assert_eq!(native_hmac_compare_digest(&[a.clone(), b]).expect("eq"), Value::Bool(true));
         assert_eq!(native_hmac_compare_digest(&[a, c]).expect("ne"), Value::Bool(false));
+    }
+
+    #[test]
+    fn shake_matches_nist_vectors() {
+        // FIPS 202 / NIST example vectors for empty input.
+        assert_eq!(
+            hex(&shake_xof(168, b"", 32)),
+            "7f9c2ba4e88f827d616045507605853ed73b8093f6efbc88eb1a6eacfa66ef26"
+        );
+        assert_eq!(
+            hex(&shake_xof(136, b"", 64)),
+            "46b9dd2b0ba88d13233b3feb743eeb243fcd52ea62b81b82b50c27646ed5762fd75dc4ddd8c0f200cb05019d67b592f6fc821c49479ab48640292eacb3b7c4be"
+        );
     }
 }
 

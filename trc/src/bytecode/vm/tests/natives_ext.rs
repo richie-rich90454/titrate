@@ -793,6 +793,34 @@ use super::vm_with_chunk;
     }
 
     #[test]
+    fn test_box_then_deref_owned() {
+        let mut chunk = Chunk::new();
+        chunk.write_opcode(OpCode::PUSH_I32, 1);
+        chunk.code.extend_from_slice(&7i32.to_be_bytes());
+        chunk.source_lines.extend_from_slice(&[1; 4]);
+        chunk.write_opcode(OpCode::BOX_VALUE, 1);
+        chunk.write_opcode(OpCode::DEREF, 1);
+        chunk.write_opcode(OpCode::RET, 1);
+        let mut vm = vm_with_chunk(chunk);
+        vm.run().expect("BOX_VALUE then DEREF should succeed");
+        assert_eq!(vm.stack.last(), Some(&Value::Int(7)));
+    }
+
+    #[test]
+    fn test_deref_ref_reads_heap() {
+        let mut chunk = Chunk::new();
+        chunk.write_opcode(OpCode::PUSH_I32, 1);
+        chunk.code.extend_from_slice(&9i32.to_be_bytes());
+        chunk.source_lines.extend_from_slice(&[1; 4]);
+        chunk.write_opcode(OpCode::REF_IMMUTABLE, 1);
+        chunk.write_opcode(OpCode::DEREF, 1);
+        chunk.write_opcode(OpCode::RET, 1);
+        let mut vm = vm_with_chunk(chunk);
+        vm.run().expect("DEREF on a Ref should succeed");
+        assert_eq!(vm.stack.last(), Some(&Value::Int(9)));
+    }
+
+    #[test]
     fn test_unbox_non_owned() {
         let mut chunk = Chunk::new();
         chunk.write_opcode(OpCode::PUSH_I32, 1);

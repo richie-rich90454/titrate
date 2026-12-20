@@ -291,6 +291,7 @@ pub enum Expr {
     This(Span),
     Super(Span),
     OwnedDeref(Box<Expr>, Span),
+    OwnedBox(Type, Box<Expr>, Span),
     RegionAlloc(Type, Box<Expr>, Span),
     RefExpr(Box<Expr>, RefKind, Span),
     UnsafeBlock(Block, Span),

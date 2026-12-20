@@ -9,7 +9,7 @@
 //! path actually used is reported per test.
 //!
 //! Each test checks at runtime for LLVM development files (LLVM-C.lib via
-//! `LLVM_SYS_221_PREFIX` or `C:\Program Files\LLVM`) and the release
+//! `LLVM_SYS_231_PREFIX` or `C:\Program Files\LLVM`) and the release
 //! `titrate_native` library, and skips with a warning when either is absent.
 //! Build the prerequisites with:
 //!   cargo build -p titrate_native --release

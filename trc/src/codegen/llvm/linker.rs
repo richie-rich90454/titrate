@@ -414,7 +414,7 @@ fn which(name: &str) -> Option<PathBuf> {
 
 /// Discover the LLVM C-API library directory.
 ///
-/// Mirrors the logic in `trc/build.rs`: consult `LLVM_SYS_221_PREFIX` first,
+/// Mirrors the logic in `trc/build.rs`: consult `LLVM_SYS_231_PREFIX` first,
 /// then fall back to the well-known Windows install location. Returns the
 /// `lib` directory containing `LLVM-C.lib` (Windows) / `libLLVM-C.so` (Unix).
 ///
@@ -424,7 +424,7 @@ fn which(name: &str) -> Option<PathBuf> {
 /// object files contain references to `LLVMInstructionRemoveFromParent`,
 /// `LLVMSetNSW`, etc. that only `LLVM-C.lib` can satisfy.
 fn find_llvm_lib_dir() -> Option<PathBuf> {
-    if let Some(prefix) = std::env::var_os("LLVM_SYS_221_PREFIX") {
+    if let Some(prefix) = std::env::var_os("LLVM_SYS_231_PREFIX") {
         let libdir = PathBuf::from(prefix).join("lib");
         if libdir.is_dir() {
             return Some(libdir);

@@ -2,6 +2,7 @@ use super::*;
 use super::types::{
     is_numeric_type, is_bool_type, is_string_type, is_integer_type,
     is_owned_type, is_result_type, is_unknown_type, is_assignable,
+    is_ref_type,
     is_subtype_of, is_void_type,
     class_has_operator_method, static_class_for_primitive,
     INTEGER_TYPES, FLOAT_TYPES,
@@ -421,14 +422,31 @@ impl Analyzer {
             ast::Expr::OwnedDeref(inner, _) => {
                 self.analyze_expr(inner, scope);
                 let inner_type = self.infer_expr_type(inner, scope);
-                if !is_owned_type(&inner_type) && !is_unknown_type(&inner_type) {
+                if !is_owned_type(&inner_type)
+                    && !is_ref_type(&inner_type)
+                    && !is_unknown_type(&inner_type)
+                {
                     self.error(CompileError::new(format!(
-                        "owned dereference requires Owned type, found {}",
+                        "dereference requires Owned or reference type, found {}",
                         inner_type
                     )).suggest(Suggestion {
-                        message: "wrap the value in Owned<T> before dereferencing".to_string(),
+                        message: "wrap the value in Owned<T> or borrow it with & before dereferencing".to_string(),
                         replacement: None,
                     }));
+                }
+            }
+            ast::Expr::OwnedBox(typ, inner, _) => {
+                self.analyze_expr(inner, scope);
+                let inner_type = self.infer_expr_type(inner, scope);
+                if let Some(expected) = typ.params().first() {
+                    if !is_assignable(&inner_type, expected)
+                        && !is_unknown_type(&inner_type)
+                    {
+                        self.error(CompileError::new(format!(
+                            "Owned<{}> cannot hold {}",
+                            expected, inner_type
+                        )));
+                    }
                 }
             }
             ast::Expr::RegionAlloc(_typ, region_expr, _) => {

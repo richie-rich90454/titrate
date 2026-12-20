@@ -51,9 +51,9 @@ Before building Titrate, ensure you have these tools installed:
 1. **Rust and Cargo** — Install Rust 1.99.1 or later from [rustup.rs](https://rustup.rs/). Run `rustc --version` to verify.
 
 2. **LLVM development files** — Required for the native backend. Install via your system package manager:
-   - Ubuntu/Debian: `sudo apt install llvm-22-dev libclang-22-dev`
-   - macOS: `brew install llvm@22`
-   - Windows: Install LLVM 22.1 from [llvm.org](https://llvm.org/) or use the Visual Studio installer
+   - Ubuntu/Debian: `sudo apt install llvm-23-dev libclang-23-dev`
+   - macOS: `brew install llvm@23`
+   - Windows: Install LLVM 23.1 from [llvm.org](https://llvm.org/) or use the Visual Studio installer
 
 3. **Git** — Clone the repository with `git clone https://github.com/richie-rich90454/titrate.git`.
 
@@ -303,7 +303,7 @@ Core guides in recommended order:
 
 **Problem**: The build fails with errors like `LLVM not found` or linking errors.
 
-**Solution**: Install LLVM 22.1 development packages. On Ubuntu run `sudo apt install llvm-22-dev libclang-22-dev`. On macOS run `brew install llvm@22`.
+**Solution**: Install LLVM 23.1 development packages. On Ubuntu run `sudo apt install llvm-23-dev libclang-23-dev`. On macOS run `brew install llvm@23`.
 
 ### Compiler Fails to Find Standard Library
 

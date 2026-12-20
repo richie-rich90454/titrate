@@ -1,6 +1,6 @@
 use super::types::{
     is_owned_type, is_result_type, is_string_type, literal_type, operator_method_name,
-    substitute_type_params,
+    substitute_type_params, is_ref_type,
 };
 use super::*;
 
@@ -295,12 +295,26 @@ impl Analyzer {
             }
             ast::Expr::OwnedDeref(inner, _) => {
                 let inner_type = self.infer_expr_type(inner, scope);
-                if is_owned_type(&inner_type) {
+                if is_owned_type(&inner_type) || is_ref_type(&inner_type) {
                     if let Some(inner_param) = inner_type.params().first() {
                         return inner_param.clone();
                     }
+                    match &inner_type {
+                        ast::Type::Ref(t) | ast::Type::MutRef(t) => return (**t).clone(),
+                        _ => {}
+                    }
                 }
                 inner_type
+            }
+            ast::Expr::OwnedBox(typ, inner, _) => {
+                if typ.name() == "Owned" {
+                    if let Some(inner_ty) = typ.params().first() {
+                        return ast::Type::generic("Owned", vec![inner_ty.clone()]);
+                    }
+                    let inner_ty = self.infer_expr_type(inner, scope);
+                    return ast::Type::generic("Owned", vec![inner_ty]);
+                }
+                typ.clone()
             }
             ast::Expr::RegionAlloc(typ, _region, _) => typ.clone(),
             ast::Expr::RefExpr(inner, ref_kind, _) => {

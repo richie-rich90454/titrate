@@ -92,9 +92,15 @@ impl Interpreter {
                 let val = self.eval_expr_with_env(inner, env)?;
                 match val {
                     Value::Owned(inner_val) => Ok(*inner_val),
+                    Value::Ref(idx) => self.memory.borrow().read(idx),
                     Value::Moved => Err("Cannot dereference a moved value".to_string()),
-                    _ => Err(format!("Cannot dereference non-Owned value: {:?}", val)),
+                    _ => Err(format!("Cannot dereference non-Owned, non-Ref value: {:?}", val)),
                 }
+            }
+
+            ast::Expr::OwnedBox(_type_expr, init_expr, _) => {
+                let val = self.eval_expr_with_env(init_expr, env)?;
+                Ok(Value::Owned(Box::new(val)))
             }
 
             ast::Expr::RegionAlloc(_type_expr, init_expr, _) => {

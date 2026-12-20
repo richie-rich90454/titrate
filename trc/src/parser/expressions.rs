@@ -842,11 +842,11 @@ impl Parser {
             lexer::Token::Owned => {
                 // Owned<type>(expr) — let parse_type() consume Owned<int>
                 let span = self.make_span();
-                let _typ = self.parse_type()?;
+                let typ = self.parse_type()?;
                 self.expect(&lexer::Token::LeftParen)?;
                 let expr = self.parse_expression()?;
                 self.expect(&lexer::Token::RightParen)?;
-                Ok(ast::Expr::OwnedDeref(Box::new(expr), span))
+                Ok(ast::Expr::OwnedBox(typ, Box::new(expr), span))
             }
             // Type keywords can be used as variable/parameter names
             // (e.g. `size` in `this.size = size;`)

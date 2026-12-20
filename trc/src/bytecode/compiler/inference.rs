@@ -72,6 +72,7 @@ impl Compiler {
             ast::Expr::This(_) => InferredType::Class,
             ast::Expr::Super(_) => InferredType::Unknown,
             ast::Expr::OwnedDeref(inner, _) => self.infer_expr_type(inner),
+            ast::Expr::OwnedBox(_, _, _) => InferredType::Unknown,
             ast::Expr::RegionAlloc(_, _, _) => InferredType::Unknown,
             ast::Expr::RefExpr(_, _, _) => InferredType::Unknown,
             ast::Expr::UnsafeBlock(_, _) | ast::Expr::RegionBlock(_, _) => InferredType::Unknown,

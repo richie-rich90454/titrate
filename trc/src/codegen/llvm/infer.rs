@@ -930,6 +930,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::Is(obj, ty, _) => self.compile_is(obj, ty),
             Expr::Cast(obj, ty, _) => self.compile_cast(obj, ty),
             Expr::OwnedDeref(inner, _) => self.compile_owned_deref(inner),
+            Expr::OwnedBox(_, inner, _) => self.compile_owned_box(inner),
             Expr::RefExpr(inner, ref_kind, _) => self.compile_ref_expr(inner, ref_kind),
             Expr::RegionAlloc(ty, init, _) => self.compile_region_alloc(ty, init),
             Expr::UnsafeBlock(block, _) => self.compile_unsafe_block(block),

@@ -641,7 +641,12 @@ pub fn register_host(linker: &mut Linker<Host>) {
     });
     reg!("field_get_i64", |c: Caller<'_, Host>, h: i32, np: i32| -> i64 {
         let n = read_str(&c, np);
-        match class_field(c.data(), h, &n) { HV::Int(v) => v, _ => 0 }
+        match class_field(c.data(), h, &n) {
+            HV::Int(v) => v,
+            // A closure's code slot is stored as HV::Closure by closure_new.
+            HV::Closure(code) => code as i64,
+            _ => 0,
+        }
     });
     reg!("field_get_f64", |c: Caller<'_, Host>, h: i32, np: i32| -> f64 {
         let n = read_str(&c, np);

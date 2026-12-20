@@ -59,10 +59,10 @@ Titrate also accepts a limited set of C-style declarations and Java-style method
 ### Prerequisites
 
 - **Rust 1.99.1** (the version pinned by CI), installed with [rustup](https://rustup.rs)
-- **LLVM 22.1** development files, required by the native backend
-  - Windows: install LLVM 22.1 into `C:\Program Files\LLVM\` and add it to `PATH`
-  - macOS: `brew install llvm@22`
-  - Linux: install `llvm-22-dev` and `libclang-22-dev`
+- **LLVM 23.1** development files, required by the native backend
+  - Windows: install LLVM 23.1 into `C:\Program Files\LLVM\` and add it to `PATH`
+  - macOS: `brew install llvm@23`
+  - Linux: install `llvm-23-dev` and `libclang-23-dev`
 - **MSVC Build Tools** on Windows: Visual Studio 2022 with the "Desktop development with C++" workload
 
 See [building Titrate from source](docs/guide/building-from-source.md) for platform-specific setup.

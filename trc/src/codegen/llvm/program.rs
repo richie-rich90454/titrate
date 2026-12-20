@@ -1176,8 +1176,8 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         // Small internal functions get alwaysinline.
         if !is_external && statement_count < 10 {
-            // alwaysinline is an enum attribute with kind id = 10 (LLVM 22).
-            // We look it up by name to be robust across LLVM versions.
+            // alwaysinline is an enum attribute. We look it up by name to be
+            // robust across LLVM versions.
             let kind_id = Attribute::get_named_enum_kind_id("alwaysinline");
             let attr = self.context.create_enum_attribute(kind_id, 0);
             fn_val.add_attribute(AttributeLoc::Function, attr);
@@ -1616,7 +1616,7 @@ fn rewrite_expr(expr: &mut crate::ast::Expr, map: &HashMap<String, String>) {
             rewrite_expr(a, map);
             rewrite_expr(b, map);
         }
-        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::ErrorPropagation(a, _) => {
+        Expr::Unary(_, a, _) | Expr::OwnedDeref(a, _) | Expr::OwnedBox(_, a, _) | Expr::ErrorPropagation(a, _) => {
             rewrite_expr(a, map)
         }
         Expr::Call(f, args, type_args, _) => {

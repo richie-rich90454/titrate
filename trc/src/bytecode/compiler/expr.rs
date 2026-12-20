@@ -73,7 +73,11 @@ impl Compiler {
             }
             ast::Expr::OwnedDeref(inner, span) => {
                 self.compile_expr(inner)?;
-                self.emit_opcode(OpCode::UNBOX_VALUE, span.line);
+                self.emit_opcode(OpCode::DEREF, span.line);
+            }
+            ast::Expr::OwnedBox(_, inner, span) => {
+                self.compile_expr(inner)?;
+                self.emit_opcode(OpCode::BOX_VALUE, span.line);
             }
             ast::Expr::RegionAlloc(_typ, init, span) => {
                 self.compile_expr(init)?;
@@ -664,6 +668,9 @@ impl FreeVarAnalyzer {
                 }
             }
             ast::Expr::OwnedDeref(inner, _) => {
+                self.analyze_expr(inner, declared);
+            }
+            ast::Expr::OwnedBox(_, inner, _) => {
                 self.analyze_expr(inner, declared);
             }
             ast::Expr::RegionAlloc(_, init, _) => {
