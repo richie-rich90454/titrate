@@ -148,6 +148,7 @@ pub fn run_fragment(expression: Expr) -> Result<Vec<String>, String> {
             name: "main".to_string(),
             type_params: Vec::new(),
             params: Vec::new(),
+            is_async: false,
             return_type: Some(Type::simple("void")),
             body: vec![local("a"), local("b"), Stmt::Expr(expression)],
             sugar: false,
