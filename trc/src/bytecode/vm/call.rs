@@ -487,7 +487,7 @@ impl Vm {
     }
 
     /// Apply a built-in operator when no operator overload method is found.
-    pub(super) fn apply_builtin_operator(&self, left: &Value, right: &Value, method_name: &str) -> Result<Value, String> {
+    pub(super) fn apply_builtin_operator(&mut self, left: &Value, right: &Value, method_name: &str) -> Result<Value, String> {
         match method_name {
             "operator+" => self.builtin_add(left, right),
             "operator-" => self.builtin_sub(left, right),

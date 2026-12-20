@@ -25,6 +25,30 @@ use super::compile_to_ir;
         );
     }
 
+    #[test]
+    fn null_string_comparison_checks_the_null_sentinel() {
+        // A null string is materialised as { 4, @.titrate.null.sentinel }, so
+        // comparing only { 0, null } against the null literal said false
+        // while the VM says true.
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let n: string = "";
+                let a: bool = n == null;
+                let b: bool = n != null;
+                io::println(a ? "T" : "F");
+                io::println(b ? "T" : "F");
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("nullcmp.null.or.sentinel"),
+            "expected the null comparison to accept the sentinel pointer, got:\n{}",
+            ir
+        );
+    }
+
     // ---- Operator tests (Task 1.3) ----
 
     #[test]
@@ -686,6 +710,62 @@ use super::compile_to_ir;
             ir.contains("switch.end"),
             "expected switch.end block, got:\n{}",
             ir
+        );
+    }
+
+    #[test]
+    fn switch_on_string_compares_content() {
+        // A string scrutinee has no integer tag: cases must be matched with
+        // string equality (memcmp), not by casting the { i64, ptr } to an int.
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let s: string = "hello";
+                switch (s) {
+                    case "hi" => io::println("greeting");
+                    case "hello" => io::println("salute");
+                    case _ => io::println("unknown");
+                }
+            }
+        "#,
+        )
+        .expect("string switch IR should succeed");
+        assert!(
+            ir.contains("memcmp"),
+            "expected memcmp for string switch cases, got:\n{}",
+            ir
+        );
+    }
+
+    #[test]
+    fn switch_wildcard_is_the_default_target() {
+        // The VM matches cases in order, so `case _` catches every value that
+        // reaches it; the LLVM switch must fall back to that block.
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let x: int = 9;
+                switch (x) {
+                    case 1 => io::println("one");
+                    case _ => io::println("other");
+                }
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        let switch_line = ir
+            .lines()
+            .find(|l| l.trim_start().starts_with("switch i32"))
+            .expect("expected a switch i32 instruction");
+        assert!(
+            switch_line.contains("label %switch.case"),
+            "wildcard case must be the switch default, got: {}",
+            switch_line
+        );
+        assert!(
+            !switch_line.contains("label %switch.end"),
+            "wildcard case must not fall through to switch.end, got: {}",
+            switch_line
         );
     }
 

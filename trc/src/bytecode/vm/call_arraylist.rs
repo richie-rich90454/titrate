@@ -29,6 +29,7 @@ impl Vm {
                 };
                 if arg_count == 1 {
                     let item = self.stack.last().cloned().unwrap_or(Value::Void);
+                    self.charge_allocation(super::value_size(&item))?;
                     elements.push(item);
                 } else {
                     let item = self.stack.last().cloned().unwrap_or(Value::Void);
@@ -38,6 +39,7 @@ impl Vm {
                         Value::Long(i) => i as usize,
                         _ => return Err("ArrayList.add with index requires integer index".to_string()),
                     };
+                    self.charge_allocation(super::value_size(&item))?;
                     if idx <= elements.len() {
                         elements.insert(idx, item);
                     } else {
@@ -325,10 +327,14 @@ impl Vm {
                 match &other {
                     Value::ClassInstance { class_name, fields: other_fields, .. } if class_name.starts_with("ArrayList") => {
                         if let Some(Value::Array { elements: other_elements }) = other_fields.borrow().get("_elements") {
+                            let added: usize = other_elements.iter().map(super::value_size).sum();
+                            self.charge_allocation(added)?;
                             elements.extend(other_elements.iter().cloned());
                         }
                     }
                     Value::Array { elements: other_elements } => {
+                        let added: usize = other_elements.iter().map(super::value_size).sum();
+                        self.charge_allocation(added)?;
                         elements.extend(other_elements.iter().cloned());
                     }
                     _ => {}

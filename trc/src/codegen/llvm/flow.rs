@@ -586,21 +586,30 @@ impl<'ctx> LlvmBackend<'ctx> {
             });
         let is_result = type_name == "Result" || void_result;
 
+        // A string scrutinee has no integer tag: its cases are matched by
+        // comparing the { i64, ptr } value against each literal in order.
+        let is_string_subject = !is_result
+            && enum_info.is_none()
+            && matches!(type_name, "string" | "String")
+            && val.is_struct_value();
+
         // Compute the i32 discriminator:
         // - int: used directly
         // - Result { i32 tag, ptr payload }: extract tag
         // - enum pointer -> { i32 tag, ptr payload }: load struct, extract tag
-        let disc: IntValue<'ctx> = if void_result {
+        let disc: Option<IntValue<'ctx>> = if is_string_subject {
+            None
+        } else if void_result {
             // The VM does not treat these native returns as Result values, so
             // neither Ok (0) nor Err (1) matches; take the default branch.
-            i32_ty.const_int(2, false)
+            Some(i32_ty.const_int(2, false))
         } else if is_result {
             let sv = val
                 .into_struct_value();
-            self.builder
+            Some(self.builder
                 .build_extract_value(sv, 0, "switch.tag")
                 .map_err(|e| format!("build_extract_value switch tag failed: {:?}", e))?
-                .into_int_value()
+                .into_int_value())
         } else if let Some(enum_info) = enum_info.as_ref() {
             let ptr = val.into_pointer_value();
             let enum_ty = enum_info.struct_type;
@@ -609,12 +618,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_load(enum_ty, ptr, "switch.enum")
                 .map_err(|e| format!("build_load switch enum failed: {:?}", e))?
                 .into_struct_value();
-            self.builder
+            Some(self.builder
                 .build_extract_value(loaded, 0, "switch.tag")
                 .map_err(|e| format!("build_extract_value enum tag failed: {:?}", e))?
-                .into_int_value()
+                .into_int_value())
+        } else if val.is_struct_value() {
+            return Err(format!(
+                "codegen: switch on unsupported struct value {}",
+                val.get_type().print_to_string()
+            ));
         } else {
-            val.into_int_value()
+            Some(val.into_int_value())
         };
 
         let current_block = self
@@ -645,37 +659,86 @@ impl<'ctx> LlvmBackend<'ctx> {
             None
         };
 
-        // Build the switch instruction: collect (value, block) pairs.
-        let default_target = default_block.unwrap_or(end_block);
-        let mut cases_vec: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
-            Vec::new();
-        for (cb, case) in &case_blocks {
-            match &case.pattern {
-                Pattern::Literal(Literal::Int(v)) => {
-                    cases_vec.push((i32_ty.const_int(*v as u64, *v < 0), *cb));
-                }
-                Pattern::Constructor { name, .. } => {
-                    let tag: Option<u64> = if is_result {
-                        match name.as_str() {
-                            "Ok" => Some(0),
-                            "Err" => Some(1),
-                            _ => None,
-                        }
-                    } else if let Some(enum_info) = &enum_info {
-                        super::enum_codegen::variant_tag(&enum_info.variant_names, name).map(|t| t as u64)
-                    } else {
-                        None
-                    };
-                    if let Some(tag) = tag {
-                        cases_vec.push((i32_ty.const_int(tag, false), *cb));
+        // A wildcard case is the VM's fallback: cases match in order, so it
+        // catches everything and later cases are unreachable.
+        let wildcard_idx = case_blocks
+            .iter()
+            .position(|(_, case)| matches!(case.pattern, Pattern::Wildcard));
+        let wildcard_block = wildcard_idx.map(|i| case_blocks[i].0);
+        let default_target = wildcard_block.or(default_block).unwrap_or(end_block);
+
+        if is_string_subject {
+            // String scrutinee: compare against each literal in order and
+            // branch to the first matching case (no integer switch possible).
+            let subject = val.into_struct_value();
+            let mut check_block = current_block;
+            let mut terminated = false;
+            for (cb, case) in &case_blocks {
+                match &case.pattern {
+                    Pattern::Wildcard => {
+                        self.builder
+                            .build_unconditional_branch(*cb)
+                            .map_err(|e| format!("build_br switch.wildcard failed: {:?}", e))?;
+                        terminated = true;
+                        break;
                     }
+                    Pattern::Literal(Literal::String(s)) => {
+                        let lit = self.make_string_global(s);
+                        let lit_val = self.string_value_to_basic(lit)?;
+                        let eq = self.emit_enum_string_eq(subject, lit_val.into_struct_value())?;
+                        let next = self
+                            .context
+                            .insert_basic_block_after(check_block, "switch.check");
+                        self.builder
+                            .build_conditional_branch(eq, *cb, next)
+                            .map_err(|e| format!("build_cond_br switch.string failed: {:?}", e))?;
+                        check_block = next;
+                        self.builder.position_at_end(check_block);
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
+            if !terminated {
+                self.builder
+                    .build_unconditional_branch(default_target)
+                    .map_err(|e| format!("build_br switch.string.end failed: {:?}", e))?;
+            }
+        } else {
+            // Build the switch instruction: collect (value, block) pairs.
+            let disc = disc.ok_or("codegen: switch discriminator missing")?;
+            let mut cases_vec: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+                Vec::new();
+            for (idx, (cb, case)) in case_blocks.iter().enumerate() {
+                if wildcard_idx.is_some_and(|w| idx > w) {
+                    break;
+                }
+                match &case.pattern {
+                    Pattern::Literal(Literal::Int(v)) => {
+                        cases_vec.push((i32_ty.const_int(*v as u64, *v < 0), *cb));
+                    }
+                    Pattern::Constructor { name, .. } => {
+                        let tag: Option<u64> = if is_result {
+                            match name.as_str() {
+                                "Ok" => Some(0),
+                                "Err" => Some(1),
+                                _ => None,
+                            }
+                        } else if let Some(enum_info) = &enum_info {
+                            super::enum_codegen::variant_tag(&enum_info.variant_names, name).map(|t| t as u64)
+                        } else {
+                            None
+                        };
+                        if let Some(tag) = tag {
+                            cases_vec.push((i32_ty.const_int(tag, false), *cb));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            self.builder
+                .build_switch(disc, default_target, &cases_vec)
+                .map_err(|e| format!("build_switch failed: {:?}", e))?;
         }
-        self.builder
-            .build_switch(disc, default_target, &cases_vec)
-            .map_err(|e| format!("build_switch failed: {:?}", e))?;
 
         // Compile each case body.
         for (cb, case) in case_blocks {

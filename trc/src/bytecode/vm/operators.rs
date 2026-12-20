@@ -6,7 +6,7 @@ use super::Vm;
 use std::rc::Rc;
 
 impl Vm {
-    pub(super) fn builtin_add(&self, left: &Value, right: &Value) -> Result<Value, String> {
+    pub(super) fn builtin_add(&mut self, left: &Value, right: &Value) -> Result<Value, String> {
         match (left, right) {
             (Value::Byte(a), Value::Byte(b)) => Ok(Value::Byte(a.wrapping_add(*b))),
             (Value::Short(a), Value::Short(b)) => Ok(Value::Short(a.wrapping_add(*b))),
@@ -18,7 +18,11 @@ impl Vm {
             (Value::Quad(a), Value::Quad(b)) => Ok(Value::Quad(a + b)),
             (Value::Int(a), Value::Long(b)) => Ok(Value::Long(*a as i64 + b)),
             (Value::Long(a), Value::Int(b)) => Ok(Value::Long(a + *b as i64)),
-            (Value::String(a), Value::String(b)) => Ok(Value::String(Rc::new(format!("{}{}", a, b)))),
+            (Value::String(a), Value::String(b)) => {
+                let result = format!("{}{}", a, b);
+                self.charge_allocation(result.len())?;
+                Ok(Value::String(Rc::new(result)))
+            }
             _ => Err(format!("Cannot add {:?} and {:?}", left, right)),
         }
     }

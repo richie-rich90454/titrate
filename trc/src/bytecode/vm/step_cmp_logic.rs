@@ -618,53 +618,41 @@ impl Vm {
             OpCode::STR_CONCAT => {
                 let b = self.pop_unwrapped();
                 let a = self.pop_unwrapped();
-                match (&a, &b) {
+                let result = match (&a, &b) {
                     (Value::String(x), Value::String(y)) => {
                         let mut result = (**x).clone();
                         result.push_str(y);
-                        self.push(Value::String(Rc::new(result)));
+                        result
                     }
                     _ => {
                         let mut result = a.display_string();
                         result.push_str(&b.display_string());
-                        self.push(Value::String(Rc::new(result)));
+                        result
                     }
-                }
+                };
+                self.charge_allocation(result.len())?;
+                self.push(Value::String(Rc::new(result)));
             }
             OpCode::STR_CONCAT_RIGHT => {
                 let b = self.pop();
                 let a = self.pop();
-                match &a {
-                    Value::String(x) => {
-                        let result = format!("{}{}", **x, b.display_string());
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                    Value::Char(c) => {
-                        let result = format!("{}{}", c, b.display_string());
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                    _ => {
-                        let result = format!("{}{}", a.display_string(), b.display_string());
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                }
+                let result = match &a {
+                    Value::String(x) => format!("{}{}", **x, b.display_string()),
+                    Value::Char(c) => format!("{}{}", c, b.display_string()),
+                    _ => format!("{}{}", a.display_string(), b.display_string()),
+                };
+                self.charge_allocation(result.len())?;
+                self.push(Value::String(Rc::new(result)));
             }
             OpCode::STR_CONCAT_LEFT => {
                 let b = self.pop();
                 let a = self.pop();
-                match &b {
-                    Value::String(y) => {
-                        let result = format!("{}{}", a.display_string(), **y);
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                    Value::Char(c) => {
-                        let result = format!("{}{}", a.display_string(), c);
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                    _ => {
-                        let result = format!("{}{}", a.display_string(), b.display_string());
-                        self.push(Value::String(Rc::new(result)));
-                    }
-                }
+                let result = match &b {
+                    Value::String(y) => format!("{}{}", a.display_string(), **y),
+                    Value::Char(c) => format!("{}{}", a.display_string(), c),
+                    _ => format!("{}{}", a.display_string(), b.display_string()),
+                };
+                self.charge_allocation(result.len())?;
+                self.push(Value::String(Rc::new(result)));
             }
             _ => return Err(format!("step_cmp_logic: unexpected opcode {:?}", op)),         }          Ok(())     } }

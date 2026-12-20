@@ -2,7 +2,7 @@
 
 mod wasm_common;
 
-use wasm_common::assert_parity;
+use wasm_common::{assert_parity, assert_parity_with_root};
 
 #[test]
 fn arraylist_basic() {
@@ -165,6 +165,74 @@ public fn main(): void {
     io::println(Integer.toString(sum));
     for (j in 1..=3) { io::println(Integer.toString(j)); }
     for (k in 5..5) { io::println("never"); }
+}
+"#,
+    );
+}
+
+#[test]
+fn string_split_replace_contains_compare_isempty() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let s = "a,b,c";
+    let parts = s.split(",");
+    for (p in parts) { io::println(p); }
+    io::println(Integer.toString(parts.size()));
+    io::println(String.replace(s, "b", "X"));
+    io::println(Boolean.toString(s.contains("b")));
+    io::println(Boolean.toString(s.contains("z")));
+    io::println(Integer.toString(String.compareTo(s, "a,b,d")));
+    io::println(Integer.toString(String.compareTo(s, "a,b,c")));
+    io::println(Integer.toString(String.compareTo(s, "a,b,a")));
+    io::println(Boolean.toString(s.isEmpty()));
+    io::println(Boolean.toString("".isEmpty()));
+}
+"#,
+    );
+}
+
+#[test]
+fn string_repeat() {
+    assert_parity_with_root(
+        r#"
+import tt::lang::String;
+public fn main(): void {
+    io::println(String.repeat("ab", 3));
+    io::println("[" + String.repeat("x", 0) + "]");
+    io::println("[" + String.repeat("x", -2) + "]");
+}
+"#,
+        "..",
+    );
+}
+
+#[test]
+fn arraylist_sort_and_map_get_or_default() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(3); xs.add(1); xs.add(2);
+    xs.sort();
+    io::println(xs.toString());
+    let ss = new ArrayList<string>();
+    ss.add("banana"); ss.add("apple"); ss.add("cherry");
+    ss.sort();
+    io::println(ss.toString());
+    let ds = new ArrayList<double>();
+    ds.add(2.5); ds.add(0.5); ds.add(1.5);
+    ds.sort();
+    io::println(ds.toString());
+
+    let m = new HashMap<string, int>();
+    m.put("a", 7);
+    io::println(Integer.toString(m.getOrDefault("a", 0)));
+    io::println(Integer.toString(m.getOrDefault("zz", 42)));
+    let names = new HashMap<int, string>();
+    names.put(1, "one");
+    io::println(names.getOrDefault(1, "?"));
+    io::println(names.getOrDefault(9, "?"));
 }
 "#,
     );

@@ -268,10 +268,18 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 "nullcmp.null.ptr",
                             )
                             .map_err(|e| format!("nullcmp ptr compare failed: {:?}", e))?;
-                        let is_null = self
+                        let empty_null = self
                             .builder
                             .build_and(zero_len, null_ptr, "nullcmp.is.null")
                             .map_err(|e| format!("nullcmp and failed: {:?}", e))?;
+                        // A null string is also materialised as { 4, sentinel }
+                        // by `null_aware_string`, so the sentinel pointer alone
+                        // means null (an empty string keeps a real buffer).
+                        let sentinel = self.is_null_string_sentinel(ptr)?;
+                        let is_null = self
+                            .builder
+                            .build_or(empty_null, sentinel, "nullcmp.null.or.sentinel")
+                            .map_err(|e| format!("nullcmp or failed: {:?}", e))?;
                         let result = if *op == Operator::Eq {
                             is_null
                         } else {

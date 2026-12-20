@@ -81,7 +81,7 @@ public fn test_bool_null(): void {
     check(!false, "bool not false");
     // A null obtained from a Result (the analyzer rejects `string = null`).
     let r: Result<string, string> = Err("missing");
-    let n: string = r.unwrap();
+    let n: string = r.unwrapOr(null as string);
     check(n == null, "null equality");
     check(!(n != null), "null inequality");
 }

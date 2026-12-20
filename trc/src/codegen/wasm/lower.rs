@@ -313,7 +313,7 @@ impl<'a> WasmBackend<'a> {
                     .typ
                     .as_ref()
                     .map(|t| self.dtype_of_type(t))
-                    .filter(|t| t.wty() != WTy::Unknown);
+                    .filter(|t| *t != DType::Unknown && t.wty() != WTy::Unknown);
                 let init_dt = d
                     .init
                     .as_ref()
@@ -1363,6 +1363,15 @@ impl<'a> WasmBackend<'a> {
                 if let Some(result) = self.compile_composite_call(obj, method, args) {
                     return result;
                 }
+                // String receivers that are not named locals (literals,
+                // calls, ...): route to the string lowering with the
+                // receiver as the first argument.
+                if self.dtype_of(obj) == DType::Str && Self::vm_string_instance_method(method) {
+                    let mut all = Vec::with_capacity(args.len() + 1);
+                    all.push((**obj).clone());
+                    all.extend_from_slice(args);
+                    return self.compile_string_call(method, &all);
+                }
                 // Networking natives are module calls even when a stub class
                 // with the same name exists (the analyzer needs that class to
                 // accept the call). Dispatch them before class methods.
@@ -1398,6 +1407,15 @@ impl<'a> WasmBackend<'a> {
         method: &str,
         args: &[Expr],
     ) -> Result<WTy, String> {
+        // Builtin string receivers: route to the string lowering, which
+        // handles both `s.method(...)` and `String.method(s, ...)` shapes.
+        // Only methods the VM dispatches on a string are routed.
+        if (class == "String" || class == "string") && Self::vm_string_instance_method(method) {
+            let mut all = Vec::with_capacity(args.len() + 1);
+            all.push(obj.clone());
+            all.extend_from_slice(args);
+            return self.compile_string_call(method, &all);
+        }
         // `super.method(...)` is a statically bound call to the parent.
         if matches!(obj, Expr::Super(_)) {
             let parent = self
@@ -1922,6 +1940,24 @@ impl<'a> WasmBackend<'a> {
         Ok(ret)
     }
 
+    /// String methods the bytecode VM dispatches on a `String` receiver
+    /// (`call_method.rs`). Used to keep instance-call lowering in parity.
+    fn vm_string_instance_method(m: &str) -> bool {
+        matches!(
+            m,
+            "length"
+                | "size"
+                | "trim"
+                | "split"
+                | "isEmpty"
+                | "contains"
+                | "startsWith"
+                | "endsWith"
+                | "substring"
+                | "charAt"
+        )
+    }
+
     fn compile_string_call(&mut self, method: &str, args: &[Expr]) -> Result<WTy, String> {
         use Instruction::*;
         match method {
@@ -1979,6 +2015,54 @@ impl<'a> WasmBackend<'a> {
                     "str_ends_with"
                 })?;
                 Ok(WTy::Bool)
+            }
+            "split" => {
+                self.compile_expr(&args[0])?;
+                let t = self.compile_expr(&args[1])?;
+                if t != WTy::Str {
+                    self.coerce_to_str(t)?;
+                }
+                self.call_host("str_split")?;
+                Ok(WTy::Handle)
+            }
+            "replace" => {
+                for a in args.iter().take(3) {
+                    let t = self.compile_expr(a)?;
+                    if t != WTy::Str {
+                        self.coerce_to_str(t)?;
+                    }
+                }
+                self.call_host("str_replace")?;
+                Ok(WTy::Str)
+            }
+            "contains" => {
+                self.compile_expr(&args[0])?;
+                let t = self.compile_expr(&args[1])?;
+                if t != WTy::Str {
+                    self.coerce_to_str(t)?;
+                }
+                self.call_host("str_contains")?;
+                Ok(WTy::Bool)
+            }
+            "compareTo" => {
+                self.compile_expr(&args[0])?;
+                self.compile_expr(&args[1])?;
+                self.call_host("str_compare")?;
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
+            "isEmpty" => {
+                self.compile_expr(&args[0])?;
+                self.call_host("str_is_empty")?;
+                Ok(WTy::Bool)
+            }
+            "repeat" => {
+                self.compile_expr(&args[0])?;
+                let t = self.compile_expr(&args[1])?;
+                self.coerce(t, WTy::I64)?;
+                self.push(I32WrapI64);
+                self.call_host("str_repeat")?;
+                Ok(WTy::Str)
             }
             "fromCharCode" => {
                 let t = self.compile_expr(&args[0])?;

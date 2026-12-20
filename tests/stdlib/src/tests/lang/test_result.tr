@@ -32,12 +32,33 @@ public fn test_result_unwrap_ok(): void {
 
 public fn test_result_unwrap_err(): void {
     let r: Result<int, string> = Result<int, string>::err("bad");
-    // unwrap on Err returns null per implementation
-    let v: int = r.unwrap();
-    if (v != null) {
-        io::println("FAIL: Result.unwrap err expected null");
+    var raised: bool = false;
+    var message: string = "";
+    try {
+        let _v: int = r.unwrap();
+    } catch (e: string) {
+        raised = true;
+        message = e;
+    }
+    if (!raised || message != "called unwrap on an Err value: bad") {
+        io::println("FAIL: Result.unwrap on Err should raise, got: " + message);
     } else {
-        io::println("PASS: Result.unwrap err returns null");
+        io::println("PASS: Result.unwrap on Err raises");
+    }
+}
+
+public fn test_result_unwrapErr_ok(): void {
+    let r: Result<int, string> = Result<int, string>::ok(7);
+    var raised: bool = false;
+    try {
+        let _e: string = r.unwrapErr();
+    } catch (e: string) {
+        raised = true;
+    }
+    if (!raised) {
+        io::println("FAIL: Result.unwrapErr on Ok should raise");
+    } else {
+        io::println("PASS: Result.unwrapErr on Ok raises");
     }
 }
 
@@ -180,6 +201,7 @@ public fn run_all_result_tests(): void {
     test_result_err();
     test_result_unwrap_ok();
     test_result_unwrap_err();
+    test_result_unwrapErr_ok();
     test_result_unwrapOr_ok();
     test_result_unwrapOr_err();
     test_result_unwrapErr();

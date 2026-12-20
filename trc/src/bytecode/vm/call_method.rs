@@ -47,14 +47,15 @@ impl Vm {
         // would be dispatched on the inner value and fail.
         if let Value::ResultOk(inner) = &receiver_raw {
             match method_name.as_str() {
-                "unwrap" => {
+                "unwrap" | "unwrapOr" | "expect" => {
                     self.stack.drain(receiver_idx..);
                     self.push((**inner).clone());
                     return Ok(());
                 }
-                "unwrapErr" => {
+                "unwrapErr" | "expectErr" => {
                     return Err(format!(
-                        "called unwrapErr on an Ok value: {}",
+                        "called {} on an Ok value: {}",
+                        method_name,
                         inner.display_string()
                     ));
                 }
@@ -73,13 +74,24 @@ impl Vm {
         }
         if let Value::ResultErr(err_val) = &receiver_raw {
             match method_name.as_str() {
-                "unwrap" => {
+                "unwrapOr" => {
+                    let default = self
+                        .stack
+                        .get(receiver_idx + 1)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    self.stack.drain(receiver_idx..);
+                    self.push(default);
+                    return Ok(());
+                }
+                "unwrap" | "expect" => {
                     return Err(format!(
-                        "called unwrap on an Err value: {}",
+                        "called {} on an Err value: {}",
+                        method_name,
                         err_val.display_string()
                     ));
                 }
-                "unwrapErr" => {
+                "unwrapErr" | "expectErr" => {
                     let ev = (**err_val).clone();
                     self.stack.drain(receiver_idx..);
                     self.push(ev);
