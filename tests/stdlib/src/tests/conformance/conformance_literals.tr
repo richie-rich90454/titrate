@@ -79,7 +79,9 @@ public fn test_byte_literals(): void {
 public fn test_bool_null(): void {
     check(true == true, "bool true");
     check(!false, "bool not false");
-    let n: string = null;
+    // A null obtained from a Result (the analyzer rejects `string = null`).
+    let r: Result<string, string> = Err("missing");
+    let n: string = r.unwrap();
     check(n == null, "null equality");
     check(!(n != null), "null inequality");
 }

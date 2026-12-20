@@ -47,7 +47,8 @@ public fn test_width_casts(): void {
 }
 
 public fn test_string_cast(): void {
-    check((42 as string) == "42", "int to string");
+    // AGENTS.md 2.3 does not define int -> string as a cast; use the module.
+    check(Integer.toString(42) == "42", "int to string");
 }
 
 public fn test_is_checks(): void {

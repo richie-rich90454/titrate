@@ -228,6 +228,63 @@ impl<'ctx> LlvmBackend<'ctx> {
         let lv = self.compile_expr(left)?;
         let rv = self.compile_expr(right)?;
 
+        // A null literal compared with a string-like value checks the null
+        // sentinel. The VM compares tagged values, so a null stored in a
+        // string slot equals null; comparing text via memcmp would say false.
+        if matches!(op, Operator::Eq | Operator::Ne) {
+            let is_null_lit =
+                |e: &Expr| matches!(e, Expr::Literal(crate::ast::Literal::Null, _));
+            let other = if is_null_lit(left) {
+                Some(rv)
+            } else if is_null_lit(right) {
+                Some(lv)
+            } else {
+                None
+            };
+            if let Some(other) = other {
+                if let BasicValueEnum::StructValue(sv) = other {
+                    if self.is_string_struct(&other) {
+                        let zero = self.context.i64_type().const_zero();
+                        let len = self
+                            .builder
+                            .build_extract_value(sv, 0, "nullcmp.len")
+                            .map_err(|e| format!("nullcmp len failed: {:?}", e))?
+                            .into_int_value();
+                        let ptr = self
+                            .builder
+                            .build_extract_value(sv, 1, "nullcmp.ptr")
+                            .map_err(|e| format!("nullcmp ptr failed: {:?}", e))?
+                            .into_pointer_value();
+                        let zero_len = self
+                            .builder
+                            .build_int_compare(inkwell::IntPredicate::EQ, len, zero, "nullcmp.zero.len")
+                            .map_err(|e| format!("nullcmp len compare failed: {:?}", e))?;
+                        let null_ptr = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                ptr,
+                                ptr.get_type().const_null(),
+                                "nullcmp.null.ptr",
+                            )
+                            .map_err(|e| format!("nullcmp ptr compare failed: {:?}", e))?;
+                        let is_null = self
+                            .builder
+                            .build_and(zero_len, null_ptr, "nullcmp.is.null")
+                            .map_err(|e| format!("nullcmp and failed: {:?}", e))?;
+                        let result = if *op == Operator::Eq {
+                            is_null
+                        } else {
+                            self.builder
+                                .build_not(is_null, "nullcmp.not")
+                                .map_err(|e| format!("nullcmp not failed: {:?}", e))?
+                        };
+                        return Ok(result.into());
+                    }
+                }
+            }
+        }
+
         // Fallback string concatenation: either compiled operand is a string
         // struct but type inference didn't detect it (e.g. user-defined
         // function calls returning "unknown"). The non-string side is coerced
