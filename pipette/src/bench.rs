@@ -369,13 +369,11 @@ public fn main(): void {
         } else {
             "libtitrate_native.a"
         };
-        let native_lib = ["release", "debug"].iter().any(|profile| {
-            workspace_root
-                .join("target")
-                .join(profile)
-                .join(native_lib_name)
-                .is_file()
-        });
+        let native_lib = workspace_root
+            .join("target")
+            .join("release")
+            .join(native_lib_name)
+            .is_file();
         let has_trc = super::find_trc_binary().is_some();
         if !has_trc || !native_lib {
             let msg = format!(
