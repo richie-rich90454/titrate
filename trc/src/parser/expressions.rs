@@ -699,6 +699,13 @@ impl Parser {
                 self.advance();
                 Ok(ast::Expr::Identifier("where".to_string(), span))
             }
+            // `async` can be used as a function name (e.g. `async<int>(...)`);
+            // only `await` is a prefix operator in expression position.
+            lexer::Token::Async => {
+                let span = self.make_span();
+                self.advance();
+                Ok(ast::Expr::Identifier("async".to_string(), span))
+            }
             // `Result` can be used as a type/identifier in expressions
             // (e.g. `Result<T, E>::ok(...)`)
             lexer::Token::Result => {
