@@ -5,7 +5,7 @@ use super::classes::{class_iface_type_args, iface_method_sig_for_class};
 use super::types as llvm_types;
 use super::vtable::{create_interface_vtable};
 use super::target_wrappers;
-use super::{LLVM_LOOP_METADATA_KIND, LlvmBackend};
+use super::LlvmBackend;
 use crate::ast::{ClassDecl, ClassMember, Declaration, FnDecl, InterfaceDecl, Program, Type};
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::targets::{CodeModel, FileType, RelocMode, Target, TargetMachine};
@@ -1145,7 +1145,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             "codegen: loop block has no terminator for vectorize metadata".to_string()
         })?;
         terminator
-            .set_metadata(loop_node, LLVM_LOOP_METADATA_KIND)
+            .set_metadata(loop_node, self.context.get_kind_id("llvm.loop"))
             .map_err(|e| format!("set_metadata llvm.loop failed: {:?}", e))?;
         Ok(())
     }
@@ -1974,3 +1974,4 @@ mod tests {
         assert_eq!(ret.name(), "Dup");
     }
 }
+

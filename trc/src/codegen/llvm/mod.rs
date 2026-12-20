@@ -61,7 +61,6 @@ mod binary_num;
 
 /// LLVM metadata kind id for `llvm.loop`. This is the well-known id LLVM
 /// reserves for loop-vectorization metadata attached to branch instructions.
-const LLVM_LOOP_METADATA_KIND: u32 = 6;
 
 use crate::ast::{ClassDecl, Expr, FnDecl, InterfaceDecl, Program, Stmt, Type};
 use super::llvm::enum_codegen::EnumInfo;

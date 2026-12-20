@@ -293,18 +293,32 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// and use `super::ownership::load_owned_value` to load the inner value. The
     /// inner type is inferred from the variable's declared type.
     pub(super) fn compile_owned_deref(&mut self, inner: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
+        // The loaded value has the pointee type: the parameter of Owned<T>, or
+        // the target of &T/&mut T. Loading i64 unconditionally truncated
+        // struct-valued payloads such as string.
+        let operand_ty = self.infer_expr_type(inner);
+        let value_ty = match &operand_ty {
+            crate::ast::Type::Named { name, params } if name == "Owned" => params
+                .first()
+                .cloned()
+                .unwrap_or_else(|| crate::ast::Type::simple("unknown")),
+            crate::ast::Type::Ref(target) | crate::ast::Type::MutRef(target) => (**target).clone(),
+            other => other.clone(),
+        };
+        let inner_ty: BasicTypeEnum<'ctx> =
+            match super::types::llvm_type(self.context, &value_ty) {
+                Ok(ty) => ty,
+                // An unresolved generic still has to produce valid IR; the
+                // integer word is what the old code always did.
+                Err(_) => self.context.i64_type().into(),
+            };
         // Get the pointer alloca for the Owned<T> value.
-        let (ptr_alloca, inner_ty) = match inner {
+        let ptr_alloca = match inner {
             Expr::Identifier(name, _) => {
                 let var = self.locals.get(name).ok_or_else(|| {
                     format!("codegen: unknown variable '{}' for owned deref", name)
                 })?;
-                // The variable's LLVM type is `i8*` (an opaque pointer).
-                // We don't track the inner type separately, so we default
-                // to i64 for the loaded value. This is sufficient for
-                // Phase 1 micro-tests.
-                let inner_ty = self.context.i64_type().into();
-                (var.ptr, inner_ty)
+                var.ptr
             }
             _ => {
                 // For non-identifier operands, evaluate the expression to
@@ -317,7 +331,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 self.builder
                     .build_store(alloca, v)
                     .map_err(|e| format!("build_store deref.tmp failed: {:?}", e))?;
-                (alloca, self.context.i64_type().into())
+                alloca
             }
         };
         super::ownership::load_owned_value(self.context, &self.builder, inner_ty, ptr_alloca, "deref")
