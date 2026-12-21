@@ -255,16 +255,19 @@ impl<'a> WasmBackend<'a> {
                             "addAll" | "reverse" | "clear" | "set" | "add" | "forEach" => DType::Void,
                             _ => DType::Unknown,
                         },
-                        DType::Map(_, val) => match method.as_str() {
+                        DType::Map(key, val) => match method.as_str() {
                             "get" | "remove" | "put" | "pop" | "setDefault" | "putIfAbsent"
                             | "replace" => (**val).clone(),
                             "size" => DType::I64,
                             "containsKey" | "containsValue" | "isEmpty" => DType::Bool,
-                            "clear" => DType::Void,
+                            "clear" | "rehash" | "reserve" | "forEach" => DType::Void,
+                            "loadFactor" => DType::F64,
                             "toString" => DType::Str,
-                            "keys" | "values" | "entries" => {
+                            "keys" | "values" | "entries" | "equalRange" => {
                                 DType::List(Box::new((**val).clone()))
                             }
+                            "iterator" => DType::List(key.clone()),
+                            "clone" => DType::Map(key.clone(), val.clone()),
                             _ => DType::Unknown,
                         },
                         DType::ResultT(ok, _) => match method.as_str() {

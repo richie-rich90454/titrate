@@ -392,6 +392,13 @@ impl Compiler {
                 // A call that is the entire return value can reuse this frame.
                 // Exclude cleanup scopes and try blocks: TAIL_CALL replaces the
                 // frame, so work emitted after it (handlers, cleanup) is dead.
+                //
+                // Async model: an async fn runs eagerly and its return value is
+                // NOT wrapped in a Future, so a return is lowered exactly like a
+                // plain fn's. `return await f` is never a tail candidate (the
+                // value is an Await, not a Call), which is what we want: the
+                // await must run in this frame so a propagated Result error or a
+                // thrown future error unwinds through this function's handlers.
                 let tail_candidate = matches!(expr, Some(ast::Expr::Call(_, _, _, _)))
                     && self.cleanup_scope_depth == 0
                     && self.handler_depth == 0;

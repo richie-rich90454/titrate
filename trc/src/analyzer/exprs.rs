@@ -311,12 +311,15 @@ impl Analyzer {
                         if let Some(Symbol::Function(f)) = scope.borrow().lookup(name) {
                             // Skip param count check for native functions (empty body)
                             if !f.body.is_empty() && args.len() != f.params.len() {
-                                self.error(format!(
-                                    "function {} expects {} arguments, found {}",
+                                self.error(CompileError::new(format!(
+                                    "function '{}' expects {} arguments, found {}",
                                     name,
                                     f.params.len(),
                                     args.len()
-                                ));
+                                )).suggest(Suggestion {
+                                    message: format!("pass exactly {} argument(s) to '{}'", f.params.len(), name),
+                                    replacement: None,
+                                }));
                             }
                         }
                     }
@@ -328,12 +331,15 @@ impl Analyzer {
                                 if let ast::ClassMember::Method(m) = member {
                                     if m.name == *method {
                                         if args.len() != m.params.len() {
-                                            self.error(format!(
-                                                "method {} expects {} arguments, found {}",
+                                            self.error(CompileError::new(format!(
+                                                "method '{}' expects {} arguments, found {}",
                                                 method,
                                                 m.params.len(),
                                                 args.len()
-                                            ));
+                                            )).suggest(Suggestion {
+                                                message: format!("pass exactly {} argument(s) to method '{}'", m.params.len(), method),
+                                                replacement: None,
+                                            }));
                                         }
                                         break;
                                     }
@@ -341,12 +347,15 @@ impl Analyzer {
                                 if let ast::ClassMember::Constructor(m) = member {
                                     if m.name == *method {
                                         if args.len() != m.params.len() {
-                                            self.error(format!(
-                                                "constructor {} expects {} arguments, found {}",
+                                            self.error(CompileError::new(format!(
+                                                "constructor '{}' expects {} arguments, found {}",
                                                 method,
                                                 m.params.len(),
                                                 args.len()
-                                            ));
+                                            )).suggest(Suggestion {
+                                                message: format!("pass exactly {} argument(s) to constructor '{}'", m.params.len(), method),
+                                                replacement: None,
+                                            }));
                                         }
                                         break;
                                     }
@@ -384,7 +393,13 @@ impl Analyzer {
                             && type_name != "char"
                             && type_name != "string"
                         {
-                            self.error(format!("undeclared type: {}", type_name));
+                            self.error(CompileError::new(format!(
+                                "undeclared type: '{}'",
+                                type_name
+                            )).suggest(Suggestion {
+                                message: "declare the type, import the module that defines it, or check the spelling".to_string(),
+                                replacement: None,
+                            }));
                         }
                     }
                     Some(Symbol::Class(_)) => {}
@@ -404,16 +419,34 @@ impl Analyzer {
                             "AtomicLong", "AtomicRef", "Subprocess",
                         ];
                         if !native_new_types.contains(&type_name) {
-                            self.error(format!("{} is a variable, not a type", type_name));
+                            self.error(CompileError::new(format!(
+                                "'{}' is a variable, not a type",
+                                type_name
+                            )).suggest(Suggestion {
+                                message: "use a class name after 'new', or rename the variable".to_string(),
+                                replacement: None,
+                            }));
                         }
                     }
                     Some(Symbol::Enum(_)) => {}
                     Some(Symbol::Interface(_)) => {}
                     Some(Symbol::Function(_)) => {
-                        self.error(format!("{} is a function, not a type", type_name));
+                        self.error(CompileError::new(format!(
+                            "'{}' is a function, not a type",
+                            type_name
+                        )).suggest(Suggestion {
+                            message: format!("call it instead: {}()", type_name),
+                            replacement: None,
+                        }));
                     }
                     Some(Symbol::Variant { .. }) => {
-                        self.error(format!("{} is a variant, not a type", type_name));
+                        self.error(CompileError::new(format!(
+                            "'{}' is a variant, not a type",
+                            type_name
+                        )).suggest(Suggestion {
+                            message: "use the enum type name here, or use the variant as a value".to_string(),
+                            replacement: None,
+                        }));
                     }
                 }
             }
@@ -445,7 +478,10 @@ impl Analyzer {
                         self.error(CompileError::new(format!(
                             "Owned<{}> cannot hold {}",
                             expected, inner_type
-                        )));
+                        )).suggest(Suggestion {
+                            message: format!("the value must be assignable to {}; convert it or change the Owned type", expected),
+                            replacement: None,
+                        }));
                     }
                 }
             }
@@ -670,7 +706,7 @@ impl Analyzer {
                                 "'{}' is not a class",
                                 class_name
                             )).suggest(Suggestion {
-                                message: "check the class name for typos".to_string(),
+                                message: "static calls require a class or a builtin module name; check the spelling".to_string(),
                                 replacement: None,
                             }));
                         }
@@ -864,7 +900,10 @@ impl Analyzer {
                         self.error(CompileError::new(format!(
                             "closure return type mismatch: expected {}, found {}",
                             return_type, actual
-                        )));
+                        )).suggest(Suggestion {
+                            message: format!("change the closure return type to {} or make the body produce {}", actual, return_type),
+                            replacement: None,
+                        }));
                     }
                 }
                 for stmt in body.iter_mut() {
@@ -877,7 +916,10 @@ impl Analyzer {
                     self.error(CompileError::new(format!(
                         "closure is missing a return statement for type {}",
                         return_type
-                    )));
+                    )).suggest(Suggestion {
+                        message: format!("add a `return` producing {} at the end of the closure body", return_type),
+                        replacement: None,
+                    }));
                 }
 
                 // Track which variables from outer scopes are referenced.

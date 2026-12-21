@@ -17,7 +17,7 @@ Whether you are coming from C++, Python, Rust, or somewhere else entirely, this 
 
 ## Fast Path for Experienced Developers
 
-If you have Rust 1.99.1+, LLVM development files (22.1 or newer), and Git installed, you can build and run your first program in 2-3 minutes:
+If you have Rust 1.99.1+, LLVM development files (23.1), and Git installed, you can build and run your first program in 2-3 minutes:
 
 ```bash
 # Clone and build (1-2 minutes)
@@ -179,6 +179,18 @@ effects such as file writes, `io::readLine` or randomness run again on each
 replay, and functions cannot close over variables defined at the prompt.
 :::
 
+## Editor and Debugger Tools
+
+`trc` also speaks the protocols editors expect:
+
+- `trc lsp` runs the language server: diagnostics, hover, completion,
+  go-to-definition, document symbols, references, rename (with prepare-rename),
+  code actions, and inlay hints.
+- `trc dap` runs a Debug Adapter Protocol server over stdio, so an editor can
+  set breakpoints, step, and inspect a running program.
+- `trc fmt <file>` formats source (add `--write` to rewrite in place), and
+  `trc lint <file>` prints advisory warnings.
+
 ## Using Pipette
 
 Titrate ships with **pipette**, a build tool and package manager. For projects larger than a single file, pipette manages compilation, dependencies, and execution.
@@ -186,7 +198,10 @@ Titrate ships with **pipette**, a build tool and package manager. For projects l
 ```bash
 pipette new myproject    # create a new project
 pipette build            # compile to bytecode
+pipette build --wasm     # compile to build/wasm/<package>.wasm
 pipette run              # build and run
+pipette lock             # write Titrate.lock (--check verifies without writing)
+pipette sbom             # emit a CycloneDX SBOM from the lockfile
 ```
 
 When you run `pipette new myproject`, it creates a project directory with a standard layout, including a configuration file and a `src/` directory for your code. This is the recommended way to structure anything beyond a quick script.
@@ -301,7 +316,7 @@ Follow this sequence to build a solid foundation:
 
 15. **[Modules](./modules)** — Organize code across files, use `import` with `::` syntax and control visibility with `public`/`private`. Build multi-file projects.
 
-16. **[Native Backend](./native-intro)** — Compile to standalone executables with LLVM. Learn when to use bytecode vs. native compilation. The [WASM backend](./wasm-backend) is a third option exposed as a library API rather than a `trc` flag.
+16. **[Native Backend](./native-intro)** — Compile to standalone executables with LLVM. Learn when to use bytecode vs. native compilation. The [WASM backend](./wasm-backend) is a third option, reached through `trc --wasm` or the library API.
 
 17. **Domain-Specific Guides** — Apply Titrate to your field:
     - [Scientific Computing](./scientific-computing) — Math, statistics, linear algebra

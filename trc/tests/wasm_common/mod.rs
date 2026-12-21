@@ -1125,6 +1125,15 @@ pub fn register_host(linker: &mut Linker<Host>) {
         let key = HV::Bool(k != 0);
         obj_at_mut(|o| if let HObj::Map(xs) = o { xs.retain(|(ek, _)| !ek.eq(&key)) }, c.data_mut(), h);
     });
+    reg!("map_clone", |mut c: Caller<'_, Host>, h: i32| -> i32 {
+        let entries: Vec<(HV, HV)> = obj_at(
+            |o| match o { HObj::Map(xs) => xs.clone(), _ => vec![] },
+            c.data(), h,
+        );
+        let nh = c.data().objects.len() + 1;
+        c.data_mut().objects.push(HObj::Map(entries));
+        nh as i32
+    });
 
     // --- enums --------------------------------------------------------------
     reg!("enum_new", |mut c: Caller<'_, Host>, np: i32, vp: i32, n: i64| -> i32 {

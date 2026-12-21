@@ -237,6 +237,66 @@ public fn main(): void {
 Reserve `throw`/`try`/`catch` for truly unrecoverable errors. For expected failure cases (invalid input, missing data, network timeouts), prefer `Result<T, E>` — it makes failure explicit in the type signature and forces callers to handle it.
 :::
 
+## Async, Await and Errors
+
+Titrate has a deliberately small async model. An `async fn` is a marker that allows `await` inside it; the body still runs **eagerly** when called, and the function returns its plain value (it is *not* wrapped in a `Future`). There is no suspension or stack switching.
+
+`await` is the primitive that ties this to the `Future` library type:
+
+```titrate
+import tt::async::Future;
+
+async fn fetch(): int {
+    let f: Future<int> = Future.spawn<int>(fn(): int {
+        return 42;
+    });
+    return await f;   // runs the task, returns 42
+}
+```
+
+`await` is total, and what it does depends on the value on its right:
+
+1. **A `Future`** — calls its `awaitResult()`. For a pending future with an attached task, the task runs to completion right there, and its value (or error) is the result.
+2. **A `Result<T, E>`** — behaves exactly like `?`: unwraps `ok`, or returns the `err` from the enclosing function.
+3. **Anything else** — identity. The value passes through unchanged.
+
+### Laziness lives in `Future`
+
+Because async functions are eager, laziness comes from `Future.spawn`. The task closure is stored, not run, until the future is awaited:
+
+```titrate
+var runs = 0;
+let f = Future.spawn<int>(fn(): int { runs = runs + 1; return 5; });
+// runs == 0 here
+let v = await f;   // task runs now: v == 5, runs == 1
+let again = await f; // already done: 5, runs stays 1
+```
+
+### Errors from tasks
+
+An error thrown inside a task is captured by the future. Awaiting it rethrows, so ordinary `try`/`catch` handles it:
+
+```titrate
+async fn risky(): int {
+    let f = Future.spawn<int>(fn(): int { throw "boom"; });
+    return await f;
+}
+
+public fn main(): void {
+    try {
+        risky();
+    } catch (e: string) {
+        io::println("caught " + e);   // caught boom
+    }
+}
+```
+
+`Future.runAll` awaits a list of futures left to right: tasks run in list order, results keep that order, and the first error stops the run and propagates.
+
+::: tip
+`await` on a `Result` gives you `?`-style propagation with an explicit keyword, which reads well inside `async fn` bodies that also await futures. Prefer `Result` for expected failures and reserve thrown task errors for the unexpected.
+:::
+
 ## Improved Error Messages
 
 Alpha 0.3 introduces significantly improved compiler error messages with actionable suggestions.

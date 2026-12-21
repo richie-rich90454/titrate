@@ -1,5 +1,6 @@
 // Path operations backed by VM built-ins.
 import tt::io::File;
+import tt::io::FileWatcher;
 import tt::util::ArrayListIterator;
 
 public class Path {
@@ -94,6 +95,11 @@ public class Path {
 
     public fn parent(): string {
         return Path_dirname(this.path);
+    }
+
+    // Parent as a Path (pathlib.Path.parent).
+    public fn parentPath(): Path {
+        return new Path(this.parent());
     }
 
     public fn fileName(): string {
@@ -226,6 +232,18 @@ public class Path {
         return result;
     }
 
+    // Ancestors as Path objects, nearest first (pathlib.Path.parents).
+    public fn parentsPath(): ArrayList<Path> {
+        let result: ArrayList<Path> = new ArrayList<Path>();
+        let raw: ArrayList<string> = this.parents();
+        var i: int = 0;
+        while (i < raw.size()) {
+            result.add(new Path(raw.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+
     // Read file contents as string.
     public fn readText(): string {
         return File_readFile(this.toString());
@@ -241,10 +259,33 @@ public class Path {
         Dir_create(this.toString());
     }
 
+    // Create the directory with pathlib.Path.mkdir options: parents creates
+    // missing ancestors, existOk accepts an existing directory. True when the
+    // directory exists afterwards.
+    public fn mkdir(parents: bool, existOk: bool): bool {
+        if (Fs_exists(this.toString())) {
+            return existOk && Fs_isDir(this.toString());
+        }
+        if (parents) {
+            return this.createDirectories();
+        }
+        Dir_create(this.toString());
+        return Fs_isDir(this.toString());
+    }
+
     // Create this directory and any missing parents (java.nio.file.Path.createDirectories).
     public fn createDirectories(): bool {
         Dir_create(this.toString());
         return Fs_isDir(this.toString());
+    }
+
+    // Register interest in changes under this path and return a started
+    // watcher (java.nio.file.Path.register). The watcher polls; it is not a
+    // WatchService/WatchKey pair.
+    public fn register(recursive: bool): FileWatcher {
+        let watcher: FileWatcher = new FileWatcher(this.toString(), recursive);
+        watcher.start();
+        return watcher;
     }
 
     // Delete this path, file or empty directory (java.nio.file.Path.delete).
@@ -328,6 +369,13 @@ public class Path {
             return Path_join(dir, newName);
         }
         return newName;
+    }
+
+    // File-name suffix including the leading dot, or "" (pathlib.Path.suffix).
+    public fn suffix(): string {
+        let ext: string = this.extension();
+        if (String.length(ext) == 0) { return ""; }
+        return "." + ext;
     }
 
     // Entries directly under this directory as full paths

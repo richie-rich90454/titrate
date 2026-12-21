@@ -1,7 +1,8 @@
 # Diagnostics
 
 `trc` reports compiler errors with a stable error code. The catalog lives in
-`trc/src/errors.rs`; this page documents the `E0xxx` lexical range.
+`trc/src/errors.rs`; this page documents the `E0xxx` lexical and `E2xxx`
+semantic ranges.
 
 ## Stable identifiers
 
@@ -107,6 +108,55 @@ an unknown *char* escape is `E0003`.
 Note that an unrecognized character is currently emitted as a lexer
 `Error` token rather than a lexer error, and an unterminated block comment is
 consumed silently to EOF; neither currently produces `E0023`/`E0022`.
+
+## E2xxx catalog
+
+Semantic errors are free-form messages from the analyzer, mapped to a code by
+`classify_semantic_error` in `trc/src/errors.rs`. Only the first line of the
+message is matched; the `  help: ...` suggestion lines appended by
+`CompileError`'s `Display` never affect the code.
+
+Every message the analyzer can produce has a specific code. `E2999` remains for
+messages that come from outside the catalog (for example a custom error built by
+a caller), not as a bucket for real analyzer errors.
+
+| Code | Constant | Message template | Meaning | Example |
+|------|----------|------------------|---------|---------|
+| `E2000` | `SEM_UNDECLARED_IDENTIFIER` | `undeclared identifier...` | A name is used before it is declared or imported. Also covers `undeclared identifier in assignment`. | `undeclared identifier: 'cont'` |
+| `E2001` | `SEM_USE_OF_MOVED_VARIABLE` | `use of moved variable...` | A value was moved and is used again. | `use of moved variable: 'x'` |
+| `E2002` | `SEM_DUPLICATE_DECLARATION` | `duplicate declaration...` | A name is declared twice in the same scope (function, class, interface, enum, variant). | `duplicate declaration: 'foo' is already declared in this scope` |
+| `E2003` | `SEM_TYPE_MISMATCH` | `type mismatch...` | Initializer or assigned value is not assignable to the declared type. | `type mismatch in variable 'x': cannot assign string to int` |
+| `E2004` | `SEM_RETURN_TYPE_MISMATCH` | `return type mismatch...` | `return` expression type differs from the function return type. | `return type mismatch in function 'f': expected int, found string` |
+| `E2005` | `SEM_MISSING_RETURN` | `... is missing a return statement` / `... must return a value` | A non-void function can fall off the end, or `return;` has no value. | `function 'f' is missing a return statement: expected return type int` |
+| `E2006` | `SEM_CONDITION_NOT_BOOL` | `... condition must be bool` | `if`/`while`/`do`/`for` condition is not `bool`. | `if condition must be bool, found int` |
+| `E2007` | `SEM_FIELD_NOT_FOUND` | `field ... not found` | *Reserved:* no analyzer message emits this yet. | — |
+| `E2008` | `SEM_METHOD_NOT_FOUND` | `method ... not found` | *Reserved:* no analyzer message emits this yet. | — |
+| `E2009` | `SEM_NOT_AN_ENUM_VARIANT` | `... is not an enum variant` | A `switch` case constructor names a symbol that is not a variant. | `'c' is not an enum variant` |
+| `E2010` | `SEM_VARIANT_NOT_IN_ENUM` | `variant ... does not belong to enum...` | A case uses a variant from a different enum than the matched value. | `variant 'Circle' does not belong to enum 'Color'` |
+| `E2011` | `SEM_TUPLE_ARITY_MISMATCH` | `tuple destructuring expects...` | Number of names differs from the tuple element count. | `tuple destructuring expects 2 elements, found 1` |
+| `E2012` | `SEM_TUPLE_NOT_TUPLE_TYPE` | `tuple destructuring requires a tuple type...` | Right-hand side of a tuple destructuring is not a tuple. | `tuple destructuring requires a tuple type, found int` |
+| `E2013` | `SEM_REGION_ESCAPE` | `region-allocated value...` | A region-allocated value escapes its region (e.g. returned). | `region-allocated value 'buf' escapes its region` |
+| `E2014` | `SEM_RETURN_BORROW_LOCAL` | `cannot return a borrow of a local...` | Returning a reference to a local that dies with the frame. | `cannot return a borrow of a local variable` |
+| `E2015` | `SEM_PATTERN_BINDING_ARITY` | `pattern for variant...` | A variant pattern binds a different number of names than the variant has fields. | `pattern for variant 'Some' binds 2 name(s) but the variant has 1 field(s)` |
+| `E2016` | `SEM_NON_EXHAUSTIVE_MATCH` | `non-exhaustive pattern match...` | A `switch` on an enum misses variants and has no default/wildcard (only reported as an error in `ExhaustiveMode::Error`). | `non-exhaustive pattern match: missing variant Green` |
+| `E2017` | `SEM_BORROW_CONFLICT` | `cannot read/borrow/assign ...` | Borrow-checker conflict: read or assignment while borrowed, borrow while borrowed or moved, or a second mutable borrow. | `cannot mutably borrow 'x' while it is immutably borrowed` |
+| `E2018` | `SEM_ARGUMENT_COUNT` | `function/method/constructor ... expects ... arguments...` | Call argument count differs from the declaration. | `function 'add' expects 2 arguments, found 1` |
+| `E2019` | `SEM_INVALID_OPERANDS` | `operator ... cannot be applied` / `arithmetic/logical/bitwise operator...` | Binary operator applied to incompatible operand types. | `operator + cannot be applied to bool and int` |
+| `E2020` | `SEM_INVALID_UNARY_OPERAND` | `unary ...` | Unary `-`, `!` or `~` applied to an incompatible type. | `unary - requires numeric operand, found string` |
+| `E2021` | `SEM_UNDECLARED_TYPE` | `undeclared type...` | A type name used in `new T(...)` is neither declared nor imported. | `undeclared type: 'Widget'` |
+| `E2022` | `SEM_NOT_A_TYPE` | `... is a variable/function/variant, not a type` | A value or callable name is used where a type is expected. | `'x' is a variable, not a type` |
+| `E2023` | `SEM_INVALID_DEREFERENCE` | `dereference requires...` | `*expr` on something that is not `Owned<T>` or a reference. | `dereference requires Owned or reference type, found int` |
+| `E2024` | `SEM_OWNED_TYPE_MISMATCH` | `Owned<...> cannot hold...` | `Owned<T>(value)` where the value is not assignable to `T`. | `Owned<int> cannot hold string` |
+| `E2025` | `SEM_INVALID_ERROR_PROPAGATION` | `? operator...` | `?` used outside a function returning `Result`, or with no return type. | `? operator can only be used in functions returning Result, found return type int in function 'f'` |
+| `E2026` | `SEM_INVALID_AWAIT` | `'await'...` | `await` outside an `async fn`, or awaiting a non-`Result` value. | `'await' is only allowed inside an async function, found in 'f'` |
+| `E2027` | `SEM_INVALID_CAST` | `cannot cast from...` | Unsupported `as` cast (allowed: numeric↔numeric, numeric↔bool, int↔char). | `cannot cast from string to int` |
+| `E2028` | `SEM_NOT_A_CLASS` | `... is not a class` | Static call target is neither a class nor a builtin module. | `'foo' is not a class` |
+| `E2029` | `SEM_ASSIGN_TO_IMMUTABLE` | `cannot assign to immutable variable...` | Assignment to a `let`/`const`. | `cannot assign to immutable variable: 'x'` |
+| `E2030` | `SEM_ASSIGN_TO_NON_VARIABLE` | `cannot assign to non-variable...` | Assignment target resolves to a function/class/variant. | `cannot assign to non-variable: 'foo'` |
+| `E2031` | `SEM_INVALID_ASSIGNMENT_TARGET` | `invalid assignment target` | Left-hand side is not a variable, field access, or index. | `invalid assignment target` |
+| `E2032` | `SEM_CLOSURE_RETURN_MISMATCH` | `closure return type mismatch...` | Closure expression type differs from its declared return type. | `closure return type mismatch: expected int, found string` |
+| `E2033` | `SEM_CLOSURE_MISSING_RETURN` | `closure is missing a return statement...` | A non-void closure body has no expression and does not always return. | `closure is missing a return statement for type int` |
+| `E2999` | `SEM_UNKNOWN` | anything unmatched by the above | Fallback for semantic messages from outside the catalog. | `some custom analyzer message` |
 
 ## Developer commands (`trc fmt`, `trc lint`)
 

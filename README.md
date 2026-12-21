@@ -85,9 +85,10 @@ cargo build --release
 ./target/release/pipette new myproject
 cd myproject
 ../target/release/pipette run
+../target/release/pipette build --wasm   # writes build/wasm/<package>.wasm
 ```
 
-Run `trc --help` for the full flag list. The main modes are `--native`/`--release` (LLVM executable), `--wasm` (writes `<stem>.wasm`), `--emit-ir`, and `--jit`; `--untrusted` restricts capabilities and resource use. Subcommands are `trc fmt <file>`, `trc lint <file>`, and `trc lsp`.
+Run `trc --help` for the full flag list. The main modes are `--native`/`--release` (LLVM executable), `--wasm` (writes `<stem>.wasm`), `--emit-ir`, and `--jit`; `--untrusted` restricts capabilities and resource use, and `--target <triple>` builds the freestanding runtime instead of a program. Subcommands are `trc fmt <file>`, `trc lint <file>`, `trc lsp`, `trc dap` (debug adapter), and `trc repl`.
 
 ### Run the tests
 
@@ -109,7 +110,7 @@ The same `.tr` program can be executed or compiled in three ways:
 
 The bytecode and native paths are compared on the exit code plus normalized stdout and stderr across every eligible sample program (CRLF stripped; backend-specific warning and codegen lines are dropped from stderr); most WASM tests run generated modules on `wasmi` and compare their printed output with the bytecode VM, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
 
-The workspace also ships a JIT tier (`trc --jit`, a default Cargo feature) that runs a supported subset of `main` natively and falls back to the VM with a logged reason, and `titrate_rt`, a `no_std` runtime for freestanding images. A target specification exists at `trc/targets/x86_64-unknown-none.json`, but the `--target` CLI flag is not wired yet.
+The workspace also ships a JIT tier (`trc --jit`, a default Cargo feature) that runs a supported subset of `main` natively and falls back to the VM with a logged reason, and `titrate_rt`, a `no_std` runtime for freestanding images. `trc --target x86_64-unknown-none` (or `x86_64-unknown-none-elf`) builds that runtime with the shipped linker script; other triples are rejected. The target specification lives at `trc/targets/x86_64-unknown-none.json`.
 
 ## Demo Gallery
 

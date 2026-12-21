@@ -85,6 +85,16 @@ pub fn confine_resolved(root: &Path, resolved: &Path) -> Result<PathBuf, PathEsc
     let canonical = canonicalize_with_missing(resolved)
         .map_err(|_| PathEscape::Unresolved(resolved.to_path_buf()))?;
     if canonical.starts_with(&root_real) {
+        // Canonicalization can keep device names ("CON", "NUL.") as ordinary
+        // components while the OS still resolves them to a device, so the
+        // part below the root is checked here too.
+        if let Ok(rest) = canonical.strip_prefix(&root_real) {
+            for component in rest.components() {
+                if let Component::Normal(segment) = component {
+                    check_portable_component(segment)?;
+                }
+            }
+        }
         Ok(canonical)
     } else {
         Err(PathEscape::OutsideRoot {
@@ -126,18 +136,36 @@ fn normalize_relative(requested: &Path) -> Result<PathBuf, PathEscape> {
 #[cfg(windows)]
 fn check_portable_component(segment: &std::ffi::OsStr) -> Result<(), PathEscape> {
     let text = segment.to_string_lossy();
-    let reserved = text.contains(':') || {
-        let stem = text.split('.').next().unwrap_or("").to_ascii_uppercase();
+    // Win32 strips trailing spaces and dots from every component before it
+    // resolves a name, so "CON ", "NUL." and "COM1 .txt" still name devices.
+    let trimmed = text.trim_end_matches([' ', '.']);
+    let reserved = trimmed.contains(':') || {
+        let stem = trimmed
+            .split('.')
+            .next()
+            .unwrap_or("")
+            .trim_end()
+            .to_ascii_uppercase();
         matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-            || (stem.len() == 4
-                && (stem.starts_with("COM") || stem.starts_with("LPT"))
-                && stem[3..].chars().all(|c| c.is_ascii_digit()))
+            || (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && is_device_number(&stem[3..])
     };
     if reserved {
         Err(PathEscape::ReservedComponent(segment.to_os_string()))
     } else {
         Ok(())
     }
+}
+
+/// One digit after COM/LPT names a device: COM1..COM9 and the superscript
+/// forms (COM¹..COM³) that Win32 also reserves. COM10 is an ordinary name.
+#[cfg(windows)]
+fn is_device_number(rest: &str) -> bool {
+    let mut chars = rest.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some(c), None) if c.is_ascii_digit() || matches!(c, '¹' | '²' | '³')
+    )
 }
 
 #[cfg(not(windows))]
@@ -175,7 +203,10 @@ mod tests {
     #[test]
     fn device_names_and_streams_are_rejected() {
         let root = std::env::temp_dir();
-        for bad in ["CON", "con.txt", "NUL", "COM1", "lpt9.log", "file.txt:stream"] {
+        for bad in [
+            "CON", "con.txt", "NUL", "COM1", "lpt9.log", "file.txt:stream", "CON ", "NUL.",
+            "COM1 ", "con .txt", "CONIN$ ", "COM¹",
+        ] {
             assert!(
                 matches!(confine_path(&root, Path::new(bad)), Err(PathEscape::ReservedComponent(_))),
                 "{} must be rejected",
@@ -195,3 +226,4 @@ mod tests {
         );
     }
 }
+

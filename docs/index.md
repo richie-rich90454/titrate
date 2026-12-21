@@ -140,6 +140,25 @@ echo 'public fn main(): void { io::println("Hello, Titrate!"); }' > hello.tr
 
 For platform-specific prerequisites, see [Building from Source](./guide/building-from-source). Running `trc --help` lists the supported flags.
 
+### Developer Tools
+
+`trc` also ships the tools an editor workflow expects:
+
+```bash
+trc repl                 # interactive REPL (also: echo "1 + 2" | trc repl)
+trc lsp                  # language server: rename, code actions, inlay hints, ...
+trc dap                  # Debug Adapter Protocol server
+trc fmt hello.tr         # format (add --write to rewrite in place)
+trc lint hello.tr        # advisory lint warnings
+```
+
+For project builds, `pipette` can also write and verify a dependency lockfile
+(`pipette lock`, `pipette lock --check`), emit a CycloneDX SBOM
+(`pipette sbom`), and produce a WebAssembly module (`pipette build --wasm`).
+See the [getting started guide](./guide/getting-started) and the
+[build tool guide](./guide/build-tool) for details.
+
+
 ## Why Titrate? Design and Use Cases
 
 For a high-level introduction to the language, its design, and answers to common questions, see [What Is Titrate?](./guide/overview). For working programs and their output, open the [demo gallery](./guide/gallery).

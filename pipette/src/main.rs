@@ -39,9 +39,20 @@ fn main() {
                     process::exit(1);
                 }
             };
-            let (native, release) =
-                pipette::build::parse_build_flags(args.get(2..).unwrap_or(&[]));
-            if native {
+            let flags = args.get(2..).unwrap_or(&[]);
+            let (native, release) = pipette::build::parse_build_flags(flags);
+            let wasm = pipette::build::parse_wasm_flag(flags);
+            if wasm && !native {
+                match pipette::build_wasm(&project_dir) {
+                    Ok(output) => {
+                        println!("Build succeeded: {}", output.display());
+                    }
+                    Err(e) => {
+                        eprintln!("Build failed: {}", e);
+                        process::exit(1);
+                    }
+                }
+            } else if native {
                 match pipette::build_native(&project_dir) {
                     Ok(output) => {
                         println!("Build succeeded: {}", output.display());
@@ -302,7 +313,7 @@ fn print_usage() {
     eprintln!();
     eprintln!("Commands:");
     eprintln!("  new <name>     Create a new project");
-    eprintln!("  build          Compile the project [--release for optimized build] [--native for native binary]");
+    eprintln!("  build          Compile the project [--release for optimized build] [--native for native binary] [--wasm for a WebAssembly module]");
     eprintln!("  run            Build and run the project [--native to build & run a native binary]");
     eprintln!("  test           Run tests");
     eprintln!("  bench          Run benchmark files [--compare-native | --native-vs-bytecode <path>]");

@@ -2041,6 +2041,7 @@ impl<'a> WasmBackend<'a> {
             m,
             "length"
                 | "size"
+                | "toString"
                 | "trim"
                 | "split"
                 | "isEmpty"
@@ -2208,6 +2209,10 @@ impl<'a> WasmBackend<'a> {
                 self.compile_expr(&args[1])?;
                 self.call_host("str_eq")?;
                 Ok(WTy::Bool)
+            }
+            "toString" => {
+                self.compile_expr(&args[0])?;
+                Ok(WTy::Str)
             }
             _ => Err(format!("wasm: unsupported String method '{}'", method)),
         }

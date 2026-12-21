@@ -33,6 +33,19 @@ pipette build
 
 Compiles all source files, resolves imports, and produces bytecode. The output is placed in the `build/` directory.
 
+### Native and WebAssembly Artifacts
+
+```bash
+pipette build --native   # native executable via the LLVM backend
+pipette build --wasm     # WebAssembly module
+```
+
+`--native` compiles and links a native binary (placed in `build/native/`).
+`--wasm` runs the entry point through trc's WebAssembly backend and writes
+`build/wasm/<package_name>.wasm`, then reports the module path and its size.
+Both flags are build artifacts only; `pipette run` still runs the bytecode
+(or a native binary with `--native`) and does not execute WebAssembly.
+
 ## Running
 
 ```bash

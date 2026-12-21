@@ -12,6 +12,25 @@ grouped by release; the language, the standard library, the `trc` CLI and the
 
 ### Added
 
+- `trc repl`: an interactive REPL with `:help`, `:quit`, `:clear` and `:load`
+  commands that replays accepted history to rebuild session state.
+- `trc dap`: a Debug Adapter Protocol server over stdio, with breakpoints,
+  stepping and snapshots.
+- Language server extras: rename (with prepare-rename), code actions, and
+  inlay hints alongside the existing diagnostics, hover, completion,
+  go-to-definition, symbols and references.
+- `pipette lock` (and `lock --check`) for `Titrate.lock`, plus `pipette sbom`
+  to emit a CycloneDX SBOM from the lockfile, and `pipette build --wasm` to
+  produce `build/wasm/<package>.wasm`.
+- Isolated concurrency: `Task_spawn`/`Task_join` run tasks in fresh VMs on
+  their own OS threads, and `Channel_new`/`send`/`receive`/`close` move
+  `Send`-safe values between them.
+- The `await` protocol: `await f` lowers to `Future.awaitResult()` for eager
+  futures with no suspension.
+- Runtime budgets: untrusted runs get step, output, allocation, wall-clock and
+  call-depth limits, with the sandbox rooted at the script's directory.
+- Windows graphics/audio host backends (Win32 window, `winmm` wave output) and
+  headless PNG (`ImageWriter`) and WAV (`WavWriter`) output.
 - `trc --target <triple>` builds the freestanding runtime for a target triple.
   `x86_64-unknown-none` and `x86_64-unknown-none-elf` go through
   `targets::plan_freestanding_build` and compile `titrate_rt` with the shipped
@@ -23,6 +42,18 @@ grouped by release; the language, the standard library, the `trc` CLI and the
   `titrate_native`, a `SHA256SUMS` file, and printed (not executed) signing
   steps.
 - `CHANGELOG.md` discipline (this file).
+
+### Changed
+
+- `ArrayList` and `HashMap` natives mutate their shared backing storage in
+  place instead of cloning it per operation. Benchmark numbers are
+  machine-specific; compare them on one machine only.
+
+### Fixed
+
+- The JIT falls back to the VM with a logged reason instead of failing
+  silently when a program is outside the supported subset.
+
 
 ## [0.3.0-alpha] - 2026-12-21
 

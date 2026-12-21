@@ -470,7 +470,10 @@ impl Analyzer {
                                     self.error(CompileError::new(format!(
                                         "pattern for variant '{}' binds {} name(s) but the variant has {} field(s)",
                                         name, bindings.len(), fields.len()
-                                    )));
+                                    )).suggest(Suggestion {
+                                        message: format!("bind exactly {} name(s) for variant '{}'", fields.len(), name),
+                                        replacement: None,
+                                    }));
                                 }
                             }
                             Some(_) => {
@@ -552,7 +555,10 @@ impl Analyzer {
                     );
                     match self.exhaustive_mode {
                         ExhaustiveMode::Warning => self.warn(msg),
-                        ExhaustiveMode::Error => self.error(msg),
+                        ExhaustiveMode::Error => self.error(CompileError::new(msg).suggest(Suggestion {
+                            message: "add a case for each missing variant, or a default case".to_string(),
+                            replacement: None,
+                        })),
                     }
                 }
             }

@@ -11,6 +11,11 @@ public fn sleep(ms: long): void {
     Time_sleep(ms);
 }
 
+// Sleep for a number of seconds (CPython time.sleep).
+public fn sleepSeconds(seconds: double): void {
+    Time_sleep((seconds * 1000.0) as long);
+}
+
 public fn sleepDuration(d: Duration): void {
     Time_sleep(d.millis);
 }

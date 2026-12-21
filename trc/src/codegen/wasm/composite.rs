@@ -928,8 +928,213 @@ impl<'a> WasmBackend<'a> {
                 self.call_host(if method == "keys" { "map_keys" } else { "map_values" })?;
                 Ok(WTy::Handle)
             }
+            "iterator" => {
+                self.compile_expr(obj)?;
+                self.call_host("map_keys")?;
+                Ok(WTy::Handle)
+            }
+            "loadFactor" => {
+                self.compile_expr(obj)?;
+                self.call_host("map_size")?;
+                let s = self.add_local(WTy::I64);
+                self.push(LocalSet(s));
+                self.push(LocalGet(s));
+                self.push(I64Eqz);
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Result(wasm_encoder::ValType::F64)));
+                self.f64c(0.0);
+                self.push(Else);
+                self.push(LocalGet(s));
+                self.push(F64ConvertI64S);
+                self.push(LocalGet(s));
+                self.push(F64ConvertI64S);
+                self.f64c(2.0);
+                self.push(F64Mul);
+                self.f64c(1.0);
+                self.push(F64Add);
+                self.push(F64Div);
+                self.push(End);
+                self.labels.pop();
+                Ok(WTy::F64)
+            }
+            // The VM HashMap has no hash table to rehash or reserve.
+            "rehash" | "reserve" => {
+                self.compile_expr(obj)?;
+                self.push(Drop);
+                for a in args {
+                    let t = self.compile_expr(a)?;
+                    if t != WTy::Void {
+                        self.push(Drop);
+                    }
+                }
+                Ok(WTy::Void)
+            }
+            "clone" => {
+                self.compile_expr(obj)?;
+                self.call_host("map_clone")?;
+                Ok(WTy::Handle)
+            }
+            "setDefault" => {
+                self.compile_expr(obj)?;
+                let h = self.add_local(WTy::Handle);
+                self.push(LocalSet(h));
+                self.compile_map_key(&args[0], key)?;
+                let kt = match key {
+                    DType::I64 => WTy::I64,
+                    DType::F64 => WTy::F64,
+                    DType::Bool => WTy::Bool,
+                    _ => WTy::Str,
+                };
+                let kl = self.add_local(kt);
+                self.push(LocalSet(kl));
+                let vt = val.wty();
+                let t = self.compile_expr(&args[1])?;
+                self.coerce(t, vt)?;
+                let vl = self.add_local(vt);
+                self.push(LocalSet(vl));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_contains_{}", ks))?;
+                let bt = vt
+                    .val_type()
+                    .map(BlockType::Result)
+                    .unwrap_or(BlockType::Empty);
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(bt));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_get_{}_{}", ks, val.suffix()))?;
+                self.push(Else);
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.emit_boxed_parts(vl, val);
+                self.call_host(&format!("map_put_{}", ks))?;
+                self.push(LocalGet(vl));
+                self.push(End);
+                self.labels.pop();
+                Ok(vt)
+            }
+            "equalRange" => {
+                self.compile_expr(obj)?;
+                let h = self.add_local(WTy::Handle);
+                self.push(LocalSet(h));
+                self.compile_map_key(&args[0], key)?;
+                let kt = match key {
+                    DType::I64 => WTy::I64,
+                    DType::F64 => WTy::F64,
+                    DType::Bool => WTy::Bool,
+                    _ => WTy::Str,
+                };
+                let kl = self.add_local(kt);
+                self.push(LocalSet(kl));
+                self.call_host("list_new")?;
+                let out = self.add_local(WTy::Handle);
+                self.push(LocalSet(out));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_contains_{}", ks))?;
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Empty));
+                self.push(LocalGet(out));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_get_{}_{}", ks, val.suffix()))?;
+                self.emit_boxed_from_top(val);
+                self.call_host("list_add")?;
+                self.push(End);
+                self.labels.pop();
+                self.push(LocalGet(out));
+                Ok(WTy::Handle)
+            }
+            "forEach" => self.compile_map_for_each(obj, args, key, val),
             _ => Err(format!("wasm: unsupported HashMap method '{}'", method)),
         }
+    }
+
+    /// Lower `HashMap.forEach`: walk the key list, fetch each value and call
+    /// the two-parameter closure `(key, value)`.
+    fn compile_map_for_each(
+        &mut self,
+        obj: &Expr,
+        args: &[Expr],
+        key: &DType,
+        val: &DType,
+    ) -> Result<WTy, String> {
+        let (params, ret) = match args.first().map(|a| self.dtype_of(a)) {
+            Some(DType::ClosureT(p, r)) => (p, r),
+            _ => return Err("wasm: HashMap.forEach requires a closure argument".to_string()),
+        };
+        if params.len() != 2 {
+            return Err("wasm: HashMap.forEach closure expects 2 parameters".to_string());
+        }
+        self.compile_expr(obj)?;
+        let h = self.add_local(WTy::Handle);
+        self.push(LocalSet(h));
+        self.compile_expr(&args[0])?;
+        let cl = self.add_local(WTy::Handle);
+        self.push(LocalSet(cl));
+
+        self.push(LocalGet(h));
+        self.call_host("map_keys")?;
+        let keys = self.add_local(WTy::Handle);
+        self.push(LocalSet(keys));
+        self.push(LocalGet(keys));
+        self.call_host("list_size")?;
+        let n = self.add_local(WTy::I64);
+        self.push(LocalSet(n));
+        let i = self.add_local(WTy::I64);
+        self.i64c(0);
+        self.push(LocalSet(i));
+
+        let exit = self.labels.len() as u32;
+        self.labels.push(CtrlLabel::Block);
+        self.push(Block(BlockType::Empty));
+        let head = self.labels.len() as u32;
+        self.labels.push(CtrlLabel::LoopHead);
+        self.push(Loop(BlockType::Empty));
+        self.loops.push(LoopCtx {
+            exit_label: exit,
+            head_label: head,
+        });
+
+        self.push(LocalGet(i));
+        self.push(LocalGet(n));
+        self.push(I64GeS);
+        let d = self.label_depth(exit);
+        self.push(BrIf(d));
+
+        self.bind_list_element(keys, key, i, "__map_k")?;
+        let (kl, _) = *self.local_map.get("__map_k").unwrap();
+        self.push(LocalGet(h));
+        self.push(LocalGet(kl));
+        self.call_host(&format!("map_get_{}_{}", map_key_kind(key), val.suffix()))?;
+        let vt = val.wty();
+        let vl = self.add_local(if vt == WTy::Unknown { WTy::I64 } else { vt });
+        self.push(LocalSet(vl));
+        self.local_map.insert("__map_v".to_string(), (vl, vt));
+        self.local_dtypes.insert("__map_v".to_string(), val.clone());
+
+        let span = crate::ast::Span::unknown();
+        let call_args = vec![
+            Expr::Identifier("__map_k".to_string(), span),
+            Expr::Identifier("__map_v".to_string(), span),
+        ];
+        self.emit_indirect_closure_call_at(cl, &params, &ret, &call_args)?;
+        if ret.wty() != WTy::Void && ret.wty() != WTy::Unknown {
+            self.push(Drop);
+        }
+
+        self.push(LocalGet(i));
+        self.i64c(1);
+        self.push(I64Add);
+        self.push(LocalSet(i));
+        self.br_to(head);
+        self.push(End);
+        self.push(End);
+        self.labels.pop();
+        self.labels.pop();
+        self.loops.pop();
+        Ok(WTy::Void)
     }
 
     fn compile_result_call(

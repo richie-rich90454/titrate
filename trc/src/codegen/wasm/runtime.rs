@@ -212,6 +212,7 @@ imports! {
     ("map_contains_value_str", [I32, I32, I64, F64, I32], Some(I32)),
     ("map_contains_value_obj", [I32, I32, I64, F64, I32], Some(I32)),
     ("map_clear", [I32], None),
+    ("map_clone", [I32], Some(I32)),
     ("map_remove_str", [I32, I32], None),
     ("map_remove_i64", [I32, I64], None),
     ("map_remove_f64", [I32, F64], None),

@@ -96,6 +96,27 @@ pub const SEM_NOT_AN_ENUM_VARIANT: &str = "E2009";
 pub const SEM_VARIANT_NOT_IN_ENUM: &str = "E2010";
 pub const SEM_TUPLE_ARITY_MISMATCH: &str = "E2011";
 pub const SEM_TUPLE_NOT_TUPLE_TYPE: &str = "E2012";
+pub const SEM_REGION_ESCAPE: &str = "E2013";
+pub const SEM_RETURN_BORROW_LOCAL: &str = "E2014";
+pub const SEM_PATTERN_BINDING_ARITY: &str = "E2015";
+pub const SEM_NON_EXHAUSTIVE_MATCH: &str = "E2016";
+pub const SEM_BORROW_CONFLICT: &str = "E2017";
+pub const SEM_ARGUMENT_COUNT: &str = "E2018";
+pub const SEM_INVALID_OPERANDS: &str = "E2019";
+pub const SEM_INVALID_UNARY_OPERAND: &str = "E2020";
+pub const SEM_UNDECLARED_TYPE: &str = "E2021";
+pub const SEM_NOT_A_TYPE: &str = "E2022";
+pub const SEM_INVALID_DEREFERENCE: &str = "E2023";
+pub const SEM_OWNED_TYPE_MISMATCH: &str = "E2024";
+pub const SEM_INVALID_ERROR_PROPAGATION: &str = "E2025";
+pub const SEM_INVALID_AWAIT: &str = "E2026";
+pub const SEM_INVALID_CAST: &str = "E2027";
+pub const SEM_NOT_A_CLASS: &str = "E2028";
+pub const SEM_ASSIGN_TO_IMMUTABLE: &str = "E2029";
+pub const SEM_ASSIGN_TO_NON_VARIABLE: &str = "E2030";
+pub const SEM_INVALID_ASSIGNMENT_TARGET: &str = "E2031";
+pub const SEM_CLOSURE_RETURN_MISMATCH: &str = "E2032";
+pub const SEM_CLOSURE_MISSING_RETURN: &str = "E2033";
 pub const SEM_UNKNOWN: &str = "E2999";
 
 // ---------------------------------------------------------------------------
@@ -210,34 +231,97 @@ pub fn classify_parse_error(msg: &str) -> &'static str {
 ///
 /// Analyzer error messages are produced by `trc::analyzer::analyze` and
 /// follow patterns like `"undeclared identifier: 'foo'"` or
-/// `"type mismatch in variable 'x': ..."`.
+/// `"type mismatch in variable 'x': ..."`. Only the primary message line is
+/// inspected: the `  help: ...` suggestion lines appended by
+/// `CompileError`'s `Display` are ignored.
+///
+/// Every message the analyzer can produce maps to a specific code; `E2999`
+/// only remains for messages from outside the catalog.
 pub fn classify_semantic_error(msg: &str) -> &'static str {
-    if msg.starts_with("undeclared identifier") {
+    let primary = msg.split('\n').next().unwrap_or(msg);
+    if primary.starts_with("undeclared identifier") {
         SEM_UNDECLARED_IDENTIFIER
-    } else if msg.starts_with("use of moved variable") {
+    } else if primary.starts_with("use of moved variable") {
         SEM_USE_OF_MOVED_VARIABLE
-    } else if msg.starts_with("duplicate declaration") {
+    } else if primary.starts_with("duplicate declaration") {
         SEM_DUPLICATE_DECLARATION
-    } else if msg.starts_with("return type mismatch") {
+    } else if primary.starts_with("return type mismatch") {
         SEM_RETURN_TYPE_MISMATCH
-    } else if msg.starts_with("type mismatch") {
+    } else if primary.starts_with("type mismatch") {
         SEM_TYPE_MISMATCH
-    } else if msg.contains("is missing a return statement") || msg.contains("must return a value") {
+    } else if primary.starts_with("closure return type mismatch") {
+        SEM_CLOSURE_RETURN_MISMATCH
+    } else if primary.starts_with("closure is missing a return statement") {
+        SEM_CLOSURE_MISSING_RETURN
+    } else if primary.contains("is missing a return statement") || primary.contains("must return a value") {
         SEM_MISSING_RETURN
-    } else if msg.contains("condition must be bool") {
+    } else if primary.contains("condition must be bool") {
         SEM_CONDITION_NOT_BOOL
-    } else if msg.starts_with("field") && msg.contains("not found") {
+    } else if primary.starts_with("field") && primary.contains("not found") {
         SEM_FIELD_NOT_FOUND
-    } else if msg.starts_with("method") && msg.contains("not found") {
+    } else if primary.starts_with("method") && primary.contains("not found") {
         SEM_METHOD_NOT_FOUND
-    } else if msg.contains("is not an enum variant") {
+    } else if primary.contains("is not an enum variant") {
         SEM_NOT_AN_ENUM_VARIANT
-    } else if msg.starts_with("variant") && msg.contains("does not belong to enum") {
+    } else if primary.starts_with("variant") && primary.contains("does not belong to enum") {
         SEM_VARIANT_NOT_IN_ENUM
-    } else if msg.starts_with("tuple destructuring expects") {
+    } else if primary.starts_with("tuple destructuring expects") {
         SEM_TUPLE_ARITY_MISMATCH
-    } else if msg.starts_with("tuple destructuring requires a tuple type") {
+    } else if primary.starts_with("tuple destructuring requires a tuple type") {
         SEM_TUPLE_NOT_TUPLE_TYPE
+    } else if primary.starts_with("region-allocated value") {
+        SEM_REGION_ESCAPE
+    } else if primary.starts_with("cannot return a borrow of a local") {
+        SEM_RETURN_BORROW_LOCAL
+    } else if primary.starts_with("pattern for variant") {
+        SEM_PATTERN_BINDING_ARITY
+    } else if primary.starts_with("non-exhaustive pattern match") {
+        SEM_NON_EXHAUSTIVE_MATCH
+    } else if primary.starts_with("cannot read variable")
+        || primary.starts_with("cannot borrow moved variable")
+        || primary.starts_with("cannot immutably borrow")
+        || primary.starts_with("cannot mutably borrow")
+        || primary.starts_with("cannot assign to '")
+    {
+        SEM_BORROW_CONFLICT
+    } else if (primary.starts_with("function ") || primary.starts_with("method ") || primary.starts_with("constructor "))
+        && primary.contains("expects")
+        && primary.contains("arguments")
+    {
+        SEM_ARGUMENT_COUNT
+    } else if (primary.starts_with("operator ") && primary.contains("cannot be applied"))
+        || primary.starts_with("arithmetic operator")
+        || primary.starts_with("logical operator")
+        || primary.starts_with("bitwise operator")
+    {
+        SEM_INVALID_OPERANDS
+    } else if primary.starts_with("unary ") {
+        SEM_INVALID_UNARY_OPERAND
+    } else if primary.starts_with("undeclared type") {
+        SEM_UNDECLARED_TYPE
+    } else if primary.ends_with("is a variable, not a type")
+        || primary.ends_with("is a function, not a type")
+        || primary.ends_with("is a variant, not a type")
+    {
+        SEM_NOT_A_TYPE
+    } else if primary.starts_with("dereference requires") {
+        SEM_INVALID_DEREFERENCE
+    } else if primary.starts_with("Owned<") && primary.contains("cannot hold") {
+        SEM_OWNED_TYPE_MISMATCH
+    } else if primary.starts_with("? operator") {
+        SEM_INVALID_ERROR_PROPAGATION
+    } else if primary.starts_with("'await'") {
+        SEM_INVALID_AWAIT
+    } else if primary.starts_with("cannot cast from") {
+        SEM_INVALID_CAST
+    } else if primary.ends_with("is not a class") {
+        SEM_NOT_A_CLASS
+    } else if primary.starts_with("cannot assign to immutable variable") {
+        SEM_ASSIGN_TO_IMMUTABLE
+    } else if primary.starts_with("cannot assign to non-variable") {
+        SEM_ASSIGN_TO_NON_VARIABLE
+    } else if primary.starts_with("invalid assignment target") {
+        SEM_INVALID_ASSIGNMENT_TARGET
     } else {
         SEM_UNKNOWN
     }
@@ -421,6 +505,82 @@ mod tests {
     fn test_classify_semantic_duplicate() {
         let msg = "duplicate declaration: 'foo' is already declared in this scope";
         assert_eq!(classify_semantic_error(msg), SEM_DUPLICATE_DECLARATION);
+    }
+
+    #[test]
+    fn test_classify_semantic_every_analyzer_message() {
+        // One representative message per analyzer message class. Every entry
+        // must get a specific code: E2999 is only for messages from outside
+        // the catalog.
+        let cases: &[(&str, &str)] = &[
+            ("undeclared identifier in assignment: 'x'", SEM_UNDECLARED_IDENTIFIER),
+            ("use of moved variable: 'x'", SEM_USE_OF_MOVED_VARIABLE),
+            ("duplicate declaration: variant 'X' is already declared in this scope", SEM_DUPLICATE_DECLARATION),
+            ("type mismatch in assignment to 'x': cannot assign string to int", SEM_TYPE_MISMATCH),
+            ("return type mismatch in function 'f': expected int, found string", SEM_RETURN_TYPE_MISMATCH),
+            ("function 'f' is missing a return statement: expected return type int", SEM_MISSING_RETURN),
+            ("method 'f' is missing a return statement: expected return type int", SEM_MISSING_RETURN),
+            ("function 'f' with return type int must return a value", SEM_MISSING_RETURN),
+            ("if condition must be bool, found int", SEM_CONDITION_NOT_BOOL),
+            ("while condition must be bool, found int", SEM_CONDITION_NOT_BOOL),
+            ("do-while condition must be bool, found int", SEM_CONDITION_NOT_BOOL),
+            ("for condition must be bool, found int", SEM_CONDITION_NOT_BOOL),
+            ("'X' is not an enum variant", SEM_NOT_AN_ENUM_VARIANT),
+            ("variant 'X' does not belong to enum 'Y'", SEM_VARIANT_NOT_IN_ENUM),
+            ("tuple destructuring expects 2 elements, found 1", SEM_TUPLE_ARITY_MISMATCH),
+            ("tuple destructuring requires a tuple type, found int", SEM_TUPLE_NOT_TUPLE_TYPE),
+            ("region-allocated value 'buf' escapes its region", SEM_REGION_ESCAPE),
+            ("cannot return a borrow of a local variable", SEM_RETURN_BORROW_LOCAL),
+            ("pattern for variant 'Some' binds 2 name(s) but the variant has 1 field(s)", SEM_PATTERN_BINDING_ARITY),
+            ("non-exhaustive pattern match: missing variant Green", SEM_NON_EXHAUSTIVE_MATCH),
+            ("cannot read variable 'x' while it is mutably borrowed", SEM_BORROW_CONFLICT),
+            ("cannot borrow moved variable: 'x'", SEM_BORROW_CONFLICT),
+            ("cannot immutably borrow 'x' while it is mutably borrowed", SEM_BORROW_CONFLICT),
+            ("cannot mutably borrow moved variable: 'x'", SEM_BORROW_CONFLICT),
+            ("cannot mutably borrow 'x' while it is immutably borrowed", SEM_BORROW_CONFLICT),
+            ("cannot mutably borrow 'x' more than once", SEM_BORROW_CONFLICT),
+            ("cannot assign to 'x' while it is immutably borrowed", SEM_BORROW_CONFLICT),
+            ("cannot assign to 'x' while it is mutably borrowed", SEM_BORROW_CONFLICT),
+            ("function 'add' expects 2 arguments, found 1", SEM_ARGUMENT_COUNT),
+            ("method 'add' expects 2 arguments, found 1", SEM_ARGUMENT_COUNT),
+            ("constructor 'Point' expects 2 arguments, found 0", SEM_ARGUMENT_COUNT),
+            ("operator + cannot be applied to bool and int", SEM_INVALID_OPERANDS),
+            ("arithmetic operator requires numeric operands, found string and int", SEM_INVALID_OPERANDS),
+            ("logical operator requires bool operands, found int and int", SEM_INVALID_OPERANDS),
+            ("bitwise operator requires integer operands, found double and int", SEM_INVALID_OPERANDS),
+            ("unary - requires numeric operand, found string", SEM_INVALID_UNARY_OPERAND),
+            ("unary ! requires bool operand, found int", SEM_INVALID_UNARY_OPERAND),
+            ("unary ~ requires integer operand, found string", SEM_INVALID_UNARY_OPERAND),
+            ("undeclared type: 'Widget'", SEM_UNDECLARED_TYPE),
+            ("'x' is a variable, not a type", SEM_NOT_A_TYPE),
+            ("'Foo' is a function, not a type", SEM_NOT_A_TYPE),
+            ("'Bar' is a variant, not a type", SEM_NOT_A_TYPE),
+            ("dereference requires Owned or reference type, found int", SEM_INVALID_DEREFERENCE),
+            ("Owned<int> cannot hold string", SEM_OWNED_TYPE_MISMATCH),
+            ("? operator can only be used in functions returning Result, found return type int in function 'f'", SEM_INVALID_ERROR_PROPAGATION),
+            ("? operator used in function 'f' with no return type", SEM_INVALID_ERROR_PROPAGATION),
+            ("'await' is only allowed inside an async function, found in 'f'", SEM_INVALID_AWAIT),
+            ("'await' requires an expression of type Result<T, E>, found int", SEM_INVALID_AWAIT),
+            ("cannot cast from string to int", SEM_INVALID_CAST),
+            ("'foo' is not a class", SEM_NOT_A_CLASS),
+            ("cannot assign to immutable variable: 'x'", SEM_ASSIGN_TO_IMMUTABLE),
+            ("cannot assign to non-variable: 'foo'", SEM_ASSIGN_TO_NON_VARIABLE),
+            ("invalid assignment target", SEM_INVALID_ASSIGNMENT_TARGET),
+            ("closure return type mismatch: expected int, found string", SEM_CLOSURE_RETURN_MISMATCH),
+            ("closure is missing a return statement for type int", SEM_CLOSURE_MISSING_RETURN),
+        ];
+        for (msg, expected) in cases {
+            assert_eq!(classify_semantic_error(msg), *expected, "message: {}", msg);
+            assert_ne!(classify_semantic_error(msg), SEM_UNKNOWN, "message: {}", msg);
+        }
+    }
+
+    #[test]
+    fn test_classify_semantic_ignores_help_lines() {
+        let msg = "undeclared identifier: 'cont'\n  help: a similar name exists in scope (did you mean 'count'?)";
+        assert_eq!(classify_semantic_error(msg), SEM_UNDECLARED_IDENTIFIER);
+        let msg = "cannot mutably borrow 'x' more than once\n  help: consider using a shared reference (&T) instead";
+        assert_eq!(classify_semantic_error(msg), SEM_BORROW_CONFLICT);
     }
 
     #[test]

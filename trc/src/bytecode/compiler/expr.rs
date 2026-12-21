@@ -1,7 +1,7 @@
 // Expression compilation
 
 use crate::ast;
-use super::super::opcodes::{OpCode, CastTarget};
+use super::super::opcodes::{OpCode, CastTarget, TypeTag};
 use super::{Compiler, InferredType, Symbol};
 
 impl Compiler {
@@ -120,19 +120,24 @@ impl Compiler {
                 self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
             }
             ast::Expr::Await(inner, span) => {
-                // `await` has two runtime shapes:
-                //  - a Future instance: dispatch to its `awaitResult()`
-                //    protocol method, which drives a pending task to
-                //    completion and throws on error;
-                //  - anything else: keep the original Result lowering
-                //    (unwrap Ok, propagate Err like `?`).
+                // `await` is total; the runtime shape of the operand decides
+                // the lowering:
+                //  - Future instance: dispatch to `awaitResult()`. A pending
+                //    future with an attached task runs that task to completion
+                //    here (eager model - there is no stack switch or
+                //    suspension), then yields its value or throws its error.
+                //  - Result: unwrap Ok, propagate Err like `?`.
+                //  - anything else: identity. Async fns run eagerly and
+                //    return their plain value, so awaiting one is a no-op.
                 self.compile_expr(inner)?;
+
+                // Future?
                 self.emit_opcode(OpCode::DUP, span.line);
                 let future_idx = self.intern_string("Future");
                 self.emit_opcode(OpCode::INSTANCE_OF, span.line);
                 self.emit_u16(future_idx, span.line);
                 self.emit_opcode(OpCode::JMP_IF_FALSE, span.line);
-                let result_offset = self.current_ip();
+                let not_future = self.current_ip();
                 self.emit_i32(0, span.line); // placeholder
 
                 // Future path: awaitResult() pops the instance and leaves the
@@ -141,18 +146,28 @@ impl Compiler {
                 self.emit_opcode(OpCode::INVOKE_VIRTUAL, span.line);
                 self.emit_u16(method_idx, span.line);
                 self.emit_u8(0, span.line);
-
                 self.emit_opcode(OpCode::JMP, span.line);
-                let end_offset = self.current_ip();
+                let end = self.current_ip();
                 self.emit_i32(0, span.line); // placeholder
 
-                // Non-Future path: the original `?`-style Result lowering.
-                let result_ip = self.current_ip();
-                self.patch_i32_at(result_offset, (result_ip - (result_offset + 4)) as i32);
+                // Non-Future path: keep the value, then decide Result vs other.
+                let not_future_ip = self.current_ip();
+                self.patch_i32_at(not_future, (not_future_ip - (not_future + 4)) as i32);
+                self.emit_opcode(OpCode::DUP, span.line);
+                self.emit_opcode(OpCode::TYPE_CHECK, span.line);
+                self.emit_u8(TypeTag::Result as u8, span.line);
+                self.emit_opcode(OpCode::JMP_IF_FALSE, span.line);
+                let not_result = self.current_ip();
+                self.emit_i32(0, span.line); // placeholder
+
+                // Result path: the original `?`-style lowering.
                 self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
 
+                // Not-Result path (identity) and the Future-path join share the
+                // same target: the value already on the stack is the result.
                 let end_ip = self.current_ip();
-                self.patch_i32_at(end_offset, (end_ip - (end_offset + 4)) as i32);
+                self.patch_i32_at(end, (end_ip - (end + 4)) as i32);
+                self.patch_i32_at(not_result, (end_ip - (not_result + 4)) as i32);
             }
             ast::Expr::Cast(inner, target_type, span) => {
                 self.compile_expr(inner)?;

@@ -200,3 +200,135 @@ public fn main(): void {
     let output = run_source_with_modules(src, "..").expect("tt::async::Future should run");
     assert_eq!(joined(&output), "42\n5\n9\ncaught boom\n3");
 }
+
+#[test]
+fn await_is_identity_on_plain_value() {
+    // The await lowering is total: a non-Future, non-Result value passes
+    // through unchanged. This is what makes awaiting an eager async fn work.
+    let src = r#"
+async fn plain(): int {
+    return await 7;
+}
+public fn main(): void {
+    io::println(Integer.toString(plain()));
+}
+"#;
+    let output = run_source(src).expect("await on a plain value should be identity");
+    assert_eq!(joined(&output), "7");
+}
+
+#[test]
+fn spawn_is_lazy_and_await_is_idempotent() {
+    // A spawned task runs only when the future is awaited, and only once.
+    let src = r#"
+import tt::async::Future;
+
+async fn demo(): void {
+    var runs: int = 0;
+    let f: Future<int> = Future.spawn<int>(fn(): int { runs = runs + 1; return 5; });
+    io::println("before " + Integer.toString(runs));
+    io::println("value " + Integer.toString(await f));
+    io::println("after " + Integer.toString(runs));
+    io::println("again " + Integer.toString(await f));
+    io::println("runs " + Integer.toString(runs));
+}
+
+public fn main(): void {
+    demo();
+}
+"#;
+    let output = run_source_with_modules(src, "..").expect("lazy spawn should run");
+    assert_eq!(joined(&output), "before 0\nvalue 5\nafter 1\nagain 5\nruns 1");
+}
+
+#[test]
+fn nested_awaits_inside_a_task() {
+    // A task may itself await another future before completing.
+    let src = r#"
+import tt::async::Future;
+
+async fn outer(): int {
+    let inner: Future<int> = Future.spawn<int>(fn(): int { return 2; });
+    let scaled: Future<int> = Future.spawn<int>(fn(): int {
+        let v: int = await inner;
+        return v * 10;
+    });
+    return await scaled;
+}
+
+public fn main(): void {
+    io::println(Integer.toString(outer()));
+}
+"#;
+    let output = run_source_with_modules(src, "..").expect("nested awaits should run");
+    assert_eq!(joined(&output), "20");
+}
+
+#[test]
+fn task_error_propagates_through_await() {
+    // A throwing task is captured as the future's error, which await rethrows.
+    let src = r#"
+import tt::async::Future;
+
+async fn failing(): int {
+    let f: Future<int> = Future.spawn<int>(fn(): int { throw "task boom"; });
+    return await f;
+}
+
+public fn main(): void {
+    try {
+        failing();
+    } catch (e: string) {
+        io::println("caught " + e);
+    }
+}
+"#;
+    let output = run_source_with_modules(src, "..").expect("task error should propagate");
+    assert_eq!(joined(&output), "caught task boom");
+}
+
+#[test]
+fn run_all_preserves_order_and_runs_tasks_in_order() {
+    // runAll awaits futures left-to-right: side effects happen in list order,
+    // and the result list mirrors the input order.
+    let src = r#"
+import tt::async::Future;
+import tt::util::ArrayList;
+
+public fn main(): void {
+    var trace: string = "";
+    let futures: ArrayList<Future<int>> = new ArrayList<Future<int>>();
+    futures.add(Future.spawn<int>(fn(): int { trace = trace + "a"; return 1; }));
+    futures.add(Future.spawn<int>(fn(): int { trace = trace + "b"; return 2; }));
+    futures.add(Future.spawn<int>(fn(): int { trace = trace + "c"; return 3; }));
+
+    let values: ArrayList<int> = Future.runAll<int>(futures);
+    io::println(trace);
+    io::println(Integer.toString(values.get(0)) + Integer.toString(values.get(1)) + Integer.toString(values.get(2)));
+}
+"#;
+    let output = run_source_with_modules(src, "..").expect("runAll should run in order");
+    assert_eq!(joined(&output), "abc\n123");
+}
+
+#[test]
+fn awaiting_pending_future_without_task_throws() {
+    let src = r#"
+import tt::async::Future;
+
+async fn wait(): int {
+    let f: Future<int> = new Future<int>();
+    return await f;
+}
+
+public fn main(): void {
+    try {
+        wait();
+    } catch (e: string) {
+        io::println("caught " + e);
+    }
+}
+"#;
+    let output = run_source_with_modules(src, "..").expect("awaiting a taskless future should throw");
+    assert_eq!(joined(&output), "caught await: future is pending and has no task to run");
+}

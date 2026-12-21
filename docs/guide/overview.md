@@ -139,7 +139,23 @@ Recoverable failures use `Result<T, E>` with `ok` and `err` constructors, `isOk(
 
 ### Does Titrate have a build tool?
 
-Yes. `pipette` creates projects, builds and runs code, manages dependencies, formats sources, runs tests and benchmarks, and generates documentation. See the [pipette build tool guide](./build-tool).
+Yes. `pipette` creates projects, builds and runs code, manages dependencies, formats sources, runs tests and benchmarks, and generates documentation. It also builds WebAssembly modules (`pipette build --wasm`), writes and verifies a dependency lockfile (`pipette lock`, `pipette lock --check`), and emits a CycloneDX SBOM (`pipette sbom`). See the [pipette build tool guide](./build-tool).
+
+### What developer tools does `trc` provide?
+
+`trc` ships a formatter (`trc fmt`), a linter (`trc lint`), a language server
+(`trc lsp`, with rename, code actions, and inlay hints in addition to
+diagnostics, hover, completion, navigation and references), a Debug Adapter
+Protocol server (`trc dap`), and an interactive REPL (`trc repl`).
+
+### Does Titrate support concurrency?
+
+Yes. `async`/`await` uses an eager `Future` protocol (`await f` calls
+`f.awaitResult()`, with no suspension), isolated tasks (`Task_spawn`/`Task_join`)
+run on real OS threads in fresh VMs, and native channels move `Send`-safe values
+between them. `tt.concurrent.Thread` runs its closure synchronously on the
+calling thread because VM values are not `Send`-safe.
+
 
 ### Where is the standard library?
 

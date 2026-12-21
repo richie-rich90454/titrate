@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 135,
-    "partial": 43,
+    "implemented": 141,
+    "partial": 37,
     "missing": 1
   },
   "modules": [
@@ -83,15 +83,15 @@
     {
       "name": "pathlib",
       "compared": 19,
-      "implemented": 11,
-      "partial": 8,
+      "implemented": 16,
+      "partial": 3,
       "missing": 0
     },
     {
       "name": "time",
       "compared": 7,
-      "implemented": 4,
-      "partial": 2,
+      "implemented": 5,
+      "partial": 1,
       "missing": 1
     },
     {
@@ -983,18 +983,18 @@
     {
       "module": "pathlib",
       "name": "Path.parent",
-      "status": "partial",
-      "target": "Path.parent",
+      "status": "implemented",
+      "target": "Path.parentPath",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns a string, not a Path"
+      "reason": "Path-returning variant; parent() keeps the string form"
     },
     {
       "module": "pathlib",
       "name": "Path.parents",
-      "status": "partial",
-      "target": "Path.parents",
+      "status": "implemented",
+      "target": "Path.parentsPath",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns an ArrayList<string>, not a sequence of Path"
+      "reason": "sequence of Path, nearest first"
     },
     {
       "module": "pathlib",
@@ -1007,10 +1007,10 @@
     {
       "module": "pathlib",
       "name": "Path.suffix",
-      "status": "partial",
-      "target": "Path.extension",
+      "status": "implemented",
+      "target": "Path.suffix",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns the extension without the leading dot"
+      "reason": "includes the leading dot; extension() keeps the bare form"
     },
     {
       "module": "pathlib",
@@ -1047,10 +1047,10 @@
     {
       "module": "pathlib",
       "name": "Path.mkdir",
-      "status": "partial",
+      "status": "implemented",
       "target": "Path.mkdir",
       "file": "lib/tt/file/Path.tr",
-      "reason": "no parents or exist_ok options"
+      "reason": "mkdir() plus a mkdir(parents, existOk) overload"
     },
     {
       "module": "pathlib",
@@ -1063,10 +1063,10 @@
     {
       "module": "pathlib",
       "name": "Path.resolve",
-      "status": "partial",
-      "target": "Path.resolve",
+      "status": "implemented",
+      "target": "Path.canonicalPath",
       "file": "lib/tt/file/Path.tr",
-      "reason": "takes an explicit other path; no strict mode"
+      "reason": "resolves against the working directory; no strict mode"
     },
     {
       "module": "pathlib",
@@ -1103,10 +1103,10 @@
     {
       "module": "time",
       "name": "sleep",
-      "status": "partial",
-      "target": "Time.sleep",
+      "status": "implemented",
+      "target": "Time.sleepSeconds",
       "file": "lib/tt/time/Time.tr",
-      "reason": "takes milliseconds, not seconds"
+      "reason": "sleepSeconds takes seconds; sleep(ms) keeps the millisecond form"
     },
     {
       "module": "time",

@@ -11,7 +11,9 @@ import tt::lang::Character;
 import tt::lang::Integer;
 import tt::io::BufferedReader;
 import tt::io::File;
+import tt::io::FileWatcher;
 import tt::file::Path;
+import tt::sys::Atexit;
 
 public fn test_java_parity_hashset_iterator(): void {
     let s: HashSet<int> = new HashSet<int>();
@@ -347,6 +349,53 @@ public fn test_java_parity_stringbuilder_extra(): void {
     check("StringBuilder.setLength grow content", sb.substring(0, 3) == "Hel");
 }
 
+public fn test_java_parity_arraylist_to_array(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(3);
+    list.add(4);
+    let snapshot: ArrayList<int> = list.toArray();
+    list.add(5);
+    check("ArrayList.toArray", snapshot.size() == 2 && snapshot.get(1) == 4);
+    check("ArrayList.toArray is a copy", list.size() == 3);
+}
+
+public fn test_java_parity_file_uri_and_mtime(): void {
+    let path: string = "java_parity_uri_mtime_probe.txt";
+    let f: File = new File(path);
+    f.write("x");
+    f.close();
+    check("File.toURI scheme", String.startsWith(f.toURI(), "file:///"));
+    check("File.toURI name", String.endsWith(f.toURI(), path));
+    let stamp: long = 1600000000000L;
+    check("File.setLastModified", f.setLastModified(stamp));
+    check("File.setLastModified readback", f.lastModified() == stamp);
+    check("File.setLastModified absent", !new File("java_parity_missing_probe.txt").setLastModified(stamp));
+    f.delete();
+}
+
+public fn test_java_parity_file_delete_on_exit(): void {
+    let path: string = "java_parity_deleteonexit_probe.txt";
+    let f: File = new File(path);
+    f.write("x");
+    f.close();
+    Atexit.clear();
+    f.deleteOnExit();
+    f.deleteOnExit();
+    check("File.deleteOnExit queues one handler", Atexit.handlerCount() == 1);
+    Atexit.runExitHooks();
+    check("File.deleteOnExit removes the file", !f.exists());
+    Atexit.clear();
+}
+
+public fn test_java_parity_path_register(): void {
+    let dir: Path = new Path("java_parity_watch_probe");
+    dir.createDirectories();
+    let watcher: FileWatcher = dir.register(false);
+    check("Path.register starts watcher", watcher.isRunning() && watcher.getPath() == dir.toString());
+    watcher.close();
+    dir.delete();
+}
+
 public fn run_all_java_parity_helpers_tests(): void {
     io::println("=== Java parity helpers Tests ===");
     test_java_parity_hashset_iterator();
@@ -370,4 +419,8 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_bufferedreader_read_chars();
     test_java_parity_stringbuilder_extra();
     test_java_parity_iterator_remove_default();
+    test_java_parity_arraylist_to_array();
+    test_java_parity_file_uri_and_mtime();
+    test_java_parity_file_delete_on_exit();
+    test_java_parity_path_register();
 }

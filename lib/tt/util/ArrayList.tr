@@ -62,6 +62,11 @@ public class ArrayList<T> implements Iterable<T> {
         this.list.trimToSize();
     }
 
+    // Snapshot of the elements as an array (java.util.ArrayList.toArray).
+    public fn toArray(): ArrayList<T> {
+        return this.clone();
+    }
+
     public fn containsAll(other: ArrayList<T>): bool {
         let i: int = 0;
         while (i < other.size()) {

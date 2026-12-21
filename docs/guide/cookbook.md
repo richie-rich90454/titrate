@@ -1029,3 +1029,104 @@ public fn main(): void {
     parser.finish();
 }
 ```
+
+## Recipe: Run Work in Isolated Tasks and Move Results Through a Channel
+
+**Problem:** You want real parallel execution, but `tt.concurrent.Thread` runs its closure synchronously on the calling thread because VM values are not `Send`-safe.
+
+**Solution:** Use the isolated task API (`Task_spawn`/`Task_join`) and native channels (`Channel_new`/`Channel_send`/`Channel_receive`/`Channel_close`). Each task runs on its own OS thread in a fresh VM that shares only immutable program code, so only `Send`-safe values (primitives, strings, and arrays/tuples/results built from them) may cross the boundary.
+
+```titrate
+fn producer(handle: long, count: int): void {
+    var i = 0;
+    while (i < count) {
+        Channel_send(handle, i * i);
+        i = i + 1;
+    }
+}
+
+public fn main(): void {
+    let channel: long = Channel_new();
+    let task: long = Task_spawn(producer, channel, 5);
+
+    var sum = 0;
+    var received = 0;
+    while (received < 5) {
+        sum = sum + Channel_receive(channel) as int;
+        received = received + 1;
+    }
+    Task_join(task);
+    Channel_close(channel);
+    io::println(Integer.toString(sum));  // 0 + 1 + 4 + 9 + 16 = 30
+}
+```
+
+**Explanation:** `Task_spawn` starts `producer` on a new thread and returns a handle; `Channel_new` is shared by passing its `long` handle (a `Send`-safe value) as a task argument. Class instances, closures, and open handles are rejected at the boundary. When in doubt, prefer primitives and strings for task arguments and return values.
+
+## Recipe: Compose Futures with the Await Protocol
+
+**Problem:** You have a deferred computation and want its result through the same `Future` shape the VM's `await` understands.
+
+```titrate
+import tt::concurrent::Future;
+
+fn compute(): int {
+    let future: Future<int> = new Future<int>();
+    future.setTask(fn(): int { return 6 * 7; });
+    return future.awaitResult();
+}
+
+public fn main(): void {
+    io::println(Integer.toString(compute()));  // 42
+}
+```
+
+**Explanation:** Inside an `async fn`, `await f` lowers to `f.awaitResult()` when `f` is a `Future` instance. The model is eager, not suspending: a pending future runs its attached task to completion when awaited, then returns the value or throws the future's error. A future with neither a value nor a task reports an error instead of blocking.
+
+## Recipe: Render Graphics and Audio Headlessly
+
+**Problem:** You want deterministic image and sound output without a display or speaker.
+
+```titrate
+import tt::graphics::Canvas;
+import tt::graphics::Color;
+import tt::graphics::ImageWriter;
+
+public fn main(): void {
+    let canvas: Canvas = new Canvas(64, 64);
+    canvas.clear(Color.rgba(20, 40, 80, 255));
+    var x = 0;
+    while (x < 64) {
+        canvas.setPixel(x, x, Color.rgb(255, 200, 0));
+        x = x + 1;
+    }
+    if (ImageWriter.savePNG(canvas, "diagonal.png")) {
+        io::println("wrote diagonal.png");
+    }
+}
+```
+
+```titrate
+import tt::audio::AudioBuffer;
+import tt::audio::WavWriter;
+import tt::math::MathTrig;
+import tt::util::ArrayList;
+
+public fn main(): void {
+    let rate = 44100;
+    let buffer: AudioBuffer = new AudioBuffer(rate, 1);
+    var i = 0;
+    while (i < rate) {
+        let t = i as double / rate as double;
+        let frame: ArrayList<double> = new ArrayList<double>();
+        frame.add(MathTrig.sin(2.0 * 3.14159265 * 440.0 * t));
+        buffer.addFrame(frame);
+        i = i + 1;
+    }
+    WavWriter.writeWav("tone.wav", buffer, 16);
+    io::println("wrote tone.wav");
+}
+```
+
+**Explanation:** `ImageWriter.savePNG` encodes a `Canvas` to an 8-bit RGBA PNG entirely in `.tr` (PPM is also available), and `WavWriter.writeWav` encodes PCM or float WAV. Both are the headless path: real device playback and window presentation need an OS backend. On Windows the host provides a Win32 window and a `winmm` audio device; on Unix-only APIs that have no Windows equivalent the native returns a sentinel or an error rather than pretending to succeed.
+

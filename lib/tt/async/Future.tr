@@ -2,19 +2,27 @@
 // task handle. `await f` in the VM lowers to `f.awaitResult()` when `f` is a
 // Future instance, so classes named Future implement this protocol.
 //
-// This is the eager model: there is no suspension. A pending future runs its
-// task to completion when awaited (or errors if it has no task), rather than
-// yielding to another task.
+// Model (eager execution, no suspension):
+//   * `async fn` bodies run eagerly when called and return their plain value;
+//     the VM does NOT wrap the result in a Future and does NOT suspend.
+//   * Laziness lives here, in Future: `spawn(task)` stores the closure and
+//     runs it only when the future is awaited (`awaitResult`).
+//   * At an await point a pending future with an attached task runs that
+//     task to completion on the same VM stack, then yields the value or
+//     throws the error. There is no stack switch, so a task that awaits the
+//     very future it is running would recurse forever - we detect that.
 import tt::util::ArrayList;
 
 public class Future<T> {
     private T _value;
     private bool _done;
+    private bool _running;
     private string _error;
     private fn(): T _task;
 
     public fn init() {
         this._done = false;
+        this._running = false;
         this._error = null;
         this._task = null;
     }
@@ -51,18 +59,24 @@ public class Future<T> {
     }
 
     // Await protocol used by the VM's await lowering: run a pending task to
-    // completion, then yield the value or throw the error.
+    // completion, then yield the value or throw the error. Idempotent: once
+    // the future is done the task never runs again.
     public fn awaitResult(): T {
         if (!this._done) {
             if (this._task == null) {
                 throw "await: future is pending and has no task to run";
             }
+            if (this._running) {
+                throw "await: future is already running (cycle)";
+            }
+            this._running = true;
             let task: fn(): T = this._task;
             try {
                 this.complete(task());
             } catch (e: string) {
                 this.completeExceptionally(e);
             }
+            this._running = false;
         }
         if (this._error != null) {
             throw this._error;
@@ -96,7 +110,11 @@ public fn spawn<T>(task: fn(): T): Future<T> {
     return f;
 }
 
-// Executor: await every future in order, running pending tasks as needed.
+// Executor: await every future in list order, running pending tasks as needed.
+// Ordering guarantee: futures are resolved strictly left-to-right, so tasks run
+// (and side effects happen) in the order they were added, and the result list
+// has the same order as the input. If any future throws, runAll stops there and
+// the error propagates - later futures are not awaited.
 public fn runAll<T>(futures: ArrayList<Future<T>>): ArrayList<T> {
     let results: ArrayList<T> = new ArrayList<T>();
     for (f in futures) {

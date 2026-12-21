@@ -59,7 +59,7 @@ Success is not a feeling. It is defined by measurable contracts:
 | Fastest at this abstraction | Published criterion benchmarks against Rust, C++, Go, Python, and Node on a fixed suite, on fixed hardware, with real numbers including losses. |
 | Complete stdlib | `docs/stdlib-coverage.json` generated from source shows 100% of the agreed reference API lists, with no unapproved exclusions. |
 | Trusted and untrusted | A `RuntimePolicy` fixed at VM construction; untrusted mode is enforced by tests that prove denial of FFI, process, network, filesystem escape, and resource exhaustion. |
-| OS capable | `trc --target x86_64-unknown-none` produces a bootable image with no compiler, Rust std, CRT, or LLVM-C in the output; a minimal kernel boots in QEMU. The target JSON and build-plan API exist; the CLI `--target` flag is not wired yet. |
+| OS capable | `trc --target x86_64-unknown-none` produces a bootable image with no compiler, Rust std, CRT, or LLVM-C in the output; a minimal kernel boots in QEMU. The target JSON and `--target` wiring exist for `x86_64-unknown-none` and `x86_64-unknown-none-elf`; the bootable kernel and QEMU boot are still open. |
 
 No engineer can honestly promise "zero issues whatsoever" for all future inputs and toolchains. The commitment is instead to the exit contract above: no *known* defect remains unaddressed, and every claim is backed by a command that actually ran.
 
@@ -214,6 +214,7 @@ parity on the full corpus is the G2 gate, not G1.
 
 **Completed:**
 - WASM string ordering, `null`, `substring`, tuple indexing; 102 tests pass.
+- `pipette build --wasm` writes `build/wasm/<package>.wasm` through the same backend.
 - LLVM stdin bridge, half marshalling, generic interface defaults.
 - `native_samples_parity` 139/139; `native_gaps` 11/11.
 
@@ -294,6 +295,9 @@ Failure categories observed:
 - Decode-once run loop with cached `ip` and chunk slice.
 - Box large `Value` variants behind `Rc` (88-byte slots → ~24–32).
 - In-place ArrayList mutation; auxiliary hash index for HashMap while keeping insertion-order arrays.
+
+  **Landed:** `ArrayList` and `HashMap` natives now mutate their shared backing storage in place instead of cloning it per operation (see the comments in `call_arraylist.rs` and `call_hashmap.rs`). Any published timings are machine-specific; treat them as relative, not absolute, numbers.
+
 - Zero-copy string slices.
 
 **Done when:** criterion benchmarks show the targets; parity tests remain byte-identical.
@@ -322,7 +326,7 @@ Failure categories observed:
 
 **Startup:** cached TIR and precompiled stdlib; small runtime; target <50 ms to first output.
 **Compile latency:** content-addressed TIR cache, incremental module compilation, parallel codegen; target <2 s incremental, <15 s cold.
-**DX:** `trc fmt`, `trc lint`, and `trc lsp` (diagnostics, formatting, hover, completion, go-to-definition, document symbols, references) exist, as do structured JSON diagnostics (`--diagnostics-format=json`). Still planned: machine-applicable fixes, inline hints, quick fixes, `trc --eval`, `--watch`, a DAP debugger with time-travel, `--profile` flamegraphs, a `pipette` lockfile and SBOM, a tree-sitter grammar, and deterministic builds.
+**DX:** `trc fmt`, `trc lint`, and `trc lsp` (diagnostics, formatting, hover, completion, go-to-definition, document symbols, references, rename with prepare-rename, code actions, inlay hints) exist, as do `trc dap` (a Debug Adapter Protocol server), `trc repl`, structured JSON diagnostics (`--diagnostics-format=json`), a `pipette` lockfile (`pipette lock`, `--check`) and SBOM (`pipette sbom`). Still planned: `trc --eval`, `--watch`, time-travel debugging, `--profile` flamegraphs, a tree-sitter grammar, and deterministic builds.
 
 **Done when:** all DX features have tests and the latency targets are measured.
 
@@ -330,7 +334,7 @@ Failure categories observed:
 
 ## 14. Phase 8 — JIT tier
 
-**Status: first tier landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset; otherwise it logs the reason and runs the VM. `trc/src/jit/` also has hot-function profiling (`profile.rs`) and a compile queue (`orc.rs`). Still open:
+**Status: first tier landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset (declarations, integer/boolean/double arithmetic, `if`/`while`/range `for`, recursion, string equality and concatenation, and `io::println` of int/bool/double/string); otherwise it logs the reason and runs the VM, so the fallback is never silent. `trc/src/jit/` also has hot-function profiling (`profile.rs`) and a compile queue (`orc.rs`). Still open:
 
 - Profile hot bytecode functions and switch to native mid-run with deopt back to the VM.
 - Combination of sub-50 ms startup with near-native steady state.
@@ -362,6 +366,9 @@ Built on the existing `NDArray` core (11 files) and `Matrix`/linalg:
 ## 17. Phase 11 — Standard library: network, async, system, OS
 
 - Async/await as language syntax; structured concurrency; `parallel_for`.
+
+  **Landed:** `async`/`await` syntax with the eager `Future.awaitResult()` protocol, isolated tasks (`Task_spawn`/`Task_join`) and cross-task channels (`Channel_new`/`send`/`receive`/`close`) that run on real OS threads with a `Send`-safe boundary, and policy budgets (steps, output, allocation, wall-clock, call depth) with a script-dir sandbox under `--untrusted`. `tt.concurrent.Thread` and `tt.concurrent.async` remain synchronous on the calling thread because VM values are not `Send`-safe.
+
 - `urllib`, HTTP client/server completion, selectors, DNS/URL utilities.
 - Files, processes, logging, serialization, concurrency, compression/archive completeness.
 - Capability tags on every I/O API.
@@ -375,6 +382,9 @@ Built on the existing `NDArray` core (11 files) and `Matrix`/linalg:
 - Minimal host primitives: window, input, audio device, GPU buffer, timer.
 - Pure `.tr` wrappers: 2D/3D rendering, sprites, shaders, audio playback/synthesis, WebAudio/SDL-style APIs.
 - Cross-platform on Windows and Linux.
+
+  **Status:** the Windows host has a real Win32 window backend and a `winmm` audio device backend, and the pure-`.tr` path renders headless PNG images (`ImageWriter`) and WAV audio (`WavWriter`) with no display or speaker. Unix-only APIs that have no Windows equivalent return a sentinel or an error instead of pretending to succeed. Cross-platform windowing/audio on Linux is still open.
+
 
 **Done when:** graphics/audio demos run cross-platform; no rendering or DSP logic exists outside `.tr`.
 
@@ -396,6 +406,9 @@ Separate, multi-year program:
 - `titrate_rt`: `no_std` bump allocator, custom `_start`, panic handler, linker script, `-nostdlib`.
 - Final binary must contain no compiler, Rust std, CRT, or LLVM-C.
 - `--target <triple>` and cross-compilation; target wrappers beyond X86.
+
+  **Status:** `trc --target <triple>` is wired for `x86_64-unknown-none` and `x86_64-unknown-none-elf` (it builds `titrate_rt` with the shipped linker script); the target JSON and runtime exist. A bootable kernel image and a QEMU boot are still open, and building for the bare-metal target needs that Rust target installed in the toolchain.
+
 - Language primitives: volatile load/store, inline asm, MMIO, port I/O, LLVM atomics with explicit orderings, `repr(C)`/`packed`/unions/section attributes.
 - Real NLL borrow checker; `unsafe` scoped to genuinely unsafe operations; drop flags on all exits.
 - Kernel substrate: IDT/interrupts, scheduler, page tables, drivers, boot protocol.

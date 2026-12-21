@@ -6,6 +6,7 @@ import tt::file::Path;
 import tt::util::ArrayList;
 import tt::string::StringUtils;
 import tt::subprocess::Subprocess;
+import tt::time::Time;
 
 public fn test_random_seed_reproducible(): void {
     seed(12345L);
@@ -136,6 +137,47 @@ public fn test_path_iterdir(): void {
     }
 }
 
+public fn test_path_typed_views(): void {
+    let p: Path = new Path("dir/sub/file.tar.gz");
+    let parent: Path = p.parentPath();
+    let parents: ArrayList<Path> = p.parentsPath();
+    let suffix: string = p.suffix();
+    let noSuffix: string = new Path("README").suffix();
+    if (parent.toString() == "dir/sub" && parents.size() > 0
+        && parents.get(0).toString() == "dir/sub"
+        && suffix == ".gz" && noSuffix == "") {
+        io::println("PASS: Path typed views and suffix");
+    } else {
+        io::println("FAIL: Path typed views parent=" + parent.toString() + " suffix=" + suffix);
+    }
+}
+
+public fn test_path_mkdir_options(): void {
+    let nested: Path = new Path("cpython_parity_mkdir_opts/a/b");
+    let created: bool = nested.mkdir(true, false);
+    let again: bool = nested.mkdir(true, true);
+    let refused: bool = !nested.mkdir(false, false);
+    nested.delete();
+    new Path("cpython_parity_mkdir_opts/a").delete();
+    new Path("cpython_parity_mkdir_opts").delete();
+    if (created && again && refused) {
+        io::println("PASS: Path mkdir(options)");
+    } else {
+        io::println("FAIL: Path mkdir(options) created=" + (created as string) + " again=" + (again as string));
+    }
+}
+
+public fn test_time_sleep_seconds(): void {
+    let start: long = Time.perfCounter();
+    Time.sleepSeconds(0.01);
+    let elapsed: long = Time.perfCounter() - start;
+    if (elapsed >= 5000000L) {
+        io::println("PASS: time sleepSeconds waits");
+    } else {
+        io::println("FAIL: time sleepSeconds elapsed=" + Long.toString(elapsed));
+    }
+}
+
 public fn test_subprocess_sentinels(): void {
     if (PIPE() == -1 && DEVNULL() == -3 && PIPE() != DEVNULL()) {
         io::println("PASS: subprocess PIPE/DEVNULL");
@@ -156,5 +198,8 @@ public fn run_all_cpython_parity_extra_tests(): void {
     test_path_unlink();
     test_string_formatter();
     test_path_iterdir();
+    test_path_typed_views();
+    test_path_mkdir_options();
+    test_time_sleep_seconds();
     test_subprocess_sentinels();
 }

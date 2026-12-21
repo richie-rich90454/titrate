@@ -84,6 +84,55 @@ pub fn parse_build_flags(args: &[String]) -> (bool, bool) {
     (native, release)
 }
 
+/// Whether `--wasm` was passed to `build`.
+pub fn parse_wasm_flag(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--wasm")
+}
+
+/// Build the project to a WebAssembly module.
+///
+/// This is the `pipette build --wasm` artifact path: it compiles the entry
+/// point through the same lexer/parser/analyzer pipeline as a normal build and
+/// then hands the typed AST to trc's wasm backend (the code behind
+/// `trc --wasm`). The module is written to `build/wasm/<package_name>.wasm`
+/// and its path and size are reported.
+pub fn build_wasm(project_dir: &Path) -> Result<PathBuf, String> {
+    let cfg = project::load_config(project_dir)?;
+
+    resolve_dependencies(project_dir, &cfg)?;
+    crate::lockfile::warn_if_stale(project_dir, &cfg);
+
+    let entry_path = project_dir.join(&cfg.package.entry);
+    let source = fs::read_to_string(&entry_path).map_err(|e| {
+        format!(
+            "Failed to read entry point '{}': {}",
+            entry_path.display(),
+            e
+        )
+    })?;
+
+    let tokens = lexer::tokenize(&source)?;
+    let ast = parser::parse(tokens)?;
+    let typed_ast = analyzer::analyze(&ast).map_err(|errs| errs.join("\n"))?;
+
+    let bytes = trc::codegen::wasm::compile_to_wasm(&typed_ast)?;
+
+    let wasm_dir = project_dir.join("build").join("wasm");
+    fs::create_dir_all(&wasm_dir)
+        .map_err(|e| format!("Failed to create wasm build directory: {}", e))?;
+    let output_path = wasm_dir.join(format!("{}.wasm", cfg.package.name));
+    fs::write(&output_path, &bytes)
+        .map_err(|e| format!("Failed to write wasm output: {}", e))?;
+
+    println!("Built {} (wasm)", cfg.package.name);
+    println!(
+        "WASM module at {} ({} bytes)",
+        output_path.display(),
+        bytes.len()
+    );
+    Ok(output_path)
+}
+
 /// Build the project to a native executable by invoking `trc --native`.
 ///
 /// Drives the LLVM backend via the `trc` binary (located on `PATH` or under
@@ -276,5 +325,12 @@ mod tests {
         ];
         let (native, _) = parse_build_flags(&args);
         assert!(native);
+    }
+
+    #[test]
+    fn parse_wasm_flag_detects_wasm() {
+        assert!(parse_wasm_flag(&["--wasm".to_string()]));
+        assert!(!parse_wasm_flag(&["--release".to_string()]));
+        assert!(!parse_wasm_flag(&[]));
     }
 }

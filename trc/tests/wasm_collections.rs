@@ -306,6 +306,129 @@ public fn main(): void {
 }
 
 #[test]
+fn string_to_string_identity() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let s = "hi";
+    io::println(s.toString());
+    io::println("".toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_iterator_and_load_factor() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    io::println(Double.toString(m.loadFactor()));
+    m.put("a", 1);
+    m.put("b", 2);
+    io::println(Double.toString(m.loadFactor()));
+    io::println(m.iterator().toString());
+    let it = m.iterator();
+    for (k in it) { io::println(k); }
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_rehash_and_reserve() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    m.rehash();
+    m.reserve(16);
+    io::println(m.toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_set_default() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    io::println(Integer.toString(m.setDefault("a", 9)));
+    io::println(Integer.toString(m.setDefault("c", 9)));
+    io::println(Integer.toString(m.setDefault("c", 5)));
+    io::println(m.toString());
+    let names = new HashMap<int, string>();
+    io::println(names.setDefault(1, "one"));
+    io::println(names.setDefault(1, "uno"));
+    io::println(names.toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_clone() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    let c = m.clone();
+    c.put("b", 2);
+    c.put("a", 9);
+    io::println(m.toString());
+    io::println(c.toString());
+    let nums = new HashMap<int, double>();
+    nums.put(1, 1.5);
+    let ncopy = nums.clone();
+    ncopy.put(2, 2.5);
+    io::println(nums.toString());
+    io::println(ncopy.toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_equal_range() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    io::println(m.equalRange("a").toString());
+    io::println(m.equalRange("zz").toString());
+    io::println(Integer.toString(m.equalRange("b").size()));
+}
+"#,
+    );
+}
+
+#[test]
+fn hashmap_for_each() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    m.forEach(fn(k: string, v: int): void { io::println(k + "=" + Integer.toString(v)); });
+    let nums = new HashMap<int, double>();
+    nums.put(1, 1.5);
+    nums.put(2, 2.5);
+    nums.forEach(fn(k: int, v: double): void { io::println(Integer.toString(k) + ":" + Double.toString(v)); });
+}
+"#,
+    );
+}
+
+#[test]
 fn arraylist_sort_and_map_get_or_default() {
     assert_parity(
         r#"

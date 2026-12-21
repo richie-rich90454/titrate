@@ -1,4 +1,10 @@
 // File I/O operations. These are backed by VM built-ins.
+import tt::sys::Atexit;
+
+// Paths queued by File.deleteOnExit, flushed by the registered exit handler.
+var _deleteOnExitPaths: ArrayList<string> = new ArrayList<string>();
+var _deleteOnExitRegistered: bool = false;
+
 public class File {
     private string path;
 
@@ -201,6 +207,43 @@ public class File {
     // Get last modification time as epoch milliseconds.
     public fn lastModified(): long {
         return File_lastModified(this.getPath());
+    }
+
+    // Set the last modification time; true when applied
+    // (java.io.File.setLastModified).
+    public fn setLastModified(time: long): bool {
+        try {
+            File_setModified(this.getPath(), time);
+            return true;
+        } catch (e: string) {
+            return false;
+        }
+    }
+
+    // Request deletion of this path on normal program exit
+    // (java.io.File.deleteOnExit). The runtime has no automatic shutdown
+    // hook, so the queued paths are removed when
+    // sys::Atexit.runExitHooks() or StdLib.exit() runs.
+    public fn deleteOnExit(): void {
+        _deleteOnExitPaths.add(this.getPath());
+        if (_deleteOnExitRegistered) { return; }
+        Atexit.register(fn(): void {
+            var i: int = 0;
+            while (i < _deleteOnExitPaths.size()) {
+                Dir_remove(_deleteOnExitPaths.get(i));
+                i = i + 1;
+            }
+            _deleteOnExitPaths.clear();
+        });
+        _deleteOnExitRegistered = true;
+    }
+
+    // This path as a file: URI string (java.io.File.toURI).
+    public fn toURI(): string {
+        let abs: string = this.getAbsolutePath();
+        var p: string = String.replace(abs, "\\", "/");
+        if (String.length(p) == 0 || String.charAt(p, 0) != "/") { p = "/" + p; }
+        return "file://" + p;
     }
 
     // Flush file buffers to disk.

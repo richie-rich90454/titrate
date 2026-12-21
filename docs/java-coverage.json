@@ -5,17 +5,17 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 241,
-    "partial": 36,
-    "missing": 11
+    "implemented": 244,
+    "partial": 38,
+    "missing": 6
   },
   "classes": [
     {
       "name": "java.util.ArrayList",
       "compared": 25,
-      "implemented": 21,
+      "implemented": 22,
       "partial": 1,
-      "missing": 3
+      "missing": 2
     },
     {
       "name": "java.util.LinkedList",
@@ -90,16 +90,16 @@
     {
       "name": "java.io.File",
       "compared": 23,
-      "implemented": 14,
-      "partial": 6,
-      "missing": 3
+      "implemented": 16,
+      "partial": 7,
+      "missing": 0
     },
     {
       "name": "java.nio.file.Path",
       "compared": 27,
       "implemented": 23,
-      "partial": 3,
-      "missing": 1
+      "partial": 4,
+      "missing": 0
     },
     {
       "name": "java.io.BufferedReader",
@@ -297,10 +297,10 @@
     {
       "class": "java.util.ArrayList",
       "name": "toArray()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "VM native ArrayList.toArray works, but there is no lib/tt declaration"
+      "status": "implemented",
+      "target": "ArrayList.toArray",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "native ArrayList.toArray returns the elements; lib/tt declares the same operation"
     },
     {
       "class": "java.util.ArrayList",
@@ -2097,26 +2097,26 @@
     {
       "class": "java.io.File",
       "name": "toURI()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "File.toURI",
+      "file": "lib/tt/io/File.tr",
+      "reason": "file:// URI string from the absolute path"
     },
     {
       "class": "java.io.File",
       "name": "deleteOnExit()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "File.deleteOnExit",
+      "file": "lib/tt/io/File.tr",
+      "reason": "queued with sys::Atexit; runs on explicit runExitHooks()/exit(), not an automatic shutdown hook"
     },
     {
       "class": "java.io.File",
       "name": "setLastModified(long)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "File.setLastModified",
+      "file": "lib/tt/io/File.tr",
+      "reason": "File_setModified; true when applied"
     },
     {
       "class": "java.nio.file.Path",
@@ -2313,10 +2313,10 @@
     {
       "class": "java.nio.file.Path",
       "name": "register(...)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "Path.register",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns a polling FileWatcher, not a WatchService/WatchKey pair"
     },
     {
       "class": "java.nio.file.Path",

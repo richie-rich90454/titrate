@@ -16,3 +16,4 @@ mod symbols_types;
 mod programs_flow;
 mod decls_inference;
 mod patterns_errors;
+mod diagnostics_codes;

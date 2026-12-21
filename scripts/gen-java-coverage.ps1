@@ -120,7 +120,7 @@ E "java.util.ArrayList" "forEach(Consumer)"      "ArrayList.forEach"        "imp
 E "java.util.ArrayList" "clone()"                "ArrayList.clone"          "implemented" "shallow copy"
 E "java.util.ArrayList" "ensureCapacity(int)"    "ArrayList.ensureCapacity" "implemented" "reserves capacity"
 E "java.util.ArrayList" "trimToSize()"           "ArrayList.trimToSize"     "implemented" "releases spare capacity"
-E "java.util.ArrayList" "toArray()" "" "missing" "VM native ArrayList.toArray works, but there is no lib/tt declaration"
+E "java.util.ArrayList" "toArray()" "ArrayList.toArray" "implemented" "native ArrayList.toArray returns the elements; lib/tt declares the same operation"
 E "java.util.ArrayList" "equals(Object)" "" "missing" "native ArrayList dispatcher has no equals; a lib/tt member would be unreachable"
 
 # --- java.util.LinkedList --------------------------------------------------
@@ -367,9 +367,9 @@ E "java.io.File" "canWrite()" "File.canWrite" "partial" "existence check only; n
 E "java.io.File" "canExecute()"                  "File.canExecute"          "partial"     "existence check only; no permission native"
 E "java.io.File" "isHidden()" "File.isHidden" "partial" "dot-file check only; no Windows hidden attribute"
 E "java.io.File" "toPath()"                      "File.toPath"              "partial"     "returns the path string, not a Path object"
-E "java.io.File" "toURI()"                       ""                         "missing"     "no member"
-E "java.io.File" "deleteOnExit()"                ""                         "missing"     "no member"
-E "java.io.File" "setLastModified(long)"         ""                         "missing"     "no member"
+E "java.io.File" "toURI()"                       "File.toURI"               "implemented" "file:// URI string from the absolute path"
+E "java.io.File" "deleteOnExit()"                "File.deleteOnExit"        "partial"     "queued with sys::Atexit; runs on explicit runExitHooks()/exit(), not an automatic shutdown hook"
+E "java.io.File" "setLastModified(long)"         "File.setLastModified"     "implemented" "File_setModified; true when applied"
 
 # --- java.nio.file.Path ----------------------------------------------------
 E "java.nio.file.Path" "resolve(Path)"           "Path.resolve"             "implemented" "joins a path"
@@ -396,7 +396,7 @@ E "java.nio.file.Path" "subpath(int,int)" "Path.subpath" "implemented" "relative
 E "java.nio.file.Path" "toFile()" "Path.toFile" "implemented" "wraps the path in a File"
 E "java.nio.file.Path" "toUri()"                 "Path.toUri"               "implemented" "file:// URI from the absolute path"
 E "java.nio.file.Path" "iterator()"              "Path.iterator"            "partial"     "iterates name elements as strings, not Path objects"
-E "java.nio.file.Path" "register(...)"           ""                         "missing"     "no member"
+E "java.nio.file.Path" "register(...)"           "Path.register"            "partial"     "returns a polling FileWatcher, not a WatchService/WatchKey pair"
 E "java.nio.file.Path" "createDirectories()"     "Path.createDirectories"   "implemented" "creates parents via Dir_create"
 E "java.nio.file.Path" "delete()"                "Path.delete"              "implemented" "removes a file or empty directory"
 
