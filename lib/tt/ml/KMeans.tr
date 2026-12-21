@@ -1,6 +1,7 @@
 // KMeans.tr — Lloyd's algorithm with deterministic initial centroids.
 // Initial centroids are the points at indices floor(i * n / k).
 import tt::util::ArrayList;
+import tt::math::MathAdvanced;
 
 fn _kmDist2(a: ArrayList<double>, b: ArrayList<double>): double {
     var sum: double = 0.0;
@@ -142,6 +143,61 @@ public class KMeans {
         }
         return total;
     }
+
+    // Mean silhouette coefficient over all points (scikit-learn
+    // silhouette_score). Requires fit() to have assigned labels.
+    public fn silhouette(x: ArrayList<ArrayList<double>>): double {
+        let n: int = x.size();
+        if (n < 2 || this.labels.size() < n || this.centroids.size() < 2) { return 0.0; }
+        var total: double = 0.0;
+        var valid: int = 0;
+        var i: int = 0;
+        while (i < n) {
+            let label: int = this.labels.get(i);
+            var aSum: double = 0.0;
+            var aCount: int = 0;
+            var j: int = 0;
+            while (j < n) {
+                if (j != i && this.labels.get(j) == label) {
+                    aSum = aSum + MathAdvanced.sqrt(_kmDist2(x.get(i), x.get(j)));
+                    aCount = aCount + 1;
+                }
+                j = j + 1;
+            }
+            var bBest: double = -1.0;
+            var c: int = 0;
+            while (c < this.centroids.size()) {
+                if (c != label) {
+                    var sum: double = 0.0;
+                    var count: int = 0;
+                    j = 0;
+                    while (j < n) {
+                        if (this.labels.get(j) == c) {
+                            sum = sum + MathAdvanced.sqrt(_kmDist2(x.get(i), x.get(j)));
+                            count = count + 1;
+                        }
+                        j = j + 1;
+                    }
+                    if (count > 0) {
+                        let mean: double = sum / count as double;
+                        if (bBest < 0.0 || mean < bBest) { bBest = mean; }
+                    }
+                }
+                c = c + 1;
+            }
+            if (aCount > 0 && bBest >= 0.0) {
+                let a: double = aSum / aCount as double;
+                let denom: double = a > bBest ? a : bBest;
+                if (denom > 0.0) {
+                    total = total + (bBest - a) / denom;
+                    valid = valid + 1;
+                }
+            }
+            i = i + 1;
+        }
+        if (valid == 0) { return 0.0; }
+        return total / valid as double;
+    }
 }
 
 public fn run_all_kmeans_tests(): void {
@@ -173,6 +229,12 @@ public fn run_all_kmeans_tests(): void {
         io::println("PASS: KMeans inertia");
     } else {
         io::println("FAIL: KMeans inertia");
+    }
+    let sil: double = model.silhouette(x);
+    if (sil > 0.5 && sil < 0.6) {
+        io::println("PASS: KMeans silhouette");
+    } else {
+        io::println("FAIL: KMeans silhouette expected ~0.556");
     }
 
     let four: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();

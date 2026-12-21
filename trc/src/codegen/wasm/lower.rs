@@ -2236,6 +2236,57 @@ impl<'a> WasmBackend<'a> {
                 self.push(F64Max);
                 return Ok(WTy::F64);
             }
+            "signum" => {
+                if args.len() != 1 {
+                    return Err("wasm: Math.signum expects 1 argument".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::F64)?;
+                let x = self.add_local(WTy::F64);
+                self.push(LocalSet(x));
+                self.push(LocalGet(x));
+                self.f64c(0.0);
+                self.push(F64Gt);
+                self.push(F64ConvertI32S);
+                self.push(LocalGet(x));
+                self.f64c(0.0);
+                self.push(F64Lt);
+                self.push(F64ConvertI32S);
+                self.push(F64Sub);
+                return Ok(WTy::F64);
+            }
+            "toRadians" => {
+                if args.len() != 1 {
+                    return Err("wasm: Math.toRadians expects 1 argument".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::F64)?;
+                self.f64c(std::f64::consts::PI);
+                self.push(F64Mul);
+                self.f64c(180.0);
+                self.push(F64Div);
+                return Ok(WTy::F64);
+            }
+            "gcd" | "lcm" => {
+                if args.len() != 2 {
+                    return Err(format!("wasm: Math.{} expects 2 arguments", method));
+                }
+                for a in args {
+                    let t = self.compile_expr(a)?;
+                    self.coerce(t, WTy::I64)?;
+                }
+                self.call_host(if method == "gcd" { "math_gcd" } else { "math_lcm" })?;
+                return Ok(WTy::I64);
+            }
+            "factorial" => {
+                if args.len() != 1 {
+                    return Err("wasm: Math.factorial expects 1 argument".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::I64)?;
+                self.call_host("math_factorial")?;
+                return Ok(WTy::I64);
+            }
             _ => return Err(format!("wasm: unsupported math function '{}'", method)),
         };
         for a in args {

@@ -1,0 +1,47 @@
+// Isolated tasks: a task runs on its own OS thread inside a fresh VM that
+// shares only immutable program code with the spawner. The heap, globals,
+// stack and open handles of the spawning VM never cross the boundary.
+//
+// Only Send-safe values may cross: primitives, strings, and arrays, tuples or
+// results built from them. Class instances, closures and open handles are
+// rejected with an error.
+//
+// `Task_spawn(task, args...)` starts a task and returns its handle as a long;
+// `Task_join(handle)` waits for it and returns the task's result.
+
+// Object wrapper around a task handle, so a task can be joined exactly once
+// and its result kept.
+public class Task {
+    private long handle;
+    private bool joined;
+    private Variant result;
+
+    public fn init(handle: long) {
+        this.handle = handle;
+        this.joined = false;
+        this.result = null;
+    }
+
+    // Wait for the task to finish and return its result. Repeated joins
+    // return the cached result instead of touching an invalid handle.
+    public fn join(): Variant {
+        if (!this.joined) {
+            this.result = Task_join(this.handle);
+            this.joined = true;
+        }
+        return this.result;
+    }
+
+    public fn getHandle(): long {
+        return this.handle;
+    }
+
+    public fn isJoined(): bool {
+        return this.joined;
+    }
+}
+
+// Wrap a raw task handle returned by Task_spawn.
+public fn taskOf(handle: long): Task {
+    return new Task(handle);
+}

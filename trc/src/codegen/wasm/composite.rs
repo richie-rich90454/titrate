@@ -203,6 +203,18 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("list_sort")?;
                 Ok(WTy::Void)
             }
+            "subList" => {
+                self.compile_expr(obj)?;
+                self.compile_index_expr(&args[0])?;
+                self.compile_index_expr(&args[1])?;
+                self.call_host("list_sub_list")?;
+                Ok(WTy::Handle)
+            }
+            "clone" => {
+                self.compile_expr(obj)?;
+                self.call_host("list_clone")?;
+                Ok(WTy::Handle)
+            }
             "toString" => {
                 self.compile_expr(obj)?;
                 self.call_host("list_display")?;
@@ -319,6 +331,11 @@ impl<'a> WasmBackend<'a> {
             let o = self.add_local(WTy::Handle);
             self.push(LocalSet(o));
             Some(o)
+        } else if method == "any" || method == "all" {
+            let o = self.add_local(WTy::Bool);
+            self.i32c((method == "all") as i32);
+            self.push(LocalSet(o));
+            Some(o)
         } else {
             None
         };
@@ -378,6 +395,20 @@ impl<'a> WasmBackend<'a> {
                 self.emit_boxed_parts(boxed, &ret);
                 self.call_host("list_add")?;
             }
+            "any" | "all" => {
+                self.coerce(ret.wty(), WTy::Bool)?;
+                if method == "all" {
+                    self.push(I32Eqz);
+                }
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Empty));
+                self.i32c((method == "any") as i32);
+                self.push(LocalSet(out.unwrap()));
+                let d = self.label_depth(exit);
+                self.push(Br(d));
+                self.push(End);
+                self.labels.pop();
+            }
             "reduce" => {
                 self.push(LocalSet(acc.unwrap()));
             }
@@ -401,6 +432,10 @@ impl<'a> WasmBackend<'a> {
             "filter" | "map" => {
                 self.push(LocalGet(out.unwrap()));
                 Ok(WTy::Handle)
+            }
+            "any" | "all" => {
+                self.push(LocalGet(out.unwrap()));
+                Ok(WTy::Bool)
             }
             "reduce" => {
                 // Box the accumulator so an empty list can return a dynamic
@@ -537,7 +572,7 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("field_set_i64")?;
                 Ok(elem.wty())
             }
-            "forEach" | "forEachRemaining" | "map" | "filter" | "reduce" => {
+            "forEach" | "forEachRemaining" | "map" | "filter" | "reduce" | "any" | "all" => {
                 let cl_idx = hof_closure_index(args, method, &|a| self.dtype_of(a));
                 self.compile_expr(&args[cl_idx])?;
                 let cl = self.add_local(WTy::Handle);
@@ -681,6 +716,35 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("result_is_ok")?;
                 self.push(I32Eqz);
                 Ok(WTy::Bool)
+            }
+            "unwrapOr" => {
+                if args.is_empty() {
+                    return Err("wasm: Result.unwrapOr expects a default value".to_string());
+                }
+                self.compile_expr(obj)?;
+                let h = self.add_local(WTy::Handle);
+                self.push(LocalSet(h));
+                self.push(LocalGet(h));
+                self.call_host("result_is_ok")?;
+                let rt = ok.wty();
+                // The VM evaluates the default argument eagerly, before the call.
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, rt)?;
+                let dflt = self.add_local(rt);
+                self.push(LocalSet(dflt));
+                let bt = rt
+                    .val_type()
+                    .map(BlockType::Result)
+                    .unwrap_or(BlockType::Empty);
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(bt));
+                self.push(LocalGet(h));
+                self.call_host(&format!("result_unwrap_{}", ok.suffix()))?;
+                self.push(Else);
+                self.push(LocalGet(dflt));
+                self.push(End);
+                self.labels.pop();
+                Ok(rt)
             }
             _ => Err(format!("wasm: unsupported Result method '{}'", method)),
         }

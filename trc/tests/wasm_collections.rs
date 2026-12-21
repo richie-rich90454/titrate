@@ -208,6 +208,34 @@ public fn main(): void {
 }
 
 #[test]
+fn arraylist_sub_list_and_clone() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(1); xs.add(2); xs.add(3); xs.add(4);
+    io::println(xs.subList(1, 3).toString());
+    io::println(xs.subList(0, 4).toString());
+    io::println(xs.subList(2, 2).toString());
+    io::println(xs.subList(3, 1).toString());
+    io::println(xs.subList(0, 99).toString());
+    let ys = xs.clone();
+    ys.add(5);
+    ys.set(0, 9);
+    io::println(xs.toString());
+    io::println(ys.toString());
+    let ss = new ArrayList<string>();
+    ss.add("a"); ss.add("b");
+    let copy = ss.clone();
+    copy.add("c");
+    io::println(ss.toString());
+    io::println(copy.toString());
+}
+"#,
+    );
+}
+
+#[test]
 fn arraylist_sort_and_map_get_or_default() {
     assert_parity(
         r#"

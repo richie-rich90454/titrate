@@ -87,6 +87,12 @@ public class LinkedList<E> {
         return this.head.value;
     }
 
+    // Returns the first element without removing it, or null if empty
+    // (java.util.LinkedList.peek).
+    public fn peek(): E {
+        return this.getFirst();
+    }
+
     public fn getLast(): E {
         if (this.tail == null) {
             return null;

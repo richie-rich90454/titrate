@@ -50,6 +50,9 @@ struct Args {
     command: Option<Command>,
     /// Rewrite the input file in place (`fmt --write`).
     write: bool,
+    /// Build the freestanding runtime for this target triple instead of
+    /// compiling an input file.
+    target: Option<String>,
     help: bool,
 }
 
@@ -79,9 +82,11 @@ fn parse_args(args: &[String]) -> Args {
         diagnostics_format: DiagnosticsFormat::Text,
         command: None,
         write: false,
+        target: None,
         help: false,
     };
-    for arg in args.iter().skip(1) {
+    let mut iter = args.iter().skip(1);
+    while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--help" | "-h" => parsed.help = true,
             "--native" => parsed.native = true,
@@ -92,6 +97,13 @@ fn parse_args(args: &[String]) -> Args {
             "--jit" => parsed.jit = true,
             "--untrusted" => parsed.untrusted = true,
             "--write" => parsed.write = true,
+            "--target" => match iter.next() {
+                Some(value) => parsed.target = Some(value.clone()),
+                None => eprintln!("warning: --target requires a triple"),
+            },
+            s if s.starts_with("--target=") => {
+                parsed.target = Some(s["--target=".len()..].to_string());
+            }
             s if s.starts_with("--diagnostics-format=") => {
                 let value = &s["--diagnostics-format=".len()..];
                 match value {
@@ -174,6 +186,87 @@ fn has_native_lib(dir: &Path) -> bool {
 #[cfg(not(windows))]
 fn has_native_lib(dir: &Path) -> bool {
     dir.join("libtitrate_native.a").is_file()
+}
+
+/// Walk up from the current directory looking for a workspace-relative path.
+/// `TITRATE_WORKSPACE_ROOT` (set by `trc/build.rs`) is checked first.
+fn find_workspace_file(relative: &str) -> Option<PathBuf> {
+    if let Ok(root) = env::var("TITRATE_WORKSPACE_ROOT") {
+        let candidate = PathBuf::from(root).join(relative);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    let mut dir = env::current_dir().ok()?;
+    loop {
+        let candidate = dir.join(relative);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+        if !dir.pop() {
+            return None;
+        }
+    }
+}
+
+/// Build the freestanding runtime for `--target <triple>`.
+///
+/// The triple goes through the same validation as the library
+/// (`targets::plan_freestanding_build`); only `x86_64-unknown-none[-elf]` has
+/// a boot stub. The artifact is a static library compiled from the
+/// `titrate_rt` crate for the target, with the shipped linker script passed to
+/// the linker. It does not boot anything.
+fn run_freestanding(triple: &str) -> Result<(), String> {
+    use trc::targets::{self, ArtifactKind};
+
+    let plan = targets::plan_freestanding_build(triple, ArtifactKind::StaticLib)
+        .map_err(|e| format!("target '{}' cannot build a freestanding image: {}", triple, e))?;
+
+    let runtime_src = find_workspace_file("titrate_rt/src/lib.rs")
+        .ok_or("cannot locate titrate_rt/src/lib.rs; run from the workspace root")?;
+    let linker_script = find_workspace_file(targets::LINKER_SCRIPT_PATH)
+        .ok_or_else(|| format!("cannot locate {}", targets::LINKER_SCRIPT_PATH))?;
+
+    let workspace_root = runtime_src
+        .ancestors()
+        .nth(3)
+        .ok_or("cannot derive the workspace root from titrate_rt/src/lib.rs")?
+        .to_path_buf();
+    let out_dir = workspace_root
+        .join("target")
+        .join("freestanding")
+        .join(triple);
+    fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("cannot create {}: {}", out_dir.display(), e))?;
+
+    let mut rustc_args: Vec<String> = vec![
+        "--edition=2021".to_string(),
+        "--crate-name=titrate_rt".to_string(),
+    ];
+    rustc_args.extend(plan.rustc_args());
+    rustc_args.push("-C".to_string());
+    rustc_args.push(format!("link-arg=-T{}", linker_script.display()));
+    rustc_args.push("--out-dir".to_string());
+    rustc_args.push(out_dir.display().to_string());
+    rustc_args.push(runtime_src.display().to_string());
+
+    println!(
+        "freestanding build for {} ({} artifact)",
+        plan.target(),
+        plan.artifact()
+    );
+    println!("  rustc {}", rustc_args.join(" "));
+
+    let output = process::Command::new("rustc")
+        .args(&rustc_args)
+        .output()
+        .map_err(|e| format!("cannot run rustc: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("rustc failed:\n{}", stderr.trim_end()));
+    }
+    println!("Artifact written to {}", out_dir.display());
+    Ok(())
 }
 
 /// Load extra link libraries and raw linker flags for the native build.
@@ -571,6 +664,9 @@ fn print_usage() {
     eprintln!("    --compat      Keep permissive analysis for legacy multi-file programs");
     eprintln!("    --jit         Run main through the JIT tier, falling back to the VM");
     eprintln!("    --untrusted   Deny FFI/process/network, confine paths, cap resources");
+    eprintln!("    --target <triple>");
+    eprintln!("                  Build the freestanding runtime for a target triple");
+    eprintln!("                  (only x86_64-unknown-none[-elf] is supported)");
     eprintln!("    --diagnostics-format=json|text");
     eprintln!("                  Emit compiler errors as JSON lines (default: text)");
     eprintln!("    --write       Rewrite the file in place (fmt only)");
@@ -592,6 +688,8 @@ fn print_usage() {
     eprintln!("    trc hello.tr --native          Compile hello.tr to a native executable");
     eprintln!("    trc hello.tr --release         Compile with optimizations");
     eprintln!("    trc hello.tr --emit-ir         Emit LLVM IR to hello.ll");
+    eprintln!("    trc --target x86_64-unknown-none");
+    eprintln!("                                   Build the freestanding runtime");
     eprintln!();
     eprintln!("OUTPUT:");
     eprintln!("    VM mode:      Prints program output to stdout");
@@ -610,6 +708,18 @@ fn main() {
 
     if let Some(command) = parsed.command {
         run_dx(command, &parsed);
+        return;
+    }
+
+    if let Some(triple) = &parsed.target {
+        if parsed.file.is_some() {
+            eprintln!("error: --target builds the freestanding runtime and takes no input file");
+            process::exit(1);
+        }
+        if let Err(e) = run_freestanding(triple) {
+            eprintln!("Freestanding build error: {}", e);
+            process::exit(1);
+        }
         return;
     }
 

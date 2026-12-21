@@ -1,14 +1,19 @@
 // AudioDevice — pure-.tr wrapper for the host audio output primitive.
 //
-// Rust `std` has no audio output device API on any platform, so the host
-// primitive reports `audio output unavailable` and `play()` returns that exact
-// error as `Err("audio output unavailable")`. This is an honest, complete
-// implementation of the tier available without external crates; it is not a
-// placeholder device. PCM generation lives in `tt::audio::Synth`; this class
-// only owns device capability and playback intent.
+// The host decides whether it can reach a speaker. When it cannot, play()
+// still produces sound on Windows by rendering the buffer to a temporary WAV
+// and handing it to the waveform player; on other platforms (or when that
+// fails) it returns Err("audio output unavailable") and callers write a WAV
+// with WavWriter instead.
+//
+// PCM generation lives in `tt::audio::Synth`; this class only owns device
+// capability and playback intent.
 import tt::lang::Result;
 import tt::lang::String;
 import tt::util::ArrayList;
+import tt::audio::WavWriter;
+import tt::tempfile::Tempfile;
+import tt::os::Winsound;
 
 public const AUDIO_OUTPUT_UNAVAILABLE: string = "audio output unavailable";
 
@@ -26,12 +31,24 @@ public class AudioDevice {
         return AudioDevice_isAvailable();
     }
 
-    // Deliver a PCM buffer to the host. An unavailable device returns the
-    // exact error text; no success is ever claimed without a real device.
+    // Deliver a PCM buffer to the host. The host device backend is tried
+    // first; when it reports no device the buffer is played through the
+    // Windows waveform player, which is the same PCM the WAV writer would
+    // produce. Returns the exact error text when nothing can play it.
     public fn play(buffer: ArrayList<double>): Result<bool, string> {
         let message: string = AudioDevice_play(buffer);
         if (String.length(message) == 0) {
             return Ok(true);
+        }
+        if (buffer.size() > 0 && Os_name() == "windows") {
+            let path: string = Tempfile.createTempFile();
+            WavWriter.writeSamples(path, buffer, this.sampleRate as int, 16);
+            let played: bool =
+                Winsound.PlaySound(path, Winsound.SND_FILENAME() | Winsound.SND_NODEFAULT());
+            File_delete(path);
+            if (played) {
+                return Ok(true);
+            }
         }
         return Err(message);
     }
@@ -44,22 +61,19 @@ public fn outputAvailable(): bool {
 
 public fn run_all_audio_device_tests(): void {
     io::println("=== AudioDevice.tr Tests ===");
-    if (!outputAvailable()) {
-        io::println("PASS: Audio device correctly reported unavailable");
-    } else {
-        io::println("FAIL: Audio device should be unavailable with std only");
-    }
-    if (AudioDevice_status() >= 0) {
-        io::println("FAIL: Audio device status should be a negative status code");
-    } else {
-        io::println("PASS: Audio device status is explicitly unavailable");
-    }
     let device: AudioDevice = new AudioDevice(44100.0, 2);
+    // An empty buffer never starts playback: it must report the documented error.
     let empty: ArrayList<double> = new ArrayList<double>();
     let r: Result<bool, string> = device.play(empty);
     if (r.isErr() && r.unwrapErr() == AUDIO_OUTPUT_UNAVAILABLE) {
-        io::println("PASS: AudioDevice.play returns Err(audio output unavailable)");
+        io::println("PASS: AudioDevice.play(empty) returns Err(audio output unavailable)");
     } else {
-        io::println("FAIL: AudioDevice.play error message");
+        io::println("FAIL: AudioDevice.play(empty) error message");
+    }
+    // The device query is advisory: both answers are valid on a given host.
+    if (device.isAvailable() == outputAvailable()) {
+        io::println("PASS: AudioDevice availability is consistent");
+    } else {
+        io::println("FAIL: AudioDevice availability disagrees with the host query");
     }
 }

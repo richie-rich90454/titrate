@@ -1,0 +1,2418 @@
+{
+  "generated": "scripts/gen-java-coverage.ps1",
+  "source": "Java SE java.util / java.lang / java.io / java.nio.file APIs",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full Java SE surface audit.",
+  "summary": {
+    "classes": 14,
+    "compared": 288,
+    "implemented": 195,
+    "partial": 19,
+    "missing": 74
+  },
+  "classes": [
+    {
+      "name": "java.util.ArrayList",
+      "compared": 25,
+      "implemented": 21,
+      "partial": 1,
+      "missing": 3
+    },
+    {
+      "name": "java.util.LinkedList",
+      "compared": 23,
+      "implemented": 17,
+      "partial": 1,
+      "missing": 5
+    },
+    {
+      "name": "java.util.HashMap",
+      "compared": 22,
+      "implemented": 14,
+      "partial": 4,
+      "missing": 4
+    },
+    {
+      "name": "java.util.HashSet",
+      "compared": 15,
+      "implemented": 10,
+      "partial": 1,
+      "missing": 4
+    },
+    {
+      "name": "java.util.TreeMap",
+      "compared": 25,
+      "implemented": 13,
+      "partial": 4,
+      "missing": 8
+    },
+    {
+      "name": "java.util.Iterator",
+      "compared": 4,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 1
+    },
+    {
+      "name": "java.lang.String",
+      "compared": 42,
+      "implemented": 29,
+      "partial": 2,
+      "missing": 11
+    },
+    {
+      "name": "java.lang.StringBuilder",
+      "compared": 17,
+      "implemented": 12,
+      "partial": 1,
+      "missing": 4
+    },
+    {
+      "name": "java.lang.Optional",
+      "compared": 19,
+      "implemented": 17,
+      "partial": 0,
+      "missing": 2
+    },
+    {
+      "name": "java.lang.Integer",
+      "compared": 22,
+      "implemented": 19,
+      "partial": 0,
+      "missing": 3
+    },
+    {
+      "name": "java.lang.Character",
+      "compared": 14,
+      "implemented": 11,
+      "partial": 0,
+      "missing": 3
+    },
+    {
+      "name": "java.io.File",
+      "compared": 23,
+      "implemented": 9,
+      "partial": 2,
+      "missing": 12
+    },
+    {
+      "name": "java.nio.file.Path",
+      "compared": 27,
+      "implemented": 13,
+      "partial": 2,
+      "missing": 12
+    },
+    {
+      "name": "java.io.BufferedReader",
+      "compared": 10,
+      "implemented": 7,
+      "partial": 1,
+      "missing": 2
+    }
+  ],
+  "entries": [
+    {
+      "class": "java.util.ArrayList",
+      "name": "add(E)",
+      "status": "implemented",
+      "target": "ArrayList.add",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "appends one element"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "add(int,E)",
+      "status": "implemented",
+      "target": "ArrayList.add",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "overload inserts at an index"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "get(int)",
+      "status": "implemented",
+      "target": "ArrayList.get",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "indexed read"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "set(int,E)",
+      "status": "implemented",
+      "target": "ArrayList.set",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "indexed write"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "remove(int)",
+      "status": "implemented",
+      "target": "ArrayList.remove",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "removes by index and returns the element"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "remove(Object)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no element-removal member; top-level removeItem only accepts ArrayList<string>"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "size()",
+      "status": "implemented",
+      "target": "ArrayList.size",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "element count"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "ArrayList.isEmpty",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "size == 0"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "contains(Object)",
+      "status": "implemented",
+      "target": "ArrayList.contains",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "linear search"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "indexOf(Object)",
+      "status": "implemented",
+      "target": "ArrayList.indexOf",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "first match or -1"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "lastIndexOf(Object)",
+      "status": "implemented",
+      "target": "ArrayList.lastIndexOf",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "last match or -1"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "clear()",
+      "status": "implemented",
+      "target": "ArrayList.clear",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "drops all elements"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "addAll(Collection)",
+      "status": "implemented",
+      "target": "ArrayList.addAll",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "appends another list"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "removeAll(Collection)",
+      "status": "implemented",
+      "target": "ArrayList.removeAll",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "removes elements present in the other list"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "retainAll(Collection)",
+      "status": "implemented",
+      "target": "ArrayList.retainAll",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "keeps only elements present in the other list"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "containsAll(Collection)",
+      "status": "implemented",
+      "target": "ArrayList.containsAll",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "subset check"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "subList(int,int)",
+      "status": "implemented",
+      "target": "ArrayList.subList",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "copy of a range"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "sort(Comparator)",
+      "status": "partial",
+      "target": "ArrayList.sort",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "sorts natural order; comparator overload is top-level sortWithComparator for ArrayList<string>"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "iterator()",
+      "status": "implemented",
+      "target": "ArrayList.iterator",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "returns ArrayListIterator"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "forEach(Consumer)",
+      "status": "implemented",
+      "target": "ArrayList.forEach",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "callback per element"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "clone()",
+      "status": "implemented",
+      "target": "ArrayList.clone",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "shallow copy"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "ensureCapacity(int)",
+      "status": "implemented",
+      "target": "ArrayList.ensureCapacity",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "reserves capacity"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "trimToSize()",
+      "status": "implemented",
+      "target": "ArrayList.trimToSize",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "releases spare capacity"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "toArray()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no toArray member in lib/tt source"
+    },
+    {
+      "class": "java.util.ArrayList",
+      "name": "equals(Object)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no equals member"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "addFirst(E)",
+      "status": "implemented",
+      "target": "LinkedList.addFirst",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "prepend"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "addLast(E)",
+      "status": "implemented",
+      "target": "LinkedList.addLast",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "append"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "removeFirst()",
+      "status": "implemented",
+      "target": "LinkedList.removeFirst",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "pop from front"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "removeLast()",
+      "status": "implemented",
+      "target": "LinkedList.removeLast",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "pop from back"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "getFirst()",
+      "status": "implemented",
+      "target": "LinkedList.getFirst",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "front read"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "getLast()",
+      "status": "implemented",
+      "target": "LinkedList.getLast",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "back read"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "get(int)",
+      "status": "implemented",
+      "target": "LinkedList.get",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "indexed read"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "add(int,E)",
+      "status": "implemented",
+      "target": "LinkedList.add",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "insert at index"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "remove(int)",
+      "status": "implemented",
+      "target": "LinkedList.remove",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "remove at index"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "indexOf(Object)",
+      "status": "implemented",
+      "target": "LinkedList.indexOf",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "first match or -1"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "contains(Object)",
+      "status": "implemented",
+      "target": "LinkedList.contains",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "linear search"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "size()",
+      "status": "implemented",
+      "target": "LinkedList.size",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "element count"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "LinkedList.isEmpty",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "size == 0"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "toArray()",
+      "status": "partial",
+      "target": "LinkedList.toArray",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "returns ArrayList, not an array"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "clear()",
+      "status": "implemented",
+      "target": "LinkedList.clear",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "drops all nodes"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "removeIf(Predicate)",
+      "status": "implemented",
+      "target": "LinkedList.removeIf",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "removes matching elements"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "sort(Comparator)",
+      "status": "implemented",
+      "target": "LinkedList.sort",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "comparator sort"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "peek()",
+      "status": "implemented",
+      "target": "LinkedList.peek",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "front element or null"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "push(E)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no push member; use addFirst"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "pop()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no pop member; use removeFirst"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "poll()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no poll member"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "offer(E)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no offer member"
+    },
+    {
+      "class": "java.util.LinkedList",
+      "name": "descendingIterator()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no descending iterator"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "put(K,V)",
+      "status": "implemented",
+      "target": "HashMap.put",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "insert or overwrite"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "get(Object)",
+      "status": "implemented",
+      "target": "HashMap.get",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "value or null"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "remove(Object)",
+      "status": "partial",
+      "target": "HashMap.remove",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "returns void, not the removed value; pop returns it"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "containsKey(Object)",
+      "status": "implemented",
+      "target": "HashMap.containsKey",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "key test"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "containsValue(Object)",
+      "status": "implemented",
+      "target": "HashMap.containsValue",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "linear value scan"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "size()",
+      "status": "implemented",
+      "target": "HashMap.size",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "entry count"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "HashMap.isEmpty",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "size == 0"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "clear()",
+      "status": "implemented",
+      "target": "HashMap.clear",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "drops all entries"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "keySet()",
+      "status": "partial",
+      "target": "HashMap.keys",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "returns an ArrayList snapshot, not a live Set view"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "values()",
+      "status": "partial",
+      "target": "HashMap.values",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "returns an ArrayList snapshot, not a Collection view"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "entrySet()",
+      "status": "partial",
+      "target": "HashMap.entries",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "returns an ArrayList of tuples, not a Set of Map.Entry"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "putIfAbsent(K,V)",
+      "status": "implemented",
+      "target": "HashMap.putIfAbsent",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "inserts only when absent"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "computeIfAbsent(K,Function)",
+      "status": "implemented",
+      "target": "HashMap.computeIfAbsent",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "lazily inserts a computed value"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "computeIfPresent(K,BiFunction)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "not implemented"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "compute(K,BiFunction)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "not implemented"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "merge(K,V,BiFunction)",
+      "status": "implemented",
+      "target": "HashMap.merge",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "inserts or remaps"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "getOrDefault(Object,V)",
+      "status": "implemented",
+      "target": "HashMap.getOrDefault",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "fallback value"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "replace(K,V)",
+      "status": "implemented",
+      "target": "HashMap.replace",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "returns the previous value"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "replaceAll(BiFunction)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "not implemented"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "forEach(BiConsumer)",
+      "status": "implemented",
+      "target": "HashMap.forEach",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "callback per entry"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "clone()",
+      "status": "implemented",
+      "target": "HashMap.clone",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "shallow copy"
+    },
+    {
+      "class": "java.util.HashMap",
+      "name": "equals(Object)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no equals member"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "add(E)",
+      "status": "implemented",
+      "target": "HashSet.add",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "returns true when newly inserted"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "remove(Object)",
+      "status": "implemented",
+      "target": "HashSet.remove",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "returns true when present"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "contains(Object)",
+      "status": "implemented",
+      "target": "HashSet.contains",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "membership test"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "size()",
+      "status": "implemented",
+      "target": "HashSet.size",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "element count"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "HashSet.isEmpty",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "size == 0"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "clear()",
+      "status": "implemented",
+      "target": "HashSet.clear",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "drops all elements"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "iterator()",
+      "status": "implemented",
+      "target": "HashSet.iterator",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "returns ArrayListIterator"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "toArray()",
+      "status": "partial",
+      "target": "HashSet.toArrayList",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "returns ArrayList, not an array"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "addAll(Collection)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "union() returns a new set instead of mutating this one"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "removeAll(Collection)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "difference() returns a new set instead of mutating this one"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "retainAll(Collection)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "intersection() returns a new set instead of mutating this one"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "containsAll(Collection)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member; isSubsetOf takes HashSet"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "equals(Object)",
+      "status": "implemented",
+      "target": "HashSet.equals",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "element-wise comparison"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "forEach(Consumer)",
+      "status": "implemented",
+      "target": "HashSet.forEach",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "callback per element"
+    },
+    {
+      "class": "java.util.HashSet",
+      "name": "clone()",
+      "status": "implemented",
+      "target": "HashSet.clone",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "shallow copy"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "put(K,V)",
+      "status": "implemented",
+      "target": "TreeMap.put",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "insert or overwrite"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "get(Object)",
+      "status": "implemented",
+      "target": "TreeMap.get",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "value or null"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "remove(Object)",
+      "status": "partial",
+      "target": "TreeMap.remove",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "returns bool, not the removed value"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "containsKey(Object)",
+      "status": "implemented",
+      "target": "TreeMap.containsKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "key test"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "firstKey()",
+      "status": "implemented",
+      "target": "TreeMap.firstKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "smallest key"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "lastKey()",
+      "status": "implemented",
+      "target": "TreeMap.lastKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "largest key"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "firstEntry()",
+      "status": "implemented",
+      "target": "TreeMap.firstEntry",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "smallest pair"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "lastEntry()",
+      "status": "implemented",
+      "target": "TreeMap.lastEntry",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "largest pair"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "ceilingKey(K)",
+      "status": "implemented",
+      "target": "TreeMap.ceilingKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "smallest key >= k"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "floorKey(K)",
+      "status": "implemented",
+      "target": "TreeMap.floorKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "largest key <= k"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "higherKey(K)",
+      "status": "implemented",
+      "target": "TreeMap.higherKey",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "smallest key > k"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "lowerKey(K)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member; upperBound is the > variant"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "keySet()",
+      "status": "partial",
+      "target": "TreeMap.keys",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "returns an ArrayList snapshot, not a live Set view"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "values()",
+      "status": "partial",
+      "target": "TreeMap.values",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "returns an ArrayList snapshot, not a Collection view"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "entrySet()",
+      "status": "partial",
+      "target": "TreeMap.entries",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "returns an ArrayList of Pair, not a Set of Map.Entry"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "clear()",
+      "status": "implemented",
+      "target": "TreeMap.clear",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "drops all nodes"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "size()",
+      "status": "implemented",
+      "target": "TreeMap.size",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "entry count"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "TreeMap.isEmpty",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "size == 0"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "headMap(K)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no range view"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "tailMap(K)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no range view"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "subMap(K,K)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no range view"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "pollFirstEntry()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "pollLastEntry()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "comparator()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "comparator is stored but not exposed"
+    },
+    {
+      "class": "java.util.TreeMap",
+      "name": "descendingMap()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no reverse view"
+    },
+    {
+      "class": "java.util.Iterator",
+      "name": "hasNext()",
+      "status": "implemented",
+      "target": "Iterator.hasNext",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "interface member"
+    },
+    {
+      "class": "java.util.Iterator",
+      "name": "next()",
+      "status": "implemented",
+      "target": "Iterator.next",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "interface member"
+    },
+    {
+      "class": "java.util.Iterator",
+      "name": "forEachRemaining(Consumer)",
+      "status": "implemented",
+      "target": "Iterator.forEachRemaining",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "interface default body"
+    },
+    {
+      "class": "java.util.Iterator",
+      "name": "remove()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no iterator removal; Java's default throws UnsupportedOperationException"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "length()",
+      "status": "implemented",
+      "target": "String.length",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "character count"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "charAt(int)",
+      "status": "implemented",
+      "target": "String.charAt",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "single character as string"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "concat(String)",
+      "status": "implemented",
+      "target": "String.concat",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "concatenation"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "toUpperCase()",
+      "status": "implemented",
+      "target": "String.toUpperCase",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "case conversion"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "toLowerCase()",
+      "status": "implemented",
+      "target": "String.toLowerCase",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "case conversion"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "replace(CharSequence,CharSequence)",
+      "status": "implemented",
+      "target": "String.replace",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "literal replacement"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "String.isEmpty",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "length == 0"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "isBlank()",
+      "status": "implemented",
+      "target": "String.isBlank",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "whitespace-only test"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "repeat(int)",
+      "status": "implemented",
+      "target": "String.repeat",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "repetition"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "toCharArray()",
+      "status": "implemented",
+      "target": "String.toCharArray",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "characters as ArrayList"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "substring(int)",
+      "status": "implemented",
+      "target": "String.substring",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "one-argument overload"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "substring(int,int)",
+      "status": "implemented",
+      "target": "String.substring",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "range overload"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "indexOf(int)",
+      "status": "partial",
+      "target": "String.indexOf",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "only string needle overloads exist"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "indexOf(String)",
+      "status": "implemented",
+      "target": "String.indexOf",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "first match"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "indexOf(String,int)",
+      "status": "implemented",
+      "target": "String.indexOf",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "search from an offset"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "lastIndexOf(String)",
+      "status": "implemented",
+      "target": "String.lastIndexOf",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "last match"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "startsWith(String)",
+      "status": "implemented",
+      "target": "String.startsWith",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "prefix test"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "endsWith(String)",
+      "status": "implemented",
+      "target": "String.endsWith",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "suffix test"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "trim()",
+      "status": "implemented",
+      "target": "String.trim",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "drops leading/trailing whitespace"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "split(String)",
+      "status": "implemented",
+      "target": "String.split",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "literal delimiter"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "split(String,int)",
+      "status": "implemented",
+      "target": "String.splitWithLimit",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "bounded split"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "join(CharSequence,CharSequence...)",
+      "status": "implemented",
+      "target": "String.join",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "delimiter join"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "format(String,Object...)",
+      "status": "implemented",
+      "target": "String.format",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "template formatting"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "contains(CharSequence)",
+      "status": "implemented",
+      "target": "String.contains",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "substring test"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "compareTo(String)",
+      "status": "implemented",
+      "target": "String.compareTo",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "lexicographic order"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "strip()",
+      "status": "implemented",
+      "target": "String.strip",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "Unicode-aware trim"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "stripLeading()",
+      "status": "implemented",
+      "target": "String.stripLeft",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "left trim"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "stripTrailing()",
+      "status": "implemented",
+      "target": "String.stripRight",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "right trim"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "lines()",
+      "status": "implemented",
+      "target": "String.lines",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "line list"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "indent(int)",
+      "status": "implemented",
+      "target": "String.indent",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "prefix each line"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "equals(Object)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no equals function"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "equalsIgnoreCase(String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no case-insensitive equals"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "hashCode()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no hash function"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "matches(String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "regex matching lives in tt::regex"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "replaceAll(String,String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "regex replacement lives in tt::regex"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "replaceFirst(String,String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "regex replacement lives in tt::regex"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "valueOf(Object)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no static valueOf"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "chars()",
+      "status": "partial",
+      "target": "String.toCharArray",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "returns ArrayList<string>, not an IntStream"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "codePointAt(int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "getBytes()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "encoding module handles bytes"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "compareToIgnoreCase(String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.String",
+      "name": "intern()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no intern pool"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "append(String)",
+      "status": "implemented",
+      "target": "StringBuilder.append",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "append a string"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "append(char)",
+      "status": "implemented",
+      "target": "StringBuilder.appendChar",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "append a character"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "append(int)",
+      "status": "implemented",
+      "target": "StringBuilder.appendInt",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "append an integer"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "append(double)",
+      "status": "implemented",
+      "target": "StringBuilder.appendDouble",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "append a double"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "insert(int,String)",
+      "status": "implemented",
+      "target": "StringBuilder.insert",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "insert at index"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "deleteCharAt(int)",
+      "status": "implemented",
+      "target": "StringBuilder.deleteCharAt",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "remove one character"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "delete(int,int)",
+      "status": "implemented",
+      "target": "StringBuilder.delete",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "remove a range"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "replace(int,int,String)",
+      "status": "implemented",
+      "target": "StringBuilder.replace",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "replace a range"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "reverse()",
+      "status": "implemented",
+      "target": "StringBuilder.reverse",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "reverse contents"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "length()",
+      "status": "implemented",
+      "target": "StringBuilder.length",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "character count"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "charAt(int)",
+      "status": "partial",
+      "target": "StringBuilder.charAt",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "declared char but returns a one-character string"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "substring(int,int)",
+      "status": "implemented",
+      "target": "StringBuilder.substring",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "range copy"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "toString()",
+      "status": "implemented",
+      "target": "StringBuilder.toString",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "materializes the buffer"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "indexOf(String)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "setCharAt(int,char)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "capacity()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.StringBuilder",
+      "name": "setLength(int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "empty()",
+      "status": "implemented",
+      "target": "Optional.empty",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "empty factory"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "of(T)",
+      "status": "implemented",
+      "target": "Optional.of",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "present factory"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "ofNullable(T)",
+      "status": "implemented",
+      "target": "Optional.ofNullable",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "null becomes empty"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "isPresent()",
+      "status": "implemented",
+      "target": "Optional.isPresent",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "presence test"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "isEmpty()",
+      "status": "implemented",
+      "target": "Optional.isEmpty",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "absence test"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "get()",
+      "status": "implemented",
+      "target": "Optional.get",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "value or throw"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "orElse(T)",
+      "status": "implemented",
+      "target": "Optional.orElse",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "fallback value"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "orElseGet(Supplier)",
+      "status": "implemented",
+      "target": "Optional.orElseGet",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "fallback supplier"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "orElseThrow()",
+      "status": "implemented",
+      "target": "Optional.orElseThrow",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "value or throw NoSuchElement"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "or(Supplier)",
+      "status": "implemented",
+      "target": "Optional.or",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "fallback Optional"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "map(Function)",
+      "status": "implemented",
+      "target": "Optional.map",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "transform when present"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "flatMap(Function)",
+      "status": "implemented",
+      "target": "Optional.flatMap",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "transform to Optional"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "filter(Predicate)",
+      "status": "implemented",
+      "target": "Optional.filter",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "keep when predicate holds"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "ifPresent(Consumer)",
+      "status": "implemented",
+      "target": "Optional.ifPresent",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "callback when present"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "ifPresentOrElse(Consumer,Runnable)",
+      "status": "implemented",
+      "target": "Optional.ifPresentOrElse",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "two-branch callback"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "equals(Object)",
+      "status": "implemented",
+      "target": "Optional.equals",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "value comparison"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "toString()",
+      "status": "implemented",
+      "target": "Optional.toString",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "debug rendering"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "stream()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no stream interop"
+    },
+    {
+      "class": "java.lang.Optional",
+      "name": "hashCode()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no hash function"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "parseInt(String)",
+      "status": "implemented",
+      "target": "Integer.parseInt",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "decimal parse"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "parseInt(String,int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no radix overload"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "toString(int)",
+      "status": "implemented",
+      "target": "Integer.toString",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "decimal render"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "MAX_VALUE",
+      "status": "implemented",
+      "target": "Integer.MAX_VALUE",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "constant"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "MIN_VALUE",
+      "status": "implemented",
+      "target": "Integer.MIN_VALUE",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "constant"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "compare(int,int)",
+      "status": "implemented",
+      "target": "Integer.compare",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "ordering"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "max(int,int)",
+      "status": "implemented",
+      "target": "Integer.max",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "maximum"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "min(int,int)",
+      "status": "implemented",
+      "target": "Integer.min",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "minimum"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "toHexString(int)",
+      "status": "implemented",
+      "target": "Integer.toHexString",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "hex render"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "toBinaryString(int)",
+      "status": "implemented",
+      "target": "Integer.toBinaryString",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "binary render"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "toOctalString(int)",
+      "status": "implemented",
+      "target": "Integer.toOctalString",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "octal render"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "bitCount(int)",
+      "status": "implemented",
+      "target": "Integer.bitCount",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "population count"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "highestOneBit(int)",
+      "status": "implemented",
+      "target": "Integer.highestOneBit",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "top bit"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "lowestOneBit(int)",
+      "status": "implemented",
+      "target": "Integer.lowestOneBit",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "bottom bit"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "numberOfLeadingZeros(int)",
+      "status": "implemented",
+      "target": "Integer.numberOfLeadingZeros",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "leading zeros"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "numberOfTrailingZeros(int)",
+      "status": "implemented",
+      "target": "Integer.numberOfTrailingZeros",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "trailing zeros"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "signum(int)",
+      "status": "implemented",
+      "target": "Integer.signum",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "sign"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "reverse(int)",
+      "status": "implemented",
+      "target": "Integer.reverse",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "bit reversal"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "rotateLeft(int,int)",
+      "status": "implemented",
+      "target": "Integer.rotateLeft",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "left rotation"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "rotateRight(int,int)",
+      "status": "implemented",
+      "target": "Integer.rotateRight",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "right rotation"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "sum(int,int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.Integer",
+      "name": "valueOf(int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "toString(char)",
+      "status": "implemented",
+      "target": "Character.toString",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "single-character string"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isDigit(char)",
+      "status": "implemented",
+      "target": "Character.isDigit",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "digit test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isLetter(char)",
+      "status": "implemented",
+      "target": "Character.isLetter",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "letter test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isWhitespace(char)",
+      "status": "implemented",
+      "target": "Character.isWhitespace",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "whitespace test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isUpperCase(char)",
+      "status": "implemented",
+      "target": "Character.isUpperCase",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "upper-case test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isLowerCase(char)",
+      "status": "implemented",
+      "target": "Character.isLowerCase",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "lower-case test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "toUpperCase(char)",
+      "status": "implemented",
+      "target": "Character.toUpperCase",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "case conversion"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "toLowerCase(char)",
+      "status": "implemented",
+      "target": "Character.toLowerCase",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "case conversion"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "getNumericValue(char)",
+      "status": "implemented",
+      "target": "Character.getNumericValue",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "digit value"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isAlphabetic(char)",
+      "status": "implemented",
+      "target": "Character.isAlphabetic",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "alphabetic test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isISOControl(char)",
+      "status": "implemented",
+      "target": "Character.isISOControl",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "control test"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "compare(char,char)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "isJavaIdentifierStart(char)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.lang.Character",
+      "name": "codePointAt(char[],int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "getPath()",
+      "status": "implemented",
+      "target": "File.getPath",
+      "file": "lib/tt/io/File.tr",
+      "reason": "stored path"
+    },
+    {
+      "class": "java.io.File",
+      "name": "exists()",
+      "status": "implemented",
+      "target": "File.exists",
+      "file": "lib/tt/io/File.tr",
+      "reason": "filesystem test"
+    },
+    {
+      "class": "java.io.File",
+      "name": "length()",
+      "status": "implemented",
+      "target": "File.length",
+      "file": "lib/tt/io/File.tr",
+      "reason": "byte length"
+    },
+    {
+      "class": "java.io.File",
+      "name": "delete()",
+      "status": "implemented",
+      "target": "File.delete",
+      "file": "lib/tt/io/File.tr",
+      "reason": "removes the file"
+    },
+    {
+      "class": "java.io.File",
+      "name": "renameTo(File)",
+      "status": "implemented",
+      "target": "File.renameTo",
+      "file": "lib/tt/io/File.tr",
+      "reason": "renames the file"
+    },
+    {
+      "class": "java.io.File",
+      "name": "isFile()",
+      "status": "implemented",
+      "target": "File.isFile",
+      "file": "lib/tt/io/File.tr",
+      "reason": "regular-file test"
+    },
+    {
+      "class": "java.io.File",
+      "name": "isDirectory()",
+      "status": "implemented",
+      "target": "File.isDirectory",
+      "file": "lib/tt/io/File.tr",
+      "reason": "directory test"
+    },
+    {
+      "class": "java.io.File",
+      "name": "lastModified()",
+      "status": "implemented",
+      "target": "File.lastModified",
+      "file": "lib/tt/io/File.tr",
+      "reason": "mtime"
+    },
+    {
+      "class": "java.io.File",
+      "name": "listFiles()",
+      "status": "implemented",
+      "target": "Directory.listFiles",
+      "file": "lib/tt/file/Directory.tr",
+      "reason": "covered by Directory.listFiles"
+    },
+    {
+      "class": "java.io.File",
+      "name": "list()",
+      "status": "partial",
+      "target": "Directory.list",
+      "file": "lib/tt/file/Directory.tr",
+      "reason": "covered by Directory.list, which returns ArrayList<string>"
+    },
+    {
+      "class": "java.io.File",
+      "name": "mkdir()",
+      "status": "partial",
+      "target": "Path.mkdir",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "covered by Path.mkdir, not a File member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "getName()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member; Path.fileName covers Path"
+    },
+    {
+      "class": "java.io.File",
+      "name": "getParent()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "getAbsolutePath()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no File member; Path.absolutePath covers Path"
+    },
+    {
+      "class": "java.io.File",
+      "name": "createNewFile()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "canRead()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "canWrite()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "canExecute()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "isHidden()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "toPath()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "toURI()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "deleteOnExit()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.io.File",
+      "name": "setLastModified(long)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "resolve(Path)",
+      "status": "implemented",
+      "target": "Path.resolve",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "joins a path"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "relativize(Path)",
+      "status": "implemented",
+      "target": "Path.relativize",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "relative path"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "normalize()",
+      "status": "implemented",
+      "target": "Path.normalize",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "collapses . and .."
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "getParent()",
+      "status": "implemented",
+      "target": "Path.parent",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "parent path"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "getFileName()",
+      "status": "implemented",
+      "target": "Path.fileName",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "last component"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "toAbsolutePath()",
+      "status": "implemented",
+      "target": "Path.absolutePath",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "absolute form"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "toRealPath()",
+      "status": "implemented",
+      "target": "Path.realPath",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "canonical form"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "isAbsolute()",
+      "status": "implemented",
+      "target": "Path.isAbsolute",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "absolute test"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "exists()",
+      "status": "implemented",
+      "target": "Path.exists",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "filesystem test"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "toString()",
+      "status": "implemented",
+      "target": "Path.toString",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "path text"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "createDirectory()",
+      "status": "implemented",
+      "target": "Path.mkdir",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "creates one directory"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "readAllBytes()",
+      "status": "partial",
+      "target": "Path.readText",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns text, not bytes"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "write(byte[],OpenOption...)",
+      "status": "partial",
+      "target": "Path.writeText",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "writes text, not bytes"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "isSymbolicLink()",
+      "status": "implemented",
+      "target": "Path.isSymlink",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "symlink test"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "size()",
+      "status": "implemented",
+      "target": "Path.fileSize",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "byte size"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "resolveSibling(Path)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "getRoot()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "startsWith(Path)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "endsWith(Path)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "getNameCount()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "subpath(int,int)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "toFile()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "toUri()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "iterator()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "register(...)",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "createDirectories()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    },
+    {
+      "class": "java.nio.file.Path",
+      "name": "delete()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "File.delete covers deletion"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "read()",
+      "status": "partial",
+      "target": "BufferedReader.read",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "returns a string chunk, not an int code unit"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "readLine()",
+      "status": "implemented",
+      "target": "BufferedReader.readLine",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "next line or null"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "lines()",
+      "status": "implemented",
+      "target": "BufferedReader.lines",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "all lines as a list"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "close()",
+      "status": "implemented",
+      "target": "BufferedReader.close",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "closes the stream"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "skip(long)",
+      "status": "implemented",
+      "target": "BufferedReader.skip",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "skips lines, returns count"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "mark(int)",
+      "status": "implemented",
+      "target": "BufferedReader.mark",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "records a position"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "reset()",
+      "status": "implemented",
+      "target": "BufferedReader.reset",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "returns to the mark"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "ready()",
+      "status": "implemented",
+      "target": "BufferedReader.ready",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "true while open"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "read(char[])",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "read() returns a string chunk instead"
+    },
+    {
+      "class": "java.io.BufferedReader",
+      "name": "markSupported()",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no member"
+    }
+  ]
+}

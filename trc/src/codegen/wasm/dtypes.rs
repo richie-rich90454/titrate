@@ -246,6 +246,7 @@ impl<'a> WasmBackend<'a> {
                             "contains" | "isEmpty" => DType::Bool,
                             "toString" | "toArray" => DType::Str,
                             "filter" | "map" => DType::List(elem.clone()),
+                            "clone" | "subList" => DType::List(elem.clone()),
                             "iterator" => {
                                 DType::Obj(format!("Iterator__{}", self.display_name_of(elem)))
                             }
@@ -276,6 +277,7 @@ impl<'a> WasmBackend<'a> {
                                     "next" => elem,
                                     "collect" => DType::List(Box::new(elem)),
                                     "hasNext" => DType::Bool,
+                                    "any" | "all" => DType::Bool,
                                     "count" => DType::I64,
                                     "reset" | "forEach" | "forEachRemaining" => DType::Void,
                                     "map" | "filter" => DType::Obj(format!(

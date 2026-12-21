@@ -154,6 +154,36 @@ public fn main(): void {
 }
 
 #[test]
+fn iterator_any_all_short_circuit() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(1); xs.add(2); xs.add(3);
+    let it = xs.iterator();
+    io::println(Boolean.toString(it.any(fn(x: int): bool => x > 2)));
+    it.reset();
+    io::println(Boolean.toString(it.all(fn(x: int): bool => x > 0)));
+    it.reset();
+    io::println(Boolean.toString(it.any(fn(x: int): bool => x > 9)));
+    it.reset();
+    io::println(Boolean.toString(it.all(fn(x: int): bool => x > 1)));
+    it.reset();
+    io::println(Boolean.toString(it.any(fn(x: int): bool {
+        io::println("any " + Integer.toString(x));
+        return x > 1;
+    })));
+    it.reset();
+    io::println(Boolean.toString(it.all(fn(x: int): bool {
+        io::println("all " + Integer.toString(x));
+        return x < 2;
+    })));
+}
+"#,
+    );
+}
+
+#[test]
 fn arraylist_iterator_protocol() {
     assert_parity(
         r#"

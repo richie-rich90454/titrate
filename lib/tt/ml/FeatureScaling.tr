@@ -106,6 +106,106 @@ public class ZScoreScaler {
     }
 }
 
+// Median/IQR scaling, equivalent to scikit-learn's RobustScaler.
+public class RobustScaler {
+    public double median;
+    public double iqr;
+    public bool fitted;
+
+    public fn init() {
+        this.median = 0.0;
+        this.iqr = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(data: ArrayList<double>): void {
+        if (data.size() == 0) {
+            this.fitted = false;
+            return;
+        }
+        let sorted: ArrayList<double> = data.clone();
+        sorted.sort();
+        this.median = _fsPercentile(sorted, 0.5);
+        this.iqr = _fsPercentile(sorted, 0.75) - _fsPercentile(sorted, 0.25);
+        this.fitted = true;
+    }
+
+    public fn transform(data: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < data.size()) {
+            if (!this.fitted || this.iqr == 0.0) {
+                out.add(0.0);
+            } else {
+                out.add((data.get(i) - this.median) / this.iqr);
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn fitTransform(data: ArrayList<double>): ArrayList<double> {
+        this.fit(data);
+        return this.transform(data);
+    }
+}
+
+// Integer-label one-hot encoding, the small integer counterpart of
+// scikit-learn's OneHotEncoder.
+public class OneHotEncoder {
+    public int numClasses;
+
+    public fn init(numClasses: int) {
+        this.numClasses = numClasses < 0 ? 0 : numClasses;
+    }
+
+    public fn encode(index: int): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < this.numClasses) {
+            out.add(i == index ? 1.0 : 0.0);
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn encodeBatch(indices: ArrayList<int>): ArrayList<ArrayList<double>> {
+        let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        var i: int = 0;
+        while (i < indices.size()) {
+            out.add(this.encode(indices.get(i)));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // Inverse of encode(); returns -1 for an all-zero or empty row.
+    public fn decode(row: ArrayList<double>): int {
+        var best: int = -1;
+        var bestValue: double = 0.0;
+        var i: int = 0;
+        while (i < row.size() && i < this.numClasses) {
+            if (row.get(i) > bestValue) {
+                bestValue = row.get(i);
+                best = i;
+            }
+            i = i + 1;
+        }
+        return best;
+    }
+}
+
+fn _fsPercentile(sorted: ArrayList<double>, p: double): double {
+    let n: int = sorted.size();
+    if (n == 0) { return 0.0; }
+    if (n == 1) { return sorted.get(0); }
+    let pos: double = p * (n - 1) as double;
+    let lo: int = pos as int;
+    let hi: int = lo + 1 < n ? lo + 1 : n - 1;
+    let frac: double = pos - lo as double;
+    return sorted.get(lo) * (1.0 - frac) + sorted.get(hi) * frac;
+}
+
 fn _fexApprox(a: double, b: double): bool {
     var d: double = a - b;
     if (d < 0.0) { d = -d; }
@@ -167,9 +267,43 @@ fn test_featurescaling_multi(): void {
     }
 }
 
+fn test_featurescaling_robust(): void {
+    let data: ArrayList<double> = new ArrayList<double>();
+    var i: int = 1;
+    while (i <= 5) { data.add(i as double); i = i + 1; }
+    let rs: RobustScaler = new RobustScaler();
+    let out: ArrayList<double> = rs.fitTransform(data);
+    if (_fexApprox(rs.median, 3.0) && _fexApprox(rs.iqr, 2.0)
+            && _fexApprox(out.get(0), -1.0) && _fexApprox(out.get(1), -0.5)
+            && _fexApprox(out.get(2), 0.0) && _fexApprox(out.get(3), 0.5)
+            && _fexApprox(out.get(4), 1.0)) {
+        io::println("PASS: featurescaling robust");
+    } else {
+        io::println("FAIL: featurescaling robust");
+    }
+}
+
+fn test_featurescaling_one_hot(): void {
+    let enc: OneHotEncoder = new OneHotEncoder(3);
+    let row: ArrayList<double> = enc.encode(1);
+    let batch: ArrayList<int> = new ArrayList<int>();
+    batch.add(0); batch.add(2);
+    let rows: ArrayList<ArrayList<double>> = enc.encodeBatch(batch);
+    if (row.size() == 3 && _fexApprox(row.get(1), 1.0)
+            && enc.decode(row) == 1
+            && rows.size() == 2 && enc.decode(rows.get(0)) == 0
+            && enc.decode(rows.get(1)) == 2) {
+        io::println("PASS: featurescaling one-hot");
+    } else {
+        io::println("FAIL: featurescaling one-hot");
+    }
+}
+
 public fn run_all_featurescaling_tests(): void {
     io::println("=== ml/FeatureScaling.tr Tests ===");
     test_featurescaling_empty();
     test_featurescaling_singleton();
     test_featurescaling_multi();
+    test_featurescaling_robust();
+    test_featurescaling_one_hot();
 }

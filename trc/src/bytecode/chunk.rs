@@ -6,21 +6,62 @@
 
 use super::opcodes::OpCode;
 
+use std::collections::HashMap;
+
 #[derive(Debug, Clone)]
 pub struct Chunk {
     pub code: Vec<u8>,
     pub constants: Vec<u64>,
     pub strings: Vec<String>,
     pub source_lines: Vec<u32>,
+    /// Hash → index into `strings`. Private so that code writing `strings`
+    /// directly cannot observe a desynchronised index; `add_string`
+    /// revalidates every hit against `strings` and falls back to a linear
+    /// scan, which also heals the entry after an external mutation.
+    string_index: HashMap<u64, u16>,
+}
+
+/// FNV-1a over the string bytes; a stable, allocation-free hash.
+fn hash_string(s: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in s.bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 impl Chunk {
+    /// Build a chunk from deserialized parts, rebuilding the string index so
+    /// it stays in sync with `strings`.
+    pub fn from_parts(
+        code: Vec<u8>,
+        constants: Vec<u64>,
+        strings: Vec<String>,
+        source_lines: Vec<u32>,
+    ) -> Self {
+        let mut chunk = Chunk {
+            code,
+            constants,
+            strings,
+            source_lines,
+            string_index: HashMap::new(),
+        };
+        for (i, s) in chunk.strings.iter().enumerate() {
+            if i <= u16::MAX as usize {
+                chunk.string_index.entry(hash_string(s)).or_insert(i as u16);
+            }
+        }
+        chunk
+    }
+
     pub fn new() -> Self {
         Chunk {
             code: Vec::new(),
             constants: Vec::new(),
             strings: Vec::new(),
             source_lines: Vec::new(),
+            string_index: HashMap::new(),
         }
     }
 
@@ -71,7 +112,14 @@ impl Chunk {
     // -- String interning ----------------------------------------------------
 
     pub fn add_string(&mut self, s: &str) -> u16 {
+        let hash = hash_string(s);
+        if let Some(&idx) = self.string_index.get(&hash) {
+            if self.strings.get(idx as usize).map(String::as_str) == Some(s) {
+                return idx;
+            }
+        }
         if let Some(idx) = self.strings.iter().position(|existing| existing == s) {
+            self.string_index.insert(hash, idx as u16);
             return idx as u16;
         }
         // String operands are u16 indices. Exceeding the limit used to wrap
@@ -83,6 +131,7 @@ impl Chunk {
         );
         let idx = self.strings.len() as u16;
         self.strings.push(s.to_owned());
+        self.string_index.insert(hash, idx);
         idx
     }
 

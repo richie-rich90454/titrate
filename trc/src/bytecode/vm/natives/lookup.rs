@@ -4,7 +4,7 @@
 use super::super::super::value::NativeFn;
 use super::{builtins, file, path, directory, system, system_containers, system_os, net, websocket, time, regex, math,
             random, json, string, hash, encoding, subprocess, tempfile,
-            thread, mutex, condvar, semaphore, atomic, socket, ssl, sqlite, mmap, zlib, lzma, lz4, zstd, zip,
+            thread, task, channel, mutex, condvar, semaphore, atomic, socket, ssl, sqlite, mmap, zlib, lzma, lz4, zstd, zip,
             tar, cryptoext, multiprocessing, ctypes, platform, os_unix, slice, ftp, graphics_audio,
             structext};
 
@@ -299,6 +299,14 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Thread_getId" => Some(thread::native_thread_get_id),
         "Thread_currentId" => Some(thread::native_thread_current_id),
         "Thread_detach" => Some(thread::native_thread_detach),
+
+        // Isolated task and channel natives
+        "Task_spawn" => Some(task::native_task_spawn),
+        "Task_join" => Some(task::native_task_join),
+        "Channel_new" => Some(channel::native_channel_new),
+        "Channel_send" => Some(channel::native_channel_send),
+        "Channel_receive" => Some(channel::native_channel_receive),
+        "Channel_close" => Some(channel::native_channel_close),
 
         // Mutex natives
         "Mutex_new" => Some(mutex::native_mutex_new),

@@ -1,0 +1,106 @@
+// A minimal Future: either a completed result (value or error) or a pending
+// task handle. `await f` in the VM lowers to `f.awaitResult()` when `f` is a
+// Future instance, so classes named Future implement this protocol.
+//
+// This is the eager model: there is no suspension. A pending future runs its
+// task to completion when awaited (or errors if it has no task), rather than
+// yielding to another task.
+import tt::util::ArrayList;
+
+public class Future<T> {
+    private T _value;
+    private bool _done;
+    private string _error;
+    private fn(): T _task;
+
+    public fn init() {
+        this._done = false;
+        this._error = null;
+        this._task = null;
+    }
+
+    public fn isDone(): bool {
+        return this._done;
+    }
+
+    public fn hasError(): bool {
+        return this._error != null;
+    }
+
+    public fn getError(): string {
+        return this._error;
+    }
+
+    public fn complete(value: T): void {
+        if (!this._done) {
+            this._value = value;
+            this._done = true;
+        }
+    }
+
+    public fn completeExceptionally(error: string): void {
+        if (!this._done) {
+            this._error = error;
+            this._done = true;
+        }
+    }
+
+    // Attach the task a pending future runs when awaited.
+    public fn setTask(task: fn(): T): void {
+        this._task = task;
+    }
+
+    // Await protocol used by the VM's await lowering: run a pending task to
+    // completion, then yield the value or throw the error.
+    public fn awaitResult(): T {
+        if (!this._done) {
+            if (this._task == null) {
+                throw "await: future is pending and has no task to run";
+            }
+            let task: fn(): T = this._task;
+            try {
+                this.complete(task());
+            } catch (e: string) {
+                this.completeExceptionally(e);
+            }
+        }
+        if (this._error != null) {
+            throw this._error;
+        }
+        return this._value;
+    }
+
+    public fn get(): T {
+        return this.awaitResult();
+    }
+}
+
+// A future already holding `value`.
+public fn completed<T>(value: T): Future<T> {
+    let f: Future<T> = new Future<T>();
+    f.complete(value);
+    return f;
+}
+
+// A future already failed with `error`.
+public fn failed<T>(error: string): Future<T> {
+    let f: Future<T> = new Future<T>();
+    f.completeExceptionally(error);
+    return f;
+}
+
+// A pending future whose task runs when it is awaited.
+public fn spawn<T>(task: fn(): T): Future<T> {
+    let f: Future<T> = new Future<T>();
+    f.setTask(task);
+    return f;
+}
+
+// Executor: await every future in order, running pending tasks as needed.
+public fn runAll<T>(futures: ArrayList<Future<T>>): ArrayList<T> {
+    let results: ArrayList<T> = new ArrayList<T>();
+    for (f in futures) {
+        results.add(f.awaitResult());
+    }
+    return results;
+}

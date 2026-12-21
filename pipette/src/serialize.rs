@@ -164,12 +164,12 @@ fn deserialize_chunk(data: &[u8], pos: &mut usize) -> Result<trc::bytecode::Chun
         source_lines.push(read_u32_at(data, pos)?);
     }
 
-    Ok(trc::bytecode::Chunk {
+    Ok(trc::bytecode::Chunk::from_parts(
         code,
         constants,
         strings,
         source_lines,
-    })
+    ))
 }
 
 fn read_u32_at(data: &[u8], pos: &mut usize) -> Result<u32, String> {
@@ -333,3 +333,4 @@ fn write_str(buf: &mut Vec<u8>, s: &str) {
     write_u32(buf, s.len() as u32);
     buf.extend_from_slice(s.as_bytes());
 }
+

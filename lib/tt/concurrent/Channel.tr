@@ -243,6 +243,55 @@ public class Channel {
     }
 }
 
+// ===== Native cross-task channel API =====
+// Backed by std::sync.mpsc: send and receive may happen on different tasks.
+// Only Send-safe values may cross (primitives, strings, arrays, tuples and
+// results of those); class instances and closures are rejected.
+
+public class NativeChannel {
+    private long handle;
+    private bool closed;
+
+    public fn init() {
+        this.handle = Channel_new();
+        this.closed = false;
+    }
+
+    // Send a value; false when the channel is closed.
+    public fn send(value: Variant): bool {
+        if (this.closed) {
+            return false;
+        }
+        return Channel_send(this.handle, value);
+    }
+
+    // Block until a value arrives; null when the channel is closed and drained.
+    public fn receive(): Variant {
+        return Channel_receive(this.handle);
+    }
+
+    // Close both ends. A blocked receive wakes and returns null.
+    public fn close(): void {
+        if (!this.closed) {
+            Channel_close(this.handle);
+            this.closed = true;
+        }
+    }
+
+    public fn isClosed(): bool {
+        return this.closed;
+    }
+
+    public fn getHandle(): long {
+        return this.handle;
+    }
+}
+
+// Create a channel usable across tasks.
+public fn newNativeChannel(): NativeChannel {
+    return new NativeChannel();
+}
+
 // ==================== tests ====================
 
 public fn test_channel(): void {

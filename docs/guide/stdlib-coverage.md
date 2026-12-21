@@ -105,6 +105,43 @@ pwsh scripts/gen-collection-coverage.ps1
 It reports source presence only. An `implemented` entry is not evidence of a
 passing self-test, bytecode-VM execution, or cross-backend parity.
 
+## Java SE API coverage (java.util / java.lang / java.io / java.nio.file)
+
+`docs/java-coverage.json` is a curated, per-API comparison of the Java-facing
+surface of `lib/tt` against Java SE. It complements the class-level JVM
+inventory in `docs/collection-coverage.json`: that report asks whether a Java
+collection type has a Titrate counterpart at all, while this one asks which
+methods of that type are actually covered.
+
+The dataset is generated, never hand-edited, by:
+
+```
+pwsh scripts/gen-java-coverage.ps1
+```
+
+The generator scans `lib/tt/**/*.tr` for public declarations (plus interface
+members, which are public without the keyword), then resolves each entry of the
+curated reference table in the script to a `<file-stem>.<declaration>` target.
+Only APIs that were actually compared are listed, so the report is a curated
+subset, not a full Java SE surface audit.
+
+Statuses use the shared vocabulary above:
+
+| Status | Meaning here |
+|---|---|
+| `implemented` | A counterpart was located and compared; behavior matches for the compared use. |
+| `partial` | A counterpart exists but differs in the way named in `reason` (for example a map `keySet()` returns an `ArrayList` snapshot instead of a live `Set` view). |
+| `missing` | No counterpart was located. |
+
+`implemented` does not mean byte-for-byte Java equivalence, test coverage, or
+availability on every backend. A target that no longer resolves is downgraded
+to `missing` instead of being silently kept.
+
+At the time of writing the curated table covers 14 Java classes and 288 API
+entries: 195 `implemented`, 19 `partial`, 74 `missing`. Per-class counts live in
+the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
+regenerate the file rather than editing it by hand.
+
 ## NumPy top-level coverage (Phase E)
 
 `docs/numpy-top-level.json` is the reference list of NumPy top-level API names,

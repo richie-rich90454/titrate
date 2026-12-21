@@ -38,6 +38,15 @@ public class StringBuilder {
         this.parts.add(before + after);
     }
 
+    // Removes the characters in [start, end) (java.lang.StringBuilder.delete).
+    public fn delete(start: int, end: int): void {
+        let current: string = this.build();
+        let before: string = current.substring(0, start);
+        let after: string = current.substring(end, String.length(current));
+        this.parts = new ArrayList<string>();
+        this.parts.add(before + after);
+    }
+
     public fn length(): int {
         return String.length(this.build());
     }

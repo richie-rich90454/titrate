@@ -562,6 +562,48 @@ pub fn register_host(linker: &mut Linker<Host>) {
     math1!("math_ceil", f64::ceil);
     math1!("math_round", f64::round);
     math1!("math_sqrt", f64::sqrt);
+    reg!("math_gcd", |_: Caller<'_, Host>, a: i64, b: i64| -> i64 {
+        let mut x = a as i32;
+        if x < 0 { x = -x; }
+        let mut y = b as i32;
+        if y < 0 { y = -y; }
+        while y != 0 {
+            let t = y;
+            y = x % y;
+            x = t;
+        }
+        x as i64
+    });
+    reg!("math_lcm", |_: Caller<'_, Host>, a: i64, b: i64| -> i64 {
+        let (a, b) = (a as i32, b as i32);
+        if a == 0 || b == 0 {
+            return 0;
+        }
+        let mut x = a;
+        if x < 0 { x = -x; }
+        let mut y = b;
+        if y < 0 { y = -y; }
+        while y != 0 {
+            let t = y;
+            y = x % y;
+            x = t;
+        }
+        let mut r = (a / x) * b;
+        if r < 0 { r = -r; }
+        r as i64
+    });
+    reg!("math_factorial", |_: Caller<'_, Host>, n: i64| -> i64 {
+        let n = n as i32;
+        if n < 0 { return 0; }
+        if n <= 1 { return 1; }
+        let mut r: i64 = 1;
+        let mut i: i32 = 2;
+        while i <= n {
+            r = r * (i as i64);
+            i += 1;
+        }
+        r
+    });
 
     // --- objects -------------------------------------------------------------
     reg!("obj_new", |mut c: Caller<'_, Host>| -> i32 {
@@ -821,6 +863,30 @@ pub fn register_host(linker: &mut Linker<Host>) {
                 _ => hv_num(a).partial_cmp(&hv_num(b)).unwrap_or(std::cmp::Ordering::Equal),
             })
         }, c.data_mut(), h);
+    });
+    reg!("list_clone", |mut c: Caller<'_, Host>, h: i32| -> i32 {
+        let copy = obj_at(|o| match o {
+            HObj::List(xs) => HObj::List(xs.clone()),
+            _ => HObj::Null,
+        }, c.data(), h);
+        let nh = c.data().objects.len() + 1;
+        c.data_mut().objects.push(copy);
+        nh as i32
+    });
+    reg!("list_sub_list", |mut c: Caller<'_, Host>, h: i32, from: i64, to: i64| -> i32 {
+        // The VM clamps both bounds (a negative index wraps to a huge usize,
+        // then clamps to len) and yields an empty list when from > to.
+        let sub = obj_at(|o| match o {
+            HObj::List(xs) => {
+                let start = (from as usize).min(xs.len());
+                let end = (to as usize).min(xs.len());
+                HObj::List(if start <= end { xs[start..end].to_vec() } else { vec![] })
+            }
+            _ => HObj::List(vec![]),
+        }, c.data(), h);
+        let nh = c.data().objects.len() + 1;
+        c.data_mut().objects.push(sub);
+        nh as i32
     });
 
     // --- dynamic values -----------------------------------------------------

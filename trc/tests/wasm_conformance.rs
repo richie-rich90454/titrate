@@ -7,7 +7,7 @@
 
 mod wasm_common;
 
-use wasm_common::{assert_parity, assert_wasm_output, compile_wasm};
+use wasm_common::{assert_parity, assert_parity_with_root, assert_wasm_output, compile_wasm};
 
 #[test]
 fn wasm_emits_valid_magic() {
@@ -156,6 +156,55 @@ public fn main(): void {
     // The analyzer desugars Math.sin into the VM's sin native; MathTrig.sin
     // is not a VM static call, so keep this spelling for cross-backend parity.
     io::println(Double.toString(Math.sin(0.0)));
+}
+"#,
+    );
+}
+
+#[test]
+fn wasm_math_extended() {
+    assert_parity_with_root(
+        r#"
+import tt::math::Math;
+public fn main(): void {
+    io::println(Double.toString(Math.signum(-3.5)));
+    io::println(Double.toString(Math.signum(0.0)));
+    io::println(Double.toString(Math.signum(2.25)));
+    io::println(Double.toString(Math.toRadians(180.0)));
+    io::println(Double.toString(Math.toRadians(45.0)));
+    io::println(Integer.toString(Math.gcd(12, 18)));
+    io::println(Integer.toString(Math.gcd(-12, 18)));
+    io::println(Integer.toString(Math.gcd(0, 0)));
+    io::println(Integer.toString(Math.lcm(4, 6)));
+    io::println(Integer.toString(Math.lcm(0, 5)));
+    io::println(Integer.toString(Math.lcm(-4, 6)));
+    io::println(Long.toString(Math.factorial(0)));
+    io::println(Long.toString(Math.factorial(5)));
+    io::println(Long.toString(Math.factorial(13)));
+    io::println(Long.toString(Math.factorial(-2)));
+}
+"#,
+        "../lib",
+    );
+}
+
+#[test]
+fn wasm_result_unwrap_or() {
+    assert_parity(
+        r#"
+public fn def(): int { io::println("default"); return 0; }
+public fn main(): void {
+    let r: Result<int, string> = Ok(5);
+    io::println(Integer.toString(r.unwrapOr(def())));
+    let e: Result<int, string> = Err("bad");
+    io::println(Integer.toString(e.unwrapOr(7)));
+    io::println(Boolean.toString(r.isOk()));
+    io::println(Boolean.toString(e.isErr()));
+    io::println(Integer.toString(r.unwrap()));
+    let s: Result<string, int> = Ok("hi");
+    io::println(s.unwrapOr("none"));
+    let se: Result<string, int> = Err(3);
+    io::println(se.unwrapOr("none"));
 }
 "#,
     );

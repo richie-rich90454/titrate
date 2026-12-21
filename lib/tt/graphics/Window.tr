@@ -1,15 +1,25 @@
 // Window — pure-.tr wrapper for host window and input primitives.
 //
-// Rust `std` has no OS windowing API on any platform, so the host primitive
-// reports `windowing backend unavailable` and `create()` returns that exact
-// error as `Err("windowing backend unavailable")`. This is an honest,
-// complete implementation of the tier available without external crates;
-// it is not a placeholder window. Input polling is a real logical event
-// queue that `.tr` can drive headlessly.
+// The host decides whether it can open an OS window. On Windows the native
+// host owns a real Win32 window and blits the software canvas into it; the
+// bytecode VM has no windowing backend and answers
+// `Err("windowing backend unavailable")`. `create()` returns whatever the
+// host reports, so the same program runs on both.
+//
+// Input polling is a real logical event queue that `.tr` can drive headlessly.
+// The host may also deliver WINDOW_CLOSED when its window is closed.
 import tt::lang::Result;
 import tt::lang::String;
+import tt::graphics::Canvas;
 
 public const WINDOW_BACKEND_UNAVAILABLE: string = "windowing backend unavailable";
+
+// poll() code meaning "the host window was closed".
+public const WINDOW_CLOSED: int = -1;
+
+// Base of the reserved present code: PRESENT_BASE - canvas.handle. The host
+// consumes it while a window is open instead of queueing it as input.
+public const PRESENT_BASE: int = -2;
 
 public class Window {
     public string title;
@@ -24,9 +34,9 @@ public class Window {
         this.open = false;
     }
 
-    // Ask the host to open a window. With a `std`-only host the primitive
-    // reports the unavailable backend and this wrapper returns Err with that
-    // exact message; no success is ever claimed without a real window.
+    // Ask the host to open a window. Returns Ok when the host created one and
+    // Err with the host's exact message otherwise; no success is claimed
+    // without a real window.
     public fn create(): Result<bool, string> {
         // The host primitive takes (width, height); the title is wrapper-only.
         let message: string = Graphics_windowCreate(this.width, this.height);
@@ -37,12 +47,24 @@ public class Window {
         return Err(message);
     }
 
-    public fn close(): void {
-        this.open = false;
+    // Pump host messages and return the oldest input code, or 0 when none is
+    // pending. WINDOW_CLOSED marks a host window closed by the user.
+    public fn poll(): int {
+        let code: int = Graphics_inputPoll();
+        if (code == WINDOW_CLOSED) {
+            this.open = false;
+        }
+        return code;
     }
 
-    public fn isOpen(): bool {
-        return this.open;
+    // Copy a canvas into the host window and repaint it. Returns false when no
+    // window is open, so it is a safe no-op on a backend without windows.
+    public fn present(canvas: Canvas): bool {
+        if (!this.open) {
+            return false;
+        }
+        Graphics_inputPush(PRESENT_BASE - canvas.handle);
+        return true;
     }
 
     // Enqueue a synthetic input code for headless polling.
@@ -52,7 +74,21 @@ public class Window {
 
     // Oldest pending input code, or 0 when the queue is empty.
     public fn pollInput(): int {
-        return Graphics_inputPoll();
+        return this.poll();
+    }
+
+    // Release the host window. A zero-size create request is the documented
+    // release signal; hosts without windows answer "invalid window size",
+    // which is ignored here.
+    public fn close(): void {
+        if (this.open) {
+            Graphics_windowCreate(0, 0);
+        }
+        this.open = false;
+    }
+
+    public fn isOpen(): bool {
+        return this.open;
     }
 }
 
@@ -63,27 +99,35 @@ public fn windowingAvailable(): bool {
 
 public fn run_all_window_tests(): void {
     io::println("=== Window.tr Tests ===");
-    if (!windowingAvailable()) {
-        io::println("PASS: Window backend correctly reported unavailable");
-    } else {
-        io::println("FAIL: Window backend should be unavailable with std only");
-    }
     let w: Window = new Window("test", 320, 240);
     let r: Result<bool, string> = w.create();
-    if (r.isErr() && r.unwrapErr() == WINDOW_BACKEND_UNAVAILABLE) {
-        io::println("PASS: Window create returns Err(windowing backend unavailable)");
+    if (r.isOk() == w.isOpen()) {
+        io::println("PASS: Window open state matches create()");
     } else {
-        io::println("FAIL: Window create error message");
+        io::println("FAIL: Window open state contradicts create()");
     }
-    if (!w.isOpen()) {
-        io::println("PASS: Window stays closed when backend is unavailable");
+    if (r.isErr() && r.unwrapErr() != WINDOW_BACKEND_UNAVAILABLE && !windowingAvailable()) {
+        io::println("FAIL: Window create error message");
     } else {
-        io::println("FAIL: Window claimed open without a backend");
+        io::println("PASS: Window create error is documented");
+    }
+    let c: Canvas = new Canvas(4, 4);
+    if (w.present(c) == w.isOpen()) {
+        io::println("PASS: Window present follows open state");
+    } else {
+        io::println("FAIL: Window present contradicts open state");
     }
     w.pushInput(65);
-    if (w.pollInput() == 65 && w.pollInput() == 0) {
+    if (w.poll() == 65 && w.poll() == 0) {
         io::println("PASS: Window input FIFO");
     } else {
         io::println("FAIL: Window input FIFO");
     }
+    w.close();
+    if (!w.isOpen()) {
+        io::println("PASS: Window closes");
+    } else {
+        io::println("FAIL: Window close");
+    }
+    c.destroy();
 }

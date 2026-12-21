@@ -163,14 +163,16 @@ impl Vm {
 
     pub fn new() -> Self {
         let mut vm = Vm {
-            stack: Vec::new(),
-            frames: Vec::new(),
+            stack: Vec::with_capacity(256),
+            frames: Vec::with_capacity(64),
             functions: Vec::new(),
             classes: Vec::new(),
             enums: Vec::new(),
-            natives: Vec::new(),
-            native_names: HashMap::new(),
-            native_name_by_idx: Vec::new(),
+            // One slot per registered native; reserving up front avoids the
+            // rehashing and regrowth that dominated `Vm::new` startup.
+            natives: Vec::with_capacity(512),
+            native_names: HashMap::with_capacity(512),
+            native_name_by_idx: Vec::with_capacity(512),
             heap: Vec::new(),
             region_stack: Vec::new(),
             output: Vec::new(),
@@ -608,6 +610,15 @@ impl Vm {
         vm.register_native("Random_nextDouble", natives::random::native_random_next_double);
         vm.register_native("Random_nextInt", natives::random::native_random_next_int);
 
+        // Isolated tasks and channels. Appended last so existing native
+        // indices in compiled bytecode stay stable.
+        vm.register_native("Task_spawn", natives::task::native_task_spawn);
+        vm.register_native("Task_join", natives::task::native_task_join);
+        vm.register_native("Channel_new", natives::channel::native_channel_new);
+        vm.register_native("Channel_send", natives::channel::native_channel_send);
+        vm.register_native("Channel_receive", natives::channel::native_channel_receive);
+        vm.register_native("Channel_close", natives::channel::native_channel_close);
+
         vm
     }
 
@@ -704,6 +715,15 @@ impl Vm {
         self.enums = program.enums;
         // Initialize global variable slots with Null.
         self.globals = vec![Value::Null; program.global_count];
+        // Snapshot the immutable code so Task_spawn can rebuild it in another
+        // thread without moving this VM (or any Rc state) across.
+        natives::task::publish_program(
+            &self.functions,
+            &self.classes,
+            &self.enums,
+            &program.native_names,
+            program.global_count,
+        );
         // Register any native functions that the compiler discovered we need.
         for name in &program.native_names {
             if !self.native_names.contains_key(name) {
@@ -853,10 +873,12 @@ impl Vm {
     // Stack helpers
     // -----------------------------------------------------------------------
 
+    #[inline]
     fn push(&mut self, value: Value) {
         self.stack.push(value);
     }
 
+    #[inline]
     fn pop(&mut self) -> Value {
         match self.stack.pop() {
             Some(v) => v,
@@ -867,6 +889,7 @@ impl Vm {
         }
     }
 
+    #[inline]
     fn peek(&mut self, distance: usize) -> Value {
         let idx = distance.checked_add(1).and_then(|d| self.stack.len().checked_sub(d));
         match idx.and_then(|i| self.stack.get(i)) {
@@ -886,10 +909,12 @@ impl Vm {
     // Frame / chunk helpers
     // -----------------------------------------------------------------------
 
+    #[inline]
     fn current_frame(&self) -> &Frame {
         self.frames.last().expect("No call frame")
     }
 
+    #[inline]
     fn current_frame_mut(&mut self) -> &mut Frame {
         self.frames.last_mut().expect("No call frame")
     }
@@ -904,10 +929,16 @@ impl Vm {
     // Byte reading helpers (advance IP)
     // -----------------------------------------------------------------------
 
+    #[inline]
     fn read_bytes<const N: usize>(&mut self, name: &str) -> Result<[u8; N], String> {
-        let frame = self.current_frame();
-        let ip = frame.ip;
+        // Take the frame once: `frames` and `functions` are disjoint fields, so
+        // the mutable frame borrow can coexist with the immutable code borrow.
+        let frame = match self.frames.last_mut() {
+            Some(frame) => frame,
+            None => return Err(format!("{}: no call frame", name)),
+        };
         let func_idx = frame.function_index as usize;
+        let ip = frame.ip;
         let code = self
             .functions
             .get(func_idx)
@@ -924,42 +955,51 @@ impl Vm {
         })?;
         let mut bytes = [0u8; N];
         bytes.copy_from_slice(slice);
-        self.current_frame_mut().ip = end;
+        frame.ip = end;
         Ok(bytes)
     }
 
+    #[inline]
     fn read_u8(&mut self) -> Result<u8, String> {
         Ok(self.read_bytes::<1>("read_u8")?[0])
     }
 
+    #[inline]
     fn read_u16(&mut self) -> Result<u16, String> {
         Ok(u16::from_be_bytes(self.read_bytes::<2>("read_u16")?))
     }
 
+    #[inline]
     fn read_u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_be_bytes(self.read_bytes::<4>("read_u32")?))
     }
 
+    #[inline]
     fn read_i16(&mut self) -> Result<i16, String> {
         Ok(i16::from_be_bytes(self.read_bytes::<2>("read_i16")?))
     }
 
+    #[inline]
     fn read_i32(&mut self) -> Result<i32, String> {
         Ok(i32::from_be_bytes(self.read_bytes::<4>("read_i32")?))
     }
 
+    #[inline]
     fn read_i64(&mut self) -> Result<i64, String> {
         Ok(i64::from_be_bytes(self.read_bytes::<8>("read_i64")?))
     }
 
+    #[inline]
     fn read_f32(&mut self) -> Result<f32, String> {
         Ok(f32::from_be_bytes(self.read_bytes::<4>("read_f32")?))
     }
 
+    #[inline]
     fn read_f64(&mut self) -> Result<f64, String> {
         Ok(f64::from_be_bytes(self.read_bytes::<8>("read_f64")?))
     }
 
+    #[inline]
     fn chunk_string(&self, idx: u16) -> Result<String, String> {
         let frame = self.current_frame();
         let chunk = &self.functions[frame.function_index as usize].chunk;

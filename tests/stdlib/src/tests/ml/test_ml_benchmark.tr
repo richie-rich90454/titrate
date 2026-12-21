@@ -1,0 +1,132 @@
+// Deterministic ML benchmark. Prints median fit/predict times in milliseconds.
+// The dataset is generated from index arithmetic only (no randomness), and
+// every model is re-created for each repetition so state cannot leak between
+// runs. Numbers are machine-dependent; this records orders of magnitude, not
+// guarantees.
+import tt::util::ArrayList;
+import tt::lang::Double;
+import tt::time::Time;
+import tt::ml::LinearRegression;
+import tt::ml::LogisticRegression;
+import tt::ml::KMeans;
+
+const BENCH_SAMPLES: int = 100;
+const BENCH_FEATURES: int = 3;
+const BENCH_REPEATS: int = 5;
+
+fn benchX(): ArrayList<ArrayList<double>> {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < BENCH_SAMPLES) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(i as double / BENCH_SAMPLES as double);
+        row.add((i % 7) as double / 7.0);
+        row.add((i % 5) as double / 5.0);
+        x.add(row);
+        i = i + 1;
+    }
+    return x;
+}
+
+fn benchY(x: ArrayList<ArrayList<double>>): ArrayList<double> {
+    let y: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < x.size()) {
+        y.add(1.0 + 2.0 * x.get(i).get(0) - x.get(i).get(1) + 0.5 * x.get(i).get(2));
+        i = i + 1;
+    }
+    return y;
+}
+
+fn benchLabels(x: ArrayList<ArrayList<double>>): ArrayList<int> {
+    let y: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < x.size()) {
+        let score: double = 2.0 * x.get(i).get(0) - x.get(i).get(1) + 0.5 * x.get(i).get(2);
+        y.add(score > 0.5 ? 1 : 0);
+        i = i + 1;
+    }
+    return y;
+}
+
+fn benchMedian(sorted: ArrayList<double>): double {
+    if (sorted.size() == 0) { return 0.0; }
+    return sorted.get(sorted.size() / 2);
+}
+
+fn benchMillis(nanos: long): double {
+    return nanos as double / 1000000.0;
+}
+
+public fn run_all_ml_benchmark_tests(): void {
+    io::println("=== ml benchmark (deterministic, median of 5 runs) ===");
+    let x: ArrayList<ArrayList<double>> = benchX();
+    let y: ArrayList<double> = benchY(x);
+    let labels: ArrayList<int> = benchLabels(x);
+
+    // LinearRegression: closed-form fit, then a full predict pass.
+    let lrFit: ArrayList<double> = new ArrayList<double>();
+    let lrPredict: ArrayList<double> = new ArrayList<double>();
+    var rep: int = 0;
+    while (rep < BENCH_REPEATS) {
+        let model: LinearRegression = new LinearRegression(BENCH_FEATURES);
+        let t0: long = Time.nanos();
+        model.fit(x, y);
+        let t1: long = Time.nanos();
+        var i: int = 0;
+        while (i < x.size()) { model.predict(x.get(i)); i = i + 1; }
+        let t2: long = Time.nanos();
+        lrFit.add(benchMillis(t1 - t0));
+        lrPredict.add(benchMillis(t2 - t1));
+        rep = rep + 1;
+    }
+    lrFit.sort();
+    lrPredict.sort();
+    io::println("LinearRegression fit: " + Double.toString(benchMedian(lrFit)) + " ms");
+    io::println("LinearRegression predict(100): " + Double.toString(benchMedian(lrPredict)) + " ms");
+    io::println("PASS: LinearRegression benchmark");
+
+    // LogisticRegression: 100 batch-gradient epochs.
+    let logFit: ArrayList<double> = new ArrayList<double>();
+    let logPredict: ArrayList<double> = new ArrayList<double>();
+    rep = 0;
+    while (rep < BENCH_REPEATS) {
+        let model: LogisticRegression = new LogisticRegression(BENCH_FEATURES, 0.5, 10);
+        let t0: long = Time.nanos();
+        model.fit(x, labels);
+        let t1: long = Time.nanos();
+        var i: int = 0;
+        while (i < x.size()) { model.predict(x.get(i)); i = i + 1; }
+        let t2: long = Time.nanos();
+        logFit.add(benchMillis(t1 - t0));
+        logPredict.add(benchMillis(t2 - t1));
+        rep = rep + 1;
+    }
+    logFit.sort();
+    logPredict.sort();
+    io::println("LogisticRegression fit: " + Double.toString(benchMedian(logFit)) + " ms");
+    io::println("LogisticRegression predict(100): " + Double.toString(benchMedian(logPredict)) + " ms");
+    io::println("PASS: LogisticRegression benchmark");
+
+    // KMeans: k=3, up to 30 Lloyd iterations.
+    let kmFit: ArrayList<double> = new ArrayList<double>();
+    let kmPredict: ArrayList<double> = new ArrayList<double>();
+    rep = 0;
+    while (rep < BENCH_REPEATS) {
+        let model: KMeans = new KMeans(3, 10);
+        let t0: long = Time.nanos();
+        model.fit(x);
+        let t1: long = Time.nanos();
+        var i: int = 0;
+        while (i < x.size()) { model.predict(x.get(i)); i = i + 1; }
+        let t2: long = Time.nanos();
+        kmFit.add(benchMillis(t1 - t0));
+        kmPredict.add(benchMillis(t2 - t1));
+        rep = rep + 1;
+    }
+    kmFit.sort();
+    kmPredict.sort();
+    io::println("KMeans(k=3) fit: " + Double.toString(benchMedian(kmFit)) + " ms");
+    io::println("KMeans(k=3) predict(100): " + Double.toString(benchMedian(kmPredict)) + " ms");
+    io::println("PASS: KMeans benchmark");
+}

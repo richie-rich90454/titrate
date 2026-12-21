@@ -1,8 +1,10 @@
 // HashSet<E> is a hash-based set collection backed by HashMap.
 import tt::util::HashMap;
 import tt::util::ArrayList;
+import tt::util::ArrayListIterator;
+import tt::lang::Iterable;
 
-public class HashSet<E> {
+public class HashSet<E> implements Iterable<E> {
     private HashMap<E, bool> _map;
 
     public fn HashSet() {
@@ -50,6 +52,11 @@ public class HashSet<E> {
     // Returns a new ArrayList containing all elements in the set.
     public fn toArrayList(): ArrayList<E> {
         return this._map.keys();
+    }
+
+    // Returns an iterator over the elements (java.util.Set.iterator).
+    public fn iterator(): ArrayListIterator<E> {
+        return this._map.keys().iterator();
     }
 
     // Returns a new HashSet that is the union of this set and other.

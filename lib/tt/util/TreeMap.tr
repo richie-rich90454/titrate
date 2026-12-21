@@ -146,6 +146,11 @@ public class TreeMap<K, V> {
         return this.keys.get(idx);
     }
 
+    // Higher: smallest key strictly greater than given key
+    public fn higherKey(key: K): K {
+        return this.upperBound(key);
+    }
+
     // Floor: largest key <= given key
     public fn floorKey(key: K): K {
         let idx: int = this.floorNode(key);

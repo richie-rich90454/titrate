@@ -84,6 +84,9 @@ imports! {
     ("math_ceil", [F64], Some(F64)),
     ("math_round", [F64], Some(F64)),
     ("math_sqrt", [F64], Some(F64)),
+    ("math_gcd", [I64, I64], Some(I64)),
+    ("math_lcm", [I64, I64], Some(I64)),
+    ("math_factorial", [I64], Some(I64)),
 
     // --- objects ------------------------------------------------------------
     ("obj_new", [], Some(I32)),
@@ -135,6 +138,8 @@ imports! {
     ("list_min_f64", [I32], Some(F64)),
     ("list_reverse", [I32], None),
     ("list_sort", [I32], None),
+    ("list_clone", [I32], Some(I32)),
+    ("list_sub_list", [I32, I64, I64], Some(I32)),
 
     // --- dynamic values ------------------------------------------------------
     ("null_new", [], Some(I32)),

@@ -1,0 +1,523 @@
+// Titrate Alpha 0.2 – bytecode virtual machine: isolated task natives
+// Precision in every step – richie-rich90454, 2026
+//
+// An isolated task runs its function in a fresh `Vm` on its own OS thread.
+// The program code is shared read-only through `Arc<SharedProgram>`; nothing
+// from the spawning VM (heap, globals, stack, open handles) crosses the thread
+// boundary. Only `SendValue`s may be passed in or returned.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
+use std::thread::{self, JoinHandle};
+
+use crate::bytecode::chunk::Chunk;
+use crate::bytecode::frame::{ClassDef, EnumDef, FieldDef, FunctionDef, VariantDef};
+use crate::bytecode::value::Value;
+
+use super::super::Vm;
+
+// ---------------------------------------------------------------------------
+// Send-only boundary type
+// ---------------------------------------------------------------------------
+
+/// A value that may cross a task boundary. Primitives, strings, and
+/// arrays/tuples/results built from them are allowed; everything backed by
+/// `Rc` shared state (class instances, closures, open handles) is rejected.
+#[derive(Clone, Debug)]
+pub enum SendValue {
+    Null,
+    Bool(bool),
+    Byte(i8),
+    Short(i16),
+    Int(i32),
+    Long(i64),
+    Vast(i128),
+    Uvast(u128),
+    Float(f32),
+    Double(f64),
+    Half(f32),
+    Quad(f64),
+    Char(char),
+    String(String),
+    Array(Vec<SendValue>),
+    Tuple(Vec<SendValue>),
+    ResultOk(Box<SendValue>),
+    ResultErr(Box<SendValue>),
+}
+
+fn value_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Void => "Void",
+        Value::Null => "Null",
+        Value::Moved => "Moved",
+        Value::Bool(_) => "Bool",
+        Value::Byte(_) => "Byte",
+        Value::Short(_) => "Short",
+        Value::Int(_) => "Int",
+        Value::Long(_) => "Long",
+        Value::Vast(_) => "Vast",
+        Value::Uvast(_) => "Uvast",
+        Value::Float(_) => "Float",
+        Value::Double(_) => "Double",
+        Value::Half(_) => "Half",
+        Value::Quad(_) => "Quad",
+        Value::Char(_) => "Char",
+        Value::String(_) => "String",
+        Value::ClassInstance { .. } => "class instance",
+        Value::EnumInstance { .. } => "enum instance",
+        Value::Array { .. } => "Array",
+        Value::Tuple { .. } => "Tuple",
+        Value::Owned(_) => "Owned",
+        Value::Ref(_) => "reference",
+        Value::RawPtr(_) => "raw pointer",
+        Value::Function(_) => "function",
+        Value::NativeFn(_) => "native function",
+        Value::ResultOk(_) => "Result.Ok",
+        Value::ResultErr(_) => "Result.Err",
+        Value::EnumVariant { .. } => "enum variant",
+        Value::FileHandle(_) => "file handle",
+        Value::Socket(_) => "socket",
+        Value::Listener(_) => "listener",
+        Value::Closure { .. } => "closure",
+        Value::Cell(_) => "captured cell",
+    }
+}
+
+/// Convert a VM value into the Send-only boundary representation.
+pub fn to_send_value(value: &Value) -> Result<SendValue, String> {
+    Ok(match value {
+        Value::Null | Value::Void => SendValue::Null,
+        Value::Bool(v) => SendValue::Bool(*v),
+        Value::Byte(v) => SendValue::Byte(*v),
+        Value::Short(v) => SendValue::Short(*v),
+        Value::Int(v) => SendValue::Int(*v),
+        Value::Long(v) => SendValue::Long(*v),
+        Value::Vast(v) => SendValue::Vast(*v),
+        Value::Uvast(v) => SendValue::Uvast(*v),
+        Value::Float(v) => SendValue::Float(*v),
+        Value::Double(v) => SendValue::Double(*v),
+        Value::Half(v) => SendValue::Half(*v),
+        Value::Quad(v) => SendValue::Quad(*v),
+        Value::Char(v) => SendValue::Char(*v),
+        Value::String(s) => SendValue::String((**s).clone()),
+        Value::Array { elements } => SendValue::Array(
+            elements
+                .iter()
+                .map(to_send_value)
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::Tuple { elements } => SendValue::Tuple(
+            elements
+                .iter()
+                .map(to_send_value)
+                .collect::<Result<_, _>>()?,
+        ),
+        Value::ResultOk(inner) => SendValue::ResultOk(Box::new(to_send_value(inner)?)),
+        Value::ResultErr(inner) => SendValue::ResultErr(Box::new(to_send_value(inner)?)),
+        Value::Owned(inner) => to_send_value(inner)?,
+        other => {
+            return Err(format!(
+                "{} is not Send-safe: only primitives, strings, arrays, tuples and results can cross a task boundary",
+                value_kind(other)
+            ))
+        }
+    })
+}
+
+/// Rebuild a VM value from a Send-only boundary value.
+pub fn from_send_value(value: &SendValue) -> Value {
+    match value {
+        SendValue::Null => Value::Null,
+        SendValue::Bool(v) => Value::Bool(*v),
+        SendValue::Byte(v) => Value::Byte(*v),
+        SendValue::Short(v) => Value::Short(*v),
+        SendValue::Int(v) => Value::Int(*v),
+        SendValue::Long(v) => Value::Long(*v),
+        SendValue::Vast(v) => Value::Vast(*v),
+        SendValue::Uvast(v) => Value::Uvast(*v),
+        SendValue::Float(v) => Value::Float(*v),
+        SendValue::Double(v) => Value::Double(*v),
+        SendValue::Half(v) => Value::Half(*v),
+        SendValue::Quad(v) => Value::Quad(*v),
+        SendValue::Char(v) => Value::Char(*v),
+        SendValue::String(v) => Value::String(Rc::new(v.clone())),
+        SendValue::Array(elements) => Value::Array {
+            elements: elements.iter().map(from_send_value).collect(),
+        },
+        SendValue::Tuple(elements) => Value::Tuple {
+            elements: elements.iter().map(from_send_value).collect(),
+        },
+        SendValue::ResultOk(inner) => Value::ResultOk(Box::new(from_send_value(inner))),
+        SendValue::ResultErr(inner) => Value::ResultErr(Box::new(from_send_value(inner))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared, immutable program code
+// ---------------------------------------------------------------------------
+
+/// A `FunctionDef` in a Send-shareable form (the original is not `Clone`).
+#[derive(Clone)]
+pub(crate) struct SharedFunction {
+    name: String,
+    arity: usize,
+    chunk: Chunk,
+    is_method: bool,
+    is_constructor: bool,
+    local_count: usize,
+    param_types: Vec<String>,
+}
+
+impl SharedFunction {
+    fn capture(def: &FunctionDef) -> Self {
+        Self {
+            name: def.name.clone(),
+            arity: def.arity,
+            chunk: def.chunk.clone(),
+            is_method: def.is_method,
+            is_constructor: def.is_constructor,
+            local_count: def.local_count,
+            param_types: def.param_types.clone(),
+        }
+    }
+
+    fn to_function_def(&self) -> FunctionDef {
+        FunctionDef {
+            name: self.name.clone(),
+            arity: self.arity,
+            chunk: self.chunk.clone(),
+            is_method: self.is_method,
+            is_constructor: self.is_constructor,
+            local_count: self.local_count,
+            param_types: self.param_types.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SharedClass {
+    name: String,
+    parent: Option<u16>,
+    fields: Vec<(String, bool)>,
+    methods: HashMap<String, Vec<u16>>,
+    constructor: Option<u16>,
+    field_inits: Vec<(String, Chunk)>,
+}
+
+impl SharedClass {
+    fn capture(def: &ClassDef) -> Self {
+        Self {
+            name: def.name.clone(),
+            parent: def.parent,
+            fields: def.fields.iter().map(|f| (f.name.clone(), f.has_init)).collect(),
+            methods: def.methods.clone(),
+            constructor: def.constructor,
+            field_inits: def.field_inits.clone(),
+        }
+    }
+
+    fn to_class_def(&self) -> ClassDef {
+        ClassDef {
+            name: self.name.clone(),
+            parent: self.parent,
+            fields: self
+                .fields
+                .iter()
+                .map(|(name, has_init)| FieldDef {
+                    name: name.clone(),
+                    has_init: *has_init,
+                })
+                .collect(),
+            methods: self.methods.clone(),
+            constructor: self.constructor,
+            field_inits: self.field_inits.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct SharedEnum {
+    name: String,
+    variants: Vec<(String, usize)>,
+}
+
+impl SharedEnum {
+    fn capture(def: &EnumDef) -> Self {
+        Self {
+            name: def.name.clone(),
+            variants: def
+                .variants
+                .iter()
+                .map(|v| (v.name.clone(), v.field_count))
+                .collect(),
+        }
+    }
+
+    fn to_enum_def(&self) -> EnumDef {
+        EnumDef {
+            name: self.name.clone(),
+            variants: self
+                .variants
+                .iter()
+                .map(|(name, field_count)| VariantDef {
+                    name: name.clone(),
+                    field_count: *field_count,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Immutable program code shared by every task spawned from the same program.
+pub(crate) struct SharedProgram {
+    functions: Vec<SharedFunction>,
+    classes: Vec<SharedClass>,
+    enums: Vec<SharedEnum>,
+    native_names: Vec<String>,
+    global_count: usize,
+}
+
+thread_local! {
+    /// Program code of the VM running on this thread, installed by
+    /// `Vm::load_program` (and by a task's worker before it runs).
+    static CURRENT_PROGRAM: RefCell<Option<Arc<SharedProgram>>> = const { RefCell::new(None) };
+}
+
+/// Snapshot the loaded program so `Task_spawn` can rebuild it in a new thread.
+pub(crate) fn publish_program(
+    functions: &[FunctionDef],
+    classes: &[ClassDef],
+    enums: &[EnumDef],
+    native_names: &[String],
+    global_count: usize,
+) {
+    let program = SharedProgram {
+        functions: functions.iter().map(SharedFunction::capture).collect(),
+        classes: classes.iter().map(SharedClass::capture).collect(),
+        enums: enums.iter().map(SharedEnum::capture).collect(),
+        native_names: native_names.to_vec(),
+        global_count,
+    };
+    CURRENT_PROGRAM.with(|slot| *slot.borrow_mut() = Some(Arc::new(program)));
+}
+
+fn current_program() -> Option<Arc<SharedProgram>> {
+    CURRENT_PROGRAM.with(|slot| slot.borrow().clone())
+}
+
+fn install_program(program: Arc<SharedProgram>) {
+    CURRENT_PROGRAM.with(|slot| *slot.borrow_mut() = Some(program));
+}
+
+/// Build a fresh Vm in this thread from shared program code. The Vm (and all
+/// its `Rc` state) is created here and never crosses a thread boundary.
+fn build_vm(program: &SharedProgram) -> Vm {
+    let mut vm = Vm::new();
+    vm.functions = program.functions.iter().map(SharedFunction::to_function_def).collect();
+    vm.classes = program.classes.iter().map(SharedClass::to_class_def).collect();
+    vm.enums = program.enums.iter().map(SharedEnum::to_enum_def).collect();
+    vm.globals = vec![Value::Null; program.global_count];
+    // Re-create the native bindings the program was compiled against.
+    for name in &program.native_names {
+        if !vm.native_names.contains_key(name) {
+            if let Some(func) = super::lookup_builtin_native(name) {
+                vm.register_native(name, func);
+            }
+        }
+    }
+    vm
+}
+
+/// Run `func_idx` with `args` to completion on `vm`, mirroring `Vm::run`'s
+/// error and exception handling. Returns the function's return value.
+fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Result<Value, String> {
+    if func_idx >= vm.functions.len() {
+        return Err(format!("task function index {} out of range", func_idx));
+    }
+    for arg in args {
+        vm.stack.push(arg.clone());
+    }
+    vm.call_function(func_idx as u16, args.len() as u8)?;
+
+    while !vm.frames.is_empty() {
+        if let Err(e) = vm.step() {
+            if let Some(fatal) = vm.fatal_error.take() {
+                return Err(fatal);
+            }
+            vm.pop_stale_handlers();
+            if let Some(handler) = vm.exception_handlers.last().cloned() {
+                while vm.frames.len() > handler.frame_depth {
+                    vm.frames.pop();
+                }
+                if vm.frames.is_empty() {
+                    return Err(e);
+                }
+                while vm.stack.len() > handler.stack_depth {
+                    vm.stack.pop();
+                }
+                vm.stack.push(Value::String(Rc::new(e)));
+                if let Some(frame) = vm.frames.last_mut() {
+                    frame.ip = handler.catch_ip;
+                }
+                vm.exception_handlers.pop();
+            } else {
+                return Err(e);
+            }
+        }
+        if let Some(fatal) = vm.fatal_error.take() {
+            return Err(fatal);
+        }
+    }
+
+    Ok(vm.stack.pop().unwrap_or(Value::Null))
+}
+
+// ---------------------------------------------------------------------------
+// Task handle registry
+// ---------------------------------------------------------------------------
+
+type TaskResult = Result<SendValue, String>;
+
+static TASK_REGISTRY: LazyLock<StdMutex<HashMap<i64, JoinHandle<TaskResult>>>> =
+    LazyLock::new(|| StdMutex::new(HashMap::new()));
+static TASK_NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
+
+/// Extract a task/channel handle from an Int or Long argument.
+pub(crate) fn handle_arg(value: Option<&Value>, what: &str) -> Result<i64, String> {
+    match value {
+        Some(Value::Long(h)) => Ok(*h),
+        Some(Value::Int(h)) => Ok(*h as i64),
+        _ => Err(format!("{}: expected an Int/Long handle", what)),
+    }
+}
+
+/// Resolve the function index from a closure/function argument. Capturing
+/// closures are rejected because their `Rc` upvalues cannot cross threads.
+fn task_function_index(value: Option<&Value>) -> Result<usize, String> {
+    match value {
+        Some(Value::Closure { func_idx, upvalues }) => {
+            if !upvalues.is_empty() {
+                return Err(
+                    "Task_spawn: capturing closures are not Send-safe; pass a plain function reference and explicit arguments"
+                        .to_string(),
+                );
+            }
+            Ok(*func_idx)
+        }
+        Some(Value::Function(idx)) => Ok(*idx as usize),
+        Some(Value::Cell(cell)) => task_function_index(Some(&cell.borrow())),
+        _ => Err("Task_spawn: expected a function or non-capturing closure".to_string()),
+    }
+}
+
+/// Task_spawn(task: fn, args...) -> long
+///
+/// Runs `task` on a new OS thread in its own isolated VM. Arguments must be
+/// Send-safe values; the returned handle is joined with Task_join.
+pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
+    let func_idx = task_function_index(args.first())?;
+    let program = current_program().ok_or_else(|| {
+        "Task_spawn: no program code is installed for this VM (load a program first)".to_string()
+    })?;
+    if func_idx >= program.functions.len() {
+        return Err(format!("Task_spawn: function index {} out of range", func_idx));
+    }
+    let task_args: Vec<SendValue> = args[1..]
+        .iter()
+        .map(to_send_value)
+        .collect::<Result<_, _>>()?;
+
+    let handle = TASK_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+    let join_handle = thread::Builder::new()
+        .name(format!("titrate-task-{}", handle))
+        .spawn(move || -> TaskResult {
+            install_program(program.clone());
+            let mut vm = build_vm(&program);
+            let vm_args: Vec<Value> = task_args.iter().map(from_send_value).collect();
+            let result = run_function(&mut vm, func_idx, &vm_args)?;
+            to_send_value(&result)
+        })
+        .map_err(|e| format!("Task_spawn: failed to start thread: {}", e))?;
+
+    let mut registry = super::lock_registry(&TASK_REGISTRY)?;
+    registry.insert(handle, join_handle);
+    Ok(Value::Long(handle))
+}
+
+/// Task_join(handle: long) -> value
+///
+/// Waits for the task to finish and returns its result (must be Send-safe).
+pub(crate) fn native_task_join(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args.first(), "Task_join")?;
+    let join_handle = {
+        let mut registry = super::lock_registry(&TASK_REGISTRY)?;
+        registry
+            .remove(&handle)
+            .ok_or_else(|| "Task_join: invalid handle or already joined".to_string())?
+    };
+    let result = join_handle
+        .join()
+        .map_err(|_| "Task_join: task thread panicked".to_string())?;
+    result.map(|value| from_send_value(&value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn send_value_round_trips_primitives_and_containers() {
+        let value = Value::Tuple {
+            elements: vec![
+                Value::Int(7),
+                Value::String(Rc::new("hi".to_string())),
+                Value::Array {
+                    elements: vec![Value::Bool(true), Value::Double(1.5)],
+                },
+                Value::ResultOk(Box::new(Value::Long(9))),
+            ],
+        };
+        let sent = to_send_value(&value).expect("tuple is Send-safe");
+        match from_send_value(&sent) {
+            Value::Tuple { elements } => {
+                assert!(matches!(elements[0], Value::Int(7)));
+                assert!(matches!(&elements[1], Value::String(s) if s.as_str() == "hi"));
+                assert!(matches!(elements[3], Value::ResultOk(_)));
+            }
+            other => panic!("expected tuple, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn class_instances_are_rejected() {
+        let value = Value::ClassInstance {
+            class_name: "Point".to_string(),
+            fields: Rc::new(RefCell::new(HashMap::new())),
+            vtable: HashMap::new(),
+        };
+        let err = to_send_value(&value).expect_err("class instance is not Send-safe");
+        assert!(err.contains("class instance"), "unexpected error: {}", err);
+    }
+
+    #[test]
+    fn capturing_closures_are_rejected() {
+        let closure = Value::Closure {
+            func_idx: 1,
+            upvalues: vec![Rc::new(RefCell::new(Value::Int(1)))],
+        };
+        let err = task_function_index(Some(&closure)).expect_err("captures must be rejected");
+        assert!(err.contains("capturing closures"), "unexpected error: {}", err);
+    }
+
+    #[test]
+    fn non_capturing_closure_yields_index() {
+        let closure = Value::Closure {
+            func_idx: 42,
+            upvalues: Vec::new(),
+        };
+        assert_eq!(task_function_index(Some(&closure)).unwrap(), 42);
+    }
+}

@@ -47,6 +47,14 @@ public class Optional<T> {
         return supplier();
     }
 
+    // Returns the value if present, otherwise throws NoSuchElement.
+    public fn orElseThrow(): T {
+        if (this._present) {
+            return this._value;
+        }
+        throw "NoSuchElement: Optional is empty";
+    }
+
     // Returns this Optional if present, otherwise returns the Optional produced by supplier.
     public fn or(supplier: fn(): Optional<T>): Optional<T> {
         if (this._present) {

@@ -41,6 +41,8 @@ pub mod encoding;
 pub mod subprocess;
 pub mod tempfile;
 pub mod thread;
+pub mod task;
+pub mod channel;
 pub mod mutex;
 pub mod condvar;
 pub mod semaphore;

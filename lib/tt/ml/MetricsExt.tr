@@ -85,6 +85,11 @@ public fn mae(predicted: ArrayList<double>, actual: ArrayList<double>): double {
 
 // Root mean squared error over the shared prefix of both lists.
 public fn rmse(predicted: ArrayList<double>, actual: ArrayList<double>): double {
+    return MathAdvanced.sqrt(meanSquaredError(predicted, actual));
+}
+
+// Mean squared error over the shared prefix of both lists.
+public fn meanSquaredError(predicted: ArrayList<double>, actual: ArrayList<double>): double {
     let n: int = _mexMinInt(predicted.size(), actual.size());
     if (n == 0) { return 0.0; }
     var total: double = 0.0;
@@ -94,7 +99,35 @@ public fn rmse(predicted: ArrayList<double>, actual: ArrayList<double>): double 
         total = total + d * d;
         i = i + 1;
     }
-    return MathAdvanced.sqrt(total / n as double);
+    return total / n as double;
+}
+
+// Coefficient of determination (R^2). A constant `actual` scores 1.0 when
+// predictions are exact and 0.0 otherwise, matching scikit-learn.
+public fn r2Score(predicted: ArrayList<double>, actual: ArrayList<double>): double {
+    let n: int = _mexMinInt(predicted.size(), actual.size());
+    if (n == 0) { return 0.0; }
+    var mean: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        mean = mean + actual.get(i);
+        i = i + 1;
+    }
+    mean = mean / n as double;
+    var ssTot: double = 0.0;
+    var ssRes: double = 0.0;
+    i = 0;
+    while (i < n) {
+        let dt: double = actual.get(i) - mean;
+        let dr: double = actual.get(i) - predicted.get(i);
+        ssTot = ssTot + dt * dt;
+        ssRes = ssRes + dr * dr;
+        i = i + 1;
+    }
+    if (ssTot == 0.0) {
+        return ssRes == 0.0 ? 1.0 : 0.0;
+    }
+    return 1.0 - ssRes / ssTot;
 }
 
 fn test_metricsext_empty(): void {
@@ -107,7 +140,9 @@ fn test_metricsext_empty(): void {
             && _mexApprox(recall(p, a, 1), 0.0)
             && _mexApprox(f1(p, a, 1), 0.0)
             && _mexApprox(mae(pd, ad), 0.0)
-            && _mexApprox(rmse(pd, ad), 0.0)) {
+            && _mexApprox(rmse(pd, ad), 0.0)
+            && _mexApprox(meanSquaredError(pd, ad), 0.0)
+            && _mexApprox(r2Score(pd, ad), 0.0)) {
         io::println("PASS: metricsext empty");
     } else {
         io::println("FAIL: metricsext empty");
@@ -128,7 +163,9 @@ fn test_metricsext_singleton(): void {
             && _mexApprox(recall(p, a, 1), 1.0)
             && _mexApprox(f1(p, a, 1), 1.0)
             && _mexApprox(mae(pd, ad), 0.0)
-            && _mexApprox(rmse(pd, ad), 0.0)) {
+            && _mexApprox(rmse(pd, ad), 0.0)
+            && _mexApprox(meanSquaredError(pd, ad), 0.0)
+            && _mexApprox(r2Score(pd, ad), 1.0)) {
         io::println("PASS: metricsext singleton");
     } else {
         io::println("FAIL: metricsext singleton");
@@ -149,7 +186,9 @@ fn test_metricsext_multi(): void {
             && _mexApprox(recall(p, a, 1), 1.0)
             && _mexApprox(f1(p, a, 1), 2.0 / 3.0)
             && _mexApprox(mae(pd, ad), 0.5)
-            && _mexApprox(rmse(pd, ad), 0.5)) {
+            && _mexApprox(rmse(pd, ad), 0.5)
+            && _mexApprox(meanSquaredError(pd, ad), 0.25)
+            && _mexApprox(r2Score(pd, ad), -0.125)) {
         io::println("PASS: metricsext multi");
     } else {
         io::println("FAIL: metricsext multi");

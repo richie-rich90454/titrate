@@ -148,3 +148,22 @@ the other profile:
 ```bash
 RUSTFLAGS="-Cprofile-use=$PWD/pgo-data/merged.profdata" cargo build --profile lto --workspace
 ```
+
+## Reproducible release builds
+
+`scripts/release.ps1` builds `trc`, `pipette` and `titrate_native` for release
+and writes `SHA256SUMS`. It fixes the inputs that make builds differ:
+
+- `cargo build --profile release --locked --jobs 1` - the dependency set comes
+  from `Cargo.lock` and the build order is single-threaded;
+- `CARGO_INCREMENTAL=0` - no incremental cache leaks into the artifacts;
+- `RUSTFLAGS="--remap-path-prefix=<repo>=/source --remap-path-prefix=<home>=/home"`
+  - absolute checkout and home paths are stripped from embedded debug paths;
+- `SOURCE_DATE_EPOCH=0` (overridable) - consumed by downstream packaging tools.
+
+Two runs from the same checkout and toolchain should produce identical hashes.
+Signing is deliberately not automated: the script prints the
+`sigstore/cosign` commands (`cosign sign-blob` / `cosign verify-blob`) and
+installs nothing. The `lto` and `pgo` profiles above can be selected with
+`-Profile lto` / `-Profile pgo` when a smaller or faster artifact is wanted,
+but expect their fingerprints to differ from the plain `release` profile.

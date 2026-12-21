@@ -438,6 +438,63 @@ let cm: ArrayList<ArrayList<int>> = Metrics.confusionMatrix(predictedLabels, act
 `accuracyFromScores` when you have per-sample score vectors; it calls
 `argmaxList` on each row for you.
 
+## Feature Scaling (`tt::ml::FeatureScaling`)
+
+All scalers are fit on a 1-D `ArrayList<double>` and keep their fitted state on
+the instance.
+
+```titrate
+import tt::ml::FeatureScaling;
+import tt::util::ArrayList;
+
+let data: ArrayList<double> = new ArrayList<double>();
+data.add(1.0); data.add(2.0); data.add(3.0);
+
+let mm: MinMaxScaler = new MinMaxScaler();       // scikit-learn MinMaxScaler
+let mmOut: ArrayList<double> = mm.fitTransform(data);
+
+let zs: ZScoreScaler = new ZScoreScaler();       // scikit-learn StandardScaler
+let zsOut: ArrayList<double> = zs.fitTransform(data);
+
+let rs: RobustScaler = new RobustScaler();       // median / IQR scaling
+let rsOut: ArrayList<double> = rs.fitTransform(data);
+
+let enc: OneHotEncoder = new OneHotEncoder(3);   // integer one-hot
+let row: ArrayList<double> = enc.encode(1);      // [0.0, 1.0, 0.0]
+let label: int = enc.decode(row);                // 1
+```
+
+`trainValTestSplit(dataset, trainRatio, valRatio)` in `DataLoader` is the
+closest analogue of scikit-learn's `train_test_split`; it returns three
+`Dataset`s and does not support stratification.
+
+## Benchmarks
+
+There is no recorded cross-machine benchmark suite yet. The deterministic
+benchmark below is the current reference point; it lives in
+`tests/stdlib/src/tests/ml/test_ml_benchmark.tr` and is run by the normal stdlib
+test harness.
+
+Dataset: 100 samples, 3 features, generated from index arithmetic only
+(`x0 = i/n`, `x1 = (i % 7)/7`, `x2 = (i % 5)/5`), target
+`1 + 2*x0 - x1 + 0.5*x2`. Each model is re-created per repetition and the median
+of 5 repetitions is printed.
+
+Recorded 2026-12-21 on Windows (win32) with the debug bytecode VM
+(`target/debug/trc.exe`), not a release build and not the native/LLVM backend:
+
+| Model | Fit (median) | Predict, 100 rows (median) |
+|-------|--------------|----------------------------|
+| `LinearRegression` (closed form) | ~22 ms | ~6 ms |
+| `LogisticRegression` (10 epochs, lr 0.5) | ~112 ms | ~7 ms |
+| `KMeans` (k=3, at most 10 iterations) | ~144 ms | ~23 ms |
+
+Re-running the same file gave 15-25 ms, 85-112 ms, and 120-152 ms for the
+three fits, so treat these as order-of-magnitude figures with roughly +/-30%
+run-to-run variance. They are not a comparison against scikit-learn, which runs
+compiled NumPy on a different algorithm set.
+
+
 ## Regularization (`tt::ml::Regularization`)
 
 Penalties and matching gradients are available for matrices (the shape used

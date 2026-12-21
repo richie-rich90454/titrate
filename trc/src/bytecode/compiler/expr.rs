@@ -120,8 +120,39 @@ impl Compiler {
                 self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
             }
             ast::Expr::Await(inner, span) => {
+                // `await` has two runtime shapes:
+                //  - a Future instance: dispatch to its `awaitResult()`
+                //    protocol method, which drives a pending task to
+                //    completion and throws on error;
+                //  - anything else: keep the original Result lowering
+                //    (unwrap Ok, propagate Err like `?`).
                 self.compile_expr(inner)?;
+                self.emit_opcode(OpCode::DUP, span.line);
+                let future_idx = self.intern_string("Future");
+                self.emit_opcode(OpCode::INSTANCE_OF, span.line);
+                self.emit_u16(future_idx, span.line);
+                self.emit_opcode(OpCode::JMP_IF_FALSE, span.line);
+                let result_offset = self.current_ip();
+                self.emit_i32(0, span.line); // placeholder
+
+                // Future path: awaitResult() pops the instance and leaves the
+                // awaited value (or throws the future's error).
+                let method_idx = self.intern_string("awaitResult");
+                self.emit_opcode(OpCode::INVOKE_VIRTUAL, span.line);
+                self.emit_u16(method_idx, span.line);
+                self.emit_u8(0, span.line);
+
+                self.emit_opcode(OpCode::JMP, span.line);
+                let end_offset = self.current_ip();
+                self.emit_i32(0, span.line); // placeholder
+
+                // Non-Future path: the original `?`-style Result lowering.
+                let result_ip = self.current_ip();
+                self.patch_i32_at(result_offset, (result_ip - (result_offset + 4)) as i32);
                 self.emit_opcode(OpCode::UNWRAP_OR_PROPAGATE, span.line);
+
+                let end_ip = self.current_ip();
+                self.patch_i32_at(end_offset, (end_ip - (end_offset + 4)) as i32);
             }
             ast::Expr::Cast(inner, target_type, span) => {
                 self.compile_expr(inner)?;

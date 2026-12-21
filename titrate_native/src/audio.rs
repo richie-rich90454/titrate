@@ -5,14 +5,14 @@
 //! native host generate identical samples from identical arguments; only the
 //! argument/result representations differ here.
 //!
-//! `std` exposes no audio output device, so this module never guesses at a
-//! playback backend. It reports output availability explicitly; the `.tr`
-//! layer does the sequencing.
+//! On Windows the host can also play a rendered buffer through `waveOut`
+//! (winmm). The device stays optional at runtime: without one the documented
+//! `audio output unavailable` error is returned and callers fall back to the
+//! WAV writer.
 //!
 //! Headless audio *is* fully supported: wave generation, mixing and the
-//! software mixer in `tt::audio` run with std only, and `tt::audio` encodes
-//! the result to a PCM WAV file through `File_writeBytes`. Only real-time
-//! playback to a speaker needs a device backend.
+//! software mixer in `tt::audio` run everywhere, and `tt::audio` encodes the
+//! result to a PCM WAV file through `File_writeBytes`.
 
 use trc::bytecode::value::Value;
 use trc::bytecode::vm::natives::lookup_builtin_native;
@@ -129,8 +129,41 @@ pub fn mix(a: &[f64], b: &[f64]) -> Vec<f64> {
     samples("Synth_mix", &[array(a), array(b)])
 }
 
-/// `std` has no audio output device API; report that honestly instead of
-/// returning a device handle that could never produce sound.
+/// Whether the host has a real audio output device.
+///
+/// This is separate from [`output_available`]: the latter reports what the
+/// `AudioDevice` native can deliver, and the native bridge only forwards
+/// device state today. Playback itself goes through [`play_samples`].
+pub fn device_available() -> bool {
+    #[cfg(windows)]
+    {
+        win_audio::device_count() > 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Play mono `samples` in [-1, 1] on the host audio device at `sample_rate`.
+///
+/// Each sample is duplicated across `channels` output channels. Returns
+/// `AUDIO_OUTPUT_UNAVAILABLE` when no device exists, and waits (bounded) for
+/// the buffer to drain so short clips finish deterministically.
+pub fn play_samples(samples: &[f64], sample_rate: u32, channels: u16) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win_audio::play(samples, sample_rate, channels)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (samples, sample_rate, channels);
+        Err(AUDIO_OUTPUT_UNAVAILABLE.to_string())
+    }
+}
+
+/// The bytecode VM reports the device through the shared native; this host
+/// mirrors it instead of guessing.
 pub fn output_available() -> bool {
     matches!(call("AudioDevice_isAvailable", &[]), Value::Bool(true))
 }
@@ -144,6 +177,129 @@ pub fn output_status() -> i32 {
 
 pub fn output_reason() -> &'static str {
     AUDIO_OUTPUT_UNAVAILABLE
+}
+
+#[cfg(windows)]
+mod win_audio {
+    //! Minimal winmm `waveOut` bindings. The system import library ships with
+    //! the MSVC toolchain, so no crate dependency is added.
+
+    use super::AUDIO_OUTPUT_UNAVAILABLE;
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::ptr::null_mut;
+    use std::time::{Duration, Instant};
+
+    const WAVE_MAPPER: u32 = u32::MAX;
+    const WAVE_FORMAT_PCM: u16 = 1;
+    const CALLBACK_NULL: u32 = 0;
+    const MMSYSERR_NOERROR: u32 = 0;
+    const WAVEHDR_DONE: u32 = 0x0000_0001;
+
+    #[repr(C)]
+    struct WaveFormatEx {
+        format_tag: u16,
+        channels: u16,
+        samples_per_sec: u32,
+        avg_bytes_per_sec: u32,
+        block_align: u16,
+        bits_per_sample: u16,
+        cb_size: u16,
+    }
+
+    #[repr(C)]
+    struct WaveHdr {
+        data: *mut c_void,
+        buffer_length: u32,
+        bytes_recorded: u32,
+        user: usize,
+        flags: u32,
+        loops: u32,
+        next: *mut WaveHdr,
+        reserved: usize,
+    }
+
+    #[link(name = "winmm")]
+    extern "system" {
+        fn waveOutGetNumDevs() -> u32;
+        fn waveOutOpen(
+            device: *mut *mut c_void,
+            device_id: u32,
+            format: *const WaveFormatEx,
+            callback: usize,
+            instance: usize,
+            flags: u32,
+        ) -> u32;
+        fn waveOutPrepareHeader(device: *mut c_void, header: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutWrite(device: *mut c_void, header: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutUnprepareHeader(device: *mut c_void, header: *mut WaveHdr, size: u32) -> u32;
+        fn waveOutClose(device: *mut c_void) -> u32;
+    }
+
+    pub(super) fn device_count() -> u32 {
+        unsafe { waveOutGetNumDevs() }
+    }
+
+    pub(super) fn play(samples: &[f64], sample_rate: u32, channels: u16) -> Result<(), String> {
+        let unavailable = || AUDIO_OUTPUT_UNAVAILABLE.to_string();
+        if device_count() == 0 {
+            return Err(unavailable());
+        }
+        if samples.is_empty() {
+            return Ok(());
+        }
+        let rate = if sample_rate == 0 { 44100 } else { sample_rate };
+        let channels = channels.max(1);
+        let mut pcm: Vec<i16> = Vec::with_capacity(samples.len() * channels as usize);
+        for sample in samples {
+            let value = (sample.clamp(-1.0, 1.0) * i16::MAX as f64) as i16;
+            for _ in 0..channels {
+                pcm.push(value);
+            }
+        }
+        let format = WaveFormatEx {
+            format_tag: WAVE_FORMAT_PCM,
+            channels,
+            samples_per_sec: rate,
+            avg_bytes_per_sec: rate * channels as u32 * 2,
+            block_align: channels * 2,
+            bits_per_sample: 16,
+            cb_size: 0,
+        };
+        let mut device: *mut c_void = null_mut();
+        let opened =
+            unsafe { waveOutOpen(&mut device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
+        if opened != MMSYSERR_NOERROR {
+            return Err(unavailable());
+        }
+
+        let bytes = (pcm.len() * size_of::<i16>()) as u32;
+        let mut header: WaveHdr = unsafe { std::mem::zeroed() };
+        header.data = pcm.as_ptr() as *mut c_void;
+        header.buffer_length = bytes;
+        let header_size = size_of::<WaveHdr>() as u32;
+
+        let result = unsafe {
+            if waveOutPrepareHeader(device, &mut header, header_size) != MMSYSERR_NOERROR
+                || waveOutWrite(device, &mut header, header_size) != MMSYSERR_NOERROR
+            {
+                Err(unavailable())
+            } else {
+                // Bound the wait by the clip length plus one second of slack.
+                let clip = Duration::from_millis(
+                    bytes as u64 * 1000 / (rate as u64 * channels as u64 * 2),
+                );
+                let deadline = Instant::now() + clip + Duration::from_secs(1);
+                while header.flags & WAVEHDR_DONE == 0 && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                waveOutUnprepareHeader(device, &mut header, header_size);
+                Ok(())
+            }
+        };
+        unsafe { waveOutClose(device) };
+        result
+    }
 }
 
 #[cfg(test)]
@@ -240,6 +396,7 @@ mod tests {
 
     #[test]
     fn device_state_matches_vm() {
+        // The bytecode VM reports no device, and this host mirrors that value.
         assert!(!output_available());
         assert!(matches!(vm("AudioDevice_isAvailable", &[]), Value::Bool(false)));
         // After unification the shared VM primitive is the single source of
@@ -252,6 +409,31 @@ mod tests {
             _ => panic!("expected a string result"),
         }
         assert_eq!(output_reason(), AUDIO_OUTPUT_UNAVAILABLE);
+        // A real device may exist even while the bridge reports none.
+        if device_available() {
+            assert!(!output_available());
+        }
+    }
+
+    #[test]
+    fn playback_smoke_test_is_bounded() {
+        let tone: Vec<f64> = (0..441)
+            .map(|i| 0.05 * (i as f64 * std::f64::consts::TAU * 440.0 / 44100.0).sin())
+            .collect();
+        let start = std::time::Instant::now();
+        let result = play_samples(&tone, 44100, 1);
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "playback must not hang"
+        );
+        match result {
+            Ok(()) => assert!(device_available()),
+            Err(message) => assert_eq!(message, AUDIO_OUTPUT_UNAVAILABLE),
+        }
+        // An empty buffer is a successful no-op on a device and never plays.
+        if device_available() {
+            assert_eq!(play_samples(&[], 44100, 1), Ok(()));
+        }
     }
 
     #[test]

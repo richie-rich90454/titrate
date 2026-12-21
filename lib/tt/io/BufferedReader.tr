@@ -132,6 +132,11 @@ public class BufferedReader implements Reader {
         }
     }
 
+    // Returns true when the stream is open and can be read.
+    public fn ready(): bool {
+        return !this.closed;
+    }
+
     // Skip n lines, returning the number of lines actually skipped.
     public fn skip(n: int): int {
         var skipped: int = 0;

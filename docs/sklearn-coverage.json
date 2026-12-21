@@ -1,0 +1,2859 @@
+{
+  "generated": "scripts/gen-ml-coverage.ps1",
+  "reference_list": {
+    "source": "scikit-learn public API (curated subset)",
+    "count": 36
+  },
+  "titrate_inventory": {
+    "files": 46,
+    "public_declarations": 425
+  },
+  "summary": {
+    "total": 36,
+    "implemented": 7,
+    "partial": 24,
+    "missing": 5
+  },
+  "entries": [
+    {
+      "name": "LinearRegression",
+      "category": "estimator",
+      "status": "partial",
+      "target": "LinearRegression",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "reason": "closed-form fit and predict only; no regularization, score, or sample weights"
+    },
+    {
+      "name": "Ridge",
+      "category": "estimator",
+      "status": "missing",
+      "target": null,
+      "file": null,
+      "reason": "L2-regularized regression solver is absent (regularization helpers exist, but no Ridge estimator)"
+    },
+    {
+      "name": "Lasso",
+      "category": "estimator",
+      "status": "missing",
+      "target": null,
+      "file": null,
+      "reason": "L1-regularized regression solver is absent"
+    },
+    {
+      "name": "LogisticRegression",
+      "category": "estimator",
+      "status": "partial",
+      "target": "LogisticRegression",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "reason": "binary classification with batch gradient descent; no multinomial, regularization options, or predict_proba"
+    },
+    {
+      "name": "KMeans",
+      "category": "estimator",
+      "status": "partial",
+      "target": "KMeans",
+      "file": "lib/tt/ml/KMeans.tr",
+      "reason": "Lloyd iterations with deterministic initial centroids; no k-means++ or n_init"
+    },
+    {
+      "name": "PCA",
+      "category": "estimator",
+      "status": "partial",
+      "target": "PCA",
+      "file": "lib/tt/ml/PCA.tr",
+      "reason": "power-iteration components and explained variance; no whitening or inverse_transform"
+    },
+    {
+      "name": "DecisionTreeClassifier",
+      "category": "estimator",
+      "status": "partial",
+      "target": "DecisionTree",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "reason": "classification with Gini impurity; no entropy, pruning, or regression trees"
+    },
+    {
+      "name": "RandomForestClassifier",
+      "category": "estimator",
+      "status": "partial",
+      "target": "RandomForest",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "reason": "bagged decision trees with feature subsampling; classification only"
+    },
+    {
+      "name": "KNeighborsClassifier",
+      "category": "estimator",
+      "status": "partial",
+      "target": "KnnExt",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "reason": "Euclidean distance and majority vote; no distance weights or regression mode"
+    },
+    {
+      "name": "GaussianNB",
+      "category": "estimator",
+      "status": "partial",
+      "target": "NaiveBayes",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "reason": "Gaussian likelihood; no priors argument or other likelihoods"
+    },
+    {
+      "name": "LinearDiscriminantAnalysis",
+      "category": "estimator",
+      "status": "partial",
+      "target": "LDA",
+      "file": "lib/tt/ml/LDA.tr",
+      "reason": "binary linear discriminant; no multiclass or solver options"
+    },
+    {
+      "name": "DBSCAN",
+      "category": "estimator",
+      "status": "partial",
+      "target": "DBSCAN",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "reason": "eps/minPoints clustering; no metric or algorithm options"
+    },
+    {
+      "name": "GradientBoostingRegressor",
+      "category": "estimator",
+      "status": "partial",
+      "target": "GradientBoosting",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "reason": "regression stumps; no classifier, subsample, or loss options"
+    },
+    {
+      "name": "SGDClassifier",
+      "category": "estimator",
+      "status": "partial",
+      "target": "SVM",
+      "file": "lib/tt/ml/SVM.tr",
+      "reason": "linear SVM trained by SGD; no kernel, multiclass, or loss selection"
+    },
+    {
+      "name": "MLPClassifier",
+      "category": "estimator",
+      "status": "partial",
+      "target": "Sequential",
+      "file": "lib/tt/ml/Sequential.tr",
+      "reason": "dense layers with manual forward/backward; no automatic solver or validation"
+    },
+    {
+      "name": "StandardScaler",
+      "category": "preprocessing",
+      "status": "partial",
+      "target": "ZScoreScaler",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "reason": "1-D vectors only, population std; no per-feature 2-D fit or inverse_transform"
+    },
+    {
+      "name": "MinMaxScaler",
+      "category": "preprocessing",
+      "status": "partial",
+      "target": "MinMaxScaler",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "reason": "1-D vectors only; no feature_range or 2-D support"
+    },
+    {
+      "name": "RobustScaler",
+      "category": "preprocessing",
+      "status": "implemented",
+      "target": "RobustScaler",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "reason": "median/IQR scaling on 1-D vectors"
+    },
+    {
+      "name": "OneHotEncoder",
+      "category": "preprocessing",
+      "status": "partial",
+      "target": "OneHotEncoder",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "reason": "integer labels only; no unknown-category policy or sparse output"
+    },
+    {
+      "name": "LabelEncoder",
+      "category": "preprocessing",
+      "status": "missing",
+      "target": null,
+      "file": null,
+      "reason": "no string label encoder"
+    },
+    {
+      "name": "train_test_split",
+      "category": "model_selection",
+      "status": "partial",
+      "target": "DataLoader.trainValTestSplit",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "reason": "splits a Dataset into train/val/test ratios; no stratify, shuffle control, or raw arrays"
+    },
+    {
+      "name": "accuracy_score",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "Metrics.accuracy",
+      "file": "lib/tt/ml/Metrics.tr",
+      "reason": "label accuracy over the shared prefix"
+    },
+    {
+      "name": "precision_score",
+      "category": "metrics",
+      "status": "partial",
+      "target": "Metrics.precision",
+      "file": "lib/tt/ml/Metrics.tr",
+      "reason": "binary positive class only; no average modes"
+    },
+    {
+      "name": "recall_score",
+      "category": "metrics",
+      "status": "partial",
+      "target": "Metrics.recall",
+      "file": "lib/tt/ml/Metrics.tr",
+      "reason": "binary positive class only; no average modes"
+    },
+    {
+      "name": "f1_score",
+      "category": "metrics",
+      "status": "partial",
+      "target": "Metrics.f1",
+      "file": "lib/tt/ml/Metrics.tr",
+      "reason": "binary positive class only; no average modes"
+    },
+    {
+      "name": "confusion_matrix",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "Metrics.confusionMatrix",
+      "file": "lib/tt/ml/Metrics.tr",
+      "reason": "actual x predicted integer matrix"
+    },
+    {
+      "name": "mean_absolute_error",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "MetricsExt.mae",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "mean absolute error"
+    },
+    {
+      "name": "mean_squared_error",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "MetricsExt.meanSquaredError",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "mean squared error"
+    },
+    {
+      "name": "root_mean_squared_error",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "MetricsExt.rmse",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "root mean squared error"
+    },
+    {
+      "name": "r2_score",
+      "category": "metrics",
+      "status": "implemented",
+      "target": "MetricsExt.r2Score",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "coefficient of determination"
+    },
+    {
+      "name": "silhouette_score",
+      "category": "metrics",
+      "status": "partial",
+      "target": "KMeans.silhouette",
+      "file": "lib/tt/ml/KMeans.tr",
+      "reason": "method on a fitted KMeans, Euclidean distance; not a standalone metric function"
+    },
+    {
+      "name": "roc_auc_score",
+      "category": "metrics",
+      "status": "missing",
+      "target": null,
+      "file": null,
+      "reason": "no ROC/AUC helper"
+    },
+    {
+      "name": "log_loss",
+      "category": "metrics",
+      "status": "missing",
+      "target": null,
+      "file": null,
+      "reason": "cross-entropy exists as a loss, not as a probability-calibration metric"
+    },
+    {
+      "name": "GridSearchCV",
+      "category": "model_selection",
+      "status": "partial",
+      "target": "GridSearchExt",
+      "file": "lib/tt/ml/GridSearchExt.tr",
+      "reason": "scores string candidates with a callback; no cross-validation or parameter grids"
+    },
+    {
+      "name": "cross_val_score",
+      "category": "model_selection",
+      "status": "partial",
+      "target": "CrossValidation",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "reason": "fold indices and accuracy aggregation; no estimator/scorer integration"
+    },
+    {
+      "name": "KFold",
+      "category": "model_selection",
+      "status": "partial",
+      "target": "CrossValidation",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "reason": "contiguous folds; no shuffle or random state"
+    }
+  ],
+  "inventory": [
+    {
+      "name": "Activation.relu",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 8
+    },
+    {
+      "name": "Activation.reluDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 13
+    },
+    {
+      "name": "Activation.sigmoid",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 18
+    },
+    {
+      "name": "Activation.sigmoidDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 24
+    },
+    {
+      "name": "Activation.tanh",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 29
+    },
+    {
+      "name": "Activation.tanhDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 33
+    },
+    {
+      "name": "Activation.softmax",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 38
+    },
+    {
+      "name": "Activation.softmaxDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Activation.tr",
+      "line": 64
+    },
+    {
+      "name": "Attention",
+      "kind": "class",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 69
+    },
+    {
+      "name": "Attention.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 76
+    },
+    {
+      "name": "Attention.setQuery",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 84
+    },
+    {
+      "name": "Attention.setKey",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 85
+    },
+    {
+      "name": "Attention.setValue",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 86
+    },
+    {
+      "name": "Attention.weights",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 88
+    },
+    {
+      "name": "Attention.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Attention.tr",
+      "line": 114
+    },
+    {
+      "name": "Scalar",
+      "kind": "class",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 6
+    },
+    {
+      "name": "Scalar.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 13
+    },
+    {
+      "name": "Autograd.scalar",
+      "kind": "function",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 22
+    },
+    {
+      "name": "Autograd.scalarAdd",
+      "kind": "function",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 26
+    },
+    {
+      "name": "Autograd.scalarMul",
+      "kind": "function",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 35
+    },
+    {
+      "name": "Autograd.scalarBackward",
+      "kind": "function",
+      "file": "lib/tt/ml/Autograd.tr",
+      "line": 55
+    },
+    {
+      "name": "AutogradValue",
+      "kind": "class",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 5
+    },
+    {
+      "name": "AutogradValue.init",
+      "kind": "method",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 12
+    },
+    {
+      "name": "AutogradValue.add",
+      "kind": "method",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 21
+    },
+    {
+      "name": "AutogradValue.mul",
+      "kind": "method",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 31
+    },
+    {
+      "name": "AutogradValue.backward",
+      "kind": "method",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 41
+    },
+    {
+      "name": "AutogradValue.zeroGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/AutogradValue.tr",
+      "line": 60
+    },
+    {
+      "name": "Callback",
+      "kind": "class",
+      "file": "lib/tt/ml/Callback.tr",
+      "line": 5
+    },
+    {
+      "name": "Callback.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Callback.tr",
+      "line": 11
+    },
+    {
+      "name": "Callback.onEpochBegin",
+      "kind": "method",
+      "file": "lib/tt/ml/Callback.tr",
+      "line": 18
+    },
+    {
+      "name": "Callback.onBatchEnd",
+      "kind": "method",
+      "file": "lib/tt/ml/Callback.tr",
+      "line": 22
+    },
+    {
+      "name": "Callback.onEpochEnd",
+      "kind": "method",
+      "file": "lib/tt/ml/Callback.tr",
+      "line": 27
+    },
+    {
+      "name": "Checkpoint",
+      "kind": "class",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 14
+    },
+    {
+      "name": "Checkpoint.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 22
+    },
+    {
+      "name": "Checkpoint.onEpochEnd",
+      "kind": "method",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 31
+    },
+    {
+      "name": "Checkpoint.restore",
+      "kind": "method",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 41
+    },
+    {
+      "name": "Checkpoint.bestLossValue",
+      "kind": "method",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 46
+    },
+    {
+      "name": "Checkpoint.bestEpochValue",
+      "kind": "method",
+      "file": "lib/tt/ml/Checkpoint.tr",
+      "line": 50
+    },
+    {
+      "name": "ConfusionMatrix",
+      "kind": "class",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 6
+    },
+    {
+      "name": "ConfusionMatrix.init",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 11
+    },
+    {
+      "name": "ConfusionMatrix.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 29
+    },
+    {
+      "name": "ConfusionMatrix.get",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 46
+    },
+    {
+      "name": "ConfusionMatrix.correct",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 54
+    },
+    {
+      "name": "ConfusionMatrix.accuracy",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 65
+    },
+    {
+      "name": "ConfusionMatrix.predictedCount",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 71
+    },
+    {
+      "name": "ConfusionMatrix.actualCount",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 82
+    },
+    {
+      "name": "ConfusionMatrix.precision",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 93
+    },
+    {
+      "name": "ConfusionMatrix.recall",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 100
+    },
+    {
+      "name": "ConfusionMatrix.f1",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 107
+    },
+    {
+      "name": "ConfusionMatrix.macroF1",
+      "kind": "method",
+      "file": "lib/tt/ml/ConfusionMatrix.tr",
+      "line": 115
+    },
+    {
+      "name": "CrossValidation",
+      "kind": "class",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 6
+    },
+    {
+      "name": "CrossValidation.init",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 10
+    },
+    {
+      "name": "CrossValidation.numFolds",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 15
+    },
+    {
+      "name": "CrossValidation.foldFor",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 19
+    },
+    {
+      "name": "CrossValidation.testIndices",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 23
+    },
+    {
+      "name": "CrossValidation.trainIndices",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 33
+    },
+    {
+      "name": "CrossValidation.foldAccuracy",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 43
+    },
+    {
+      "name": "CrossValidation.crossValScore",
+      "kind": "method",
+      "file": "lib/tt/ml/CrossValidation.tr",
+      "line": 58
+    },
+    {
+      "name": "Dataset",
+      "kind": "class",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 7
+    },
+    {
+      "name": "Dataset.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 11
+    },
+    {
+      "name": "Dataset.add",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 16
+    },
+    {
+      "name": "Dataset.size",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 21
+    },
+    {
+      "name": "Dataset.get",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 25
+    },
+    {
+      "name": "DataLoader",
+      "kind": "class",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 33
+    },
+    {
+      "name": "DataLoader.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 39
+    },
+    {
+      "name": "DataLoader.numBatches",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 54
+    },
+    {
+      "name": "DataLoader.getBatch",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 58
+    },
+    {
+      "name": "DataLoader.shuffle",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 76
+    },
+    {
+      "name": "DataLoader.reset",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 80
+    },
+    {
+      "name": "DataLoader.trainValTestSplit",
+      "kind": "function",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 107
+    },
+    {
+      "name": "NDArrayDataset",
+      "kind": "class",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 140
+    },
+    {
+      "name": "NDArrayDataset.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 144
+    },
+    {
+      "name": "NDArrayDataset.size",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 149
+    },
+    {
+      "name": "NDArrayDataLoader",
+      "kind": "class",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 183
+    },
+    {
+      "name": "NDArrayDataLoader.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 189
+    },
+    {
+      "name": "NDArrayDataLoader.numBatches",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 202
+    },
+    {
+      "name": "NDArrayDataLoader.getBatch",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 206
+    },
+    {
+      "name": "NDArrayDataLoader.shuffleOrder",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 217
+    },
+    {
+      "name": "NDArrayDataLoader.reset",
+      "kind": "method",
+      "file": "lib/tt/ml/DataLoader.tr",
+      "line": 221
+    },
+    {
+      "name": "DBSCAN",
+      "kind": "class",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "line": 16
+    },
+    {
+      "name": "DBSCAN.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "line": 22
+    },
+    {
+      "name": "DBSCAN.neighbors",
+      "kind": "method",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "line": 29
+    },
+    {
+      "name": "DBSCAN.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "line": 40
+    },
+    {
+      "name": "DBSCAN.noiseCount",
+      "kind": "method",
+      "file": "lib/tt/ml/DBSCAN.tr",
+      "line": 90
+    },
+    {
+      "name": "DecisionTree",
+      "kind": "class",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 92
+    },
+    {
+      "name": "DecisionTree.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 104
+    },
+    {
+      "name": "DecisionTree.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 117
+    },
+    {
+      "name": "DecisionTree.grow",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 123
+    },
+    {
+      "name": "DecisionTree.predictRow",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 183
+    },
+    {
+      "name": "DecisionTree.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 197
+    },
+    {
+      "name": "DecisionTree.nodeCount",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTree.tr",
+      "line": 207
+    },
+    {
+      "name": "SplitInfo",
+      "kind": "class",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 7
+    },
+    {
+      "name": "SplitInfo.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 12
+    },
+    {
+      "name": "DecisionTreeExt",
+      "kind": "class",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 19
+    },
+    {
+      "name": "DecisionTreeExt.init",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 20
+    },
+    {
+      "name": "DecisionTreeExt.entropy",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 24
+    },
+    {
+      "name": "DecisionTreeExt.bestSplit",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 51
+    },
+    {
+      "name": "DecisionTreeExt.majority",
+      "kind": "method",
+      "file": "lib/tt/ml/DecisionTreeExt.tr",
+      "line": 92
+    },
+    {
+      "name": "EarlyStopping",
+      "kind": "class",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 5
+    },
+    {
+      "name": "EarlyStopping.init",
+      "kind": "method",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 13
+    },
+    {
+      "name": "EarlyStopping.onEpochEnd",
+      "kind": "method",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 22
+    },
+    {
+      "name": "EarlyStopping.shouldStop",
+      "kind": "method",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 34
+    },
+    {
+      "name": "EarlyStopping.bestLossValue",
+      "kind": "method",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 38
+    },
+    {
+      "name": "EarlyStopping.waitCount",
+      "kind": "method",
+      "file": "lib/tt/ml/EarlyStopping.tr",
+      "line": 42
+    },
+    {
+      "name": "Embedding",
+      "kind": "class",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 35
+    },
+    {
+      "name": "Embedding.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 41
+    },
+    {
+      "name": "Embedding.vector",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 48
+    },
+    {
+      "name": "Embedding.setVector",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 53
+    },
+    {
+      "name": "Embedding.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 62
+    },
+    {
+      "name": "Embedding.accumulateGradient",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 72
+    },
+    {
+      "name": "Embedding.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 87
+    },
+    {
+      "name": "Embedding.zeroGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 100
+    },
+    {
+      "name": "Embedding.numParams",
+      "kind": "method",
+      "file": "lib/tt/ml/Embedding.tr",
+      "line": 104
+    },
+    {
+      "name": "Estimator",
+      "kind": "class",
+      "file": "lib/tt/ml/Estimator.tr",
+      "line": 9
+    },
+    {
+      "name": "Estimator.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Estimator.tr",
+      "line": 14
+    },
+    {
+      "name": "Estimator.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/Estimator.tr",
+      "line": 20
+    },
+    {
+      "name": "Estimator.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/Estimator.tr",
+      "line": 24
+    },
+    {
+      "name": "MinMaxScaler",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 5
+    },
+    {
+      "name": "MinMaxScaler.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 10
+    },
+    {
+      "name": "MinMaxScaler.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 16
+    },
+    {
+      "name": "MinMaxScaler.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 33
+    },
+    {
+      "name": "MinMaxScaler.fitTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 48
+    },
+    {
+      "name": "ZScoreScaler",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 54
+    },
+    {
+      "name": "ZScoreScaler.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 59
+    },
+    {
+      "name": "ZScoreScaler.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 65
+    },
+    {
+      "name": "ZScoreScaler.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 89
+    },
+    {
+      "name": "ZScoreScaler.fitTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 103
+    },
+    {
+      "name": "RobustScaler",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 110
+    },
+    {
+      "name": "RobustScaler.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 115
+    },
+    {
+      "name": "RobustScaler.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 121
+    },
+    {
+      "name": "RobustScaler.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 133
+    },
+    {
+      "name": "RobustScaler.fitTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 147
+    },
+    {
+      "name": "OneHotEncoder",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 155
+    },
+    {
+      "name": "OneHotEncoder.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 158
+    },
+    {
+      "name": "OneHotEncoder.encode",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 162
+    },
+    {
+      "name": "OneHotEncoder.encodeBatch",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 172
+    },
+    {
+      "name": "OneHotEncoder.decode",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 183
+    },
+    {
+      "name": "GradientBoosting",
+      "kind": "class",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "line": 49
+    },
+    {
+      "name": "GradientBoosting.init",
+      "kind": "method",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "line": 59
+    },
+    {
+      "name": "GradientBoosting.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "line": 70
+    },
+    {
+      "name": "GradientBoosting.predictRow",
+      "kind": "method",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "line": 143
+    },
+    {
+      "name": "GradientBoosting.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/GradientBoosting.tr",
+      "line": 155
+    },
+    {
+      "name": "GridSearchExt",
+      "kind": "class",
+      "file": "lib/tt/ml/GridSearchExt.tr",
+      "line": 4
+    },
+    {
+      "name": "GridSearchExt.init",
+      "kind": "method",
+      "file": "lib/tt/ml/GridSearchExt.tr",
+      "line": 9
+    },
+    {
+      "name": "GridSearchExt.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/GridSearchExt.tr",
+      "line": 16
+    },
+    {
+      "name": "GridSearchExt.best",
+      "kind": "method",
+      "file": "lib/tt/ml/GridSearchExt.tr",
+      "line": 36
+    },
+    {
+      "name": "KMeans",
+      "kind": "class",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 32
+    },
+    {
+      "name": "KMeans.init",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 40
+    },
+    {
+      "name": "KMeans.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 49
+    },
+    {
+      "name": "KMeans.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 129
+    },
+    {
+      "name": "KMeans.inertia",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 134
+    },
+    {
+      "name": "KMeans.silhouette",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 149
+    },
+    {
+      "name": "KnnExt",
+      "kind": "class",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 7
+    },
+    {
+      "name": "KnnExt.init",
+      "kind": "method",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 12
+    },
+    {
+      "name": "KnnExt.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 18
+    },
+    {
+      "name": "KnnExt.distance",
+      "kind": "method",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 24
+    },
+    {
+      "name": "KnnExt.predictRow",
+      "kind": "method",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 38
+    },
+    {
+      "name": "KnnExt.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/KnnExt.tr",
+      "line": 74
+    },
+    {
+      "name": "Layer.relu",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 8
+    },
+    {
+      "name": "Layer.sigmoid",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 13
+    },
+    {
+      "name": "Layer.tanh",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 19
+    },
+    {
+      "name": "Layer.softmax",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 23
+    },
+    {
+      "name": "Layer.gelu",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 47
+    },
+    {
+      "name": "Layer.reluDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 51
+    },
+    {
+      "name": "Layer.sigmoidDerivative",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 56
+    },
+    {
+      "name": "DenseLayer",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 62
+    },
+    {
+      "name": "DenseLayer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 71
+    },
+    {
+      "name": "DenseLayer.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 99
+    },
+    {
+      "name": "DropoutLayer",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 124
+    },
+    {
+      "name": "DropoutLayer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 128
+    },
+    {
+      "name": "DropoutLayer.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 133
+    },
+    {
+      "name": "Layer.Dropout",
+      "kind": "function",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 158
+    },
+    {
+      "name": "BatchNormLayer",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 163
+    },
+    {
+      "name": "BatchNormLayer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 173
+    },
+    {
+      "name": "BatchNormLayer.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 192
+    },
+    {
+      "name": "Conv2D",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 231
+    },
+    {
+      "name": "Conv2D.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 239
+    },
+    {
+      "name": "Conv2D.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 274
+    },
+    {
+      "name": "RNN",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 316
+    },
+    {
+      "name": "RNN.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 324
+    },
+    {
+      "name": "RNN.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 340
+    },
+    {
+      "name": "LSTM",
+      "kind": "class",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 366
+    },
+    {
+      "name": "LSTM.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 376
+    },
+    {
+      "name": "LSTM.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Layer.tr",
+      "line": 394
+    },
+    {
+      "name": "LDA",
+      "kind": "class",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 79
+    },
+    {
+      "name": "LDA.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 85
+    },
+    {
+      "name": "LDA.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 92
+    },
+    {
+      "name": "LDA.decision",
+      "kind": "method",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 171
+    },
+    {
+      "name": "LDA.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 175
+    },
+    {
+      "name": "LDA.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LDA.tr",
+      "line": 180
+    },
+    {
+      "name": "Linear",
+      "kind": "class",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 6
+    },
+    {
+      "name": "Linear.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 15
+    },
+    {
+      "name": "Linear.setWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 41
+    },
+    {
+      "name": "Linear.setBias",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 45
+    },
+    {
+      "name": "Linear.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 49
+    },
+    {
+      "name": "Linear.backward",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 72
+    },
+    {
+      "name": "Linear.zeroGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/Linear.tr",
+      "line": 94
+    },
+    {
+      "name": "LinearRegression",
+      "kind": "class",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 72
+    },
+    {
+      "name": "LinearRegression.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 78
+    },
+    {
+      "name": "LinearRegression.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 85
+    },
+    {
+      "name": "LinearRegression.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 140
+    },
+    {
+      "name": "LogisticRegression",
+      "kind": "class",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 24
+    },
+    {
+      "name": "LogisticRegression.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 32
+    },
+    {
+      "name": "LogisticRegression.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 41
+    },
+    {
+      "name": "LogisticRegression.probability",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 92
+    },
+    {
+      "name": "LogisticRegression.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 103
+    },
+    {
+      "name": "Loss.mseLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 6
+    },
+    {
+      "name": "Loss.maeLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 18
+    },
+    {
+      "name": "Loss.crossEntropyLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 29
+    },
+    {
+      "name": "Loss.binaryCrossEntropyLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 43
+    },
+    {
+      "name": "Loss.hingeLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 48
+    },
+    {
+      "name": "Loss.huberLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 52
+    },
+    {
+      "name": "Loss.huberLossVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 61
+    },
+    {
+      "name": "Loss.klDivergence",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 77
+    },
+    {
+      "name": "Loss.mseGradient",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 93
+    },
+    {
+      "name": "Loss.crossEntropyGradient",
+      "kind": "function",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 104
+    },
+    {
+      "name": "MSELoss",
+      "kind": "class",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 122
+    },
+    {
+      "name": "MSELoss.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 125
+    },
+    {
+      "name": "MSELoss.compute",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 129
+    },
+    {
+      "name": "MSELoss.gradient",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 133
+    },
+    {
+      "name": "CrossEntropyLoss",
+      "kind": "class",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 138
+    },
+    {
+      "name": "CrossEntropyLoss.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 141
+    },
+    {
+      "name": "CrossEntropyLoss.compute",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 145
+    },
+    {
+      "name": "CrossEntropyLoss.gradient",
+      "kind": "method",
+      "file": "lib/tt/ml/Loss.tr",
+      "line": 149
+    },
+    {
+      "name": "LstmNetwork",
+      "kind": "class",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 34
+    },
+    {
+      "name": "LstmNetwork.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 44
+    },
+    {
+      "name": "LstmNetwork.setGateWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 56
+    },
+    {
+      "name": "LstmNetwork.resetState",
+      "kind": "method",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 63
+    },
+    {
+      "name": "LstmNetwork.step",
+      "kind": "method",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 68
+    },
+    {
+      "name": "LstmNetwork.forwardSequence",
+      "kind": "method",
+      "file": "lib/tt/ml/LSTM.tr",
+      "line": 99
+    },
+    {
+      "name": "Metric",
+      "kind": "class",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 6
+    },
+    {
+      "name": "Metric.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 11
+    },
+    {
+      "name": "Metric.update",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 17
+    },
+    {
+      "name": "Metric.reset",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 22
+    },
+    {
+      "name": "Metric.count",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 27
+    },
+    {
+      "name": "Metric.accuracy",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 32
+    },
+    {
+      "name": "Metric.precision",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 36
+    },
+    {
+      "name": "Metric.recall",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 40
+    },
+    {
+      "name": "Metric.f1",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 44
+    },
+    {
+      "name": "Metric.confusionMatrix",
+      "kind": "method",
+      "file": "lib/tt/ml/Metric.tr",
+      "line": 48
+    },
+    {
+      "name": "Metrics.argmaxList",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 6
+    },
+    {
+      "name": "Metrics.accuracy",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 21
+    },
+    {
+      "name": "Metrics.accuracyFromScores",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 33
+    },
+    {
+      "name": "Metrics.precision",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 43
+    },
+    {
+      "name": "Metrics.recall",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 62
+    },
+    {
+      "name": "Metrics.f1",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 81
+    },
+    {
+      "name": "Metrics.confusionMatrix",
+      "kind": "function",
+      "file": "lib/tt/ml/Metrics.tr",
+      "line": 90
+    },
+    {
+      "name": "MetricsExt.accuracy",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 19
+    },
+    {
+      "name": "MetricsExt.precision",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 31
+    },
+    {
+      "name": "MetricsExt.recall",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 48
+    },
+    {
+      "name": "MetricsExt.f1",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 65
+    },
+    {
+      "name": "MetricsExt.mae",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 74
+    },
+    {
+      "name": "MetricsExt.rmse",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 87
+    },
+    {
+      "name": "MetricsExt.meanSquaredError",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 92
+    },
+    {
+      "name": "MetricsExt.r2Score",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 107
+    },
+    {
+      "name": "SequentialModel",
+      "kind": "class",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 7
+    },
+    {
+      "name": "SequentialModel.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 13
+    },
+    {
+      "name": "SequentialModel.add",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 20
+    },
+    {
+      "name": "SequentialModel.addDropout",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 24
+    },
+    {
+      "name": "SequentialModel.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 28
+    },
+    {
+      "name": "SequentialModel.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 50
+    },
+    {
+      "name": "SequentialModel.train",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 67
+    },
+    {
+      "name": "SequentialModel.evaluate",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 111
+    },
+    {
+      "name": "SequentialModel.trainAdam",
+      "kind": "method",
+      "file": "lib/tt/ml/Model.tr",
+      "line": 152
+    },
+    {
+      "name": "NaiveBayes",
+      "kind": "class",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 26
+    },
+    {
+      "name": "NaiveBayes.init",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 36
+    },
+    {
+      "name": "NaiveBayes.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 52
+    },
+    {
+      "name": "NaiveBayes.logPosterior",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 106
+    },
+    {
+      "name": "NaiveBayes.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 120
+    },
+    {
+      "name": "NaiveBayes.predictBatch",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 135
+    },
+    {
+      "name": "NaiveBayes.score",
+      "kind": "method",
+      "file": "lib/tt/ml/NaiveBayes.tr",
+      "line": 145
+    },
+    {
+      "name": "Optim.sgdStepMat",
+      "kind": "function",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 5
+    },
+    {
+      "name": "Optim.sgdStepVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 17
+    },
+    {
+      "name": "SGD",
+      "kind": "class",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 25
+    },
+    {
+      "name": "SGD.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 28
+    },
+    {
+      "name": "SGD.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 32
+    },
+    {
+      "name": "SGD.stepVec",
+      "kind": "method",
+      "file": "lib/tt/ml/Optim.tr",
+      "line": 36
+    },
+    {
+      "name": "SGDOptimizer",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 7
+    },
+    {
+      "name": "SGDOptimizer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 13
+    },
+    {
+      "name": "SGDOptimizer.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 20
+    },
+    {
+      "name": "AdamOptimizer",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 50
+    },
+    {
+      "name": "AdamOptimizer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 59
+    },
+    {
+      "name": "AdamOptimizer.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 69
+    },
+    {
+      "name": "Optimizer.step",
+      "kind": "function",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 101
+    },
+    {
+      "name": "Optimizer.stepLR",
+      "kind": "function",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 106
+    },
+    {
+      "name": "Optimizer.cosineLR",
+      "kind": "function",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 110
+    },
+    {
+      "name": "Optimizer.warmupLR",
+      "kind": "function",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 115
+    },
+    {
+      "name": "AdamW",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 123
+    },
+    {
+      "name": "AdamW.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 133
+    },
+    {
+      "name": "AdamW.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 144
+    },
+    {
+      "name": "RMSProp",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 180
+    },
+    {
+      "name": "RMSProp.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 186
+    },
+    {
+      "name": "RMSProp.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 193
+    },
+    {
+      "name": "AdaGrad",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 218
+    },
+    {
+      "name": "AdaGrad.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 223
+    },
+    {
+      "name": "AdaGrad.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizer.tr",
+      "line": 229
+    },
+    {
+      "name": "SGDUpdater",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 6
+    },
+    {
+      "name": "SGDUpdater.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 11
+    },
+    {
+      "name": "SGDUpdater.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 18
+    },
+    {
+      "name": "AdamUpdater",
+      "kind": "class",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 30
+    },
+    {
+      "name": "AdamUpdater.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 39
+    },
+    {
+      "name": "AdamUpdater.step",
+      "kind": "method",
+      "file": "lib/tt/ml/Optimizers.tr",
+      "line": 50
+    },
+    {
+      "name": "PCA",
+      "kind": "class",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 94
+    },
+    {
+      "name": "PCA.init",
+      "kind": "method",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 103
+    },
+    {
+      "name": "PCA.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 113
+    },
+    {
+      "name": "PCA.transformRow",
+      "kind": "method",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 196
+    },
+    {
+      "name": "PCA.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 212
+    },
+    {
+      "name": "PCA.explainedVarianceRatio",
+      "kind": "method",
+      "file": "lib/tt/ml/PCA.tr",
+      "line": 222
+    },
+    {
+      "name": "RandomForest",
+      "kind": "class",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 63
+    },
+    {
+      "name": "RandomForest.init",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 71
+    },
+    {
+      "name": "RandomForest.nextInt",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 80
+    },
+    {
+      "name": "RandomForest.addTree",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 87
+    },
+    {
+      "name": "RandomForest.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 93
+    },
+    {
+      "name": "RandomForest.predictRow",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 132
+    },
+    {
+      "name": "RandomForest.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 160
+    },
+    {
+      "name": "RandomForest.score",
+      "kind": "method",
+      "file": "lib/tt/ml/RandomForest.tr",
+      "line": 170
+    },
+    {
+      "name": "Regularization.l1Penalty",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 17
+    },
+    {
+      "name": "Regularization.l1Gradient",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 31
+    },
+    {
+      "name": "Regularization.l2Penalty",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 47
+    },
+    {
+      "name": "Regularization.l2Gradient",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 62
+    },
+    {
+      "name": "Regularization.l1PenaltyVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 78
+    },
+    {
+      "name": "Regularization.l1GradientVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 88
+    },
+    {
+      "name": "Regularization.l2PenaltyVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 98
+    },
+    {
+      "name": "Regularization.l2GradientVec",
+      "kind": "function",
+      "file": "lib/tt/ml/Regularization.tr",
+      "line": 109
+    },
+    {
+      "name": "RecurrentNetwork",
+      "kind": "class",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 30
+    },
+    {
+      "name": "RecurrentNetwork.init",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 38
+    },
+    {
+      "name": "RecurrentNetwork.setInputWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 47
+    },
+    {
+      "name": "RecurrentNetwork.setRecurrentWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 48
+    },
+    {
+      "name": "RecurrentNetwork.setBias",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 49
+    },
+    {
+      "name": "RecurrentNetwork.resetState",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 51
+    },
+    {
+      "name": "RecurrentNetwork.step",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 59
+    },
+    {
+      "name": "RecurrentNetwork.forwardSequence",
+      "kind": "method",
+      "file": "lib/tt/ml/RNN.tr",
+      "line": 81
+    },
+    {
+      "name": "Sequential",
+      "kind": "class",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 50
+    },
+    {
+      "name": "Sequential.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 56
+    },
+    {
+      "name": "Sequential.add",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 63
+    },
+    {
+      "name": "Sequential.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 68
+    },
+    {
+      "name": "Sequential.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 84
+    },
+    {
+      "name": "Sequential.backward",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 88
+    },
+    {
+      "name": "Sequential.zeroGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 99
+    },
+    {
+      "name": "Sequential.trainStep",
+      "kind": "method",
+      "file": "lib/tt/ml/Sequential.tr",
+      "line": 107
+    },
+    {
+      "name": "SVM",
+      "kind": "class",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 5
+    },
+    {
+      "name": "SVM.init",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 13
+    },
+    {
+      "name": "SVM.setWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 27
+    },
+    {
+      "name": "SVM.decision",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 31
+    },
+    {
+      "name": "SVM.trainStep",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 41
+    },
+    {
+      "name": "SVM.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 55
+    },
+    {
+      "name": "SVM.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 67
+    },
+    {
+      "name": "SVM.score",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 72
+    },
+    {
+      "name": "Tensor",
+      "kind": "class",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 7
+    },
+    {
+      "name": "Tensor.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 15
+    },
+    {
+      "name": "Tensor.size",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 31
+    },
+    {
+      "name": "Tensor.get",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 35
+    },
+    {
+      "name": "Tensor.set",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 41
+    },
+    {
+      "name": "Tensor.getFlat",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 46
+    },
+    {
+      "name": "Tensor.setFlat",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 51
+    },
+    {
+      "name": "Tensor.backward",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 55
+    },
+    {
+      "name": "Tensor.zeroGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 76
+    },
+    {
+      "name": "Tensor.accumulateGrad",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 84
+    },
+    {
+      "name": "Tensor.tensorFrom1D",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 115
+    },
+    {
+      "name": "Tensor.tensorFrom2D",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 127
+    },
+    {
+      "name": "Tensor.tensorAdd",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 146
+    },
+    {
+      "name": "Tensor.tensorSub",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 156
+    },
+    {
+      "name": "Tensor.tensorMulScalar",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 166
+    },
+    {
+      "name": "Tensor.tensorMatmul",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 177
+    },
+    {
+      "name": "Tensor.tensorElementMul",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 205
+    },
+    {
+      "name": "Tensor.tensorTranspose",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 216
+    },
+    {
+      "name": "Tensor.tensorSum",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 236
+    },
+    {
+      "name": "Tensor.tensorMean",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 247
+    },
+    {
+      "name": "NDTensor",
+      "kind": "class",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 259
+    },
+    {
+      "name": "NDTensor.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 262
+    },
+    {
+      "name": "NDTensor.size",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 266
+    },
+    {
+      "name": "NDTensor.rows",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 270
+    },
+    {
+      "name": "NDTensor.cols",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 274
+    },
+    {
+      "name": "NDTensor.ndim",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 278
+    },
+    {
+      "name": "NDTensor.shape",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 282
+    },
+    {
+      "name": "NDTensor.getFlat",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 286
+    },
+    {
+      "name": "NDTensor.setFlat",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 290
+    },
+    {
+      "name": "NDTensor.get",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 294
+    },
+    {
+      "name": "NDTensor.set",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 298
+    },
+    {
+      "name": "NDTensor.fill",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 302
+    },
+    {
+      "name": "NDTensor.clone",
+      "kind": "method",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 306
+    },
+    {
+      "name": "Tensor.ndTensor",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 317
+    },
+    {
+      "name": "Tensor.ndTensorFromArray",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 321
+    },
+    {
+      "name": "Tensor.ndTensorFromMatrix",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 333
+    },
+    {
+      "name": "Tensor.ndTensorAdd",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 352
+    },
+    {
+      "name": "Tensor.ndTensorSub",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 362
+    },
+    {
+      "name": "Tensor.ndTensorScale",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 372
+    },
+    {
+      "name": "Tensor.ndTensorDot",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 382
+    },
+    {
+      "name": "Tensor.ndTensorMatmul",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 392
+    },
+    {
+      "name": "Tensor.ndTensorTranspose",
+      "kind": "function",
+      "file": "lib/tt/ml/Tensor.tr",
+      "line": 418
+    },
+    {
+      "name": "TensorExt",
+      "kind": "class",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 5
+    },
+    {
+      "name": "TensorExt.init",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 9
+    },
+    {
+      "name": "TensorExt.numel",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 21
+    },
+    {
+      "name": "TensorExt.rank",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 26
+    },
+    {
+      "name": "TensorExt.strides",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 31
+    },
+    {
+      "name": "TensorExt.flatIndex",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 49
+    },
+    {
+      "name": "TensorExt.get",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 64
+    },
+    {
+      "name": "TensorExt.set",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 71
+    },
+    {
+      "name": "TensorExt.reshape",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 77
+    },
+    {
+      "name": "TensorExt.add",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 97
+    },
+    {
+      "name": "TensorExt.mul",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 108
+    },
+    {
+      "name": "TensorExt.scale",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 119
+    },
+    {
+      "name": "TensorExt.sum",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 130
+    },
+    {
+      "name": "TensorExt.mean",
+      "kind": "method",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 141
+    },
+    {
+      "name": "TensorExt.tensorExtFromArray",
+      "kind": "function",
+      "file": "lib/tt/ml/TensorExt.tr",
+      "line": 148
+    },
+    {
+      "name": "Tokenizer",
+      "kind": "class",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 7
+    },
+    {
+      "name": "Tokenizer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 12
+    },
+    {
+      "name": "Tokenizer.add",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 20
+    },
+    {
+      "name": "Tokenizer.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 28
+    },
+    {
+      "name": "Tokenizer.idOf",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 52
+    },
+    {
+      "name": "Tokenizer.encode",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 57
+    },
+    {
+      "name": "Tokenizer.decode",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 78
+    },
+    {
+      "name": "Tokenizer.vocabSize",
+      "kind": "method",
+      "file": "lib/tt/ml/Tokenizer.tr",
+      "line": 91
+    },
+    {
+      "name": "Trainer",
+      "kind": "class",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 11
+    },
+    {
+      "name": "Trainer.init",
+      "kind": "method",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 21
+    },
+    {
+      "name": "Trainer.addCallback",
+      "kind": "method",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 32
+    },
+    {
+      "name": "Trainer.setEarlyStopping",
+      "kind": "method",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 36
+    },
+    {
+      "name": "Trainer.setCheckpoint",
+      "kind": "method",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 41
+    },
+    {
+      "name": "Trainer.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/Trainer.tr",
+      "line": 46
+    },
+    {
+      "name": "TransformerBlock",
+      "kind": "class",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 58
+    },
+    {
+      "name": "TransformerBlock.init",
+      "kind": "method",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 68
+    },
+    {
+      "name": "TransformerBlock.setHeadWeight",
+      "kind": "method",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 84
+    },
+    {
+      "name": "TransformerBlock.slice",
+      "kind": "method",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 90
+    },
+    {
+      "name": "TransformerBlock.selfAttention",
+      "kind": "method",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 94
+    },
+    {
+      "name": "TransformerBlock.forward",
+      "kind": "method",
+      "file": "lib/tt/ml/TransformerBlock.tr",
+      "line": 127
+    }
+  ]
+}
