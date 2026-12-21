@@ -275,6 +275,15 @@ impl<'a> WasmBackend<'a> {
                             "isOk" | "isErr" => DType::Bool,
                             _ => DType::Unknown,
                         },
+                        DType::I64 | DType::F64 | DType::Bool | DType::Char => {
+                            match method.as_str() {
+                                "toDouble" => DType::F64,
+                                "toInt" | "toLong" => DType::I64,
+                                "toChar" => DType::Char,
+                                "toString" => DType::Str,
+                                _ => DType::Unknown,
+                            }
+                        }
                         DType::Obj(cls) => {
                             if let Some(name) = cls.strip_prefix("Iterator__") {
                                 let elem = self.dtype_of_display_name(name);

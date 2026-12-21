@@ -1,0 +1,90 @@
+// Test file for ByteOrder.tr
+// Exercises big- and little-endian encoding/decoding over byte lists.
+import tt::io::ByteOrder;
+import tt::util::ArrayList;
+
+public fn test_byteorder_empty(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    if (ByteOrder.encodeBigEndian(0L, 0).size() == 0
+            && ByteOrder.encodeLittleEndian(0L, 0).size() == 0
+            && ByteOrder.decodeBigEndian(empty) == 0L
+            && ByteOrder.decodeLittleEndian(empty) == 0L) {
+        io::println("PASS: byteorder empty");
+    } else {
+        io::println("FAIL: byteorder empty");
+    }
+}
+
+public fn test_byteorder_single_byte(): void {
+    let big: ArrayList<int> = ByteOrder.encodeBigEndian(0xABL, 1);
+    let little: ArrayList<int> = ByteOrder.encodeLittleEndian(0xABL, 1);
+    if (big.size() == 1 && big.get(0) == 0xAB
+            && little.size() == 1 && little.get(0) == 0xAB
+            && ByteOrder.decodeBigEndian(big) == 0xABL
+            && ByteOrder.decodeLittleEndian(little) == 0xABL) {
+        io::println("PASS: byteorder single byte");
+    } else {
+        io::println("FAIL: byteorder single byte");
+    }
+}
+
+public fn test_byteorder_big_endian(): void {
+    let value: long = 0x01020304L;
+    let bytes: ArrayList<int> = ByteOrder.encodeBigEndian(value, 4);
+    if (bytes.size() == 4 && bytes.get(0) == 1 && bytes.get(1) == 2
+            && bytes.get(2) == 3 && bytes.get(3) == 4
+            && ByteOrder.decodeBigEndian(bytes) == value) {
+        io::println("PASS: byteorder big endian");
+    } else {
+        io::println("FAIL: byteorder big endian");
+    }
+}
+
+public fn test_byteorder_little_endian(): void {
+    let value: long = 0x01020304L;
+    let bytes: ArrayList<int> = ByteOrder.encodeLittleEndian(value, 4);
+    if (bytes.size() == 4 && bytes.get(0) == 4 && bytes.get(1) == 3
+            && bytes.get(2) == 2 && bytes.get(3) == 1
+            && ByteOrder.decodeLittleEndian(bytes) == value) {
+        io::println("PASS: byteorder little endian");
+    } else {
+        io::println("FAIL: byteorder little endian");
+    }
+}
+
+public fn test_byteorder_width_controls_length(): void {
+    let wide: ArrayList<int> = ByteOrder.encodeBigEndian(0x12L, 4);
+    let narrow: ArrayList<int> = ByteOrder.encodeBigEndian(0x1234L, 2);
+    if (wide.size() == 4 && wide.get(0) == 0 && wide.get(2) == 0
+            && wide.get(3) == 0x12
+            && narrow.size() == 2 && narrow.get(0) == 0x12
+            && narrow.get(1) == 0x34
+            && ByteOrder.decodeBigEndian(narrow) == 0x1234L) {
+        io::println("PASS: byteorder width controls length");
+    } else {
+        io::println("FAIL: byteorder width controls length");
+    }
+}
+
+public fn test_byteorder_long_roundtrip(): void {
+    let value: long = 0x0102030405060708L;
+    let big: ArrayList<int> = ByteOrder.encodeBigEndian(value, 8);
+    let little: ArrayList<int> = ByteOrder.encodeLittleEndian(value, 8);
+    if (big.size() == 8 && little.size() == 8
+            && ByteOrder.decodeBigEndian(big) == value
+            && ByteOrder.decodeLittleEndian(little) == value) {
+        io::println("PASS: byteorder long roundtrip");
+    } else {
+        io::println("FAIL: byteorder long roundtrip");
+    }
+}
+
+public fn run_all_byteorder_tests(): void {
+    io::println("=== io/ByteOrder.tr Tests ===");
+    test_byteorder_empty();
+    test_byteorder_single_byte();
+    test_byteorder_big_endian();
+    test_byteorder_little_endian();
+    test_byteorder_width_controls_length();
+    test_byteorder_long_roundtrip();
+}

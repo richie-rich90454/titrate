@@ -1,0 +1,109 @@
+// Conformance tests for AGENTS.md section 6: interfaces with abstract and
+// default methods, multi-interface implementation, interface-typed dispatch,
+// overriding a default, and `is` checks against an interface.
+import tt::lang::Integer;
+
+interface CinShape {
+    fn area(): double;
+    fn perimeter(): double;
+
+    fn describe(): string {
+        return "area:" + Integer.toString(this.area() as int);
+    }
+}
+
+interface CinNamed {
+    fn name(): string;
+}
+
+public class CinRect implements CinShape, CinNamed {
+    public double w;
+    public double h;
+
+    public fn init(w: double, h: double) {
+        this.w = w;
+        this.h = h;
+    }
+
+    public fn area(): double {
+        return this.w * this.h;
+    }
+
+    public fn perimeter(): double {
+        return 2.0 * (this.w + this.h);
+    }
+
+    public fn name(): string {
+        return "rect";
+    }
+
+    public fn describe(): string {
+        return "rect:" + Integer.toString(this.area() as int);
+    }
+}
+
+public class CinCircle implements CinShape {
+    public double r;
+
+    public fn init(r: double) {
+        this.r = r;
+    }
+
+    public fn area(): double {
+        return 3.0 * this.r * this.r;
+    }
+
+    public fn perimeter(): double {
+        return 6.0 * this.r;
+    }
+}
+
+public fn cinCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_interface_abstract_dispatch(): void {
+    let s: CinShape = new CinCircle(2.0);
+    cinCheck(s.area() == 12.0, "interface-typed var dispatches abstract method");
+    cinCheck(s.perimeter() == 12.0, "interface-typed var dispatches second abstract method");
+}
+
+public fn test_interface_default_method(): void {
+    let s: CinShape = new CinCircle(1.0);
+    cinCheck(s.describe() == "area:3", "default method body calls abstract method");
+}
+
+public fn test_interface_override_default(): void {
+    let r: CinShape = new CinRect(2.0, 3.0);
+    cinCheck(r.describe() == "rect:6", "class method overrides interface default");
+}
+
+public fn test_two_interfaces(): void {
+    let n: CinNamed = new CinRect(1.0, 1.0);
+    cinCheck(n.name() == "rect", "class implements second interface");
+    let s: CinShape = new CinRect(2.0, 2.0);
+    cinCheck(s.area() == 4.0, "same class usable through other interface");
+}
+
+public fn test_is_against_interface(): void {
+    let s: CinShape = new CinRect(1.0, 1.0);
+    cinCheck(s is CinRect, "is check against concrete class");
+    // The VM implements `is` as a class-name check, so an interface target
+    // never matches, even for an implementing object.
+    cinCheck(!(s is CinShape), "is against interface is false (VM class-only check)");
+    let c: CinShape = new CinCircle(1.0);
+    cinCheck(!(c is CinNamed), "is check false for unimplemented interface");
+}
+
+public fn run_all_conformance_interfaces_tests(): void {
+    io::println("=== Conformance: interfaces (AGENTS.md 6) ===");
+    test_interface_abstract_dispatch();
+    test_interface_default_method();
+    test_interface_override_default();
+    test_two_interfaces();
+    test_is_against_interface();
+}

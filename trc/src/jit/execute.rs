@@ -17,8 +17,15 @@
 // pointers to null-terminated UTF-8, and doubles are stored as their bit
 // pattern. Each user function is lowered exactly once into the module, so
 // every call site - including recursive ones - reuses the same compiled code.
-// Per-function recompilation at runtime ("tiering") is not wired: the engine's
-// entry ABI takes no arguments and the VM has no mixed-mode call hook here.
+//
+// Calls to user functions do not branch directly: they go through the typed
+// dispatcher in `jit::tiering` (`trc_jit_dispatch_<arity>`), which counts calls
+// and loop back-edges. Once a function is hot it is compiled a second time as
+// its own module, entered through a typed wrapper `fn_entry_<id>_t1`, and the
+// dispatcher calls that version from then on. Functions that cannot be
+// compiled separately keep running the baseline code, and the dispatcher logs
+// why. Every function is entered through `fn_entry_<id>(i64, ...) -> i64`, so
+// the entry ABI carries real parameters instead of being zero-argument.
 //
 // Calls into the runtime are plain `extern "C"` functions in this module. They
 // are mapped into the ORC session by address in `jit/compile.rs`, so the IR
@@ -31,6 +38,7 @@ use crate::ast::{
     Block, Declaration, Expr, FnDecl, ForStmt, IfStmt, Literal, Operator, Program, Stmt, Type, UnOp,
     WhileStmt,
 };
+use crate::jit::tiering::{self, FunctionId, MAX_DISPATCH_ARGS};
 use crate::jit::JitEngine;
 
 /// Entry symbol the engine resolves. Matches `compile::entry_symbol("main")`.
@@ -39,14 +47,16 @@ const ENTRY: &str = "main_jit_entry";
 /// Runtime symbols the lowered IR may reference, paired with their addresses.
 /// `compile::JitSession` registers each one before loading the module.
 pub(crate) fn helper_symbols() -> Vec<(&'static str, usize)> {
-    vec![
+    let mut symbols = tiering::helper_symbols();
+    symbols.extend([
         ("trc_jit_print_int", print_int as *const () as usize),
         ("trc_jit_print_bool", print_bool as *const () as usize),
         ("trc_jit_print_double", print_double as *const () as usize),
         ("trc_jit_print_str", print_str as *const () as usize),
         ("trc_jit_str_eq", str_eq as *const () as usize),
         ("trc_jit_str_concat", str_concat as *const () as usize),
-    ]
+    ]);
+    symbols
 }
 
 extern "C" fn print_int(value: i64) {
@@ -96,25 +106,12 @@ extern "C" fn str_concat(a: i64, b: i64) -> i64 {
         .unwrap_or(0)
 }
 
-/// Compile and run `main` natively.
+/// Compile and run `main` natively, tiering hot functions as they are called.
 ///
 /// `Ok(())` means `main` executed in the JIT. `Err(reason)` means it did not
 /// (unsupported construct, unavailable backend, or a compile failure) and the
 /// caller must log `reason` and continue on the VM.
 pub fn run_main(program: &Program) -> Result<(), String> {
-    let ir = lower_program(program)?;
-    let engine = JitEngine::new();
-    engine.register_module_ir("main", &ir);
-    engine
-        .compile("main")
-        .map_err(|e| format!("could not compile main: {}", e))?;
-    engine
-        .invoke("main")
-        .map_err(|e| format!("could not run compiled main: {}", e))?;
-    Ok(())
-}
-
-fn lower_program(program: &Program) -> Result<String, String> {
     let mut module = Module::new(program);
     if !module.has_function("main") {
         return Err("no 'main' function to compile".to_string());
@@ -124,7 +121,72 @@ fn lower_program(program: &Program) -> Result<String, String> {
         return Err("main with parameters is not supported".to_string());
     }
     module.lower_function("main")?;
-    Ok(module.finish())
+
+    // Every function reachable from main has a typed wrapper in the baseline
+    // module, so it can be entered with its real parameters.
+    let mut targets: Vec<(FunctionId, String, usize)> = module
+        .lowered
+        .iter()
+        .filter_map(|name| {
+            let id = *module.function_ids.get(name)?;
+            let arity = module.signatures.get(name)?.params.len();
+            Some((id, name.clone(), arity))
+        })
+        .collect();
+    targets.sort_by_key(|(id, _, _)| id.0);
+    let ir = module.finish(true);
+
+    let engine: &'static JitEngine = Box::leak(Box::new(JitEngine::new()));
+    engine.register_module_ir("main", &ir);
+    // Standalone IR for each function that may tier up. Functions that cannot
+    // be lowered on their own simply have none and keep their baseline code.
+    for (id, name, _) in &targets {
+        if let Ok(tier_ir) = standalone_ir(program, name) {
+            engine.register_module_ir_with_entry(
+                &tiering::tier_key(name),
+                &tiering::typed_entry_symbol(id.0, 1),
+                &tier_ir,
+            );
+        }
+    }
+
+    engine
+        .compile("main")
+        .map_err(|e| format!("could not compile main: {}", e))?;
+
+    tiering::reset();
+    tiering::set_compiler(Box::new(move |key: &str| engine.compile(key)));
+    tiering::set_logging(true);
+    for (id, name, arity) in &targets {
+        if let Ok(code) = engine.resolve(&tiering::typed_entry_symbol(id.0, 0)) {
+            let entry = tiering::NativeEntry { address: code.address, arity: *arity };
+            tiering::register(*id, name, *arity, Some(entry));
+        }
+    }
+
+    let result = engine.invoke("main");
+    tiering::reset();
+    result.map_err(|e| format!("could not run compiled main: {}", e))?;
+    Ok(())
+}
+
+/// IR for one function compiled on its own, with calls to other functions
+/// routed through the tiering dispatcher.
+fn standalone_ir(program: &Program, name: &str) -> Result<String, String> {
+    let mut module = Module::tier(program, "_t1");
+    module.lower_function(name)?;
+    Ok(module.finish(false))
+}
+
+/// Whole-program IR, as `run_main` builds it. Used by the lowering tests.
+#[cfg(test)]
+fn lower_program(program: &Program) -> Result<String, String> {
+    let mut module = Module::new(program);
+    if !module.has_function("main") {
+        return Err("no 'main' function to compile".to_string());
+    }
+    module.lower_function("main")?;
+    Ok(module.finish(true))
 }
 
 /// Runtime representation of a value. Every one is an `i64` in the IR.
@@ -163,14 +225,12 @@ fn ty_of(typ: &Type) -> Result<Ty, String> {
     }
 }
 
-fn mangle(name: &str) -> String {
-    format!("tfn_{}", sanitize(name))
-}
-
 /// Shared state for one compiled program: the function table, the IR of every
 /// lowered function, and the string constants they reference.
 struct Module<'a> {
     functions: HashMap<&'a str, &'a FnDecl>,
+    /// Stable id per function, assigned in declaration order.
+    function_ids: HashMap<String, FunctionId>,
     signatures: HashMap<String, Sig>,
     lowered: HashSet<String>,
     lowering: HashSet<String>,
@@ -180,18 +240,36 @@ struct Module<'a> {
     strings: String,
     defs: String,
     next_str: usize,
+    /// Suffix on every emitted symbol: empty for the baseline module, `_t1`
+    /// for the separately compiled tier.
+    suffix: String,
+    /// A tier module lowers one function only; callees stay external and are
+    /// reached through the dispatcher.
+    standalone: bool,
 }
 
 impl<'a> Module<'a> {
     fn new(program: &'a Program) -> Self {
+        Self::with_suffix(program, "", false)
+    }
+
+    fn tier(program: &'a Program, suffix: &str) -> Self {
+        Self::with_suffix(program, suffix, true)
+    }
+
+    fn with_suffix(program: &'a Program, suffix: &str, standalone: bool) -> Self {
         let mut functions = HashMap::new();
+        let mut function_ids = HashMap::new();
         for decl in &program.declarations {
             if let Declaration::Function(function) = decl {
+                let id = FunctionId(function_ids.len() as u32);
+                function_ids.insert(function.name.clone(), id);
                 functions.insert(function.name.as_str(), function);
             }
         }
         Self {
             functions,
+            function_ids,
             signatures: HashMap::new(),
             lowered: HashSet::new(),
             lowering: HashSet::new(),
@@ -199,6 +277,8 @@ impl<'a> Module<'a> {
             strings: String::new(),
             defs: String::new(),
             next_str: 0,
+            suffix: suffix.to_string(),
+            standalone,
         }
     }
 
@@ -233,7 +313,11 @@ impl<'a> Module<'a> {
     }
 
     fn string_global(&mut self, text: &str) -> String {
-        let name = format!("@.str.{}", self.next_str);
+        let name = if self.suffix.is_empty() {
+            format!("@.str.{}", self.next_str)
+        } else {
+            format!("@.str{}.{}", self.suffix, self.next_str)
+        };
         self.next_str += 1;
         let bytes = text.as_bytes();
         let mut escaped = String::new();
@@ -279,19 +363,68 @@ impl<'a> Module<'a> {
         Ok(())
     }
 
-    fn finish(self) -> String {
+    fn finish(self, emit_main_entry: bool) -> String {
+        let main_symbol = self.symbol("main");
+        let wrappers = self.wrappers();
         let mut out = self.strings;
+        for arity in 0..=MAX_DISPATCH_ARGS {
+            let params = vec!["i64"; arity + 1].join(", ");
+            out.push_str(&format!("declare i64 @trc_jit_dispatch_{}({})\n", arity, params));
+        }
+        out.push_str("declare void @trc_jit_tick(i64)\n");
         out.push_str("declare void @trc_jit_print_int(i64)\n");
         out.push_str("declare void @trc_jit_print_bool(i64)\n");
         out.push_str("declare void @trc_jit_print_double(i64)\n");
         out.push_str("declare void @trc_jit_print_str(i64)\n");
         out.push_str("declare i64 @trc_jit_str_eq(i64, i64)\n");
         out.push_str("declare i64 @trc_jit_str_concat(i64, i64)\n");
-        out.push_str(&format!(
-            "define i64 @{}() {{\nentry:\n  %entry_result = call i64 @tfn_main()\n  ret i64 %entry_result\n}}\n",
-            ENTRY
-        ));
+        if emit_main_entry {
+            out.push_str(&format!(
+                "define i64 @{}() {{\nentry:\n  %entry_result = call i64 @{}()\n  ret i64 %entry_result\n}}\n",
+                ENTRY, main_symbol
+            ));
+        }
         out.push_str(&self.defs);
+        out.push_str(&wrappers);
+        out
+    }
+
+    /// Symbol of `name` in this module.
+    fn symbol(&self, name: &str) -> String {
+        format!("tfn_{}{}", sanitize(name), self.suffix)
+    }
+
+    /// Typed wrapper symbol for `id` in this module.
+    fn wrapper(&self, id: FunctionId) -> String {
+        tiering::typed_entry_symbol(id.0, if self.suffix.is_empty() { 0 } else { 1 })
+    }
+
+    /// One `fn_entry_<id>` wrapper per lowered function. The wrapper takes the
+    /// function's parameters as `i64` and forwards them, giving every function
+    /// a typed entry the dispatcher can call with real arguments.
+    fn wrappers(&self) -> String {
+        let mut lowered: Vec<(&str, FunctionId, Sig)> = self
+            .lowered
+            .iter()
+            .filter_map(|name| {
+                let id = *self.function_ids.get(name)?;
+                let sig = self.signatures.get(name)?;
+                Some((name.as_str(), id, sig.clone()))
+            })
+            .collect();
+        lowered.sort_by_key(|(_, id, _)| id.0);
+        let mut out = String::new();
+        for (name, id, sig) in lowered {
+            let params: Vec<String> =
+                (0..sig.params.len()).map(|index| format!("i64 %arg{}", index)).collect();
+            out.push_str(&format!(
+                "define i64 @{}({}) {{\nentry:\n  %result = call i64 @{}({})\n  ret i64 %result\n}}\n",
+                self.wrapper(id),
+                params.join(", "),
+                self.symbol(name),
+                params.join(", ")
+            ));
+        }
         out
     }
 }
@@ -361,6 +494,14 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         self.body.push_str(":\n");
     }
 
+    /// Report one loop back-edge to the tiering dispatcher, so a function
+    /// called once but looping heavily still becomes hot.
+    fn emit_tick(&mut self) {
+        if let Some(id) = self.module.function_ids.get(&self.name).copied() {
+            self.emit(format!("call void @trc_jit_tick(i64 {})", id.0));
+        }
+    }
+
     /// Reserve an `i64` stack slot for a value that must merge across blocks.
     fn alloc_slot(&mut self) -> String {
         let slot = format!("%s{}", self.next_slot);
@@ -374,7 +515,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
             .map(|index| format!("i64 %arg{}", index))
             .collect::<Vec<_>>()
             .join(", ");
-        let mut out = format!("define i64 @{}({}) {{\nentry:\n", mangle(&self.name), params);
+        let mut out = format!("define i64 @{}({}) {{\nentry:\n", self.module.symbol(&self.name), params);
         out.push_str(&self.allocas);
         out.push_str(&self.body);
         if !terminated {
@@ -508,6 +649,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         let terminated = self.lower_block(&wh.body);
         self.loops.pop();
         if !terminated? {
+            self.emit_tick();
             self.emit(format!("br label %{}", head_label));
         }
 
@@ -562,6 +704,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         let next = self.fresh();
         self.emit(format!("{} = add i64 {}, 1", next, current));
         self.emit(format!("store i64 {}, ptr {}", next, var.slot));
+        self.emit_tick();
         self.emit(format!("br label %{}", head_label));
 
         self.label_line(&exit_label);
@@ -805,16 +948,43 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         }
         // Emit the callee's definition if this is its first call. Recursion is
         // safe: a function already being lowered is only referenced, not
-        // re-lowered.
-        self.module.lower_function(name)?;
+        // re-lowered. A tier module lowers one function only, so its callees
+        // stay external and are reached through the dispatcher.
+        if !self.module.standalone {
+            self.module.lower_function(name)?;
+        }
         *self.module.call_counts.entry(name.to_string()).or_insert(0) += 1;
+        let id = self
+            .module
+            .function_ids
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("unknown function '{}'", name))?;
         let tmp = self.fresh();
         let arg_list = values
             .iter()
             .map(|value| format!("i64 {}", value))
             .collect::<Vec<_>>()
             .join(", ");
-        self.emit(format!("{} = call i64 @{}({})", tmp, mangle(name), arg_list));
+        if sig.params.len() <= MAX_DISPATCH_ARGS {
+            let args = if arg_list.is_empty() {
+                format!("i64 {}", id.0)
+            } else {
+                format!("i64 {}, {}", id.0, arg_list)
+            };
+            self.emit(format!(
+                "{} = call i64 @trc_jit_dispatch_{}({})",
+                tmp,
+                sig.params.len(),
+                args
+            ));
+        } else {
+            // Very wide signatures have no dispatcher helper; call directly.
+            // shortcut: these calls bypass tiering, and a tier module cannot
+            // link them (it does not lower callees); upgrade by generating
+            // dispatchers for wider arities if such functions become common.
+            self.emit(format!("{} = call i64 @{}({})", tmp, self.module.symbol(name), arg_list));
+        }
         Ok((tmp, sig.ret))
     }
 
@@ -1163,7 +1333,8 @@ mod tests {
         )
         .expect("calls should lower");
         assert_eq!(ir.matches("define i64 @tfn_fib(").count(), 1);
-        assert!(ir.contains("call i64 @tfn_fib(i64"));
+        assert!(ir.contains("call i64 @trc_jit_dispatch_1(i64"));
+        assert!(ir.contains("define i64 @fn_entry_"));
     }
 
     #[test]

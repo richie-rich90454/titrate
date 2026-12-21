@@ -35,6 +35,16 @@ public class Regex {
         return Regex_match(effectivePattern, input);
     }
 
+    // Match only at the start of input; returns the Match or null
+    // (re.match returns Match|None, not a bool).
+    public fn matchAtStart(input: string): Match {
+        let m: Match = this.find(input);
+        if (m == null || m.start != 0) {
+            return null;
+        }
+        return m;
+    }
+
     public fn find(input: string): Match {
         let effectivePattern: string = this._effectivePattern();
         let raw: string = Regex_findGroups(effectivePattern, input);
@@ -118,6 +128,19 @@ public class Regex {
 
     public fn matchAll(input: string): ArrayList<Match> {
         return this.findAll(input);
+    }
+
+    // Matched text of every match, in order (re.findall for a pattern
+    // without capture groups; findAll keeps the Match objects).
+    public fn findAllStrings(input: string): ArrayList<string> {
+        let matches: ArrayList<Match> = this.findAll(input);
+        let result: ArrayList<string> = new ArrayList<string>();
+        let i: int = 0;
+        while (i < matches.size()) {
+            result.add(matches.get(i).matched);
+            i = i + 1;
+        }
+        return result;
     }
 
     public fn replaceAll(input: string, replacement: string): string {

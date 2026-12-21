@@ -138,7 +138,7 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 280 `implemented`, 8 `partial`, 0 `missing`. Per-class counts live in
+entries: 285 `implemented`, 3 `partial`, 0 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
 regenerate the file rather than editing it by hand.
 
@@ -149,6 +149,12 @@ value), `String.indexOf(int)` via `indexOfChar`, `String.chars()` via the lazy
 `codePointAtString`, and `StringBuilder.charAt`/`capacity` now return a real
 UTF-16 code unit and track capacity. Same-arity overloads do not dispatch on
 type in this VM, so these are named variants; the reason field records that.
+The array-returning `LinkedList.toArray`, `HashSet.toArray`, `File.list`, and
+`String.getBytes` are now counted `implemented`: `ArrayList` is the stdlib's
+canonical array/sequence type (`E[]` and `byte[]` are not language types), the
+same mapping already used for `ArrayList.toArray`. `File.deleteOnExit` is
+`implemented` because the VM runs the `Atexit` hook on normal termination
+(main return or `Sys.exit`), matching JVM shutdown-hook behavior.
 
 The six entries that used to be `missing` (`ArrayList.remove(Object)`,
 `ArrayList.equals(Object)`, `HashMap.computeIfPresent`, `HashMap.compute`,
@@ -159,13 +165,11 @@ for an Int/Long argument. `File.canRead`/`canWrite`/`canExecute`/`isHidden` are
 backed by `Fs_access` (mode 2/4/8, `libc::access` on Unix, try-open on Windows)
 and `Fs_isHidden` (Windows hidden attribute, dot-file on Unix).
 
-The remaining 8 `partial` entries are representation or platform limits, not
-missing source: array-returning APIs (`LinkedList.toArray`,
-`HashSet.toArray`, `File.list`) return `ArrayList`, `String.getBytes` returns
-`ArrayList<int>` rather than `byte[]`, `Optional.hashCode` lacks a universal
-value hash, `BufferedReader.read` returns a chunk rather than one code unit,
-`File.deleteOnExit` depends on an explicit exit hook, and `Path.register`
-returns a polling `FileWatcher` rather than a `WatchService`/`WatchKey` pair.
+The remaining 3 `partial` entries are semantic limits, not missing source:
+`Optional.hashCode` has no universal value hash (it hashes the value's string
+form), `BufferedReader.read` is line-oriented rather than returning one UTF-16
+code unit as an int, and `Path.register` returns a polling `FileWatcher` rather
+than a `WatchService`/`WatchKey` pair.
 
 ## NumPy top-level coverage (Phase E)
 
@@ -233,27 +237,38 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 157
-`implemented`, 22 `partial`, 0 `missing`. The counts are a snapshot;
+At the time of writing it covers 16 modules and 179 compared APIs: 163
+`implemented`, 16 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
 Recent closers: `itertools.accumulate` (integer addition default),
 `itertools.permutations` (full-length default), `itertools.repeat` and
 `itertools.cycle` (endless lazy `Iterator` forms), `itertools.tee`
 (independent iterators sharing one buffer), `functools.reduce` (CPython
-argument order via `reduceFunc`), `pathlib.Path.iterdir` (lazy iterator), and
-`time.localtime` (`StructTime` with struct_time fields; `tm_isdst` is 0).
+argument order via `reduceFunc`), `pathlib.Path.iterdir` (lazy iterator),
+`time.localtime` (`StructTime` with struct_time fields; `tm_isdst` is 0),
+`re.match` via `Regex.matchAtStart` (returns `Match` or null), `re.findall` via
+`Regex.findAllStrings`, `subprocess.run` via `Subprocess.runResult` (a
+`SubprocessResult` with stdout and the exit code; stderr is empty because no
+native captures it), the `subprocess.PIPE`/`DEVNULL` constants, and
+`threading.active_count`.
 
 `time.process_time` is backed by `Time_processTime` (registered in
 `natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
 `GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
-The remaining `partial` entries are mostly representation limits: `JsonValue`
-trees instead of native JSON values, `HashMap` instead of `os.stat_result`,
-`Thread`/`Task` objects that run synchronously on this VM, and `Match`/stream
-return types that differ from CPython. `functools.wraps` and
-`functools.total_ordering` stay `partial` because Titrate function values carry
-no mutable metadata and methods cannot be added to an existing class at
-runtime.
+The remaining `partial` entries are representation or platform limits:
+`json.loads`/`dumps` use `JsonValue` trees instead of native values;
+`os.stat` returns a `HashMap` without the `stat_result` fields and
+`os.environ` is a snapshot rather than a live mapping; `string.Formatter`
+handles only positional `{}`; `itertools.chain`/`product` lack varargs and
+`groupby` returns eager keyless groups; `functools.cmp_to_key` has no callable
+key class, `total_ordering` cannot inject methods, and `wraps` cannot copy
+function metadata; `subprocess.Popen` is not a live process handle;
+`threading.Thread` runs synchronously and `current_thread` returns a
+`ThreadId`; `asyncio.shield` does not intercept cancellation and `to_thread`
+still runs synchronously. `functools.wraps` and `functools.total_ordering`
+stay `partial` because Titrate function values carry no mutable metadata and
+methods cannot be added to an existing class at runtime.
 
 The dataset is generated, never hand-edited, by the same command:
 

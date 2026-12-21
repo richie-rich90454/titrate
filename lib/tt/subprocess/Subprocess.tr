@@ -97,6 +97,16 @@ public fn run(command: string): int {
     return code;
 }
 
+// Run a command and return a CompletedProcess-like result carrying stdout and
+// the exit code (subprocess.run with capture_output). stderr stays empty: only
+// Subprocess_exec and Subprocess_run are exposed, and neither captures it.
+public fn runResult(command: string): SubprocessResult {
+    let output: string = Subprocess_exec(command);
+    let code: int = Subprocess_run(command);
+    lastExitCode = code;
+    return new SubprocessResult(output, "", code);
+}
+
 // Run a command and return its stdout output as a string.
 public fn exec(command: string): string {
     let output: string = Subprocess_exec(command);

@@ -79,18 +79,26 @@ enum Outcome {
 /// Every file in the conformance suite, with the exact TIR outcome today.
 /// When a construct becomes supported, move the file to `Lowers`.
 const CONFORMANCE: &[(&str, Outcome)] = &[
+    ("conformance_async.tr", Outcome::Rejects("does not support await expression")),
     ("conformance_casts.tr", Outcome::Lowers),
     ("conformance_collections.tr", Outcome::Rejects("does not support closure expression")),
     ("conformance_control_flow.tr", Outcome::Rejects("does not support enum declaration")),
     ("conformance_errors.tr", Outcome::Rejects("does not support error propagation expression")),
     ("conformance_functions.tr", Outcome::Rejects("does not support closure expression")),
     ("conformance_generics.tr", Outcome::Rejects("does not support closure expression")),
+    ("conformance_generics_edge.tr", Outcome::Rejects("does not support interface declaration")),
+    ("conformance_interfaces.tr", Outcome::Rejects("does not support interface declaration")),
     ("conformance_literals.tr", Outcome::Lowers),
+    ("conformance_modules.tr", Outcome::Lowers),
     ("conformance_oo.tr", Outcome::Rejects("does not support interface declaration")),
     ("conformance_operators.tr", Outcome::Lowers),
+    ("conformance_operators_edge.tr", Outcome::Lowers),
     ("conformance_optional.tr", Outcome::Rejects("does not support try/catch statement")),
     ("conformance_ownership.tr", Outcome::Rejects("does not support try/catch statement")),
+    ("conformance_patterns.tr", Outcome::Rejects("does not support enum declaration")),
+    ("conformance_regions.tr", Outcome::Rejects("does not support owned deref expression")),
     ("conformance_strings.tr", Outcome::Lowers),
+    ("conformance_strings_edge.tr", Outcome::Lowers),
     ("conformance_tuples.tr", Outcome::Lowers),
 ];
 

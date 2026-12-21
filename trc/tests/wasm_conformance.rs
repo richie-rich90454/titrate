@@ -311,3 +311,51 @@ fn wasm_string_substring_rejects_negative_range() {
     ));
 }
 
+#[test]
+fn wasm_math_constants_and_edge_helpers() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    io::println(Double.toString(Math.inf()));
+    io::println(Double.toString(Math.negInf()));
+    io::println(Double.toString(Math.nan()));
+    io::println(Double.toString(Math.maxDouble()));
+    io::println(Double.toString(Math.minDouble()));
+    io::println(Long.toString(Math.maxInt()));
+    io::println(Long.toString(Math.minInt()));
+    io::println(Long.toString(Math.absInt(-5)));
+    io::println(Long.toString(Math.absInt(5)));
+    io::println(Double.toString(Math.nextUp(1.0)));
+    io::println(Double.toString(Math.nextDown(1.0)));
+    io::println(Double.toString(Math.ulp(1.0)));
+    io::println(Double.toString(Math.ulp(0.0)));
+    io::println(Long.toString(Math.getExponent(8.0)));
+    io::println(Long.toString(Math.getExponent(0.0)));
+    io::println(Double.toString(Math.scalb(1.5, 2)));
+    io::println(Double.toString(Math.fma(2.0, 3.0, 4.0)));
+}
+"#,
+    );
+}
+
+#[test]
+fn wasm_primitive_conversions() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let i: int = 5;
+    io::println(Double.toString(i.toDouble()));
+    io::println(Long.toString(i.toLong()));
+    io::println(i.toString());
+    let d: double = 2.7;
+    io::println(Integer.toString(d.toInt()));
+    let nd: double = -2.7;
+    io::println(Integer.toString(nd.toInt()));
+    let c: int = 65;
+    io::println(c.toChar().toString());
+    io::println(9731.toChar().toString());
+}
+"#,
+    );
+}
+

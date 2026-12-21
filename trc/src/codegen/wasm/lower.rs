@@ -1367,6 +1367,9 @@ impl<'a> WasmBackend<'a> {
                 if let Some(result) = self.compile_composite_call(obj, method, args) {
                     return result;
                 }
+                if let Some(result) = self.compile_primitive_method(obj, method, args) {
+                    return result;
+                }
                 // String receivers that are not named locals (literals,
                 // calls, ...): route to the string lowering with the
                 // receiver as the first argument.
@@ -2053,6 +2056,79 @@ impl<'a> WasmBackend<'a> {
         )
     }
 
+    /// Primitive conversion methods the bytecode VM dispatches on scalar
+    /// receivers (`call_method.rs`): `toDouble`, `toLong`, `toInt`, `toChar`.
+    fn compile_primitive_method(
+        &mut self,
+        obj: &Expr,
+        method: &str,
+        args: &[Expr],
+    ) -> Option<Result<WTy, String>> {
+        let dt = self.dtype_of(obj);
+        if !matches!(dt, DType::I64 | DType::F64 | DType::Bool | DType::Char) {
+            return None;
+        }
+        if method == "toString" {
+            if !args.is_empty() {
+                return Some(Err("wasm: toString() takes no arguments".to_string()));
+            }
+            return Some(self.compile_expr(obj).and_then(|from| {
+                self.coerce_to_str(from)?;
+                Ok(WTy::Str)
+            }));
+        }
+        if !matches!(method, "toDouble" | "toInt" | "toLong" | "toChar") {
+            return None;
+        }
+        if !args.is_empty() {
+            return Some(Err(format!("wasm: {}() takes no arguments", method)));
+        }
+        Some(self.compile_primitive_conv(obj, method))
+    }
+
+    fn compile_primitive_conv(&mut self, obj: &Expr, method: &str) -> Result<WTy, String> {
+        use wasm_encoder::Instruction::*;
+        let from = self.compile_expr(obj)?;
+        match method {
+            "toDouble" => {
+                self.coerce(from, WTy::F64)?;
+                Ok(WTy::F64)
+            }
+            "toLong" => {
+                self.coerce(from, WTy::I64)?;
+                Ok(WTy::I64)
+            }
+            "toInt" => {
+                // The VM truncates to a 32-bit Int; keep that width and
+                // sign-extend back into the i64 representation.
+                match from {
+                    WTy::F64 => self.push(I32TruncSatF64S),
+                    WTy::I64 => self.push(I32WrapI64),
+                    WTy::Bool | WTy::Char => {}
+                    _ => return Err(format!("wasm: toInt on {:?} is unsupported", from)),
+                }
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
+            "toChar" => {
+                // Only Int/Long/Char map to a character; other receivers
+                // yield '\0' in the VM.
+                match from {
+                    WTy::I64 => self.push(I32WrapI64),
+                    WTy::Char => {}
+                    WTy::F64 | WTy::Bool => {
+                        self.push(Drop);
+                        self.i32c(0);
+                    }
+                    _ => return Err(format!("wasm: toChar on {:?} is unsupported", from)),
+                }
+                self.call_host("to_char")?;
+                Ok(WTy::Char)
+            }
+            _ => unreachable!("compile_primitive_method filters the method set"),
+        }
+    }
+
     fn compile_string_call(&mut self, method: &str, args: &[Expr]) -> Result<WTy, String> {
         use Instruction::*;
         match method {
@@ -2355,6 +2431,69 @@ impl<'a> WasmBackend<'a> {
             "ceil" => "math_ceil",
             "round" => "math_round",
             "sqrt" => "math_sqrt",
+            "nextUp" => "math_next_up",
+            "nextDown" => "math_next_down",
+            "ulp" => "math_ulp",
+            "fma" => "math_fma",
+            // Constants: emitted inline so no host import is needed.
+            "inf" => {
+                self.f64c(f64::INFINITY);
+                return Ok(WTy::F64);
+            }
+            "negInf" => {
+                self.f64c(f64::NEG_INFINITY);
+                return Ok(WTy::F64);
+            }
+            "nan" => {
+                self.f64c(f64::NAN);
+                return Ok(WTy::F64);
+            }
+            "maxDouble" => {
+                self.f64c(f64::MAX);
+                return Ok(WTy::F64);
+            }
+            "minDouble" => {
+                self.f64c(f64::MIN);
+                return Ok(WTy::F64);
+            }
+            "maxInt" => {
+                self.i64c(i64::MAX);
+                return Ok(WTy::I64);
+            }
+            "minInt" => {
+                self.i64c(i64::MIN);
+                return Ok(WTy::I64);
+            }
+            "absInt" => {
+                if args.len() != 1 {
+                    return Err("wasm: Math.absInt expects 1 argument".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::I64)?;
+                self.call_host("math_abs_int")?;
+                return Ok(WTy::I64);
+            }
+            "getExponent" => {
+                if args.len() != 1 {
+                    return Err("wasm: Math.getExponent expects 1 argument".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::F64)?;
+                self.call_host("math_get_exponent")?;
+                return Ok(WTy::I64);
+            }
+            "scalb" => {
+                if args.len() != 2 {
+                    return Err("wasm: Math.scalb expects 2 arguments".to_string());
+                }
+                let t = self.compile_expr(&args[0])?;
+                self.coerce(t, WTy::F64)?;
+                let n = self.compile_expr(&args[1])?;
+                self.coerce(n, WTy::I64)?;
+                self.push(I32WrapI64);
+                self.call_host("math_scalb")?;
+                return Ok(WTy::F64);
+            }
             "min" => {
                 for a in args {
                     let t = self.compile_expr(a)?;

@@ -242,10 +242,20 @@ impl Compiler {
     pub(super) fn compile_literal(&mut self, lit: &ast::Literal, line: u32) -> Result<(), String> {
         match lit {
             ast::Literal::Int(v) => {
-                self.emit_opcode(OpCode::PUSH_I64, line);
-                let bytes = (*v).to_be_bytes();
-                for &b in &bytes {
-                    self.emit_u8(b, line);
+                // Unsuffixed integer literals are `int` (i32), matching the
+                // analyzer and the runtime's i32 arithmetic. An `L` suffix is
+                // a cast to `long`, and values that do not fit i32 stay wide
+                // so the literal's value is never silently truncated.
+                if let Ok(small) = i32::try_from(*v) {
+                    self.emit_opcode(OpCode::PUSH_I32, line);
+                    for &b in &small.to_be_bytes() {
+                        self.emit_u8(b, line);
+                    }
+                } else {
+                    self.emit_opcode(OpCode::PUSH_I64, line);
+                    for &b in &(*v).to_be_bytes() {
+                        self.emit_u8(b, line);
+                    }
                 }
             }
             ast::Literal::Float(v) => {

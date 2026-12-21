@@ -1,0 +1,81 @@
+// Test file for UnionFindExt.tr
+// Exercises disjoint-set bookkeeping over arbitrary elements.
+import tt::datastruct::UnionFindExt;
+
+public fn test_unionfind_ext_empty(): void {
+    let uf: UnionFindExt<string> = new UnionFindExt<string>();
+    if (uf.count() == 0 && uf.groups() == 0
+            && uf.find("x") == null && uf.componentSize("x") == 0
+            && !uf.connected("x", "y") && !uf.union("x", "y")) {
+        io::println("PASS: unionfindext empty");
+    } else {
+        io::println("FAIL: unionfindext empty");
+    }
+}
+
+public fn test_unionfind_ext_add(): void {
+    let uf: UnionFindExt<int> = new UnionFindExt<int>();
+    let first: bool = uf.add(7);
+    let dup: bool = uf.add(7);
+    if (first && !dup && uf.count() == 1 && uf.groups() == 1
+            && uf.find(7) == 7 && uf.componentSize(7) == 1
+            && uf.connected(7, 7)) {
+        io::println("PASS: unionfindext add");
+    } else {
+        io::println("FAIL: unionfindext add");
+    }
+}
+
+public fn test_unionfind_ext_union(): void {
+    let uf: UnionFindExt<string> = new UnionFindExt<string>();
+    uf.add("a");
+    uf.add("b");
+    let merged: bool = uf.union("a", "b");
+    let repeat: bool = uf.union("b", "a");
+    if (merged && !repeat && uf.groups() == 1
+            && uf.connected("a", "b") && uf.connected("b", "a")
+            && uf.componentSize("a") == 2 && uf.componentSize("b") == 2
+            && uf.find("a") == uf.find("b")) {
+        io::println("PASS: unionfindext union");
+    } else {
+        io::println("FAIL: unionfindext union");
+    }
+}
+
+public fn test_unionfind_ext_transitive(): void {
+    let uf: UnionFindExt<string> = new UnionFindExt<string>();
+    uf.add("a");
+    uf.add("b");
+    uf.add("c");
+    uf.add("d");
+    uf.union("a", "b");
+    uf.union("c", "d");
+    uf.union("b", "c");
+    if (uf.groups() == 1 && uf.connected("a", "d")
+            && uf.componentSize("d") == 4 && uf.find("c") == uf.find("a")) {
+        io::println("PASS: unionfindext transitive");
+    } else {
+        io::println("FAIL: unionfindext transitive");
+    }
+}
+
+public fn test_unionfind_ext_absent(): void {
+    let uf: UnionFindExt<string> = new UnionFindExt<string>();
+    uf.add("a");
+    if (uf.find("zzz") == null && !uf.union("a", "zzz")
+            && uf.componentSize("zzz") == 0 && !uf.connected("a", "zzz")
+            && uf.groups() == 1) {
+        io::println("PASS: unionfindext absent values");
+    } else {
+        io::println("FAIL: unionfindext absent values");
+    }
+}
+
+public fn run_all_unionfind_ext_tests(): void {
+    io::println("=== datastruct/UnionFindExt.tr Tests ===");
+    test_unionfind_ext_empty();
+    test_unionfind_ext_add();
+    test_unionfind_ext_union();
+    test_unionfind_ext_transitive();
+    test_unionfind_ext_absent();
+}

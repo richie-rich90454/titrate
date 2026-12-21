@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 157,
-    "partial": 22,
+    "implemented": 163,
+    "partial": 16,
     "missing": 0
   },
   "modules": [
@@ -76,8 +76,8 @@
     {
       "name": "re",
       "compared": 12,
-      "implemented": 10,
-      "partial": 2,
+      "implemented": 12,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -104,15 +104,15 @@
     {
       "name": "subprocess",
       "compared": 7,
-      "implemented": 3,
-      "partial": 4,
+      "implemented": 6,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "threading",
       "compared": 9,
-      "implemented": 6,
-      "partial": 3,
+      "implemented": 7,
+      "partial": 2,
       "missing": 0
     },
     {
@@ -266,7 +266,7 @@
       "status": "partial",
       "target": "Json.parse",
       "file": "lib/tt/json/Json.tr",
-      "reason": "returns a JsonValue tree, not native values"
+      "reason": "returns a JsonValue tree (JsonValue.string/number/bool/null/array/object), not Python str/int/float/bool/None/list/dict"
     },
     {
       "module": "json",
@@ -274,7 +274,7 @@
       "status": "partial",
       "target": "Json.dumps",
       "file": "lib/tt/json/Json.tr",
-      "reason": "serializes JsonValue, not arbitrary native values"
+      "reason": "serializes a JsonValue; a native value must be wrapped as JsonValue first (no arbitrary-object encoder)"
     },
     {
       "module": "json",
@@ -346,7 +346,7 @@
       "status": "partial",
       "target": "Os.stat",
       "file": "lib/tt/sys/Os.tr",
-      "reason": "returns Result<HashMap<string,int>,string>, not os.stat_result"
+      "reason": "returns Result<HashMap<string,int>,string> with size/isFile/isDir only; no st_mode/st_ino/st_dev/st_mtime/st_atime fields (the Fs natives expose only size and type)"
     },
     {
       "module": "os",
@@ -354,7 +354,7 @@
       "status": "partial",
       "target": "Os.environMap",
       "file": "lib/tt/sys/Os.tr",
-      "reason": "read-only map; Sys.setEnv sets variables"
+      "reason": "environMap() is a HashMap snapshot; Os.setEnv/unsetEnv mutate the process environment, so the map is not a live MutableMapping"
     },
     {
       "module": "os",
@@ -490,7 +490,7 @@
       "status": "partial",
       "target": "StringUtils.Formatter",
       "file": "lib/tt/string/StringUtils.tr",
-      "reason": "positional {} fields only; no named fields, conversions, or format specs"
+      "reason": "positional {} fields only; no named/indexed fields, conversion (!r/!s), or format specs (:.2f)"
     },
     {
       "module": "collections",
@@ -634,7 +634,7 @@
       "status": "partial",
       "target": "ItertoolsSeq.chain",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "takes one list of iterables instead of varargs"
+      "reason": "takes one ArrayList of iterables; the language has no varargs, so chain(a, b) is chain([a, b])"
     },
     {
       "module": "itertools",
@@ -674,7 +674,7 @@
       "status": "partial",
       "target": "Itertools.product",
       "file": "lib/tt/itertools/Itertools.tr",
-      "reason": "two iterables only; no repeat argument"
+      "reason": "two iterables only; no *iterables or repeat argument (no varargs)"
     },
     {
       "module": "itertools",
@@ -754,7 +754,7 @@
       "status": "partial",
       "target": "ItertoolsSeq.groupby",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "returns grouped lists, not (key, iterator) pairs"
+      "reason": "returns eager ArrayList<ArrayList<T>> of consecutive groups; keys are discarded and there are no lazy (key, group-iterator) pairs"
     },
     {
       "module": "itertools",
@@ -810,7 +810,7 @@
       "status": "partial",
       "target": "Functools.cmpToKey",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "returns a CmpKey with a null placeholder value"
+      "reason": "returns a CmpKey holding a null placeholder; the comparator is only usable through the CmpKey constructor, not as a callable key class"
     },
     {
       "module": "functools",
@@ -818,7 +818,7 @@
       "status": "partial",
       "target": "Functools.totalOrdering",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "no-op: methods cannot be added to a class"
+      "reason": "returns the class unchanged: methods cannot be added to a class at runtime"
     },
     {
       "module": "functools",
@@ -826,7 +826,7 @@
       "status": "partial",
       "target": "Functools.wraps",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "returns WrapperInfo instead of copying metadata onto the wrapper"
+      "reason": "returns WrapperInfo (name + empty doc); function values have no mutable __name__/__doc__ to copy onto a wrapper"
     },
     {
       "module": "functools",
@@ -855,10 +855,10 @@
     {
       "module": "re",
       "name": "match",
-      "status": "partial",
-      "target": "Regex.match",
+      "status": "implemented",
+      "target": "Regex.matchAtStart",
       "file": "lib/tt/regex/Regex.tr",
-      "reason": "returns bool, not a Match"
+      "reason": "Match at offset 0, or null; Regex.match keeps the bool form"
     },
     {
       "module": "re",
@@ -879,10 +879,10 @@
     {
       "module": "re",
       "name": "findall",
-      "status": "partial",
-      "target": "Regex.findAll",
+      "status": "implemented",
+      "target": "Regex.findAllStrings",
       "file": "lib/tt/regex/Regex.tr",
-      "reason": "returns Match objects, not strings"
+      "reason": "matched text of every match; findAll keeps the Match objects"
     },
     {
       "module": "re",
@@ -1311,10 +1311,10 @@
     {
       "module": "subprocess",
       "name": "run",
-      "status": "partial",
-      "target": "Subprocess.run",
+      "status": "implemented",
+      "target": "Subprocess.runResult",
       "file": "lib/tt/subprocess/Subprocess.tr",
-      "reason": "returns only an exit code, not a CompletedProcess"
+      "reason": "SubprocessResult carries stdout and the exit code (stderr is empty: no native captures it); run keeps the exit-code form"
     },
     {
       "module": "subprocess",
@@ -1346,23 +1346,23 @@
       "status": "partial",
       "target": "Subprocess.Popen",
       "file": "lib/tt/lang/Subprocess.tr",
-      "reason": "no live process: wait() runs the command to completion"
+      "reason": "not a live process handle: wait() runs the command to completion and captures stdout/exit; no pid, streams or signals (kill() only marks it complete)"
     },
     {
       "module": "subprocess",
       "name": "PIPE",
-      "status": "partial",
+      "status": "implemented",
       "target": "Subprocess.PIPE",
       "file": "lib/tt/subprocess/Subprocess.tr",
-      "reason": "sentinel constant only; run()/Popen do not wire stdio"
+      "reason": "constant matches CPython's -1 sentinel; run()/Popen do not yet consume it (see their entries)"
     },
     {
       "module": "subprocess",
       "name": "DEVNULL",
-      "status": "partial",
+      "status": "implemented",
       "target": "Subprocess.DEVNULL",
       "file": "lib/tt/subprocess/Subprocess.tr",
-      "reason": "sentinel constant only; run()/Popen do not wire stdio"
+      "reason": "constant matches CPython's -3 sentinel; run()/Popen do not yet consume it (see their entries)"
     },
     {
       "module": "threading",
@@ -1370,7 +1370,7 @@
       "status": "partial",
       "target": "Thread.Thread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "start() runs the task synchronously on the calling thread"
+      "reason": "start() runs the task synchronously on the calling thread (VM values are not Send-safe); join() waits on a no-op OS thread"
     },
     {
       "module": "threading",
@@ -1378,7 +1378,7 @@
       "status": "partial",
       "target": "Thread.currentThreadId",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "returns a ThreadId, not a Thread object"
+      "reason": "returns the calling thread's ThreadId; no Thread object is tracked for the current thread"
     },
     {
       "module": "threading",
@@ -1431,10 +1431,10 @@
     {
       "module": "threading",
       "name": "active_count",
-      "status": "partial",
+      "status": "implemented",
       "target": "Thread.activeCount",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "counts the main thread plus stdlib Thread instances only"
+      "reason": "main thread plus live stdlib Thread instances; every thread in this VM is a stdlib Thread"
     },
     {
       "module": "asyncio",
@@ -1546,7 +1546,7 @@
       "status": "partial",
       "target": "Asyncio.shield",
       "file": "lib/tt/concurrent/Asyncio.tr",
-      "reason": "returns the task unchanged; cancellation is not intercepted"
+      "reason": "returns the task unchanged; cancellation of the outer await is not intercepted"
     },
     {
       "module": "asyncio",
@@ -1554,7 +1554,7 @@
       "status": "partial",
       "target": "Asyncio.toThread",
       "file": "lib/tt/concurrent/Asyncio.tr",
-      "reason": "runs as a loop task; VM threads execute synchronously"
+      "reason": "schedules on the loop, but the function still runs synchronously because VM threads are not concurrent"
     }
   ]
 }

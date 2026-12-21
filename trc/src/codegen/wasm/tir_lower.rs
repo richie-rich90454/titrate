@@ -255,6 +255,14 @@ fn math_host(method: &str) -> Option<&'static str> {
         "ceil" => "math_ceil",
         "round" => "math_round",
         "sqrt" => "math_sqrt",
+        // These take and return f64, matching this path's all-f64 argument
+        // model. Integer-typed or mixed-signature helpers (absInt,
+        // getExponent, scalb) and the no-arg constants stay on the AST
+        // lowering only.
+        "nextUp" => "math_next_up",
+        "nextDown" => "math_next_down",
+        "ulp" => "math_ulp",
+        "fma" => "math_fma",
         _ => return None,
     })
 }

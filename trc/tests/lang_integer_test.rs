@@ -171,7 +171,8 @@ public fn main(): void {
 }
 "#;
     let output = run_source(src).expect("should run");
-    assert_output(&output, "9223372036854775807\n16\n0");
+    // int is 32-bit: -1 >>> 1 is 0x7FFFFFFF.
+    assert_output(&output, "2147483647\n16\n0");
 }
 
 #[test]

@@ -3,6 +3,7 @@
 pub mod profile;
 pub mod orc;
 pub mod execute;
+pub mod tiering;
 #[cfg(feature = "jit")]
 pub mod compile;
 
@@ -223,6 +224,28 @@ impl JitEngine {
         {
             let _ = (function, ir);
         }
+    }
+
+    /// Register IR entered through an explicit symbol, such as the typed
+    /// wrapper `compile::typed_entry_symbol` of a tiered function.
+    pub fn register_module_ir_with_entry(&self, function: &str, entry: &str, ir: &str) {
+        #[cfg(feature = "jit")]
+        {
+            self.modules.insert_with_entry(function, entry, ir);
+        }
+        #[cfg(not(feature = "jit"))]
+        {
+            let _ = (function, entry, ir);
+        }
+    }
+
+    /// Address of an already loaded symbol in the JIT session, for example the
+    /// typed wrapper of a function in the baseline module.
+    pub fn resolve(&self, symbol: &str) -> Result<NativeCode, String> {
+        if !self.is_available() {
+            return Err(UNAVAILABLE_ERROR.to_string());
+        }
+        self.queue.resolve(symbol)
     }
 
     /// Compilation queue wired to the JIT session. The state machine and its

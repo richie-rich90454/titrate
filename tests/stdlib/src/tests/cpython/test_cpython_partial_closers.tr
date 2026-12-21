@@ -9,6 +9,10 @@ import tt::file::Path;
 import tt::time::Time;
 import tt::time::DateTime;
 import tt::lang::Iterator;
+import tt::lang::String;
+import tt::regex::Regex;
+import tt::regex::Match;
+import tt::subprocess::Subprocess;
 
 fn check(name: string, ok: bool): void {
     if (ok) {
@@ -101,6 +105,27 @@ public fn test_time_localtime_struct(): void {
         && st.tm_wday == dt.dayOfWeek() && st.tm_yday == dt.dayOfYear());
 }
 
+public fn test_re_match_at_start(): void {
+    let re: Regex = new Regex("a+");
+    let m: Match = re.matchAtStart("aaab");
+    check("re.match Match",
+        m != null && m.start == 0 && m.end == 3 && m.matched == "aaa");
+    check("re.match rejects later match", re.matchAtStart("baaa") == null);
+}
+
+public fn test_re_findall_strings(): void {
+    let re: Regex = new Regex("[0-9]+");
+    let all: ArrayList<string> = re.findAllStrings("a12b345c");
+    check("re.findall strings",
+        all.size() == 2 && all.get(0) == "12" && all.get(1) == "345");
+}
+
+public fn test_subprocess_run_result(): void {
+    let r: SubprocessResult = Subprocess.runResult("echo hello");
+    check("subprocess.run result",
+        r.returnCode == 0 && String.length(r.stdout) > 0);
+}
+
 public fn run_all_cpython_partial_closer_tests(): void {
     io::println("=== CPython partial closers ===");
     test_itertools_accumulate_default();
@@ -110,4 +135,7 @@ public fn run_all_cpython_partial_closer_tests(): void {
     test_functools_reduce_python_order();
     test_path_iterdir_iterator();
     test_time_localtime_struct();
+    test_re_match_at_start();
+    test_re_findall_strings();
+    test_subprocess_run_result();
 }

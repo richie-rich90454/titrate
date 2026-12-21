@@ -162,4 +162,11 @@ estimates:
   Until then, startup/compile latency and the `native_vs_rust` median table
   cannot be published.
 - **No other hardware.** These are one machine's numbers.
-- **No JIT numbers.** The JIT tier (`trc --jit`) is not covered by these benchmarks.
+- **No JIT numbers.** The JIT tier (`trc --jit`) is not covered by these
+  benchmarks. It runs a supported subset of `main` natively and tiers hot
+  functions: calls go through a typed dispatcher, and once a function crosses
+  50 calls (or loop back-edges) it is recompiled on its own and entered through
+  `fn_entry_<id>_t1(i64, ...) -> i64`. Functions that cannot be recompiled keep
+  their baseline code and the dispatcher logs why. Timing this tier is future
+  work; the tests in `trc/tests/jit_execution.rs` only check that tiered output
+  matches the VM.

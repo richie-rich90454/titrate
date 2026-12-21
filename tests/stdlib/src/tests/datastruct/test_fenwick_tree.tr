@@ -1,0 +1,93 @@
+// Test file for FenwickTree.tr
+// Exercises prefix sums, range sums, negative deltas, and bounds handling.
+import tt::datastruct::FenwickTree;
+
+public fn test_fenwick_empty(): void {
+    let tree: FenwickTree = new FenwickTree(0);
+    if (tree.size() == 0 && tree.isEmpty() && tree.prefixSum(0) == 0
+            && tree.rangeSum(0, 0) == 0) {
+        io::println("PASS: fenwick empty tree");
+    } else {
+        io::println("FAIL: fenwick empty tree");
+    }
+}
+
+public fn test_fenwick_single_element(): void {
+    let tree: FenwickTree = new FenwickTree(1);
+    tree.add(0, 42);
+    if (tree.prefixSum(0) == 42 && tree.rangeSum(0, 0) == 42
+            && tree.size() == 1 && !tree.isEmpty()) {
+        io::println("PASS: fenwick single element");
+    } else {
+        io::println("FAIL: fenwick single element");
+    }
+}
+
+public fn test_fenwick_prefix_sums(): void {
+    let tree: FenwickTree = new FenwickTree(5);
+    tree.add(0, 3);
+    tree.add(1, 1);
+    tree.add(2, 4);
+    tree.add(3, 1);
+    tree.add(4, 5);
+    if (tree.prefixSum(0) == 3 && tree.prefixSum(1) == 4
+            && tree.prefixSum(2) == 8 && tree.prefixSum(3) == 9
+            && tree.prefixSum(4) == 14) {
+        io::println("PASS: fenwick prefix sums");
+    } else {
+        io::println("FAIL: fenwick prefix sums");
+    }
+}
+
+public fn test_fenwick_range_sums(): void {
+    let tree: FenwickTree = new FenwickTree(5);
+    tree.add(0, 3);
+    tree.add(1, 1);
+    tree.add(2, 4);
+    tree.add(3, 1);
+    tree.add(4, 5);
+    if (tree.rangeSum(0, 4) == 14 && tree.rangeSum(1, 2) == 5
+            && tree.rangeSum(2, 4) == 10 && tree.rangeSum(3, 3) == 1) {
+        io::println("PASS: fenwick range sums");
+    } else {
+        io::println("FAIL: fenwick range sums");
+    }
+}
+
+public fn test_fenwick_negative_delta(): void {
+    let tree: FenwickTree = new FenwickTree(4);
+    tree.add(0, 10);
+    tree.add(1, 20);
+    tree.add(1, -5);
+    tree.add(3, 7);
+    if (tree.prefixSum(3) == 32 && tree.rangeSum(1, 3) == 22
+            && tree.prefixSum(1) == 25) {
+        io::println("PASS: fenwick negative delta");
+    } else {
+        io::println("FAIL: fenwick negative delta");
+    }
+}
+
+public fn test_fenwick_bounds(): void {
+    let tree: FenwickTree = new FenwickTree(3);
+    tree.add(0, 2);
+    tree.add(2, 6);
+    tree.add(-1, 100);
+    tree.add(3, 100);
+    if (tree.prefixSum(-5) == 0 && tree.prefixSum(99) == 8
+            && tree.rangeSum(2, 1) == 0 && tree.prefixSum(1) == 2) {
+        io::println("PASS: fenwick bounds");
+    } else {
+        io::println("FAIL: fenwick bounds");
+    }
+}
+
+public fn run_all_fenwick_tree_tests(): void {
+    io::println("=== datastruct/FenwickTree.tr Tests ===");
+    test_fenwick_empty();
+    test_fenwick_single_element();
+    test_fenwick_prefix_sums();
+    test_fenwick_range_sums();
+    test_fenwick_negative_delta();
+    test_fenwick_bounds();
+}

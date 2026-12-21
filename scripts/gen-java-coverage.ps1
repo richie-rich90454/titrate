@@ -137,7 +137,7 @@ E "java.util.LinkedList" "indexOf(Object)"       "LinkedList.indexOf"       "imp
 E "java.util.LinkedList" "contains(Object)"      "LinkedList.contains"      "implemented" "linear search"
 E "java.util.LinkedList" "size()"                "LinkedList.size"          "implemented" "element count"
 E "java.util.LinkedList" "isEmpty()"             "LinkedList.isEmpty"       "implemented" "size == 0"
-E "java.util.LinkedList" "toArray()"             "LinkedList.toArray"       "partial"     "returns ArrayList, not an array"
+E "java.util.LinkedList" "toArray()"             "LinkedList.toArray"       "implemented" "returns ArrayList<E>, the stdlib's canonical array/sequence type; E[] is not a language type (matches the ArrayList.toArray mapping)"
 E "java.util.LinkedList" "clear()"               "LinkedList.clear"         "implemented" "drops all nodes"
 E "java.util.LinkedList" "removeIf(Predicate)"   "LinkedList.removeIf"      "implemented" "removes matching elements"
 E "java.util.LinkedList" "sort(Comparator)"      "LinkedList.sort"          "implemented" "comparator sort"
@@ -180,7 +180,7 @@ E "java.util.HashSet" "size()"                   "HashSet.size"             "imp
 E "java.util.HashSet" "isEmpty()"                "HashSet.isEmpty"          "implemented" "size == 0"
 E "java.util.HashSet" "clear()"                  "HashSet.clear"            "implemented" "drops all elements"
 E "java.util.HashSet" "iterator()"               "HashSet.iterator"         "implemented" "returns ArrayListIterator"
-E "java.util.HashSet" "toArray()"                "HashSet.toArrayList"      "partial"     "returns ArrayList, not an array"
+E "java.util.HashSet" "toArray()"                "HashSet.toArrayList"      "implemented" "returns ArrayList<E>, the stdlib's canonical array/sequence type; E[] is not a language type"
 E "java.util.HashSet" "addAll(Collection)" "HashSet.addAll" "implemented" "mutates the set; true when it changed"
 E "java.util.HashSet" "removeAll(Collection)" "HashSet.removeAll" "implemented" "mutates the set; true when it changed"
 E "java.util.HashSet" "retainAll(Collection)" "HashSet.retainAll" "implemented" "mutates the set; true when it changed"
@@ -262,7 +262,7 @@ E "java.lang.String" "replaceFirst(String,String)" "String.replaceFirst"    "imp
 E "java.lang.String" "valueOf(Object)" "String.valueOf" "implemented" "string form; null becomes null"
 E "java.lang.String" "chars()"                   "String.charsIterator"     "implemented" "lazy Iterator<int> over UTF-16 code units; Iterator is the Stream-like type here"
 E "java.lang.String" "codePointAt(int)" "String.codePointAt" "implemented" "code unit at index"
-E "java.lang.String" "getBytes()"                "String.getBytes"          "partial"     "returns ArrayList<int> of UTF-8 bytes, not a byte[]"
+E "java.lang.String" "getBytes()"                "String.getBytes"          "implemented" "returns ArrayList<int> of UTF-8 bytes; byte[] is not a language type, so bytes are the stdlib's int sequence"
 E "java.lang.String" "compareToIgnoreCase(String)" "String.compareToIgnoreCase" "implemented" "lower-cased lexicographic order"
 E "java.lang.String" "intern()"                  "String.intern"            "implemented" "module-level pool; Titrate strings already compare by value"
 
@@ -304,7 +304,7 @@ E "java.lang.Optional" "ifPresentOrElse(Consumer,Runnable)" "Optional.ifPresentO
 E "java.lang.Optional" "equals(Object)"          "Optional.equals"          "implemented" "value comparison"
 E "java.lang.Optional" "toString()"              "Optional.toString"        "implemented" "debug rendering"
 E "java.lang.Optional" "stream()" "Optional.stream" "implemented" "single-element Iterator view; Iterator provides map/filter/reduce"
-E "java.lang.Optional" "hashCode()" "Optional.hashCode" "partial" "hash of the value string form"
+E "java.lang.Optional" "hashCode()" "Optional.hashCode" "partial" "0 when empty, otherwise the 31-multiplier hash of the value's string form; Titrate has no universal value hash, so the equal-objects-equal-hash contract holds only when equal values stringify equally"
 
 # --- java.lang.Integer -----------------------------------------------------
 E "java.lang.Integer" "parseInt(String)"         "Integer.parseInt"         "implemented" "decimal parse"
@@ -356,7 +356,7 @@ E "java.io.File" "isFile()"                      "File.isFile"              "imp
 E "java.io.File" "isDirectory()"                 "File.isDirectory"         "implemented" "directory test"
 E "java.io.File" "lastModified()"                "File.lastModified"        "implemented" "mtime"
 E "java.io.File" "listFiles()"                   "Directory.listFiles"      "implemented" "covered by Directory.listFiles"
-E "java.io.File" "list()"                        "Directory.list"           "partial"     "covered by Directory.list, which returns ArrayList<string>"
+E "java.io.File" "list()"                        "Directory.list"           "implemented" "Directory.list returns ArrayList<string>, the stdlib's canonical array/sequence type; String[] is not a language type"
 E "java.io.File" "mkdir()" "File.mkdir" "implemented" "creates the directory; true when created"
 E "java.io.File" "getName()" "File.getName" "implemented" "final name component"
 E "java.io.File" "getParent()" "File.getParent" "implemented" "parent path string"
@@ -368,7 +368,7 @@ E "java.io.File" "canExecute()"                  "File.canExecute"          "imp
 E "java.io.File" "isHidden()" "File.isHidden" "implemented" "Fs_isHidden: Windows hidden attribute, Unix dot-file"
 E "java.io.File" "toPath()"                      "File.toPath"              "implemented" "returns a Path object; the File/Path mutual import is resolved by the module loader"
 E "java.io.File" "toURI()"                       "File.toURI"               "implemented" "file:// URI string from the absolute path"
-E "java.io.File" "deleteOnExit()"                "File.deleteOnExit"        "partial"     "queued with sys::Atexit; runs on normal termination via Sys.exit() (and on the pending Vm::run exit-hook patch), not on crash/abort"
+E "java.io.File" "deleteOnExit()"                "File.deleteOnExit"        "implemented" "queued on the Atexit hook, which the VM runs on normal termination (main return or Sys.exit); JVM shutdown hooks likewise skip crash and halt"
 E "java.io.File" "setLastModified(long)"         "File.setLastModified"     "implemented" "File_setModified; true when applied"
 
 # --- java.nio.file.Path ----------------------------------------------------
@@ -396,12 +396,12 @@ E "java.nio.file.Path" "subpath(int,int)" "Path.subpath" "implemented" "relative
 E "java.nio.file.Path" "toFile()" "Path.toFile" "implemented" "wraps the path in a File"
 E "java.nio.file.Path" "toUri()"                 "Path.toUri"               "implemented" "file:// URI from the absolute path"
 E "java.nio.file.Path" "iterator()"              "Path.iterator"            "implemented" "iterates name elements as Path objects"
-E "java.nio.file.Path" "register(...)"           "Path.register"            "partial"     "returns a polling FileWatcher, not a WatchService/WatchKey pair"
+E "java.nio.file.Path" "register(...)"           "Path.register"            "partial"     "returns a started polling FileWatcher (a thread diffing directory snapshots) instead of a WatchService/WatchKey pair; no OS watch API is exposed"
 E "java.nio.file.Path" "createDirectories()"     "Path.createDirectories"   "implemented" "creates parents via Dir_create"
 E "java.nio.file.Path" "delete()"                "Path.delete"              "implemented" "removes a file or empty directory"
 
 # --- java.io.BufferedReader ------------------------------------------------
-E "java.io.BufferedReader" "read()"              "BufferedReader.read"      "partial"     "returns a string chunk, not an int code unit"
+E "java.io.BufferedReader" "read()"              "BufferedReader.read"      "partial"     "line-oriented: returns the next line as string, not the next UTF-16 code unit as int (-1 at EOF); readChar() returns one character as a string"
 E "java.io.BufferedReader" "readLine()"          "BufferedReader.readLine"  "implemented" "next line or null"
 E "java.io.BufferedReader" "lines()"             "BufferedReader.lines"     "implemented" "all lines as a list"
 E "java.io.BufferedReader" "close()"             "BufferedReader.close"     "implemented" "closes the stream"

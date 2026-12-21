@@ -563,6 +563,10 @@ pub fn register_host(linker: &mut Linker<Host>) {
         let ch = char::from_u32(v as u32).unwrap_or('\u{FFFD}');
         alloc_str(&mut c, &ch.to_string())
     });
+    reg!("to_char", |_: Caller<'_, Host>, v: i32| -> i32 {
+        // The VM maps an invalid scalar value to '\0'.
+        char::from_u32(v as u32).map(|c| c as i32).unwrap_or(0)
+    });
     reg!("parse_int", |c: Caller<'_, Host>, p: i32| -> i64 {
         read_str(&c, p).trim().parse::<i64>().unwrap_or(0)
     });
@@ -639,6 +643,34 @@ pub fn register_host(linker: &mut Linker<Host>) {
         let mut r = (a / x) * b;
         if r < 0 { r = -r; }
         r as i64
+    });
+    reg!("math_abs_int", |_: Caller<'_, Host>, x: i64| -> i64 {
+        // i64::MIN.abs() overflows; the VM saturates to i64::MAX.
+        if x == i64::MIN { i64::MAX } else { x.abs() }
+    });
+    math1!("math_next_up", f64::next_up);
+    math1!("math_next_down", f64::next_down);
+    reg!("math_ulp", |_: Caller<'_, Host>, x: f64| -> f64 {
+        let x = x.abs();
+        if x == 0.0 {
+            f64::MIN_POSITIVE
+        } else {
+            let exp = x.log2().floor() as i32;
+            2f64.powi(exp) * f64::EPSILON
+        }
+    });
+    reg!("math_get_exponent", |_: Caller<'_, Host>, x: f64| -> i64 {
+        if x == 0.0 || !x.is_finite() {
+            i64::MIN
+        } else {
+            x.abs().log2().floor() as i64
+        }
+    });
+    reg!("math_scalb", |_: Caller<'_, Host>, x: f64, n: i32| -> f64 {
+        x * 2f64.powi(n)
+    });
+    reg!("math_fma", |_: Caller<'_, Host>, a: f64, b: f64, c: f64| -> f64 {
+        a.mul_add(b, c)
     });
     reg!("math_factorial", |_: Caller<'_, Host>, n: i64| -> i64 {
         let n = n as i32;
@@ -1089,6 +1121,21 @@ pub fn register_host(linker: &mut Linker<Host>) {
         let nh = c.data().objects.len() + 1;
         c.data_mut().objects.push(HObj::List(vals));
         nh as i32
+    });
+    reg!("map_entries", |mut c: Caller<'_, Host>, h: i32| -> i32 {
+        let pairs: Vec<(HV, HV)> = obj_at(
+            |o| match o { HObj::Map(xs) => xs.clone(), _ => vec![] },
+            c.data(), h,
+        );
+        let mut tuples: Vec<HV> = Vec::with_capacity(pairs.len());
+        for (k, v) in pairs {
+            let idx = c.data().objects.len();
+            c.data_mut().objects.push(HObj::Tuple(vec![k, v]));
+            tuples.push(HV::Obj(idx));
+        }
+        let lidx = c.data().objects.len();
+        c.data_mut().objects.push(HObj::List(tuples));
+        (lidx + 1) as i32
     });
     macro_rules! map_contains_value_v {
         ($name:expr, $mk:expr) => {

@@ -1,0 +1,122 @@
+// Conformance tests for AGENTS.md section 13: generics edge cases - two type
+// parameters, nested generic fields, generic methods returning T, explicit
+// type arguments vs inference, and a generic bound through an interface.
+
+interface GexComparable<T> {
+    fn compareTo(other: T): int;
+}
+
+public class GexBox<T> {
+    public T value;
+
+    public fn init(value: T) {
+        this.value = value;
+    }
+
+    public fn get(): T {
+        return this.value;
+    }
+
+    public fn set(value: T): T {
+        let old: T = this.value;
+        this.value = value;
+        return old;
+    }
+}
+
+public class GexPair<A, B> {
+    public A first;
+    public B second;
+
+    public fn init(first: A, second: B) {
+        this.first = first;
+        this.second = second;
+    }
+
+    public fn swap(): GexPair<B, A> {
+        return new GexPair<B, A>(this.second, this.first);
+    }
+}
+
+public class GexNestedBox {
+    public GexBox<GexBox<int>> inner;
+
+    public fn init(v: int) {
+        this.inner = new GexBox<GexBox<int>>(new GexBox<int>(v));
+    }
+
+    public fn unwrap(): int {
+        return this.inner.get().get();
+    }
+}
+
+public class GexScore implements GexComparable<GexScore> {
+    public int points;
+
+    public fn init(points: int) {
+        this.points = points;
+    }
+
+    public fn compareTo(other: GexScore): int {
+        return this.points - other.points;
+    }
+}
+
+public fn gexIdentity<T>(x: T): T {
+    return x;
+}
+
+public fn gexSecond<A, B>(pair: GexPair<A, B>): B {
+    return pair.second;
+}
+
+public fn gexCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_two_type_params(): void {
+    let p: GexPair<int, string> = new GexPair<int, string>(1, "one");
+    gexCheck(p.first == 1 && p.second == "one", "generic class with two type params");
+    let q: GexPair<string, int> = p.swap();
+    gexCheck(q.first == "one" && q.second == 1, "swap flips type arguments");
+}
+
+public fn test_nested_generic_field(): void {
+    let n: GexNestedBox = new GexNestedBox(42);
+    gexCheck(n.inner.get().get() == 42, "nested generic field GexBox<GexBox<int>>");
+    gexCheck(n.unwrap() == 42, "method reads through nested generic field");
+}
+
+public fn test_generic_method_returns_t(): void {
+    let b: GexBox<string> = new GexBox<string>("old");
+    let old: string = b.set("new");
+    gexCheck(old == "old" && b.get() == "new", "generic method returns T");
+}
+
+public fn test_explicit_vs_inferred(): void {
+    gexCheck(gexIdentity<int>(7) == 7, "explicit type argument");
+    let inferred: int = gexIdentity(9);
+    gexCheck(inferred == 9, "inferred type argument");
+    let p: GexPair<int, string> = new GexPair<int, string>(3, "three");
+    gexCheck(gexSecond<int, string>(p) == "three", "generic function two type params");
+}
+
+public fn test_generic_interface_implementation(): void {
+    let a: GexComparable<GexScore> = new GexScore(10);
+    let b: GexScore = new GexScore(25);
+    gexCheck(a.compareTo(b) < 0, "generic interface dispatch: less");
+    gexCheck(b.compareTo(new GexScore(25)) == 0, "generic interface dispatch: equal");
+}
+
+public fn run_all_conformance_generics_edge_tests(): void {
+    io::println("=== Conformance: generics edge (AGENTS.md 13) ===");
+    test_two_type_params();
+    test_nested_generic_field();
+    test_generic_method_returns_t();
+    test_explicit_vs_inferred();
+    test_generic_interface_implementation();
+}

@@ -151,6 +151,29 @@ public fn main(): void {
 }
 "#;
 
+const TIERING: &str = r#"
+public fn fib(n: int): int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+public fn loopSum(n: int): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+public fn main(): void {
+    io::println(fib(12));
+    io::println(loopSum(1000));
+    io::println(loopSum(1000));
+}
+"#;
+
 #[test]
 fn jit_produces_the_same_output_as_the_vm() {
     assert_jit_matches_vm("supported.tr", SUPPORTED, true);
@@ -179,4 +202,39 @@ fn jit_runs_string_equality_and_concatenation() {
 #[test]
 fn unsupported_constructs_fall_back_explicitly() {
     assert_jit_matches_vm("unsupported.tr", UNSUPPORTED, false);
+}
+
+/// A recursive function tiers up from its call count and a loop-heavy
+/// function from its back edges; both must run the compiled entry afterwards
+/// and still produce the VM's exact output.
+#[test]
+fn hot_functions_are_tiered_and_match_the_vm() {
+    let path = write_program("tiering.tr", TIERING);
+    let path = path.to_str().expect("utf-8 path");
+
+    let vm = run(&[path]);
+    let jit = run(&["--jit", path]);
+
+    assert!(vm.status.success(), "vm failed: {}", stderr(&vm));
+    assert!(jit.status.success(), "jit run failed: {}", stderr(&jit));
+    assert_eq!(stdout(&jit), stdout(&vm), "tiered output differs from the vm");
+
+    if jit_backend_available() {
+        let log = stderr(&jit);
+        for function in ["fib", "loopSum"] {
+            assert!(
+                log.contains(&format!("tiered '{}'", function)),
+                "'{}' should have been tiered: {}",
+                function,
+                log
+            );
+            assert!(
+                log.contains(&format!("running tiered '{}'", function)),
+                "'{}' should have run its compiled entry: {}",
+                function,
+                log
+            );
+        }
+        assert!(!log.contains("falling back"), "tiering must not fall back: {}", log);
+    }
 }

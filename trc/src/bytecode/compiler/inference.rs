@@ -99,7 +99,15 @@ impl Compiler {
 
     pub(super) fn infer_literal_type(&self, lit: &ast::Literal) -> InferredType {
         match lit {
-            ast::Literal::Int(_) => InferredType::I64,
+            // Default integer literals are `int`; only an out-of-range value
+            // (or an `L` suffix, which the parser turns into a cast) is long.
+            ast::Literal::Int(v) => {
+                if i32::try_from(*v).is_ok() {
+                    InferredType::I32
+                } else {
+                    InferredType::I64
+                }
+            }
             ast::Literal::Float(_) => InferredType::F64,
             ast::Literal::Bool(_) => InferredType::Bool,
             ast::Literal::Char(_) => InferredType::Char,

@@ -140,6 +140,23 @@ public fn main(): void {
 }
 
 #[test]
+fn hashmap_entries() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    m.put("b", 2);
+    io::println(m.entries().toString());
+    io::println(Integer.toString(m.entries().size()));
+    let empty = new HashMap<int, string>();
+    io::println(empty.entries().toString());
+}
+"#,
+    );
+}
+
+#[test]
 fn hashmap_for_in_keys() {
     assert_parity(
         r#"

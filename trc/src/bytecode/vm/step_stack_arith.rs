@@ -709,7 +709,8 @@ impl Vm {
                     (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_shl(*y as u32))),
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(x.wrapping_shl(y as u32) as i32));
+                            // Keep i32 width and masking for non-Int operands.
+                            self.push(Value::Int((x as i32).wrapping_shl(y as u32)));
                         } else {
                             return Err(format!("SHL_I32: type mismatch {:?}", a));
                         }
@@ -737,7 +738,7 @@ impl Vm {
                     (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_shr(*y as u32))),
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(x.wrapping_shr(y as u32) as i32));
+                            self.push(Value::Int((x as i32).wrapping_shr(y as u32)));
                         } else {
                             return Err(format!("SHR_I32: type mismatch {:?}", a));
                         }
@@ -768,7 +769,9 @@ impl Vm {
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(((x as u32) >> (y as u32)) as i32));
+                            // wrapping_shr, not `>>`: a shift count >= 32 must
+                            // mask (never panic) like the Int/Int arm above.
+                            self.push(Value::Int(((x as u32).wrapping_shr(y as u32)) as i32));
                         } else {
                             return Err(format!("USHR_I32: type mismatch {:?}", a));
                         }

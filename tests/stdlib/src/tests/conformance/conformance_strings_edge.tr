@@ -1,0 +1,81 @@
+// Conformance tests for AGENTS.md section 12, edge cases: empty strings,
+// multi-byte unicode with character offsets, multi-char split delimiters,
+// raw strings vs escapes, long concatenation, and fromCharCode round-trips.
+import tt::lang::String;
+import tt::util::ArrayList;
+
+public fn check(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+public fn test_empty_string(): void {
+    check(String.length("") == 0, "empty string length");
+    check(String.substring("", 0, 0) == "", "empty string substring");
+    check(String.indexOf("", "x") == -1, "indexOf on empty string");
+    check(String.toUpperCase("") == "", "toUpperCase of empty string");
+    let parts: ArrayList<string> = String.split("", ",");
+    check(parts.size() == 1 && parts.get(0) == "", "split empty string yields one empty part");
+    check("" + "" == "", "empty concatenation");
+}
+
+public fn test_unicode_offsets(): void {
+    let s: string = "héllo";
+    check(String.length(s) == 5, "unicode length counts characters");
+    check(String.charAt(s, 1) == "é", "charAt on multi-byte character");
+    check(String.substring(s, 1, 3) == "él", "substring uses character offsets");
+    check(String.indexOf(s, "llo") == 2, "indexOf returns character offset");
+    check(String.indexOf(s, "é") == 1, "indexOf finds multi-byte character");
+    check(String.charAt(s, 2) == "l", "charAt after multi-byte character");
+}
+
+public fn test_split_multichar_delimiter(): void {
+    let parts: ArrayList<string> = String.split("a::b::c", "::");
+    check(parts.size() == 3, "split multi-char delimiter count");
+    check(parts.get(0) == "a" && parts.get(1) == "b" && parts.get(2) == "c",
+        "split multi-char delimiter values");
+    let leading: ArrayList<string> = String.split("::x", "::");
+    check(leading.size() == 2 && leading.get(0) == "" && leading.get(1) == "x",
+        "split keeps leading empty segment");
+}
+
+public fn test_raw_vs_escaped(): void {
+    check("a\nb" != r"a\nb", "escaped newline differs from raw backslash-n");
+    check(String.length(r"a\nb") == 4, "raw string keeps backslash and n");
+    check(String.length("a\nb") == 3, "escape string has one newline character");
+    check(String.charAt(r"a\nb", 1) == "\\", "raw string char is backslash");
+    check(r#"say "hi""# == "say \"hi\"", "raw hash string with embedded quotes");
+}
+
+public fn test_many_concatenations(): void {
+    var s: string = "";
+    var i: int = 0;
+    while (i < 20) {
+        s = s + String.fromCharCode(48 + (i % 10));
+        i = i + 1;
+    }
+    check(String.length(s) == 20, "20 concatenated pieces length");
+    check(String.substring(s, 0, 10) == "0123456789", "concatenation preserves order");
+    check(String.substring(s, 10, 20) == "0123456789", "concatenation repeats cycle");
+}
+
+public fn test_from_char_code_roundtrip(): void {
+    check(String.fromCharCode(65) == "A", "fromCharCode ASCII");
+    check(String.codePointAt("A", 0) == 65, "codePointAt ASCII round-trip");
+    let e: string = String.fromCharCode(233);
+    check(String.length(e) == 1, "fromCharCode multi-byte length one");
+    check(String.codePointAt(e, 0) == 233, "fromCharCode unicode round-trip");
+}
+
+public fn run_all_conformance_strings_edge_tests(): void {
+    io::println("=== Conformance: strings edge (AGENTS.md 12) ===");
+    test_empty_string();
+    test_unicode_offsets();
+    test_split_multichar_delimiter();
+    test_raw_vs_escaped();
+    test_many_concatenations();
+    test_from_char_code_roundtrip();
+}

@@ -78,6 +78,12 @@ pub struct QueueStats {
 /// internal lock so several jobs can compile in parallel.
 pub trait CompileHook: Send + Sync {
     fn compile(&self, function: &str) -> Result<NativeCode, String>;
+
+    /// Address of a symbol that is already loaded, such as a typed wrapper in
+    /// the baseline module. Backends without symbol lookup refuse it.
+    fn resolve(&self, symbol: &str) -> Result<NativeCode, String> {
+        Err(format!("resolving JIT symbol '{}' is not supported by this backend", symbol))
+    }
 }
 
 /// Fallback hook for builds without the JIT feature and for unsupported
@@ -234,6 +240,11 @@ impl CompileQueue {
             .collect();
         jobs.sort_by(|a, b| a.0.cmp(&b.0));
         jobs
+    }
+
+    /// Address of an already loaded symbol through the compile hook.
+    pub fn resolve(&self, symbol: &str) -> Result<NativeCode, String> {
+        self.hook.resolve(symbol)
     }
 
     /// Compile the highest-priority queued job, or `None` if the queue is empty.

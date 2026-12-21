@@ -1,0 +1,87 @@
+// Test file for LruMap.tr
+// Exercises explicit recency stamps, updates, removal, and eviction order.
+import tt::datastruct::LruMap;
+
+public fn test_lru_map_empty(): void {
+    let m: LruMap<string> = new LruMap<string>(3);
+    if (m.size() == 0 && m.capacity() == 3 && m.get("k") == null
+            && m.recency("k") == -1L && m.evictLeastRecent() == null
+            && m.remove("k") == null) {
+        io::println("PASS: lrumap empty");
+    } else {
+        io::println("FAIL: lrumap empty");
+    }
+}
+
+public fn test_lru_map_put_get(): void {
+    let m: LruMap<string> = new LruMap<string>(2);
+    m.put("a", "one");
+    m.put("b", "two");
+    if (m.size() == 2 && m.get("a") == "one" && m.get("b") == "two"
+            && m.recency("a") == 1L && m.recency("b") == 2L) {
+        io::println("PASS: lrumap put/get");
+    } else {
+        io::println("FAIL: lrumap put/get");
+    }
+}
+
+public fn test_lru_map_update_advances_stamp(): void {
+    let m: LruMap<int> = new LruMap<int>(2);
+    m.put("a", 1);
+    m.put("b", 2);
+    m.put("a", 10);
+    if (m.size() == 2 && m.get("a") == 10 && m.recency("a") == 3L
+            && m.recency("b") == 2L) {
+        io::println("PASS: lrumap update advances stamp");
+    } else {
+        io::println("FAIL: lrumap update advances stamp");
+    }
+}
+
+public fn test_lru_map_remove(): void {
+    let m: LruMap<int> = new LruMap<int>(2);
+    m.put("x", 5);
+    let removed: int = m.remove("x");
+    if (removed == 5 && m.size() == 0 && m.get("x") == null
+            && m.recency("x") == -1L) {
+        io::println("PASS: lrumap remove");
+    } else {
+        io::println("FAIL: lrumap remove");
+    }
+}
+
+public fn test_lru_map_eviction_order(): void {
+    let m: LruMap<string> = new LruMap<string>(5);
+    m.put("a", "A");
+    m.put("b", "B");
+    m.put("c", "C");
+    m.put("b", "BB");
+    let first: string = m.evictLeastRecent();
+    let second: string = m.evictLeastRecent();
+    let third: string = m.evictLeastRecent();
+    if (first == "a" && second == "c" && third == "b"
+            && m.size() == 0 && m.evictLeastRecent() == null) {
+        io::println("PASS: lrumap eviction order");
+    } else {
+        io::println("FAIL: lrumap eviction order");
+    }
+}
+
+public fn test_lru_map_capacity_clamp(): void {
+    let m: LruMap<int> = new LruMap<int>(-4);
+    if (m.capacity() == 0 && m.size() == 0) {
+        io::println("PASS: lrumap capacity clamp");
+    } else {
+        io::println("FAIL: lrumap capacity clamp");
+    }
+}
+
+public fn run_all_lru_map_tests(): void {
+    io::println("=== datastruct/LruMap.tr Tests ===");
+    test_lru_map_empty();
+    test_lru_map_put_get();
+    test_lru_map_update_advances_stamp();
+    test_lru_map_remove();
+    test_lru_map_eviction_order();
+    test_lru_map_capacity_clamp();
+}

@@ -923,9 +923,14 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("map_display")?;
                 Ok(WTy::Str)
             }
-            "keys" | "values" => {
+            "keys" | "values" | "entries" => {
                 self.compile_expr(obj)?;
-                self.call_host(if method == "keys" { "map_keys" } else { "map_values" })?;
+                let host = match method {
+                    "keys" => "map_keys",
+                    "values" => "map_values",
+                    _ => "map_entries",
+                };
+                self.call_host(host)?;
                 Ok(WTy::Handle)
             }
             "iterator" => {

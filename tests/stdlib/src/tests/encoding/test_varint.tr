@@ -1,0 +1,107 @@
+// Test file for Varint.tr
+// Exercises LEB128 encoding, decoding, list roundtrips, and invalid input.
+import tt::encoding::Varint;
+import tt::util::ArrayList;
+
+public fn test_varint_encode_bytes(): void {
+    let zero: string = Varint.encode(0);
+    let max1: string = Varint.encode(127);
+    let v128: string = Varint.encode(128);
+    let v300: string = Varint.encode(300);
+    let v16384: string = Varint.encode(16384);
+    if (String.length(zero) == 1 && (String.charAt(zero, 0) as int) == 0
+            && String.length(max1) == 1 && (String.charAt(max1, 0) as int) == 127
+            && String.length(v128) == 2
+            && (String.charAt(v128, 0) as int) == 128
+            && (String.charAt(v128, 1) as int) == 1
+            && String.length(v300) == 2
+            && (String.charAt(v300, 0) as int) == 172
+            && (String.charAt(v300, 1) as int) == 2
+            && String.length(v16384) == 3
+            && (String.charAt(v16384, 2) as int) == 1
+            && Varint.encode(-1) == "") {
+        io::println("PASS: varint encode bytes");
+    } else {
+        io::println("FAIL: varint encode bytes");
+    }
+}
+
+public fn test_varint_decode_roundtrip(): void {
+    if (Varint.decode(Varint.encode(0)) == 0
+            && Varint.decode(Varint.encode(127)) == 127
+            && Varint.decode(Varint.encode(128)) == 128
+            && Varint.decode(Varint.encode(300)) == 300
+            && Varint.decode(Varint.encode(16384)) == 16384
+            && Varint.decode(Varint.encode(2147483647)) == 2147483647) {
+        io::println("PASS: varint decode roundtrip");
+    } else {
+        io::println("FAIL: varint decode roundtrip");
+    }
+}
+
+public fn test_varint_decode_invalid(): void {
+    let truncated: string = String.fromCharCode(128);
+    let overlong: string = String.fromCharCode(128) + String.fromCharCode(128)
+            + String.fromCharCode(128) + String.fromCharCode(128)
+            + String.fromCharCode(128) + String.fromCharCode(1);
+    if (Varint.decode("") == -1 && Varint.decode(truncated) == -1
+            && Varint.decode(overlong) == -1) {
+        io::println("PASS: varint decode invalid");
+    } else {
+        io::println("FAIL: varint decode invalid");
+    }
+}
+
+public fn test_varint_list_roundtrip(): void {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(0);
+    values.add(127);
+    values.add(128);
+    values.add(300);
+    values.add(16384);
+    let decoded: ArrayList<int> = Varint.decodeList(Varint.encodeList(values));
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let emptyDecoded: ArrayList<int> = Varint.decodeList(Varint.encodeList(empty));
+    if (decoded.size() == 5
+            && decoded.get(0) == 0 && decoded.get(1) == 127
+            && decoded.get(2) == 128 && decoded.get(3) == 300
+            && decoded.get(4) == 16384
+            && emptyDecoded.size() == 0) {
+        io::println("PASS: varint list roundtrip");
+    } else {
+        io::println("FAIL: varint list roundtrip");
+    }
+}
+
+public fn test_varint_list_invalid(): void {
+    let negative: ArrayList<int> = new ArrayList<int>();
+    negative.add(5);
+    negative.add(-2);
+    let truncated: string = String.fromCharCode(128);
+    if (Varint.encodeList(negative) == ""
+            && Varint.decodeList(truncated).size() == 0) {
+        io::println("PASS: varint list invalid");
+    } else {
+        io::println("FAIL: varint list invalid");
+    }
+}
+
+public fn test_varint_is_valid(): void {
+    if (Varint.isValid("") && Varint.isValid(Varint.encode(300))
+            && Varint.isValid(Varint.encode(2147483647))
+            && !Varint.isValid(String.fromCharCode(128))) {
+        io::println("PASS: varint is valid");
+    } else {
+        io::println("FAIL: varint is valid");
+    }
+}
+
+public fn run_all_varint_tests(): void {
+    io::println("=== encoding/Varint.tr Tests ===");
+    test_varint_encode_bytes();
+    test_varint_decode_roundtrip();
+    test_varint_decode_invalid();
+    test_varint_list_roundtrip();
+    test_varint_list_invalid();
+    test_varint_is_valid();
+}

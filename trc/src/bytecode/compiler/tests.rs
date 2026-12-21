@@ -17,3 +17,4 @@ fn su() -> ast::Span {
 mod core;
 mod generics_modules;
 mod features_opts;
+mod const_fold;

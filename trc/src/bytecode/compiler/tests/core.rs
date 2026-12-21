@@ -16,10 +16,10 @@ use crate::bytecode::opcodes::OpCode;
         })]);
 
         let main_chunk = &compiled.functions[0].chunk;
-        // Should contain PUSH_I64 opcode somewhere.
+        // Unsuffixed int literals are `int`, so they push a 32-bit value.
         assert!(
-            main_chunk.code.contains(&(OpCode::PUSH_I64 as u8)),
-            "main chunk should contain PUSH_I64 for integer literal"
+            main_chunk.code.contains(&(OpCode::PUSH_I32 as u8)),
+            "main chunk should contain PUSH_I32 for integer literal"
         );
     }
 

@@ -5,8 +5,8 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 280,
-    "partial": 8,
+    "implemented": 285,
+    "partial": 3,
     "missing": 0
   },
   "classes": [
@@ -20,8 +20,8 @@
     {
       "name": "java.util.LinkedList",
       "compared": 23,
-      "implemented": 22,
-      "partial": 1,
+      "implemented": 23,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -34,8 +34,8 @@
     {
       "name": "java.util.HashSet",
       "compared": 15,
-      "implemented": 14,
-      "partial": 1,
+      "implemented": 15,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -55,8 +55,8 @@
     {
       "name": "java.lang.String",
       "compared": 42,
-      "implemented": 41,
-      "partial": 1,
+      "implemented": 42,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -90,8 +90,8 @@
     {
       "name": "java.io.File",
       "compared": 23,
-      "implemented": 21,
-      "partial": 2,
+      "implemented": 23,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -417,10 +417,10 @@
     {
       "class": "java.util.LinkedList",
       "name": "toArray()",
-      "status": "partial",
+      "status": "implemented",
       "target": "LinkedList.toArray",
       "file": "lib/tt/util/LinkedList.tr",
-      "reason": "returns ArrayList, not an array"
+      "reason": "returns ArrayList<E>, the stdlib's canonical array/sequence type; E[] is not a language type (matches the ArrayList.toArray mapping)"
     },
     {
       "class": "java.util.LinkedList",
@@ -729,10 +729,10 @@
     {
       "class": "java.util.HashSet",
       "name": "toArray()",
-      "status": "partial",
+      "status": "implemented",
       "target": "HashSet.toArrayList",
       "file": "lib/tt/util/HashSet.tr",
-      "reason": "returns ArrayList, not an array"
+      "reason": "returns ArrayList<E>, the stdlib's canonical array/sequence type; E[] is not a language type"
     },
     {
       "class": "java.util.HashSet",
@@ -1337,10 +1337,10 @@
     {
       "class": "java.lang.String",
       "name": "getBytes()",
-      "status": "partial",
+      "status": "implemented",
       "target": "String.getBytes",
       "file": "lib/tt/lang/String.tr",
-      "reason": "returns ArrayList<int> of UTF-8 bytes, not a byte[]"
+      "reason": "returns ArrayList<int> of UTF-8 bytes; byte[] is not a language type, so bytes are the stdlib's int sequence"
     },
     {
       "class": "java.lang.String",
@@ -1644,7 +1644,7 @@
       "status": "partial",
       "target": "Optional.hashCode",
       "file": "lib/tt/lang/Optional.tr",
-      "reason": "hash of the value string form"
+      "reason": "0 when empty, otherwise the 31-multiplier hash of the value's string form; Titrate has no universal value hash, so the equal-objects-equal-hash contract holds only when equal values stringify equally"
     },
     {
       "class": "java.lang.Integer",
@@ -2009,10 +2009,10 @@
     {
       "class": "java.io.File",
       "name": "list()",
-      "status": "partial",
+      "status": "implemented",
       "target": "Directory.list",
       "file": "lib/tt/file/Directory.tr",
-      "reason": "covered by Directory.list, which returns ArrayList<string>"
+      "reason": "Directory.list returns ArrayList<string>, the stdlib's canonical array/sequence type; String[] is not a language type"
     },
     {
       "class": "java.io.File",
@@ -2105,10 +2105,10 @@
     {
       "class": "java.io.File",
       "name": "deleteOnExit()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.deleteOnExit",
       "file": "lib/tt/io/File.tr",
-      "reason": "queued with sys::Atexit; runs on normal termination via Sys.exit() (and on the pending Vm::run exit-hook patch), not on crash/abort"
+      "reason": "queued on the Atexit hook, which the VM runs on normal termination (main return or Sys.exit); JVM shutdown hooks likewise skip crash and halt"
     },
     {
       "class": "java.io.File",
@@ -2316,7 +2316,7 @@
       "status": "partial",
       "target": "Path.register",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns a polling FileWatcher, not a WatchService/WatchKey pair"
+      "reason": "returns a started polling FileWatcher (a thread diffing directory snapshots) instead of a WatchService/WatchKey pair; no OS watch API is exposed"
     },
     {
       "class": "java.nio.file.Path",
@@ -2340,7 +2340,7 @@
       "status": "partial",
       "target": "BufferedReader.read",
       "file": "lib/tt/io/BufferedReader.tr",
-      "reason": "returns a string chunk, not an int code unit"
+      "reason": "line-oriented: returns the next line as string, not the next UTF-16 code unit as int (-1 at EOF); readChar() returns one character as a string"
     },
     {
       "class": "java.io.BufferedReader",
