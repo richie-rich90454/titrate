@@ -267,6 +267,7 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Time_perfCounter" => Some(time::native_time_perf_counter),
         "Time_epochSeconds" => Some(time::native_time_epoch_seconds),
         "Time_nanos" => Some(time::native_time_nanos),
+        "Time_processTime" => Some(time::native_time_process_time),
         "Time_millis" => Some(time::native_time_now),
         "Regex_fullMatch" => Some(regex::native_regex_full_match),
         "Regex_subN" => Some(regex::native_regex_sub_n),

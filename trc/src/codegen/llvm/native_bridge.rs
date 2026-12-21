@@ -870,6 +870,7 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Time_perfCounter", "long"),
     ("Time_epochSeconds", "double"),
     ("Time_nanos", "long"),
+    ("Time_processTime", "double"),
     ("Time_sleep", "void"),
     ("Thread_getId", "long"),
     ("Thread_currentId", "long"),

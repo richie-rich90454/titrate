@@ -716,6 +716,21 @@ pub(crate) fn native_file_rename_ctx(ctx: &NativeContext, args: &[Value]) -> Res
     }
 }
 
+// Sidecar ".lock" path for a resolved target. Under a sandbox root the
+// sidecar must itself stay inside it: locking the sandbox root would otherwise
+// create "<sandbox>.lock" next to the sandbox.
+fn sidecar_lock_path(
+    ctx: &NativeContext,
+    resolved: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let lock_path = std::path::PathBuf::from(format!("{}.lock", resolved.display()));
+    match &ctx.sandbox_root {
+        Some(root) => crate::security::path::confine_resolved(root, &lock_path)
+            .map_err(|escape| format!("{}: {}", crate::security::SECURITY_DENIAL_CODE, escape)),
+        None => Ok(lock_path),
+    }
+}
+
 // Advisory file locking via a sidecar ".lock" file.
 // lockType is "SHARED" or "EXCLUSIVE" (currently treated identically:
 // the first caller wins; subsequent callers see the lock as held).
@@ -733,7 +748,7 @@ pub(crate) fn native_file_try_lock_ctx(ctx: &NativeContext, args: &[Value]) -> R
         _ => return Err("File_tryLock: expected String lockType".to_string()),
     };
     let resolved = super::resolve_path_ctx(ctx, &path);
-    let lock_path = format!("{}.lock", resolved.display());
+    let lock_path = sidecar_lock_path(ctx, std::path::Path::new(&resolved))?;
     // create_new(true) atomically fails if the file already exists.
     let result = std::fs::OpenOptions::new()
         .create_new(true)
@@ -761,7 +776,7 @@ pub(crate) fn native_file_unlock_ctx(ctx: &NativeContext, args: &[Value]) -> Res
         _ => return Err("File_unlock: expected String path".to_string()),
     };
     let resolved = super::resolve_path_ctx(ctx, &path);
-    let lock_path = format!("{}.lock", resolved.display());
+    let lock_path = sidecar_lock_path(ctx, std::path::Path::new(&resolved))?;
     match std::fs::remove_file(&lock_path) {
         Ok(()) => Ok(Value::Bool(true)),
         Err(_) => Ok(Value::Bool(true)),

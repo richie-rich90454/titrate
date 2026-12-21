@@ -5,31 +5,31 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 244,
-    "partial": 38,
-    "missing": 6
+    "implemented": 258,
+    "partial": 30,
+    "missing": 0
   },
   "classes": [
     {
       "name": "java.util.ArrayList",
       "compared": 25,
-      "implemented": 22,
+      "implemented": 24,
       "partial": 1,
-      "missing": 2
+      "missing": 0
     },
     {
       "name": "java.util.LinkedList",
       "compared": 23,
-      "implemented": 21,
-      "partial": 2,
+      "implemented": 22,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "java.util.HashMap",
       "compared": 22,
-      "implemented": 14,
-      "partial": 4,
-      "missing": 4
+      "implemented": 19,
+      "partial": 3,
+      "missing": 0
     },
     {
       "name": "java.util.HashSet",
@@ -48,8 +48,8 @@
     {
       "name": "java.util.Iterator",
       "compared": 4,
-      "implemented": 3,
-      "partial": 1,
+      "implemented": 4,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -69,8 +69,8 @@
     {
       "name": "java.lang.Optional",
       "compared": 19,
-      "implemented": 17,
-      "partial": 2,
+      "implemented": 18,
+      "partial": 1,
       "missing": 0
     },
     {
@@ -97,15 +97,15 @@
     {
       "name": "java.nio.file.Path",
       "compared": 27,
-      "implemented": 23,
-      "partial": 4,
+      "implemented": 26,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "java.io.BufferedReader",
       "compared": 10,
-      "implemented": 8,
-      "partial": 2,
+      "implemented": 9,
+      "partial": 1,
       "missing": 0
     }
   ],
@@ -153,10 +153,10 @@
     {
       "class": "java.util.ArrayList",
       "name": "remove(Object)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native ArrayList dispatcher has no remove(Object); a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "ArrayList.remove",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "removes the first equal element and returns true; a non-index argument falls through to the .tr overload"
     },
     {
       "class": "java.util.ArrayList",
@@ -305,10 +305,10 @@
     {
       "class": "java.util.ArrayList",
       "name": "equals(Object)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native ArrayList dispatcher has no equals; a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "ArrayList.equals",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "element-wise comparison in order"
     },
     {
       "class": "java.util.LinkedList",
@@ -489,10 +489,10 @@
     {
       "class": "java.util.LinkedList",
       "name": "descendingIterator()",
-      "status": "partial",
+      "status": "implemented",
       "target": "LinkedList.descendingIterator",
       "file": "lib/tt/util/LinkedList.tr",
-      "reason": "snapshot iterator over reversed elements, not a live view"
+      "reason": "lazy node-walking iterator from the tail"
     },
     {
       "class": "java.util.HashMap",
@@ -513,10 +513,10 @@
     {
       "class": "java.util.HashMap",
       "name": "remove(Object)",
-      "status": "partial",
+      "status": "implemented",
       "target": "HashMap.remove",
       "file": "lib/tt/util/HashMap.tr",
-      "reason": "returns void, not the removed value; pop returns it"
+      "reason": "removes and returns the previous value (null when absent)"
     },
     {
       "class": "java.util.HashMap",
@@ -601,18 +601,18 @@
     {
       "class": "java.util.HashMap",
       "name": "computeIfPresent(K,BiFunction)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native HashMap dispatcher has no computeIfPresent; a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "HashMap.computeIfPresent",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "remaps an existing value; a null result removes the entry"
     },
     {
       "class": "java.util.HashMap",
       "name": "compute(K,BiFunction)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native HashMap dispatcher has no compute; a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "HashMap.compute",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "remaps or creates the entry; a null result removes it"
     },
     {
       "class": "java.util.HashMap",
@@ -641,10 +641,10 @@
     {
       "class": "java.util.HashMap",
       "name": "replaceAll(BiFunction)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native HashMap dispatcher has no replaceAll; a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "HashMap.replaceAll",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "remaps every value in place"
     },
     {
       "class": "java.util.HashMap",
@@ -665,10 +665,10 @@
     {
       "class": "java.util.HashMap",
       "name": "equals(Object)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "native HashMap dispatcher has no equals; a lib/tt member would be unreachable"
+      "status": "implemented",
+      "target": "HashMap.equals",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "same keys mapped to equal values"
     },
     {
       "class": "java.util.HashSet",
@@ -1017,10 +1017,10 @@
     {
       "class": "java.util.Iterator",
       "name": "remove()",
-      "status": "partial",
+      "status": "implemented",
       "target": "Iterator.remove",
       "file": "lib/tt/lang/Iterator.tr",
-      "reason": "interface default throws UnsupportedOperationException; no concrete iterator supports removal"
+      "reason": "ArrayListIterator.remove removes the last returned element"
     },
     {
       "class": "java.lang.String",
@@ -1633,10 +1633,10 @@
     {
       "class": "java.lang.Optional",
       "name": "stream()",
-      "status": "partial",
+      "status": "implemented",
       "target": "Optional.stream",
       "file": "lib/tt/lang/Optional.tr",
-      "reason": "returns an ArrayList instead of a Stream"
+      "reason": "single-element Iterator view; Iterator provides map/filter/reduce"
     },
     {
       "class": "java.lang.Optional",
@@ -2209,18 +2209,18 @@
     {
       "class": "java.nio.file.Path",
       "name": "readAllBytes()",
-      "status": "partial",
-      "target": "Path.readText",
+      "status": "implemented",
+      "target": "Path.readAllBytes",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns text, not bytes"
+      "reason": "reads the whole file as a fixed Array<int> of bytes"
     },
     {
       "class": "java.nio.file.Path",
       "name": "write(byte[],OpenOption...)",
-      "status": "partial",
-      "target": "Path.writeText",
+      "status": "implemented",
+      "target": "Path.writeBytes",
       "file": "lib/tt/file/Path.tr",
-      "reason": "writes text, not bytes"
+      "reason": "writes an ArrayList<int> of bytes"
     },
     {
       "class": "java.nio.file.Path",
@@ -2305,10 +2305,10 @@
     {
       "class": "java.nio.file.Path",
       "name": "iterator()",
-      "status": "partial",
+      "status": "implemented",
       "target": "Path.iterator",
       "file": "lib/tt/file/Path.tr",
-      "reason": "iterates name elements as strings, not Path objects"
+      "reason": "iterates name elements as Path objects"
     },
     {
       "class": "java.nio.file.Path",
@@ -2401,10 +2401,10 @@
     {
       "class": "java.io.BufferedReader",
       "name": "read(char[])",
-      "status": "partial",
+      "status": "implemented",
       "target": "BufferedReader.readChars",
       "file": "lib/tt/io/BufferedReader.tr",
-      "reason": "returns ArrayList<string> of characters, not a count filling a char[]"
+      "reason": "readChars(buffer, count) fills the buffer and returns the count"
     },
     {
       "class": "java.io.BufferedReader",

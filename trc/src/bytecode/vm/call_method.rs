@@ -126,19 +126,38 @@ impl Vm {
                 // Handle built-in ArrayList/HashMap methods
                 match class_name.as_str() {
                     n if n.starts_with("ArrayList") => {
-                        let result = self.call_arraylist_method(fields, &method_name, arg_count)?;
-                        // Pop receiver + args, push result
-                        let drain_start = receiver_idx;
-                        self.stack.drain(drain_start..);
-                        self.push(result);
-                        return Ok(());
+                        // remove(Object) must reach the .tr overload: only an
+                        // Int/Long argument is an index for the native remove.
+                        let native_handles = method_name != "remove"
+                            || arg_count == 0
+                            || matches!(self.stack.last(), Some(Value::Int(_)) | Some(Value::Long(_)));
+                        if native_handles {
+                            match self.call_arraylist_method(fields, &method_name, arg_count) {
+                                Ok(result) => {
+                                    // Pop receiver + args, push result
+                                    let drain_start = receiver_idx;
+                                    self.stack.drain(drain_start..);
+                                    self.push(result);
+                                    return Ok(());
+                                }
+                                // Not a native method: fall through to the
+                                // .tr vtable dispatch below, stack untouched.
+                                Err(e) if e.starts_with("Unknown ArrayList method") => {}
+                                Err(e) => return Err(e),
+                            }
+                        }
                     }
                     n if n.starts_with("HashMap") => {
-                        let result = self.call_hashmap_method(fields, &method_name, arg_count)?;
-                        let drain_start = receiver_idx;
-                        self.stack.drain(drain_start..);
-                        self.push(result);
-                        return Ok(());
+                        match self.call_hashmap_method(fields, &method_name, arg_count) {
+                            Ok(result) => {
+                                let drain_start = receiver_idx;
+                                self.stack.drain(drain_start..);
+                                self.push(result);
+                                return Ok(());
+                            }
+                            Err(e) if e.starts_with("Unknown HashMap method") => {}
+                            Err(e) => return Err(e),
+                        }
                     }
                     n if n.starts_with("Iterator") => {
                         let result = self.call_iterator_method(fields, &method_name, arg_count)?;

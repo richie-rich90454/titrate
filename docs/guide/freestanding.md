@@ -10,8 +10,11 @@ The freestanding substrate is the `no_std` half of the platform/OS work
 - a minimal serial-output kernel at `examples/freestanding/kernel/`.
 
 It is still not a verified bootable kernel: a real boot in QEMU has not been
-run in this environment, and the kernel installs no page tables, IDT, timer, or
-driver beyond COM1. It prints its handoff state over the serial port and halts.
+run in this environment, and the kernel example installs no page tables, IDT,
+timer, or driver beyond COM1. The runtime now *contains* host-tested builders
+for page tables, IDT loading, exception stubs, the PIT tick counter, and a
+round-robin scheduler; wiring them into a booted image is the remaining step.
+It prints its handoff state over the serial port and halts.
 
 ## Layout
 
@@ -22,7 +25,11 @@ driver beyond COM1. It prints its handoff state over the serial port and halts.
 | `trc/src/freestanding/entry.rs` | `trc` stub entry: `_start` and `trt_entry` |
 | `trc/src/freestanding/arch.rs` | Volatile read/write, MMIO, x86 port I/O, `cli`/`sti`/`pause` |
 | `trc/src/freestanding/alloc.rs` | Bump allocator, scoped `Region` allocator, global allocator |
-| `trc/src/freestanding/idt.rs` | 256-entry interrupt descriptor table |
+| `trc/src/freestanding/idt.rs` | 256-entry interrupt descriptor table and `install` |
+| `trc/src/freestanding/isr.rs` | Exception stubs, `InterruptFrame`, handler table |
+| `trc/src/freestanding/paging.rs` | 4-level page tables, mapper, identity mapping |
+| `trc/src/freestanding/timer.rs` | PIT divisor/init and the atomic tick counter |
+| `trc/src/freestanding/sched.rs` | Fixed-capacity round-robin scheduler |
 | `trc/src/freestanding/boot.rs` | Host-side `BootChecklist` preflight |
 | `trc/src/freestanding/x86_64-none.ld` | Linker script for the image |
 | `trc/src/targets/mod.rs` | Structured target description and build planning |
@@ -72,7 +79,8 @@ the CLI consume one description instead of re-deriving it.
 ## `titrate_rt` runtime crate
 
 `titrate_rt` is a `#![no_std]` library and a workspace member. It does not copy
-the substrate: `lib.rs` compiles `trc/src/freestanding/{runtime,alloc,arch,idt}.rs`
+the substrate: `lib.rs` compiles
+`trc/src/freestanding/{runtime,alloc,arch,idt,isr,paging,timer,sched}.rs`
 directly through `#[path]` attributes, so the compiler and the image share one
 source of truth. `titrate_rt/src/entry.rs` is the runtime's own entry point:
 
@@ -167,8 +175,32 @@ image description only; it does not link or boot anything.
   wrap or overwrite.
 - **IDT** (`idt.rs`): 256 empty gates by default. `set_gate` rejects CPU
   exception vectors below 32, out-of-range vectors, non-present gates, and IST
-  indices above 7. `load` emits `lidt` only in the freestanding x86-64 image and
-  is `unreachable!` elsewhere.
+  indices above 7; `set_exception_gate` installs the exception vectors instead,
+  and `present_count` reports how many gates are live. `install`/`load` emits
+  `lidt` only in the freestanding x86-64 image and is `unreachable!` elsewhere.
+- **Exception stubs** (`isr.rs`): one assembly stub per vector 0..32 pushes a
+  uniform `InterruptFrame` (vector, error code, `rip`, `cs`, `rflags`,
+  `rsp`, `ss`) and jumps to a common Rust dispatcher. Exceptions that do not
+  push an error code get a zero so the frame layout is constant. The names,
+  the error-code set, the frame offsets, and the `ExceptionHandlers` table are
+  unit-tested on the host; the assembly is emitted only for the freestanding
+  image.
+- **Page tables** (`paging.rs`): `PageTableEntry` encodes address and flags
+  (`PRESENT`, `WRITABLE`, `USER`, `HUGE`, `NO_EXECUTE`, ...); `indices` splits a
+  virtual address into PML4/PDPT/PD/PT slots. `PageTableSet` maps, unmaps,
+  translates, and identity-maps ranges over a pool of tables, allocating
+  intermediate tables on demand and reporting exhaustion, duplicate mappings,
+  and misaligned addresses instead of overwriting. `load_cr3` is gated to the
+  freestanding image. The whole mapper is exercised on the host.
+- **Timer** (`timer.rs`): `pit_divisor`/`pit_frequency` convert between hertz
+  and the 8254 divisor, and `pit_init` programs channel 0 only in the
+  freestanding image. `TickCounter` is an atomic counter with millisecond and
+  second conversions; `TIMER_TICKS` and `on_timer_interrupt` are what the timer
+  IRQ advances.
+- **Scheduler** (`sched.rs`): `Scheduler<C, N>` is a fixed-capacity round-robin
+  task list over opaque `Copy` contexts, with `spawn`, `yield_now`, and
+  `exit_current`. It performs no context switch itself; the caller saves and
+  restores the context it stored. Fully host-tested.
 - **Arch primitives** (`arch.rs`): volatile read/write, overflow-checked MMIO
   helpers, x86 byte port I/O, and `cli`/`sti`/`pause`, each with a non-x86
   fallback.
@@ -193,11 +225,16 @@ Still needed for a verified boot (G10):
 2. **Clear `.bss` and set a stack in `_start`.** QEMU's ELF loader zero-fills
    `.bss` and provides a stack, but a generic multiboot2 loader need not, so
    the entry should not depend on it.
-3. **Page tables, IDT loading, ISR stubs, timer, and a scheduler**, per
-   `docs/plans/kernel-substrate.md`.
+3. **Wire the substrate into a booted image.** Page tables, IDT loading,
+   exception stubs, the PIT timer, and the scheduler now exist and are tested
+   on the host; the kernel still has to install the IDT, load page tables into
+   `CR3`, enable the timer IRQ, and run a first task, which can only be
+   verified on real hardware or QEMU. See `docs/plans/kernel-substrate.md`.
 4. **Wire `--target` in the CLI** to `plan_freestanding_build`.
 
 Until the boot is verified, the substrate is exercised only by host-side unit
 tests: `cargo test --lib` covers target validation, target-specification and
 build-plan contents, serial formatting, allocator behavior, the IDT layouts,
-the multiboot2 header checksum, and the UEFI stub's unsupported status.
+the multiboot2 header checksum, the UEFI stub's unsupported status, and the
+page-table mapper, interrupt-frame layout, PIT math, tick counter, and
+scheduler in `titrate_rt`.

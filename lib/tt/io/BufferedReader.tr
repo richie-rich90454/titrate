@@ -138,6 +138,18 @@ public class BufferedReader implements Reader {
         return result;
     }
 
+    // Read up to count characters into buffer and return the count read
+    // (java.io.BufferedReader.read(char[])).
+    public fn readChars(buffer: ArrayList<string>, count: int): int {
+        let chars: ArrayList<string> = this.readChars(count);
+        var i: int = 0;
+        while (i < chars.size()) {
+            buffer.add(chars.get(i));
+            i = i + 1;
+        }
+        return chars.size();
+    }
+
     // Mark the current position for later reset.
     public fn mark(): void {
         this.markPos = this.bufferPos;

@@ -86,6 +86,65 @@ public class HashMap<K, V> implements Iterable<K> {
         return null;
     }
 
+    // java.util.HashMap.computeIfPresent(K, BiFunction): remaps only an
+    // existing key; a null result removes the entry.
+    public fn computeIfPresent(key: K, remapper: fn(K, V): V): V {
+        if (!this.containsKey(key)) {
+            return null;
+        }
+        let newValue: V = remapper(key, this.get(key));
+        if (newValue == null) {
+            this.remove(key);
+        } else {
+            this.put(key, newValue);
+        }
+        return newValue;
+    }
+
+    // java.util.HashMap.compute(K, BiFunction): remaps the entry, creating it
+    // when absent (old value null); a null result removes the entry.
+    public fn compute(key: K, remapper: fn(K, V): V): V {
+        let newValue: V = remapper(key, this.get(key));
+        if (newValue == null) {
+            this.remove(key);
+        } else {
+            this.put(key, newValue);
+        }
+        return newValue;
+    }
+
+    // java.util.HashMap.replaceAll(BiFunction): remaps every value in place.
+    public fn replaceAll(remapper: fn(K, V): V): void {
+        let keys: ArrayList<K> = this.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            let key: K = keys.get(i);
+            this.put(key, remapper(key, this.get(key)));
+            i = i + 1;
+        }
+    }
+
+    // java.util.HashMap.equals(Object): same keys mapped to equal values.
+    public fn equals(other: Variant): bool {
+        if (other == null || !(other is HashMap)) {
+            return false;
+        }
+        let o: HashMap<K, V> = other as HashMap<K, V>;
+        if (this.size() != o.size()) {
+            return false;
+        }
+        let keys: ArrayList<K> = this.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            let key: K = keys.get(i);
+            if (!o.containsKey(key) || this.get(key) != o.get(key)) {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
     // Merge another HashMap into this one, overwriting existing keys.
     public fn update(other: HashMap<K, V>): void {
         let keys: ArrayList<K> = other.keys();
@@ -102,8 +161,15 @@ public class HashMap<K, V> implements Iterable<K> {
         return this.map.keys().iterator();
     }
 
-    public fn remove(key: K): void {
-        this.map.remove(key);
+    // Remove a key and return its previous value, or null when absent
+    // (java.util.Map.remove).
+    public fn remove(key: K): V {
+        if (this.map.containsKey(key)) {
+            let val: V = this.map.get(key);
+            this.map.remove(key);
+            return val;
+        }
+        return null;
     }
 
     // Remove a key and return its associated value, or null if the key is absent.

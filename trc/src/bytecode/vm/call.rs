@@ -88,6 +88,8 @@ impl Vm {
         while self.stack.len() < needed {
             self.stack.push(Value::Null);
         }
+        // Arguments and locals are live memory for as long as the frame is.
+        self.charge_frame(base, local_count)?;
 
         Ok(())
     }
@@ -194,6 +196,7 @@ impl Vm {
         while self.stack.len() < needed {
             self.stack.push(Value::Null);
         }
+        self.charge_frame(base, local_count.max(ac))?;
         Ok(())
     }
 
@@ -475,6 +478,9 @@ impl Vm {
                 } else {
                     self.frames.push(Frame::new_with_upvalues(fi as u16, base, upvalues.clone()));
                 }
+                // Bound closure frames by the heap budget too.
+                let local_count = self.functions[fi].local_count;
+                self.charge_frame(base, local_count.max(arity))?;
                 // Execute the closure frame (and any frames it pushes) until
                 // we're back to the frame count that existed before the call.
                 while self.frames.len() > target_frame_count {

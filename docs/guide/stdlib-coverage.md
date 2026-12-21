@@ -138,15 +138,15 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 244 `implemented`, 38 `partial`, 6 `missing`. Per-class counts live in
+entries: 258 `implemented`, 30 `partial`, 0 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
-regenerate the file rather than editing it by hand. The 6 `missing` entries are
-the ones the runtime cannot reach: `ArrayList.remove(Object)`,
-`ArrayList.equals(Object)`, `HashMap.computeIfPresent`, `HashMap.compute`,
-`HashMap.replaceAll`, and `HashMap.equals`. They are blocked by the VM's native
-`ArrayList`/`HashMap` dispatcher, which handles those receiver types before the
-`.tr` vtable and errors on an unknown method; `remove(Object)` is worse because
-the native `remove` exists and assumes an integer index. Two entries are
+regenerate the file rather than editing it by hand. The six entries that used to
+be `missing` (`ArrayList.remove(Object)`, `ArrayList.equals(Object)`,
+`HashMap.computeIfPresent`, `HashMap.compute`, `HashMap.replaceAll`,
+`HashMap.equals`) are now reached through the `.tr` vtable: the VM's native
+`ArrayList`/`HashMap` dispatcher falls through on an unknown method, and
+`remove(Object)` is routed to the native index remove only for an Int/Long
+argument. Two entries are
 `partial` for runtime reasons: `File.deleteOnExit` is queued with
 `sys::Atexit` and runs on an explicit `runExitHooks()`/`exit()` because there is
 no automatic shutdown hook, and `Path.register` returns a polling
@@ -218,15 +218,14 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 141
-`implemented`, 37 `partial`, 1 `missing` (`time.process_time`, which has no
-CPU-time source in the runtime; see the native below). The counts are a snapshot;
+At the time of writing it covers 16 modules and 179 compared APIs: 149
+`implemented`, 30 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
-`time.process_time` needs a native that reads process CPU time, for example
-`Time_processTime` registered in `natives/lookup.rs` and implemented as
-`libc::clock() / libc::CLOCKS_PER_SEC` (add `libc` to the Windows dependencies,
-or use `GetProcessTimes` through the existing `winapi` crate). `functools.wraps`
+`time.process_time` is backed by `Time_processTime` (registered in
+`natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
+`GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
+`functools.wraps`
 and `functools.total_ordering` stay `partial` because Titrate function values
 carry no mutable metadata and methods cannot be added to an existing class at
 runtime.

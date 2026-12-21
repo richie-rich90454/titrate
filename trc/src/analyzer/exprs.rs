@@ -632,12 +632,12 @@ impl Analyzer {
                 }
                 self.analyze_expr(inner, scope);
                 let inner_type = self.infer_expr_type(inner, scope);
-                if !is_result_type(&inner_type) {
+                if !is_result_type(&inner_type) && inner_type.name() != "Future" {
                     self.error(CompileError::new(format!(
-                        "'await' requires an expression of type Result<T, E>, found {}",
+                        "'await' requires an expression of type Result<T, E> or Future<T>, found {}",
                         inner_type
                     )).suggest(Suggestion {
-                        message: "await a Result value, or drop the `await`".to_string(),
+                        message: "await a Result or Future value, or drop the `await`".to_string(),
                         replacement: None,
                     }));
                 }

@@ -25,18 +25,14 @@ public fn test_defaultdict_put_get(): void {
     }
 }
 
-public fn test_defaultdict_get_missing_creates_default(): void {
+public fn test_defaultdict_get_missing_no_insert(): void {
     let dd: defaultdict<string, int> = new defaultdict<string, int>(fn(): int => 0);
     let v: int = dd.get("missing");
-    if (v != 0) {
-        io::println("FAIL: defaultdict get missing = " + Integer.toString(v));
+    let d: int = dd.get("missing", 9);
+    if (v != null || d != 9 || dd.containsKey("missing") || dd.size() != 0) {
+        io::println("FAIL: defaultdict get missing v=" + Integer.toString(v) + " d=" + Integer.toString(d));
     } else {
-        // The missing key should now exist with the default value
-        if (!dd.containsKey("missing")) {
-            io::println("FAIL: defaultdict did not create key on get");
-        } else {
-            io::println("PASS: defaultdict get missing creates default");
-        }
+        io::println("PASS: defaultdict get does not insert");
     }
 }
 
@@ -186,10 +182,11 @@ public fn test_defaultdict_toString(): void {
 public fn test_defaultdict_default_factory_string(): void {
     let dd: defaultdict<string, string> = new defaultdict<string, string>(fn(): string => "N/A");
     let v: string = dd.get("missing");
-    if (v != "N/A") {
-        io::println("FAIL: defaultdict string factory = '" + v + "'");
+    let d: string = dd.get("missing", "N/A");
+    if (v != null || d != "N/A" || dd.size() != 0) {
+        io::println("FAIL: defaultdict string get = '" + v + "'");
     } else {
-        io::println("PASS: defaultdict string factory works");
+        io::println("PASS: defaultdict string factory stays lazy");
     }
 }
 
@@ -208,7 +205,7 @@ public fn run_all_defaultdict_tests(): void {
     io::println("=== defaultdict.tr Tests ===");
     test_defaultdict_init();
     test_defaultdict_put_get();
-    test_defaultdict_get_missing_creates_default();
+    test_defaultdict_get_missing_no_insert();
     test_defaultdict_containsKey();
     test_defaultdict_remove();
     test_defaultdict_size();

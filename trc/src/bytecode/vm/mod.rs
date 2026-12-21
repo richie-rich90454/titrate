@@ -267,6 +267,7 @@ fn value_size_at(value: &Value, depth: usize) -> usize {
 fn native_grows_heap(name: &str) -> bool {
     name.starts_with("String_replace")
         || name.starts_with("String_split")
+        || name.starts_with("String_pad")
         || name.starts_with("Json_parse")
         || name.starts_with("File_read")
         || name.starts_with("IO_read")
@@ -900,6 +901,27 @@ impl Vm {
             return Err(msg);
         }
         Ok(())
+    }
+
+    /// Charge the argument values and local slots of a freshly pushed frame
+    /// (`base..base + local_count` on the stack) against the heap budget.
+    /// Values are charged once per frame, so a recursive function holding
+    /// large values in its locals is bounded by the same budget as the heap.
+    pub(super) fn charge_frame(&mut self, base: usize, slots: usize) -> Result<(), String> {
+        if self.heap_budget == usize::MAX {
+            return Ok(());
+        }
+        let end = base.saturating_add(slots).min(self.stack.len());
+        let bytes = self
+            .stack
+            .get(base..end)
+            .map(|values| {
+                values
+                    .iter()
+                    .fold(0usize, |sum, value| sum.saturating_add(value_size(value)))
+            })
+            .unwrap_or(0);
+        self.charge_allocation(bytes)
     }
 
     pub fn set_policy(&mut self, policy: RuntimePolicy) {

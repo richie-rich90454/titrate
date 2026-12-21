@@ -3,10 +3,12 @@ import tt::lang::Iterator;
 public class ArrayListIterator<T> implements Iterator<T> {
     private ArrayList<T> list;
     private int index;
+    private int lastIndex;
 
     public fn ArrayListIterator(list: ArrayList<T>) {
         this.list = list;
         this.index = 0;
+        this.lastIndex = -1;
     }
 
     public fn hasNext(): bool {
@@ -15,12 +17,22 @@ public class ArrayListIterator<T> implements Iterator<T> {
 
     public fn next(): T {
         let item: T = this.list.get(this.index);
+        this.lastIndex = this.index;
         this.index = this.index + 1;
         return item;
     }
 
+    // Removes the element last returned by next (java.util.Iterator.remove).
+    public fn remove(): void {
+        if (this.lastIndex < 0) { throw "IllegalStateException"; }
+        this.list.remove(this.lastIndex);
+        this.index = this.lastIndex;
+        this.lastIndex = -1;
+    }
+
     public fn reset(): void {
         this.index = 0;
+        this.lastIndex = -1;
     }
 
     public fn forEachRemaining(action: fn(T): void): void {

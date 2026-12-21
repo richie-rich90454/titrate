@@ -8,6 +8,10 @@
 //! - [`alloc`]: bump allocator and the global allocator,
 //! - [`arch`]: volatile access, MMIO, x86 port I/O, interrupt flags,
 //! - [`idt`]: interrupt descriptor table,
+//! - [`isr`]: exception stubs, interrupt frame, handler table,
+//! - [`paging`]: 4-level page tables and the address-space mapper,
+//! - [`timer`]: PIT setup and the tick counter,
+//! - [`sched`]: round-robin task scheduling,
 //! - [`entry`]: `_start`, the multiboot2 handoff into the kernel's `kmain`.
 //!
 //! On a hosted build (the `trc` workspace builds this crate for the host)
@@ -25,8 +29,20 @@ pub mod alloc;
 #[path = "../../trc/src/freestanding/idt.rs"]
 pub mod idt;
 
+#[path = "../../trc/src/freestanding/isr.rs"]
+pub mod isr;
+
+#[path = "../../trc/src/freestanding/paging.rs"]
+pub mod paging;
+
 #[path = "../../trc/src/freestanding/runtime.rs"]
 pub mod runtime;
+
+#[path = "../../trc/src/freestanding/sched.rs"]
+pub mod sched;
+
+#[path = "../../trc/src/freestanding/timer.rs"]
+pub mod timer;
 
 pub mod entry;
 
@@ -36,4 +52,8 @@ pub use arch::{
     read_volatile, write_volatile,
 };
 pub use idt::{Idt, IdtEntry, IdtError};
+pub use isr::{ExceptionHandler, ExceptionHandlers, InterruptFrame};
+pub use paging::{MapError, PageTable, PageTableEntry, PageTableSet};
 pub use runtime::{BufferWriter, Com1, NoSerial, Serial, SerialError, SerialWriter};
+pub use sched::{SchedError, Scheduler, TaskId};
+pub use timer::{TickCounter, TIMER_TICKS};

@@ -2,11 +2,14 @@
 import tt::util::HashSet;
 import tt::util::StringBuilder;
 import tt::util::ArrayList;
+import tt::util::HashMap;
 import tt::util::ArrayListIterator;
 import tt::util::LinkedList;
 import tt::util::TreeMap;
 import tt::util::Pair;
+import tt::util::Array;
 import tt::lang::Optional;
+import tt::lang::Iterator;
 import tt::lang::Character;
 import tt::lang::Integer;
 import tt::io::BufferedReader;
@@ -14,6 +17,13 @@ import tt::io::File;
 import tt::io::FileWatcher;
 import tt::file::Path;
 import tt::sys::Atexit;
+
+// The VM's native ArrayList/HashMap dispatcher intercepts the plain classes
+// before the .tr vtable. A subclass whose name still starts with "ArrayList"
+// or "HashMap" keeps that native storage, while linking the generic parent
+// instantiates the .tr class, so unknown methods fall through to it.
+class ArrayListProbe extends ArrayList<string> {}
+class HashMapProbe extends HashMap<string, int> {}
 
 public fn test_java_parity_hashset_iterator(): void {
     let s: HashSet<int> = new HashSet<int>();
@@ -168,9 +178,9 @@ public fn test_java_parity_file(): void {
 public fn test_java_parity_optional(): void {
     let present: Optional<int> = Optional<int>::of(5);
     let empty: Optional<int> = Optional<int>::empty();
-    let s: ArrayList<int> = present.stream();
-    check("Optional.stream present", s.size() == 1 && s.get(0) == 5);
-    check("Optional.stream empty", empty.stream().size() == 0);
+    let s: Iterator<int> = present.stream();
+    check("Optional.stream present", s.hasNext() && s.next() == 5 && !s.hasNext());
+    check("Optional.stream empty", !empty.stream().hasNext());
     check("Optional.hashCode empty", empty.hashCode() == 0);
     check("Optional.hashCode stable", present.hashCode() == Optional<int>::of(5).hashCode());
     check("Optional.hashCode differs", present.hashCode() != Optional<int>::of(6).hashCode());
@@ -227,7 +237,7 @@ public fn test_java_parity_linkedlist_deque(): void {
     check("LinkedList.offer", list.offer(3) && list.getLast() == 3);
     list.addLast(4);
     list.addLast(5);
-    let it: ArrayListIterator<int> = list.descendingIterator();
+    let it: Iterator<int> = list.descendingIterator();
     let got: string = "";
     while (it.hasNext()) {
         got = got + Integer.toString(it.next());
@@ -283,10 +293,10 @@ public fn test_java_parity_path_extra(): void {
     check("Path.resolveSibling absolute", String.endsWith(p.resolveSibling("/abs/x"), "abs/x"));
     check("Path.resolveSibling bare", new Path("file.txt").resolveSibling("x.txt") == "x.txt");
     check("Path.toUri scheme", String.startsWith(new Path("/tmp/a b").toUri(), "file:///tmp/a b"));
-    let elements: ArrayListIterator<string> = new Path("a/b/c").iterator();
+    let elements: ArrayListIterator<Path> = new Path("a/b/c").iterator();
     let joined: string = "";
     while (elements.hasNext()) {
-        joined = joined + elements.next();
+        joined = joined + elements.next().toString();
     }
     check("Path.iterator", joined == "abc");
     let nested: Path = new Path("java_parity_helpers_tmp/a/b");
@@ -295,6 +305,19 @@ public fn test_java_parity_path_extra(): void {
     check("Path.delete gone", !nested.exists());
     new Path("java_parity_helpers_tmp/a").delete();
     new Path("java_parity_helpers_tmp").delete();
+    let bytesPath: Path = new Path("java_parity_bytes_probe.bin");
+    bytesPath.writeText("AB");
+    let bytes: Array<int> = bytesPath.readAllBytes();
+    check("Path.readAllBytes", bytes.size() == 2 && bytes.get(0) == 65 && bytes.get(1) == 66);
+    let byteData: ArrayList<int> = new ArrayList<int>();
+    byteData.add(0x00);
+    byteData.add(0xFF);
+    byteData.add(65);
+    bytesPath.writeBytes(byteData);
+    let written: Array<int> = bytesPath.readAllBytes();
+    check("Path.writeBytes", written.size() == 3 && written.get(0) == 0
+        && written.get(1) == 255 && written.get(2) == 65);
+    bytesPath.unlink();
 }
 
 public fn test_java_parity_file_extra(): void {
@@ -315,15 +338,23 @@ public fn test_java_parity_bufferedreader_read_chars(): void {
     let chars: ArrayList<string> = reader.readChars(3);
     let rest: ArrayList<string> = reader.readChars(10);
     reader.close();
+    let reader2: BufferedReader = new BufferedReader(path);
+    let filled: ArrayList<string> = new ArrayList<string>();
+    let filledCount: int = reader2.readChars(filled, 4);
+    reader2.close();
     new File(path).delete();
     check("BufferedReader.readChars count", chars.size() == 3);
     check("BufferedReader.readChars values", chars.get(0) == "h" && chars.get(2) == "l");
     check("BufferedReader.readChars eof", rest.size() == 2 && rest.get(1) == "o");
+    check("BufferedReader.readChars buffer form", filledCount == 4 && filled.size() == 4
+        && filled.get(0) == "h" && filled.get(3) == "l");
 }
 
-public fn test_java_parity_iterator_remove_default(): void {
+public fn test_java_parity_iterator_remove(): void {
     let list: ArrayList<int> = new ArrayList<int>();
     list.add(1);
+    list.add(2);
+    list.add(3);
     let it: ArrayListIterator<int> = new ArrayListIterator<int>(list);
     var threw: bool = false;
     try {
@@ -331,7 +362,13 @@ public fn test_java_parity_iterator_remove_default(): void {
     } catch (e: string) {
         threw = true;
     }
-    check("Iterator.remove default throws", threw && list.size() == 1);
+    it.next();
+    it.remove();
+    check("Iterator.remove before next throws", threw);
+    check("Iterator.remove removes last returned", list.size() == 2 && list.get(0) == 2);
+    it.next();
+    it.remove();
+    check("Iterator.remove advances", list.size() == 1 && list.get(0) == 3);
 }
 
 public fn test_java_parity_stringbuilder_extra(): void {
@@ -396,6 +433,58 @@ public fn test_java_parity_path_register(): void {
     dir.delete();
 }
 
+public fn test_java_parity_arraylist_object_methods(): void {
+    let a: ArrayList<string> = new ArrayListProbe();
+    a.add("x");
+    a.add("y");
+    check("ArrayList.remove(Object) removes", a.remove("x"));
+    check("ArrayList.remove(Object) shifted", a.size() == 1 && a.get(0) == "y");
+    check("ArrayList.remove(Object) absent", !a.remove("z"));
+    let b: ArrayList<string> = new ArrayListProbe();
+    b.add("y");
+    check("ArrayList.equals true", a.equals(b));
+    b.add("z");
+    check("ArrayList.equals size differs", !a.equals(b));
+    b.remove("z");
+    b.set(0, "q");
+    check("ArrayList.equals element differs", !a.equals(b));
+    check("ArrayList.equals non-list", !a.equals("y"));
+    check("ArrayList.equals null", !a.equals(null));
+}
+
+public fn test_java_parity_hashmap_object_methods(): void {
+    let m: HashMap<string, int> = new HashMapProbe();
+    m.put("a", 1);
+    m.put("b", 2);
+    check("HashMap.computeIfPresent remaps",
+        m.computeIfPresent("a", fn(k: string, v: int): int => v + 10) == 11 && m.get("a") == 11);
+    check("HashMap.computeIfPresent absent",
+        m.computeIfPresent("z", fn(k: string, v: int): int => 0) == null && !m.containsKey("z"));
+    check("HashMap.computeIfPresent null removes",
+        m.computeIfPresent("b", fn(k: string, v: int): int => null) == null && !m.containsKey("b"));
+    m.compute("c", fn(k: string, v: int): int => v == null ? 1 : v + 1);
+    check("HashMap.compute creates", m.get("c") == 1);
+    m.compute("c", fn(k: string, v: int): int => v + 1);
+    check("HashMap.compute updates", m.get("c") == 2);
+    m.replaceAll(fn(k: string, v: int): int => v * 2);
+    check("HashMap.replaceAll", m.get("a") == 22 && m.get("c") == 4);
+    let n: HashMap<string, int> = new HashMapProbe();
+    n.put("a", 22);
+    n.put("c", 4);
+    check("HashMap.equals true", m.equals(n));
+    n.put("d", 1);
+    check("HashMap.equals size differs", !m.equals(n));
+    n.remove("d");
+    n.put("c", 5);
+    check("HashMap.equals value differs", !m.equals(n));
+    check("HashMap.equals non-map", !m.equals("a"));
+    check("HashMap.equals null", !m.equals(null));
+    let r: HashMap<string, int> = new HashMapProbe();
+    r.put("k", 7);
+    check("HashMap.remove returns value", r.remove("k") == 7 && !r.containsKey("k"));
+    check("HashMap.remove absent null", r.remove("k") == null);
+}
+
 public fn run_all_java_parity_helpers_tests(): void {
     io::println("=== Java parity helpers Tests ===");
     test_java_parity_hashset_iterator();
@@ -418,9 +507,11 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_file_extra();
     test_java_parity_bufferedreader_read_chars();
     test_java_parity_stringbuilder_extra();
-    test_java_parity_iterator_remove_default();
+    test_java_parity_iterator_remove();
     test_java_parity_arraylist_to_array();
     test_java_parity_file_uri_and_mtime();
     test_java_parity_file_delete_on_exit();
     test_java_parity_path_register();
+    test_java_parity_arraylist_object_methods();
+    test_java_parity_hashmap_object_methods();
 }

@@ -345,10 +345,11 @@ impl Analyzer {
                 inner_type
             }
             ast::Expr::Await(inner, _) => {
-                // `await` on `Result<T, E>` yields `T`; other operands keep
-                // their type here (the error is reported during analysis).
+                // `await` on `Result<T, E>` or `Future<T>` yields `T`; other
+                // operands keep their type here (the error is reported during
+                // analysis).
                 let inner_type = self.infer_expr_type(inner, scope);
-                if is_result_type(&inner_type) {
+                if is_result_type(&inner_type) || inner_type.name() == "Future" {
                     if let Some(ok_type) = inner_type.params().first() {
                         return ok_type.clone();
                     }

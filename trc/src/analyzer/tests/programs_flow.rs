@@ -412,6 +412,31 @@ use crate::ast::*;
         assert!(errs.iter().any(|e| e.contains("Result")), "expected Result error, got: {:?}", errs);
     }
 
+    #[test]
+    fn test_await_in_async_future_is_ok() {
+        let prog = program_with(Declaration::Function(await_fn(
+            true,
+            Type::generic("Future", vec![Type::simple("int")]),
+        )));
+        assert!(analyze(&prog).is_ok());
+    }
+
+    #[test]
+    fn test_await_future_yields_inner_type() {
+        // fetch returns int and awaits Future<string>: the inferred await type
+        // must be the Future's parameter, so the return type mismatches.
+        let prog = program_with(Declaration::Function(await_fn(
+            true,
+            Type::generic("Future", vec![Type::simple("string")]),
+        )));
+        let errs = analyze(&prog).unwrap_err();
+        assert!(
+            errs.iter().any(|e| e.contains("string") || e.contains("int")),
+            "expected a return type mismatch, got: {:?}",
+            errs
+        );
+    }
+
     // -----------------------------------------------------------------------
     // Cast tests
     // -----------------------------------------------------------------------

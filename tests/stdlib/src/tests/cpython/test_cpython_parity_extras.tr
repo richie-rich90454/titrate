@@ -178,6 +178,22 @@ public fn test_time_sleep_seconds(): void {
     }
 }
 
+public fn test_time_process_time(): void {
+    let start: double = Time.processTime();
+    var acc: long = 0L;
+    var i: long = 0L;
+    while (i < 200000L) {
+        acc = acc + i * (i % 7L);
+        i = i + 1L;
+    }
+    let end: double = Time.processTime();
+    if (start >= 0.0 && end >= start && acc != 0L) {
+        io::println("PASS: time processTime is non-negative and monotonic");
+    } else {
+        io::println("FAIL: time processTime start=" + (start as string) + " end=" + (end as string));
+    }
+}
+
 public fn test_subprocess_sentinels(): void {
     if (PIPE() == -1 && DEVNULL() == -3 && PIPE() != DEVNULL()) {
         io::println("PASS: subprocess PIPE/DEVNULL");
@@ -201,5 +217,6 @@ public fn run_all_cpython_parity_extra_tests(): void {
     test_path_typed_views();
     test_path_mkdir_options();
     test_time_sleep_seconds();
+    test_time_process_time();
     test_subprocess_sentinels();
 }

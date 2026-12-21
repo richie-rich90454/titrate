@@ -131,6 +131,39 @@ public class ArrayList<T> implements Iterable<T> {
         return item;
     }
 
+    // java.util.ArrayList.remove(Object): removes the first equal element and
+    // reports whether one was removed. The VM's native remove only takes an
+    // Int/Long index, so a non-index argument falls through to this overload.
+    public fn remove(element: T): bool {
+        let index: int = this.indexOf(element);
+        if (index < 0) {
+            return false;
+        }
+        this.remove(index);
+        return true;
+    }
+
+    // java.util.ArrayList.equals(Object): same elements in the same order.
+    // Calls go through `this` so they reach the native storage of the VM's
+    // built-in ArrayList backing this wrapper.
+    public fn equals(other: Variant): bool {
+        if (other == null || !(other is ArrayList)) {
+            return false;
+        }
+        let o: ArrayList<T> = other as ArrayList<T>;
+        if (this.size() != o.size()) {
+            return false;
+        }
+        let i: int = 0;
+        while (i < this.size()) {
+            if (this.get(i) != o.get(i)) {
+                return false;
+            }
+            i = i + 1;
+        }
+        return true;
+    }
+
     // Remove and return the last element. Throws if the list is empty.
     public fn pop(): T {
         if (this.list.size() == 0) {

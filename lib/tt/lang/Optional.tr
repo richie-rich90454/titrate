@@ -1,6 +1,8 @@
 // Optional<T> represents a value that may or may not be present.
 import tt::lang::String;
+import tt::lang::Iterator;
 import tt::util::ArrayList;
+import tt::util::ArrayListIterator;
 
 public class Optional<T> {
     private T _value;
@@ -122,12 +124,12 @@ public class Optional<T> {
         return "Optional.empty";
     }
 
-    // Single-element list when present, empty list otherwise (java.util.Optional.stream
-    // has no Stream type here, so it returns the eager equivalent).
-    public fn stream(): ArrayList<T> {
+    // Single-element lazy iterator when present, empty otherwise
+    // (java.util.Optional.stream; Iterator is the Stream-like type here).
+    public fn stream(): Iterator<T> {
         let result: ArrayList<T> = new ArrayList<T>();
         if (this._present) { result.add(this._value); }
-        return result;
+        return new ArrayListIterator<T>(result);
     }
 
     // Hash of the value's string form, 0 when empty (java.util.Optional.hashCode).

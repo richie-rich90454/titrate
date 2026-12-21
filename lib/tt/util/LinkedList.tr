@@ -1,6 +1,7 @@
 // Doubly-linked list implementation.
 import tt::util::ArrayList;
 import tt::util::ArrayListIterator;
+import tt::lang::Iterator;
 
 public class Node<E> {
     public E value;
@@ -117,15 +118,10 @@ public class LinkedList<E> {
     }
 
     // Iterator over the elements from last to first
-    // (java.util.LinkedList.descendingIterator). Returns a snapshot iterator.
-    public fn descendingIterator(): ArrayListIterator<E> {
-        let reversed: ArrayList<E> = new ArrayList<E>();
-        var i: int = this._size - 1;
-        while (i >= 0) {
-            reversed.add(this.get(i));
-            i = i - 1;
-        }
-        return reversed.iterator();
+    // (java.util.LinkedList.descendingIterator). Walks the nodes from the
+    // tail backwards, so it is not a snapshot.
+    public fn descendingIterator(): Iterator<E> {
+        return new LinkedListDescendingIterator<E>(this.tail);
     }
 
     public fn getLast(): E {
@@ -424,5 +420,25 @@ public class LinkedList<E> {
             b = b.next;
         }
         return result;
+    }
+}
+
+// Backwards node walker returned by LinkedList.descendingIterator.
+public class LinkedListDescendingIterator<E> implements Iterator<E> {
+    private Node<E> nextNode;
+
+    public fn LinkedListDescendingIterator(node: Node<E>) {
+        this.nextNode = node;
+    }
+
+    public fn hasNext(): bool {
+        return this.nextNode != null;
+    }
+
+    public fn next(): E {
+        if (this.nextNode == null) { throw "NoSuchElementException"; }
+        let value: E = this.nextNode.value;
+        this.nextNode = this.nextNode.prev;
+        return value;
     }
 }

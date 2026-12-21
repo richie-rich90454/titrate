@@ -171,13 +171,17 @@ a caller), not as a bucket for real analyzer errors.
 Supported requests and notifications:
 
 - lifecycle: `initialize`, `initialized`, `shutdown`, `exit`
-- documents: `textDocument/didOpen`, `didChange`, `didClose`
+- documents: `textDocument/didOpen`, `didChange`, `didSave`, `didClose`,
+  `workspace/didChangeWatchedFiles`
 - features: `textDocument/publishDiagnostics` (pushed after every document
   change), `textDocument/formatting`, `textDocument/hover`,
   `textDocument/completion`, `textDocument/definition`,
   `textDocument/documentSymbol`, `textDocument/references`,
   `textDocument/prepareRename`, `textDocument/rename`,
   `textDocument/codeAction`, `textDocument/inlayHint`
+
+`initialize` reads the workspace roots from `rootUri` and `workspaceFolders`,
+and advertises workspace-folder support and `textDocumentSync.save`.
 
 Diagnostics are the same lexer, parser and analyzer errors the compiler
 produces, with positions translated from the compiler's 1-based line/column to
@@ -189,32 +193,43 @@ Completion offers parameters, locals declared before the cursor, class fields,
 the document's declarations and its imported module names. After a `.` or `::`
 it instead lists the members of the matching stdlib module. Definition jumps to
 the declaration of an identifier (local, parameter, field, or top-level
-function/class/interface/enum). Document symbols return a hierarchical outline,
-and references return every occurrence of the identifier under the cursor.
+function/class/interface/enum); when the name is not declared in the current
+document it searches the imported modules and other open documents. Document
+symbols return a hierarchical outline, and references return every occurrence
+of the identifier under the cursor across the workspace.
+
+A module index is built from each workspace root's `lib/tt` tree (file stem and
+dotted module path to file). It is rebuilt on `didChangeWatchedFiles` and
+`didSave`, and both notifications re-publish diagnostics for every open
+document. An `import tt::x::Y` resolves against that index, so definition,
+references and rename can jump into imported modules.
 
 Rename is offered for locals, parameters and top-level declarations:
 `prepareRename` returns the identifier range (or null when the position is not
 renameable), and `rename` returns a `WorkspaceEdit` rewriting every occurrence
-found by the references logic, rejecting new names that are not a single valid
-identifier. Code actions offer one quick fix today: when a parser diagnostic
-reads `Expected ;, ...`, an action inserts the missing semicolon after the last
-non-whitespace character before the reported position. Inlay hints annotate
-`let`/`var` declarations without a type annotation when the initializer has an
-obvious type: an int, double, string, char or bool literal, or a
-`new Type(...)` constructor.
+found by the references logic across open documents and imported modules,
+rejecting new names that are not a single valid identifier. Code actions offer
+one quick fix today: when a parser diagnostic reads `Expected ;, ...`, an
+action inserts the missing semicolon after the last non-whitespace character
+before the reported position. Inlay hints annotate `let`/`var` declarations
+without a type annotation when the initializer has an obvious type: an int,
+double, string, char or bool literal, or a `new Type(...)` constructor.
 
 Known limits: scope is approximated from declaration order (the innermost
 declaration that starts at or before the cursor), so shadowing and nested scopes
 are not modeled and references/rename do not distinguish shadowed names. Rename
-therefore rewrites every occurrence of the same spelling in the document, and
-field declarations are not offered as rename targets. Code actions are limited
-to what the diagnostic text alone makes computable; there is no unused-import
-fix because unused imports are a `trc lint` warning, not an LSP diagnostic.
+therefore rewrites every occurrence of the same spelling in the searched
+documents, and field declarations are not offered as rename targets. Code
+actions are limited to what the diagnostic text alone makes computable; there
+is no unused-import fix because unused imports are a `trc lint` warning, not an
+LSP diagnostic. Cross-document search covers open documents plus the modules a
+document imports; files that are neither open nor imported are not scanned.
 Stdlib member completion reads the module file from the workspace `lib/tt`
 directory; it prefers the path named by an import and otherwise searches for a
 file whose stem matches the receiver case-insensitively, and returns nothing
 when no file is found. The server reads documents from memory (never writes
-files); the only disk reads are stdlib module sources for member completion.
+files); the only disk reads are workspace module sources for completion and
+cross-document resolution.
 
 ## Debug adapter (`trc dap`)
 

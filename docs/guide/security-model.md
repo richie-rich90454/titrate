@@ -167,6 +167,12 @@ what `HANDOFF.md` section 4 means by "Confinement is lexical, so symlink escapes
 are not blocked". The canonicalizing gate in `path.rs` is narrower in scope:
 relative first-argument paths only.
 
+**Lock sidecars.** `File_tryLock`/`File_unlock` operate on a sidecar file named
+`<resolved>.lock`. When the VM has a sandbox root, `natives/file.rs` confines
+that sidecar with `confine_resolved` before creating or removing it and returns
+an E5001 denial when it escapes. Locking the sandbox root itself therefore
+fails instead of writing `<sandbox>.lock` next to the sandbox.
+
 ## 5. Audit log and E5001 diagnostics
 
 **Audit log** (`trc/src/security/audit.rs`): `AuditLog` is an in-memory,
@@ -210,8 +216,14 @@ The three budgets are applied in different places:
   `min(max_allocation, MAX_IO_BYTES)` through the natives' allocation budget
   (`MAX_IO_BYTES` is 512 MiB) and stores `max_allocation` as the VM's
   `heap_budget` for untrusted runs, charged incrementally by
-  `charge_allocation` at the VM's allocation sites. Natives that consult the
-  budget, such as the LZMA native via `ctx.allocation_budget`, honor it.
+  `charge_allocation` at the VM's allocation sites. `charge_frame` charges the
+  argument values and local slots of every frame pushed by `call_function`,
+  `call_closure_from_stack` and `call_closure_with_args`, so recursive
+  functions are bounded by the same budget as the heap; `String_pad*` results
+  are charged as well. Tail calls reuse their frame and are not re-charged, and
+  frames pushed by method/constructor/static paths outside `call.rs` are not
+  charged. Natives that consult the budget, such as the LZMA native via
+  `ctx.allocation_budget`, honor it.
   `SecurityEnforcer` also has `enforce_allocation`, `enforce_steps` and
   `enforce_output`, but the VM does not call them; they are exercised by the
   security tests.
@@ -276,10 +288,13 @@ sandbox:
   been done and says to treat untrusted mode as a best-effort barrier.
 - **VM heap growth is bounded per allocation site.** Untrusted runs carry a
   `heap_budget` equal to `max_allocation` (64 MiB by default), charged by
-  `charge_allocation` at the VM's allocation sites. Allocations outside those
-  sites, or inside natives that ignore the allocation budget, are not covered.
-  The VM has no tracing GC by design (ownership/regions are the memory model,
-  and `Gc.collect()` is a hint).
+  `charge_allocation` at the VM's allocation sites, including the argument and
+  local slots of frames pushed through `call.rs`. Tail-call frames are reused
+  rather than charged, and frames pushed by method, constructor and static
+  call paths outside `call.rs` are not charged yet. Allocations outside the
+  charged sites, or inside natives that ignore the allocation budget, are not
+  covered. The VM has no tracing GC by design (ownership/regions are the memory
+  model, and `Gc.collect()` is a hint).
 - **Path confinement is check-only (TOCTOU).** The gate canonicalizes and
   checks containment, then the native opens the path later. A program that can
   create or rename entries inside the sandbox can swap a checked path for a

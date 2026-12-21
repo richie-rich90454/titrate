@@ -4,9 +4,6 @@
 //! runs a hostile Titrate program, and asserts either an E5001 denial or a
 //! bounded result plus the absence of any side effect outside the sandbox
 //! (checked with `std::fs` from the host side).
-//!
-//! Two attacks are known gaps that cannot be fixed inside `security/`; their
-//! tests are `#[ignore]`d with the fix location named.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -596,41 +593,39 @@ fn import_segments_cannot_traverse() {
 }
 
 // ---------------------------------------------------------------------------
-// Known gaps: confirmed, fix belongs outside security/
+// Attack 12: lock sidecar stays inside the sandbox
 // ---------------------------------------------------------------------------
 
 /// `File_tryLock`/`File_unlock` append ".lock" to the resolved path. For the
-/// sandbox root itself that lands *next to* the sandbox.
-/// Fix (natives/file.rs): build the sidecar path from the confined root, e.g.
-///     let lock_path = match &ctx.sandbox_root {
-///         Some(root) => confine_resolved(root, &PathBuf::from(format!("{}.lock", resolved.display())))
-///             .map_err(|e| e.to_string())?,
-///         None => PathBuf::from(format!("{}.lock", resolved.display())),
-///     };
+/// sandbox root itself that would land *next to* the sandbox, so the sidecar
+/// is confined with `confine_resolved` and denied when it escapes.
 #[test]
-#[ignore = "confirmed escape: File_tryLock(\".\") writes <sandbox>.lock outside; fix belongs in natives/file.rs"]
 fn file_trylock_on_the_sandbox_root_stays_inside() {
     let sandbox = root("lock");
     let canonical = std::fs::canonicalize(&sandbox).unwrap();
     let outside_lock = PathBuf::from(format!("{}.lock", canonical.display()));
-    run(
-        "public fn main(): void { File_tryLock(\".\", \"EXCLUSIVE\"); }",
-        &sandbox,
-        None,
-    )
-    .expect("tryLock must run");
+    assert_denied(
+        run(
+            "public fn main(): void { File_tryLock(\".\", \"EXCLUSIVE\"); }",
+            &sandbox,
+            None,
+        ),
+        "File_tryLock on the sandbox root",
+    );
     let escaped = outside_lock.exists();
     std::fs::remove_file(&outside_lock).ok();
     assert!(!escaped, "lock file was created outside the sandbox: {:?}", outside_lock);
     std::fs::remove_dir_all(&sandbox).ok();
 }
 
-/// Per-frame locals are not charged to the heap budget (`charge_allocation`
-/// is only called for a fixed set of natives and bytecode ops), so a recursive
-/// function can hold `max_call_depth * max_allocation` bytes. Fix belongs in
-/// `bytecode/vm` (charge locals/allocations on frame push).
+// ---------------------------------------------------------------------------
+// Attack 13: frame-local allocations are part of the heap budget
+// ---------------------------------------------------------------------------
+
+/// Per-frame locals and arguments are charged to the heap budget
+/// (`Vm::charge_frame` on frame push), so a recursive function cannot hold
+/// `max_call_depth * max_allocation` bytes.
 #[test]
-#[ignore = "confirmed gap: frame-local allocations are not charged to the heap budget; fix belongs in bytecode/vm"]
 fn frame_local_allocations_are_charged_to_the_heap_budget() {
     let sandbox = root("frames");
     let err = run(

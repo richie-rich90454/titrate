@@ -57,3 +57,8 @@ public fn perfCounter(): long {
 public fn epochSeconds(): double {
     return Time_epochSeconds();
 }
+
+// Process CPU time in seconds (CPython time.process_time).
+public fn processTime(): double {
+    return Time_processTime();
+}

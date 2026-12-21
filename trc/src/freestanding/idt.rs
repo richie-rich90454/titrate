@@ -159,9 +159,38 @@ impl Idt {
         Ok(())
     }
 
+    /// Install an interrupt gate for a CPU exception vector (`0..32`).
+    ///
+    /// Exceptions use the same present 64-bit interrupt gate as devices, but
+    /// they are allowed below [`FIRST_DEVICE_VECTOR`] because the CPU, not a
+    /// device, raises them. `set_gate` keeps rejecting those vectors so a
+    /// device driver cannot claim one by accident.
+    pub fn set_exception_gate(
+        &mut self,
+        vector: u16,
+        handler: u64,
+        selector: u16,
+        ist: u8,
+    ) -> Result<(), IdtError> {
+        if vector >= FIRST_DEVICE_VECTOR {
+            return Err(IdtError::new(vector, "vector is not a CPU exception"));
+        }
+        if ist > IST_MASK {
+            return Err(IdtError::new(vector, "IST index must be in 0..=7"));
+        }
+        self.entries[vector as usize] =
+            IdtEntry::new(handler, selector, ist, GATE_PRESENT | GATE_TYPE_INTERRUPT);
+        Ok(())
+    }
+
     /// Copy a gate by vector, or `None` if the vector is outside the table.
     pub fn entry(&self, vector: u16) -> Option<IdtEntry> {
         self.entries.get(vector as usize).copied()
+    }
+
+    /// Number of gates that are present.
+    pub fn present_count(&self) -> usize {
+        self.entries.iter().filter(|entry| entry.is_present()).count()
     }
 
     /// Address of the first descriptor, used to build the IDT pointer.
@@ -203,6 +232,19 @@ impl Idt {
         let pointer = self.pointer();
         let _ = (pointer.limit, pointer.base);
         unreachable!("lidt is only available in the freestanding x86_64 image");
+    }
+
+    /// Install this table as the CPU's IDT.
+    ///
+    /// This is the name the kernel entry point uses; it forwards to [`load`].
+    ///
+    /// # Safety
+    ///
+    /// Same contract as [`load`]: every present gate must point at a valid
+    /// handler and the selector must describe a valid code segment.
+    pub unsafe fn install(&self) {
+        // SAFETY: guaranteed by the caller.
+        unsafe { self.load() }
     }
 }
 
@@ -300,6 +342,33 @@ mod tests {
         let base = pointer.base;
         assert_eq!(limit, 4095);
         assert_eq!(base, idt.as_ptr() as u64);
+    }
+
+    #[test]
+    fn exception_gates_are_allowed_below_the_device_range() {
+        let mut idt = Idt::new();
+        idt.set_exception_gate(0, 0xDEAD_0000, 0x08, 0)
+            .expect("vector 0 is a CPU exception");
+        idt.set_exception_gate(14, 0xBEEF_0000, 0x08, 3)
+            .expect("page fault is a CPU exception");
+        let gate = idt.entry(14).unwrap();
+        assert!(gate.is_present());
+        assert_eq!(gate.handler(), 0xBEEF_0000);
+        assert_eq!(gate.ist(), 3);
+        assert_eq!(gate.flags(), GATE_PRESENT | GATE_TYPE_INTERRUPT);
+        assert_eq!(idt.present_count(), 2);
+        // A device vector is not an exception.
+        assert!(idt.set_exception_gate(32, 0x1000, 0x08, 0).is_err());
+        assert!(idt.set_exception_gate(14, 0x1000, 0x08, 8).is_err());
+    }
+
+    #[test]
+    fn present_count_tracks_installed_gates() {
+        let mut idt = Idt::new();
+        assert_eq!(idt.present_count(), 0);
+        idt.set_gate(0x40, 0x1000, 0x08, 0, GATE_PRESENT | GATE_TYPE_TRAP)
+            .unwrap();
+        assert_eq!(idt.present_count(), 1);
     }
 
     const CPU_RESERVED_VECTOR: u16 = FIRST_DEVICE_VECTOR - 1;

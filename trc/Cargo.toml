@@ -72,7 +72,7 @@ harness = false
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["utilapiset", "winuser", "playsoundapi"] }
+winapi = { version = "0.3", features = ["utilapiset", "winuser", "playsoundapi", "processthreadsapi"] }
 winreg = "0.56"
 
 # Release profiles (including lto and pgo) are defined at the workspace root;

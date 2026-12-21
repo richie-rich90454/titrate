@@ -12,13 +12,17 @@ public class defaultdict<K, V> {
         this.factory = factory;
     }
 
+    // Like dict.get: never invokes the factory or inserts a missing key
+    // (unlike indexing a defaultdict).
     public fn get(key: K): V {
-        if (this.map.containsKey(key)) {
-            return this.map.get(key);
-        }
-        let defaultValue: V = this.factory();
-        this.map.put(key, defaultValue);
-        return defaultValue;
+        if (!this.map.containsKey(key)) { return null; }
+        return this.map.get(key);
+    }
+
+    // dict.get(key, default): the stored value, or default when absent.
+    public fn get(key: K, defaultValue: V): V {
+        if (!this.map.containsKey(key)) { return defaultValue; }
+        return this.map.get(key);
     }
 
     public fn put(key: K, value: V): void {

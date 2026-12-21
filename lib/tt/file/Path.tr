@@ -2,6 +2,9 @@
 import tt::io::File;
 import tt::io::FileWatcher;
 import tt::util::ArrayListIterator;
+import tt::util::Array;
+import tt::lang::Integer;
+import tt::file::Glob;
 
 public class Path {
     private string path;
@@ -138,10 +141,17 @@ public class Path {
         return _segments(this.path).size();
     }
 
-    // Iterator over the name elements (java.nio.file.Path.iterator).
-    // Returns strings rather than Path objects.
-    public fn iterator(): ArrayListIterator<string> {
-        return new ArrayListIterator<string>(_segments(this.path));
+    // Iterator over the name elements as Path objects
+    // (java.nio.file.Path.iterator).
+    public fn iterator(): ArrayListIterator<Path> {
+        let raw: ArrayList<string> = _segments(this.path);
+        let parts: ArrayList<Path> = new ArrayList<Path>();
+        var i: int = 0;
+        while (i < raw.size()) {
+            parts.add(new Path(raw.get(i)));
+            i = i + 1;
+        }
+        return new ArrayListIterator<Path>(parts);
     }
 
     // Name element at index, or null when out of range (java.nio.file.Path.getName).
@@ -254,6 +264,19 @@ public class Path {
         File_writeFile(this.toString(), content);
     }
 
+    // Write bytes to file (java.nio.file.Files.write with a byte[]).
+    public fn writeBytes(data: ArrayList<int>): void {
+        let digits: string = "0123456789abcdef";
+        var hex: string = "";
+        var i: int = 0;
+        while (i < data.size()) {
+            let b: int = data.get(i) & 0xFF;
+            hex = hex + String.charAt(digits, (b >> 4) & 0xF) + String.charAt(digits, b & 0xF);
+            i = i + 1;
+        }
+        File_writeBytes(this.toString(), hex);
+    }
+
     // Create directory at this path.
     public fn mkdir(): void {
         Dir_create(this.toString());
@@ -295,10 +318,43 @@ public class Path {
         return !Fs_exists(this.toString());
     }
 
-    // Rename this path.
-    public fn renameTo(newPath: string): bool {
-        let result: Result<string, string> = Os_replace(this.toString(), newPath);
-        return result.isOk();
+    // Rename this path and return the new Path, or null on failure
+    // (pathlib.Path.rename returns the new path).
+    public fn renameTo(newPath: string): Path {
+        if (!Fs_exists(this.toString())) { return null; }
+        Os_replace(this.toString(), newPath);
+        if (!Fs_exists(this.toString()) && Fs_exists(newPath)) {
+            return new Path(newPath);
+        }
+        return null;
+    }
+
+    // Match entries under this path against a glob pattern
+    // (pathlib.Path.glob). Results are relative to this path.
+    public fn glob(pattern: string): ArrayList<Path> {
+        let result: ArrayList<Path> = new ArrayList<Path>();
+        let base: string = String.replace(this.toString(), "\\", "/");
+        let matches: ArrayList<string> = Glob.glob(Path_join(base, pattern));
+        var i: int = 0;
+        while (i < matches.size()) {
+            result.add(new Path(matches.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // All bytes of the file as a fixed array
+    // (java.nio.file.Files.readAllBytes).
+    public fn readAllBytes(): Array<int> {
+        let hex: string = File_readBytes(this.toString(), this.fileSize());
+        let count: int = String.length(hex) / 2;
+        let result: Array<int> = new Array<int>(count);
+        var i: int = 0;
+        while (i < count) {
+            result.set(i, Integer.parseInt(String.substring(hex, i * 2, i * 2 + 2), 16));
+            i = i + 1;
+        }
+        return result;
     }
 
     // Get file size.

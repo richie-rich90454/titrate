@@ -179,3 +179,39 @@ pub(crate) fn native_time_nanos(args: &[Value]) -> Result<Value, String> {
     let ns = duration.as_secs() as i64 * 1_000_000_000 + duration.subsec_nanos() as i64;
     Ok(Value::Long(ns))
 }
+
+#[cfg(unix)]
+fn process_cpu_seconds() -> f64 {
+    unsafe { libc::clock() as f64 / libc::CLOCKS_PER_SEC as f64 }
+}
+
+#[cfg(windows)]
+fn process_cpu_seconds() -> f64 {
+    use winapi::shared::minwindef::FILETIME;
+    use winapi::um::processthreadsapi::{GetCurrentProcess, GetProcessTimes};
+
+    let mut creation = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut exit = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let ok = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    if ok == 0 {
+        return 0.0;
+    }
+    let ticks = |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | ft.dwLowDateTime as u64;
+    // FILETIME is 100ns units; kernel + user is the process CPU time.
+    (ticks(kernel) + ticks(user)) as f64 / 10_000_000.0
+}
+
+pub(crate) fn native_time_process_time(args: &[Value]) -> Result<Value, String> {
+    let _ = args;
+    Ok(Value::Double(process_cpu_seconds()))
+}

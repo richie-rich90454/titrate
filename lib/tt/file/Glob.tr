@@ -1,6 +1,5 @@
 // Pattern-based file matching using glob patterns.
 import tt::util::ArrayList;
-import tt::file::Path;
 import tt::file::Directory;
 import tt::lang::String;
 import tt::file::Fnmatch;

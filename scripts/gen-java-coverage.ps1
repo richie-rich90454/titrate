@@ -102,7 +102,7 @@ E "java.util.ArrayList" "add(int,E)"             "ArrayList.add"            "imp
 E "java.util.ArrayList" "get(int)"               "ArrayList.get"            "implemented" "indexed read"
 E "java.util.ArrayList" "set(int,E)"             "ArrayList.set"            "implemented" "indexed write"
 E "java.util.ArrayList" "remove(int)"            "ArrayList.remove"         "implemented" "removes by index and returns the element"
-E "java.util.ArrayList" "remove(Object)" "" "missing" "native ArrayList dispatcher has no remove(Object); a lib/tt member would be unreachable"
+E "java.util.ArrayList" "remove(Object)" "ArrayList.remove" "implemented" "removes the first equal element and returns true; a non-index argument falls through to the .tr overload"
 E "java.util.ArrayList" "size()"                 "ArrayList.size"           "implemented" "element count"
 E "java.util.ArrayList" "isEmpty()"              "ArrayList.isEmpty"        "implemented" "size == 0"
 E "java.util.ArrayList" "contains(Object)"       "ArrayList.contains"       "implemented" "linear search"
@@ -121,7 +121,7 @@ E "java.util.ArrayList" "clone()"                "ArrayList.clone"          "imp
 E "java.util.ArrayList" "ensureCapacity(int)"    "ArrayList.ensureCapacity" "implemented" "reserves capacity"
 E "java.util.ArrayList" "trimToSize()"           "ArrayList.trimToSize"     "implemented" "releases spare capacity"
 E "java.util.ArrayList" "toArray()" "ArrayList.toArray" "implemented" "native ArrayList.toArray returns the elements; lib/tt declares the same operation"
-E "java.util.ArrayList" "equals(Object)" "" "missing" "native ArrayList dispatcher has no equals; a lib/tt member would be unreachable"
+E "java.util.ArrayList" "equals(Object)" "ArrayList.equals" "implemented" "element-wise comparison in order"
 
 # --- java.util.LinkedList --------------------------------------------------
 E "java.util.LinkedList" "addFirst(E)"           "LinkedList.addFirst"      "implemented" "prepend"
@@ -146,12 +146,12 @@ E "java.util.LinkedList" "push(E)" "LinkedList.push" "implemented" "prepends via
 E "java.util.LinkedList" "pop()" "LinkedList.pop" "implemented" "removes the front element; null when empty"
 E "java.util.LinkedList" "poll()" "LinkedList.poll" "implemented" "removes the front element; null when empty"
 E "java.util.LinkedList" "offer(E)" "LinkedList.offer" "implemented" "appends via addLast"
-E "java.util.LinkedList" "descendingIterator()" "LinkedList.descendingIterator" "partial" "snapshot iterator over reversed elements, not a live view"
+E "java.util.LinkedList" "descendingIterator()" "LinkedList.descendingIterator" "implemented" "lazy node-walking iterator from the tail"
 
 # --- java.util.HashMap -----------------------------------------------------
 E "java.util.HashMap" "put(K,V)"                 "HashMap.put"              "implemented" "insert or overwrite"
 E "java.util.HashMap" "get(Object)"              "HashMap.get"              "implemented" "value or null"
-E "java.util.HashMap" "remove(Object)"           "HashMap.remove"           "partial"     "returns void, not the removed value; pop returns it"
+E "java.util.HashMap" "remove(Object)"           "HashMap.remove"           "implemented" "removes and returns the previous value (null when absent)"
 E "java.util.HashMap" "containsKey(Object)"      "HashMap.containsKey"      "implemented" "key test"
 E "java.util.HashMap" "containsValue(Object)"    "HashMap.containsValue"    "implemented" "linear value scan"
 E "java.util.HashMap" "size()"                   "HashMap.size"             "implemented" "entry count"
@@ -162,15 +162,15 @@ E "java.util.HashMap" "values()"                 "HashMap.values"           "par
 E "java.util.HashMap" "entrySet()"               "HashMap.entries"          "partial"     "returns an ArrayList of tuples, not a Set of Map.Entry"
 E "java.util.HashMap" "putIfAbsent(K,V)"         "HashMap.putIfAbsent"      "implemented" "inserts only when absent"
 E "java.util.HashMap" "computeIfAbsent(K,Function)" "HashMap.computeIfAbsent" "implemented" "lazily inserts a computed value"
-E "java.util.HashMap" "computeIfPresent(K,BiFunction)" "" "missing" "native HashMap dispatcher has no computeIfPresent; a lib/tt member would be unreachable"
-E "java.util.HashMap" "compute(K,BiFunction)" "" "missing" "native HashMap dispatcher has no compute; a lib/tt member would be unreachable"
+E "java.util.HashMap" "computeIfPresent(K,BiFunction)" "HashMap.computeIfPresent" "implemented" "remaps an existing value; a null result removes the entry"
+E "java.util.HashMap" "compute(K,BiFunction)" "HashMap.compute" "implemented" "remaps or creates the entry; a null result removes it"
 E "java.util.HashMap" "merge(K,V,BiFunction)"    "HashMap.merge"            "implemented" "inserts or remaps"
 E "java.util.HashMap" "getOrDefault(Object,V)"   "HashMap.getOrDefault"     "implemented" "fallback value"
 E "java.util.HashMap" "replace(K,V)"             "HashMap.replace"          "implemented" "returns the previous value"
-E "java.util.HashMap" "replaceAll(BiFunction)" "" "missing" "native HashMap dispatcher has no replaceAll; a lib/tt member would be unreachable"
+E "java.util.HashMap" "replaceAll(BiFunction)" "HashMap.replaceAll" "implemented" "remaps every value in place"
 E "java.util.HashMap" "forEach(BiConsumer)"      "HashMap.forEach"          "implemented" "callback per entry"
 E "java.util.HashMap" "clone()"                  "HashMap.clone"            "implemented" "shallow copy"
-E "java.util.HashMap" "equals(Object)" "" "missing" "native HashMap dispatcher has no equals; a lib/tt member would be unreachable"
+E "java.util.HashMap" "equals(Object)" "HashMap.equals" "implemented" "same keys mapped to equal values"
 
 # --- java.util.HashSet -----------------------------------------------------
 E "java.util.HashSet" "add(E)"                   "HashSet.add"              "implemented" "returns true when newly inserted"
@@ -220,7 +220,7 @@ E "java.util.TreeMap" "descendingMap()" "TreeMap.descendingMap" "partial" "retur
 E "java.util.Iterator" "hasNext()"               "Iterator.hasNext"         "implemented" "interface member"
 E "java.util.Iterator" "next()"                  "Iterator.next"            "implemented" "interface member"
 E "java.util.Iterator" "forEachRemaining(Consumer)" "Iterator.forEachRemaining" "implemented" "interface default body"
-E "java.util.Iterator" "remove()"                "Iterator.remove"         "partial"     "interface default throws UnsupportedOperationException; no concrete iterator supports removal"
+E "java.util.Iterator" "remove()"                "Iterator.remove"         "implemented" "ArrayListIterator.remove removes the last returned element"
 
 # --- java.lang.String ------------------------------------------------------
 E "java.lang.String" "length()"                  "String.length"            "implemented" "character count"
@@ -303,7 +303,7 @@ E "java.lang.Optional" "ifPresent(Consumer)"     "Optional.ifPresent"       "imp
 E "java.lang.Optional" "ifPresentOrElse(Consumer,Runnable)" "Optional.ifPresentOrElse" "implemented" "two-branch callback"
 E "java.lang.Optional" "equals(Object)"          "Optional.equals"          "implemented" "value comparison"
 E "java.lang.Optional" "toString()"              "Optional.toString"        "implemented" "debug rendering"
-E "java.lang.Optional" "stream()" "Optional.stream" "partial" "returns an ArrayList instead of a Stream"
+E "java.lang.Optional" "stream()" "Optional.stream" "implemented" "single-element Iterator view; Iterator provides map/filter/reduce"
 E "java.lang.Optional" "hashCode()" "Optional.hashCode" "partial" "hash of the value string form"
 
 # --- java.lang.Integer -----------------------------------------------------
@@ -383,8 +383,8 @@ E "java.nio.file.Path" "isAbsolute()"            "Path.isAbsolute"          "imp
 E "java.nio.file.Path" "exists()"                "Path.exists"              "implemented" "filesystem test"
 E "java.nio.file.Path" "toString()"              "Path.toString"            "implemented" "path text"
 E "java.nio.file.Path" "createDirectory()"       "Path.mkdir"               "implemented" "creates one directory"
-E "java.nio.file.Path" "readAllBytes()"          "Path.readText"            "partial"     "returns text, not bytes"
-E "java.nio.file.Path" "write(byte[],OpenOption...)" "Path.writeText"       "partial"     "writes text, not bytes"
+E "java.nio.file.Path" "readAllBytes()"          "Path.readAllBytes"        "implemented" "reads the whole file as a fixed Array<int> of bytes"
+E "java.nio.file.Path" "write(byte[],OpenOption...)" "Path.writeBytes"      "implemented" "writes an ArrayList<int> of bytes"
 E "java.nio.file.Path" "isSymbolicLink()"        "Path.isSymlink"           "implemented" "symlink test"
 E "java.nio.file.Path" "size()"                  "Path.fileSize"            "implemented" "byte size"
 E "java.nio.file.Path" "resolveSibling(Path)"    "Path.resolveSibling"      "implemented" "joins against the parent path"
@@ -395,7 +395,7 @@ E "java.nio.file.Path" "getNameCount()" "Path.getNameCount" "implemented" "numbe
 E "java.nio.file.Path" "subpath(int,int)" "Path.subpath" "implemented" "relative slice of name elements"
 E "java.nio.file.Path" "toFile()" "Path.toFile" "implemented" "wraps the path in a File"
 E "java.nio.file.Path" "toUri()"                 "Path.toUri"               "implemented" "file:// URI from the absolute path"
-E "java.nio.file.Path" "iterator()"              "Path.iterator"            "partial"     "iterates name elements as strings, not Path objects"
+E "java.nio.file.Path" "iterator()"              "Path.iterator"            "implemented" "iterates name elements as Path objects"
 E "java.nio.file.Path" "register(...)"           "Path.register"            "partial"     "returns a polling FileWatcher, not a WatchService/WatchKey pair"
 E "java.nio.file.Path" "createDirectories()"     "Path.createDirectories"   "implemented" "creates parents via Dir_create"
 E "java.nio.file.Path" "delete()"                "Path.delete"              "implemented" "removes a file or empty directory"
@@ -409,7 +409,7 @@ E "java.io.BufferedReader" "skip(long)"          "BufferedReader.skip"      "imp
 E "java.io.BufferedReader" "mark(int)"           "BufferedReader.mark"      "implemented" "records a position"
 E "java.io.BufferedReader" "reset()"             "BufferedReader.reset"     "implemented" "returns to the mark"
 E "java.io.BufferedReader" "ready()"             "BufferedReader.ready"     "implemented" "true while open"
-E "java.io.BufferedReader" "read(char[])"        "BufferedReader.readChars" "partial"     "returns ArrayList<string> of characters, not a count filling a char[]"
+E "java.io.BufferedReader" "read(char[])"        "BufferedReader.readChars" "implemented" "readChars(buffer, count) fills the buffer and returns the count"
 E "java.io.BufferedReader" "markSupported()" "BufferedReader.markSupported" "implemented" "mark/reset are supported"
 
 # ---------------------------------------------------------------------------

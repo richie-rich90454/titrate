@@ -160,11 +160,10 @@ public class Template {
                     }
                     if (end < String.length(this._template)) {
                         let key: string = String.substring(this._template, i + 2, end);
-                        if (mapping.containsKey(key)) {
-                            result = result + mapping.get(key);
-                        } else {
-                            result = result + "[ERROR: missing key '" + key + "']";
+                        if (!mapping.containsKey(key)) {
+                            throw "KeyError: '" + key + "'";
                         }
+                        result = result + mapping.get(key);
                         i = end + 1;
                     } else {
                         result = result + c;
@@ -186,11 +185,10 @@ public class Template {
                         }
                     }
                     let key: string = String.substring(this._template, start, end);
-                    if (mapping.containsKey(key)) {
-                        result = result + mapping.get(key);
-                    } else {
-                        result = result + "[ERROR: missing key '" + key + "']";
+                    if (!mapping.containsKey(key)) {
+                        throw "KeyError: '" + key + "'";
                     }
+                    result = result + mapping.get(key);
                     i = end;
                 }
             } else {

@@ -1471,6 +1471,15 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
     }
 }
 
+/// Convert a local path into a `file://` URI.
+fn path_to_uri(path: &Path) -> String {
+    let mut text = path.to_string_lossy().replace('\\', "/");
+    if !text.starts_with('/') {
+        text.insert(0, '/');
+    }
+    format!("file://{}", text)
+}
+
 /// Walk ancestors of `start` looking for a `lib/tt` directory.
 fn find_stdlib_root(start: &Path) -> Option<PathBuf> {
     for ancestor in start.ancestors() {
@@ -1563,6 +1572,85 @@ fn resolve_module(root: &Path, receiver: &str, imports: &[ast::Import]) -> Optio
     find_module_by_stem(root, receiver)
 }
 
+/// Index of the modules under a workspace's `lib/tt` tree. Built once from the
+/// workspace roots and rebuilt when watched files change.
+#[derive(Debug, Clone, Default)]
+pub struct ModuleIndex {
+    /// Lowercased file stem -> path.
+    by_stem: HashMap<String, PathBuf>,
+    /// Dotted module path (`tt.demo.Widget` and `demo.Widget`) -> path.
+    by_module: HashMap<String, PathBuf>,
+}
+
+impl ModuleIndex {
+    /// Build an index from workspace roots, each searched for a `lib/tt` tree.
+    pub fn from_workspace_roots(roots: &[PathBuf]) -> Self {
+        let mut index = ModuleIndex::default();
+        for root in roots {
+            if let Some(stdlib) = find_stdlib_root(root) {
+                index.add_tree(&stdlib);
+            }
+        }
+        index
+    }
+
+    fn add_tree(&mut self, stdlib: &Path) {
+        let mut stack = vec![stdlib.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let entries = match std::fs::read_dir(&dir) {
+                Ok(entries) => entries,
+                Err(_) => continue,
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|e| e.to_str()) != Some("tr") {
+                    continue;
+                }
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    self.by_stem
+                        .entry(stem.to_ascii_lowercase())
+                        .or_insert_with(|| path.clone());
+                }
+                let rel = match path.strip_prefix(stdlib) {
+                    Ok(rel) => rel,
+                    Err(_) => continue,
+                };
+                let mut segments: Vec<String> = rel
+                    .components()
+                    .filter_map(|c| c.as_os_str().to_str().map(str::to_string))
+                    .collect();
+                if let Some(last) = segments.last_mut() {
+                    if let Some(stem) = last.strip_suffix(".tr") {
+                        *last = stem.to_string();
+                    }
+                }
+                let dotted = segments.join(".");
+                self.by_module
+                    .insert(format!("tt.{}", dotted), path.clone());
+                self.by_module.insert(dotted, path);
+            }
+        }
+    }
+
+    /// Resolve an import path (`tt::x::Y`) to a module file, falling back to a
+    /// case-insensitive file-stem match.
+    pub fn resolve(&self, path: &[String]) -> Option<PathBuf> {
+        let dotted = path.join(".");
+        self.by_module
+            .get(&dotted)
+            .or_else(|| self.by_module.get(&format!("tt.{}", dotted)))
+            .or_else(|| {
+                path.last()
+                    .and_then(|stem| self.by_stem.get(&stem.to_ascii_lowercase()))
+            })
+            .cloned()
+    }
+}
+
 /// Completion at a position, resolving `receiver.member` against the stdlib
 /// when `base_dir` sits inside a workspace that has `lib/tt`.
 pub fn completion(
@@ -1617,17 +1705,30 @@ pub fn references(text: &str, line: usize, character: usize) -> Vec<Range> {
         Ok(tokens) => tokens,
         Err(_) => return Vec::new(),
     };
-    let word = match identifier_at(text, &tokens, line, character) {
-        Some(word) => word,
+    let name = match identifier_at(text, &tokens, line, character) {
+        Some(word) => match &word.token {
+            Token::Identifier(name) => name.clone(),
+            _ => return Vec::new(),
+        },
         None => return Vec::new(),
     };
-    let name = match &word.token {
-        Token::Identifier(name) => name.clone(),
-        _ => return Vec::new(),
-    };
+    ranges_for_name(text, &tokens, &name)
+}
+
+/// Identifier name at a position, if the position is on an identifier.
+fn identifier_name_at(text: &str, line: usize, character: usize) -> Option<String> {
+    let tokens = lexer::tokenize(text).ok()?;
+    match &identifier_at(text, &tokens, line, character)?.token {
+        Token::Identifier(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// Ranges of every identifier token named `name` in `text`.
+fn ranges_for_name(text: &str, tokens: &[SpannedToken], name: &str) -> Vec<Range> {
     tokens
         .iter()
-        .filter(|token| matches!(&token.token, Token::Identifier(n) if *n == name))
+        .filter(|token| matches!(&token.token, Token::Identifier(n) if n == name))
         .filter_map(|token| identifier_range(text, token))
         .collect()
 }
@@ -1869,6 +1970,10 @@ pub fn inlay_hints(text: &str, range: &Range) -> Vec<Json> {
 struct Server {
     documents: HashMap<String, String>,
     shutdown_requested: bool,
+    /// Workspace roots from `initialize` (`rootUri` and `workspaceFolders`).
+    workspace_roots: Vec<PathBuf>,
+    /// Modules under the workspace `lib/tt` trees, rebuilt on watched changes.
+    module_index: ModuleIndex,
 }
 
 impl Server {
@@ -1876,7 +1981,146 @@ impl Server {
         Server {
             documents: HashMap::new(),
             shutdown_requested: false,
+            workspace_roots: Vec::new(),
+            module_index: ModuleIndex::default(),
         }
+    }
+
+    fn rebuild_module_index(&mut self) {
+        self.module_index = ModuleIndex::from_workspace_roots(&self.workspace_roots);
+    }
+
+    /// Every workspace source to search for cross-document work: the open
+    /// documents plus the modules imported by `text`.
+    fn workspace_sources(&self, text: &str) -> Vec<(String, String)> {
+        let mut sources: Vec<(String, String)> = self
+            .documents
+            .iter()
+            .map(|(uri, text)| (uri.clone(), text.clone()))
+            .collect();
+        let imports = lexer::tokenize(text)
+            .map(|tokens| imports_from_tokens(&tokens))
+            .unwrap_or_default();
+        for import in imports {
+            let path = match self.module_index.resolve(&import.path) {
+                Some(path) => path,
+                None => continue,
+            };
+            let uri = path_to_uri(&path);
+            if sources.iter().any(|(existing, _)| *existing == uri) {
+                continue;
+            }
+            if let Ok(source) = std::fs::read_to_string(&path) {
+                sources.push((uri, source));
+            }
+        }
+        sources
+    }
+
+    /// Definition target across the workspace: the current document first,
+    /// then imported modules / other open documents.
+    fn workspace_definition(
+        &self,
+        uri: &str,
+        line: usize,
+        character: usize,
+    ) -> Option<(String, Range)> {
+        let text = self.documents.get(uri)?;
+        if let Some(range) = definition(text, line, character) {
+            return Some((uri.to_string(), range));
+        }
+        let name = identifier_name_at(text, line, character)?;
+        for (source_uri, source_text) in self.workspace_sources(text) {
+            if source_uri == uri {
+                continue;
+            }
+            let (tokens, program) = match parse_program(&source_text) {
+                Some(parsed) => parsed,
+                None => continue,
+            };
+            for symbol in collect_symbols(&program) {
+                if symbol.name != name {
+                    continue;
+                }
+                if let Some(token) = find_name_token(&tokens, &name, symbol.span) {
+                    if let Some(range) = identifier_range(&source_text, token) {
+                        return Some((source_uri, range));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// References across the workspace as `(uri, range)` pairs.
+    fn workspace_references(
+        &self,
+        uri: &str,
+        line: usize,
+        character: usize,
+    ) -> Vec<(String, Range)> {
+        let text = match self.documents.get(uri) {
+            Some(text) => text,
+            None => return Vec::new(),
+        };
+        let name = match identifier_name_at(text, line, character) {
+            Some(name) => name,
+            None => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for (source_uri, source_text) in self.workspace_sources(text) {
+            if let Ok(tokens) = lexer::tokenize(&source_text) {
+                for range in ranges_for_name(&source_text, &tokens, &name) {
+                    out.push((source_uri.clone(), range));
+                }
+            }
+        }
+        out
+    }
+
+    /// Workspace edit renaming every occurrence of the renameable identifier.
+    fn workspace_rename(
+        &self,
+        uri: &str,
+        line: usize,
+        character: usize,
+        new_name: &str,
+    ) -> Option<Json> {
+        if !is_valid_identifier(new_name) {
+            return None;
+        }
+        let text = self.documents.get(uri)?;
+        let name = identifier_name_at(text, line, character)?;
+        // Renameable in the current document, or declared somewhere in the
+        // workspace (so a usage in another module can be renamed too).
+        let renameable = prepare_rename(text, line, character).is_some()
+            || self.workspace_sources(text).iter().any(|(_, source)| {
+                parse_program(source)
+                    .map(|(_, program)| {
+                        collect_symbols(&program)
+                            .iter()
+                            .any(|symbol| symbol.name == name)
+                    })
+                    .unwrap_or(false)
+            });
+        if !renameable {
+            return None;
+        }
+        let mut changes: Vec<(String, Json)> = Vec::new();
+        for (source_uri, range) in self.workspace_references(uri, line, character) {
+            let edit = jobj(vec![
+                ("range", range.to_json()),
+                ("newText", jstr(new_name)),
+            ]);
+            match changes.iter_mut().find(|(u, _)| *u == source_uri) {
+                Some((_, Json::Array(edits))) => edits.push(edit),
+                _ => changes.push((source_uri, Json::Array(vec![edit]))),
+            }
+        }
+        if changes.is_empty() {
+            return None;
+        }
+        Some(jobj(vec![("changes", Json::Object(changes))]))
     }
 
     fn handle(&mut self, body: &str, writer: &mut impl Write) -> io::Result<bool> {
@@ -1890,13 +2134,34 @@ impl Server {
 
         match method {
             "initialize" => {
+                if let Some(root_uri) = params.get("rootUri").and_then(Json::as_str) {
+                    if let Some(path) = uri_to_path(root_uri) {
+                        self.workspace_roots.push(path);
+                    }
+                }
+                if let Some(folders) = params.get("workspaceFolders").and_then(Json::as_array) {
+                    for folder in folders {
+                        if let Some(uri) = folder.get("uri").and_then(Json::as_str) {
+                            if let Some(path) = uri_to_path(uri) {
+                                if !self.workspace_roots.contains(&path) {
+                                    self.workspace_roots.push(path);
+                                }
+                            }
+                        }
+                    }
+                }
+                self.rebuild_module_index();
                 let result = jobj(vec![
                     (
                         "capabilities",
                         jobj(vec![
                             (
                                 "textDocumentSync",
-                                jobj(vec![("openClose", Json::Bool(true)), ("change", jnum(2))]),
+                                jobj(vec![
+                                    ("openClose", Json::Bool(true)),
+                                    ("change", jnum(2)),
+                                    ("save", Json::Bool(true)),
+                                ]),
                             ),
                             ("documentFormattingProvider", Json::Bool(true)),
                             ("hoverProvider", Json::Bool(true)),
@@ -1917,6 +2182,16 @@ impl Server {
                             ("codeActionProvider", Json::Bool(true)),
                             ("inlayHintProvider", Json::Bool(true)),
                             ("positionEncoding", jstr("utf-16")),
+                            (
+                                "workspace",
+                                jobj(vec![(
+                                    "workspaceFolders",
+                                    jobj(vec![
+                                        ("supported", Json::Bool(true)),
+                                        ("changeNotifications", Json::Bool(true)),
+                                    ]),
+                                )]),
+                            ),
                         ]),
                     ),
                     (
@@ -1986,6 +2261,30 @@ impl Server {
                 self.documents.remove(&uri);
                 self.publish_diagnostics(writer, &uri)?;
             }
+            "textDocument/didSave" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                if let (Some(text), true) = (params.get("text").and_then(Json::as_str), !uri.is_empty())
+                {
+                    self.documents.insert(uri.to_string(), text.to_string());
+                }
+                // Saved files may add or remove modules on disk.
+                self.rebuild_module_index();
+                let uris: Vec<String> = self.documents.keys().cloned().collect();
+                for open in uris {
+                    self.publish_diagnostics(writer, &open)?;
+                }
+            }
+            "workspace/didChangeWatchedFiles" => {
+                self.rebuild_module_index();
+                let uris: Vec<String> = self.documents.keys().cloned().collect();
+                for open in uris {
+                    self.publish_diagnostics(writer, &open)?;
+                }
+            }
             "textDocument/formatting" => {
                 let text = params
                     .get("textDocument")
@@ -2040,10 +2339,10 @@ impl Server {
                     .unwrap_or("");
                 let (line, character) = range_position(params.get("position"));
                 let result = self
-                    .documents
-                    .get(uri)
-                    .and_then(|text| definition(text, line, character))
-                    .map(|range| jobj(vec![("uri", jstr(uri)), ("range", range.to_json())]))
+                    .workspace_definition(uri, line, character)
+                    .map(|(target_uri, range)| {
+                        jobj(vec![("uri", jstr(&target_uri)), ("range", range.to_json())])
+                    })
                     .unwrap_or(Json::Null);
                 respond(writer, id, result)?;
             }
@@ -2068,15 +2367,12 @@ impl Server {
                     .unwrap_or("");
                 let (line, character) = range_position(params.get("position"));
                 let locations: Vec<Json> = self
-                    .documents
-                    .get(uri)
-                    .map(|text| {
-                        references(text, line, character)
-                            .into_iter()
-                            .map(|range| jobj(vec![("uri", jstr(uri)), ("range", range.to_json())]))
-                            .collect()
+                    .workspace_references(uri, line, character)
+                    .into_iter()
+                    .map(|(target_uri, range)| {
+                        jobj(vec![("uri", jstr(&target_uri)), ("range", range.to_json())])
                     })
-                    .unwrap_or_default();
+                    .collect();
                 respond(writer, id, Json::Array(locations))?;
             }
             "textDocument/prepareRename" => {
@@ -2103,10 +2399,7 @@ impl Server {
                 let (line, character) = range_position(params.get("position"));
                 let new_name = params.get("newName").and_then(Json::as_str).unwrap_or("");
                 let result = self
-                    .documents
-                    .get(uri)
-                    .and_then(|text| rename(text, line, character, new_name))
-                    .map(|ranges| workspace_edit(uri, &ranges, new_name))
+                    .workspace_rename(uri, line, character, new_name)
                     .unwrap_or(Json::Null);
                 respond(writer, id, result)?;
             }
@@ -2183,17 +2476,6 @@ fn requested_range(params: &Json) -> Range {
             end_char: usize::MAX,
         },
     }
-}
-
-fn workspace_edit(uri: &str, ranges: &[Range], new_name: &str) -> Json {
-    let edits: Vec<Json> = ranges
-        .iter()
-        .map(|range| jobj(vec![("range", range.to_json()), ("newText", jstr(new_name))]))
-        .collect();
-    jobj(vec![(
-        "changes",
-        Json::Object(vec![(uri.to_string(), Json::Array(edits))]),
-    )])
 }
 
 fn range_position(value: Option<&Json>) -> (usize, usize) {
@@ -2840,8 +3122,7 @@ mod tests {
     }
 
     #[test]
-    fn rename_request_returns_workspace_edit() {
-        let mut server = Server::new();
+    fn rename_request_returns_workspace_edit() {        let mut server = Server::new();
         server.documents.insert(
             "file:///a.tr".to_string(),
             "fn f(): void {\n    let value = 1;\n    let copy = value;\n}\n".to_string(),
@@ -2863,6 +3144,176 @@ mod tests {
             edits[0].get("newText").and_then(Json::as_str),
             Some("renamed")
         );
+    }
+
+    fn initialize_server(server: &mut Server, root: &Path) {
+        let mut out = Vec::new();
+        let init = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"rootUri":"{}"}}}}"#,
+            path_to_uri(root)
+        );
+        server.handle(&init, &mut out).unwrap();
+        assert!(!out.is_empty());
+    }
+
+    fn read_one(out: &[u8]) -> Json {
+        let mut reader = io::BufReader::new(Cursor::new(out.to_vec()));
+        let body = read_message(&mut reader).unwrap().unwrap();
+        Json::parse(&body).unwrap()
+    }
+
+    #[test]
+    fn module_index_resolves_import_paths_and_stems() {
+        let root = temp_workspace("index");
+        let index = ModuleIndex::from_workspace_roots(&[root.clone()]);
+        let imported = index
+            .resolve(&["tt".into(), "demo".into(), "Widget".into()])
+            .unwrap();
+        assert!(imported.ends_with("Widget.tr"));
+        assert_eq!(index.resolve(&["demo".into(), "Widget".into()]), Some(imported.clone()));
+        // Case-insensitive file-stem fallback.
+        assert_eq!(index.resolve(&["widget".into()]), Some(imported));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn initialize_reads_workspace_folders() {
+        let root = temp_workspace("folders");
+        let mut server = Server::new();
+        let mut out = Vec::new();
+        let init = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"workspaceFolders":[{{"uri":"{}","name":"ws"}}]}}}}"#,
+            path_to_uri(&root)
+        );
+        server.handle(&init, &mut out).unwrap();
+        assert_eq!(server.workspace_roots, vec![root.clone()]);
+        assert!(server
+            .module_index
+            .resolve(&["tt".into(), "demo".into(), "Widget".into()])
+            .is_some());
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn definition_jumps_into_imported_module() {
+        let root = temp_workspace("definition-module");
+        let mut server = Server::new();
+        initialize_server(&mut server, &root);
+        server.documents.insert(
+            "file:///main.tr".to_string(),
+            "import tt::demo::Widget;\nfn main(): void {\n    let w = new Widget();\n}\n".to_string(),
+        );
+        let mut out = Vec::new();
+        let request = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///main.tr"},"position":{"line":2,"character":17}}}"#;
+        server.handle(request, &mut out).unwrap();
+        let response = read_one(&out);
+        let result = response.get("result").unwrap();
+        let target = result.get("uri").and_then(Json::as_str).unwrap();
+        assert!(target.ends_with("Widget.tr"), "unexpected uri {target}");
+        let start = result
+            .get("range")
+            .and_then(|r| r.get("start"))
+            .and_then(|s| s.get("line"))
+            .and_then(Json::as_i64);
+        assert_eq!(start, Some(0));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn references_span_open_documents() {
+        let mut server = Server::new();
+        server.documents.insert(
+            "file:///a.tr".to_string(),
+            "fn helper(): int {\n    return 1;\n}\n".to_string(),
+        );
+        server.documents.insert(
+            "file:///b.tr".to_string(),
+            "fn main(): void {\n    let x = helper();\n}\n".to_string(),
+        );
+        let mut out = Vec::new();
+        let request = r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"textDocument":{"uri":"file:///b.tr"},"position":{"line":1,"character":14}}}"#;
+        server.handle(request, &mut out).unwrap();
+        let response = read_one(&out);
+        let locations = response
+            .get("result")
+            .and_then(Json::as_array)
+            .unwrap()
+            .iter()
+            .filter_map(|l| l.get("uri").and_then(Json::as_str))
+            .collect::<Vec<_>>();
+        assert!(locations.contains(&"file:///a.tr"), "missing a.tr in {locations:?}");
+        assert!(locations.contains(&"file:///b.tr"), "missing b.tr in {locations:?}");
+    }
+
+    #[test]
+    fn rename_spans_open_documents() {
+        let mut server = Server::new();
+        server.documents.insert(
+            "file:///a.tr".to_string(),
+            "fn helper(): int {\n    return 1;\n}\n".to_string(),
+        );
+        server.documents.insert(
+            "file:///b.tr".to_string(),
+            "fn main(): void {\n    let x = helper();\n}\n".to_string(),
+        );
+        let mut out = Vec::new();
+        let request = r#"{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///b.tr"},"position":{"line":1,"character":14},"newName":"assist"}}"#;
+        server.handle(request, &mut out).unwrap();
+        let response = read_one(&out);
+        let changes = response
+            .get("result")
+            .and_then(|r| r.get("changes"))
+            .and_then(|c| match c {
+                Json::Object(entries) => Some(entries),
+                _ => None,
+            })
+            .unwrap();
+        let uris: Vec<&str> = changes.iter().map(|(uri, _)| uri.as_str()).collect();
+        assert!(uris.contains(&"file:///a.tr"), "missing a.tr in {uris:?}");
+        assert!(uris.contains(&"file:///b.tr"), "missing b.tr in {uris:?}");
+    }
+
+    #[test]
+    fn watched_file_change_rebuilds_index_and_republishes() {
+        let root = temp_workspace("watched");
+        let mut server = Server::new();
+        initialize_server(&mut server, &root);
+        let extra = root.join("lib").join("tt").join("demo").join("Extra.tr");
+        std::fs::write(&extra, "public class Extra {}\n").unwrap();
+        let import = vec!["tt".to_string(), "demo".to_string(), "Extra".to_string()];
+        assert!(server.module_index.resolve(&import).is_none());
+        server
+            .documents
+            .insert("file:///a.tr".to_string(), "let x = 1;\n".to_string());
+        let mut out = Vec::new();
+        let notification = format!(
+            r#"{{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{{"changes":[{{"uri":"{}","type":2}}]}}}}"#,
+            path_to_uri(&extra)
+        );
+        server.handle(&notification, &mut out).unwrap();
+        assert!(server.module_index.resolve(&import).is_some());
+        let message = read_one(&out);
+        assert_eq!(
+            message.get("method").and_then(Json::as_str),
+            Some("textDocument/publishDiagnostics")
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn did_save_refreshes_module_index() {
+        let root = temp_workspace("save");
+        let mut server = Server::new();
+        initialize_server(&mut server, &root);
+        let saved = root.join("lib").join("tt").join("demo").join("Saved.tr");
+        std::fs::write(&saved, "public class Saved {}\n").unwrap();
+        let import = vec!["tt".to_string(), "demo".to_string(), "Saved".to_string()];
+        assert!(server.module_index.resolve(&import).is_none());
+        let mut out = Vec::new();
+        let save = r#"{"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":"file:///a.tr"}}}"#;
+        server.handle(save, &mut out).unwrap();
+        assert!(server.module_index.resolve(&import).is_some());
+        std::fs::remove_dir_all(&root).ok();
     }
 }
 

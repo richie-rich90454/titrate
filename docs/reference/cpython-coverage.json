@@ -5,9 +5,9 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 141,
-    "partial": 37,
-    "missing": 1
+    "implemented": 149,
+    "partial": 30,
+    "missing": 0
   },
   "modules": [
     {
@@ -48,15 +48,15 @@
     {
       "name": "string",
       "compared": 8,
-      "implemented": 6,
-      "partial": 2,
+      "implemented": 7,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "collections",
       "compared": 17,
-      "implemented": 16,
-      "partial": 1,
+      "implemented": 17,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -83,22 +83,22 @@
     {
       "name": "pathlib",
       "compared": 19,
-      "implemented": 16,
-      "partial": 3,
+      "implemented": 18,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "time",
       "compared": 7,
-      "implemented": 5,
+      "implemented": 6,
       "partial": 1,
-      "missing": 1
+      "missing": 0
     },
     {
       "name": "random",
       "compared": 20,
-      "implemented": 17,
-      "partial": 3,
+      "implemented": 20,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -447,10 +447,10 @@
     {
       "module": "string",
       "name": "Template.substitute",
-      "status": "partial",
+      "status": "implemented",
       "target": "StringUtils.substitute",
       "file": "lib/tt/string/StringUtils.tr",
-      "reason": "missing keys are reported inline instead of raising"
+      "reason": "raises KeyError on missing keys"
     },
     {
       "module": "string",
@@ -543,10 +543,10 @@
     {
       "module": "collections",
       "name": "defaultdict.get",
-      "status": "partial",
+      "status": "implemented",
       "target": "defaultdict.get",
       "file": "lib/tt/util/defaultdict.tr",
-      "reason": "inserts the factory default like __getitem__, unlike dict.get"
+      "reason": "dict.get semantics: no factory call and no insertion; get(key, default) overload"
     },
     {
       "module": "collections",
@@ -778,7 +778,7 @@
       "status": "partial",
       "target": "Functools.reduce",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "initial value is required and comes last"
+      "reason": "initial value is optional via an (iterable, function) overload, but argument order still differs from Python"
     },
     {
       "module": "functools",
@@ -1055,10 +1055,10 @@
     {
       "module": "pathlib",
       "name": "Path.rename",
-      "status": "partial",
+      "status": "implemented",
       "target": "Path.renameTo",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns bool instead of a new Path"
+      "reason": "returns the new Path"
     },
     {
       "module": "pathlib",
@@ -1071,10 +1071,10 @@
     {
       "module": "pathlib",
       "name": "Path.glob",
-      "status": "partial",
-      "target": "Glob.glob",
-      "file": "lib/tt/file/Glob.tr",
-      "reason": "module-level pattern matching, not bound to this Path"
+      "status": "implemented",
+      "target": "Path.glob",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "pattern matching bound to this path"
     },
     {
       "module": "pathlib",
@@ -1127,10 +1127,10 @@
     {
       "module": "time",
       "name": "process_time",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "implemented",
+      "target": "Time.processTime",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "process CPU time in seconds"
     },
     {
       "module": "time",
@@ -1191,26 +1191,26 @@
     {
       "module": "random",
       "name": "shuffle",
-      "status": "partial",
+      "status": "implemented",
       "target": "Random.shuffle",
       "file": "lib/tt/random/Random.tr",
-      "reason": "module-level form accepts only ArrayList<double>"
+      "reason": "generic over the element type"
     },
     {
       "module": "random",
       "name": "sample",
-      "status": "partial",
+      "status": "implemented",
       "target": "Random.sample",
       "file": "lib/tt/random/Random.tr",
-      "reason": "module-level form accepts only ArrayList<double>"
+      "reason": "generic over the element type"
     },
     {
       "module": "random",
       "name": "choices",
-      "status": "partial",
+      "status": "implemented",
       "target": "Random.choices",
       "file": "lib/tt/random/Random.tr",
-      "reason": "module-level form accepts only ArrayList<double> data"
+      "reason": "generic over the element type"
     },
     {
       "module": "random",

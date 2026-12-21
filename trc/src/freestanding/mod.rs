@@ -15,7 +15,11 @@ pub mod arch;
 pub mod boot;
 pub mod entry;
 pub mod idt;
+pub mod isr;
+pub mod paging;
 pub mod runtime;
+pub mod sched;
+pub mod timer;
 
 pub use alloc::{BumpAllocator, Region, Resettable, HEAP_SIZE};
 pub use arch::{
@@ -24,9 +28,13 @@ pub use arch::{
 };
 pub use boot::{BootCheck, BootChecklist};
 pub use idt::{Idt, IdtEntry, IdtError};
+pub use isr::{ExceptionHandler, ExceptionHandlers, InterruptFrame};
+pub use paging::{MapError, PageTable, PageTableEntry, PageTableSet};
 pub use runtime::{
     BufferWriter, NoSerial, Serial, SerialError, SerialWriter, Value, ValueOpError,
 };
+pub use sched::{SchedError, Scheduler, TaskId};
+pub use timer::{TickCounter, TIMER_TICKS};
 
 use std::error::Error;
 use std::fmt;

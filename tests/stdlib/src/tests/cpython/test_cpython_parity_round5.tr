@@ -1,0 +1,114 @@
+// Round-5 CPython parity closers: Template.substitute raising, generic
+// module-level random helpers, and Path rename/glob returning Path objects.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::string::StringUtils;
+import tt::random::Random;
+import tt::functools::Functools;
+import tt::file::Path;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_template_substitute_raises(): void {
+    let mapping: HashMap<string, string> = new HashMap<string, string>();
+    mapping.put("name", "Ada");
+    let okTemplate: Template = new Template("hi $name");
+    let missingTemplate: Template = new Template("hi $who");
+    var threw: bool = false;
+    try {
+        missingTemplate.substitute(mapping);
+    } catch (e: string) {
+        threw = String.indexOf(e, "KeyError") >= 0;
+    }
+    check("Template.substitute present", okTemplate.substitute(mapping) == "hi Ada");
+    check("Template.substitute missing raises", threw);
+    check("Template.safeSubstitute keeps placeholder", missingTemplate.safeSubstitute(mapping) == "hi $who");
+}
+
+public fn test_reduce_without_initializer(): void {
+    let nums: ArrayList<int> = new ArrayList<int>();
+    nums.add(1);
+    nums.add(2);
+    nums.add(3);
+    nums.add(4);
+    let adder: fn(int, int): int = fn(a: int, b: int): int { return a + b; };
+    let total: int = Functools.reduce<int>(nums, adder);
+    var threw: bool = false;
+    try {
+        Functools.reduce<int>(new ArrayList<int>(), adder);
+    } catch (e: string) {
+        threw = true;
+    }
+    check("functools.reduce without init", total == 10);
+    check("functools.reduce empty without init raises", threw);
+}
+
+public fn test_random_generic_overloads(): void {
+    seed(7L);
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("a");
+    names.add("b");
+    names.add("c");
+    shuffle(names);
+    let shuffledOk: bool = names.size() == 3
+        && String.contains(String.join(names, ""), "a")
+        && String.contains(String.join(names, ""), "b")
+        && String.contains(String.join(names, ""), "c");
+    let picked: ArrayList<string> = sample(names, 2);
+    let weights: ArrayList<double> = new ArrayList<double>();
+    weights.add(1.0);
+    weights.add(1.0);
+    weights.add(1.0);
+    let chosen: ArrayList<string> = choices(names, weights, 5);
+    var chosenOk: bool = chosen.size() == 5;
+    var i: int = 0;
+    while (i < chosen.size()) {
+        let v: string = chosen.get(i);
+        if (v != "a" && v != "b" && v != "c") { chosenOk = false; }
+        i = i + 1;
+    }
+    check("random.shuffle generic", shuffledOk);
+    check("random.sample generic", picked.size() == 2 && picked.get(0) != picked.get(1));
+    check("random.choices generic", chosenOk);
+}
+
+public fn test_path_rename_returns_path(): void {
+    let source: Path = new Path("cpython_round5_rename_src.txt");
+    source.writeText("data");
+    let target: string = "cpython_round5_rename_dst.txt";
+    let renamed: Path = source.renameTo(target);
+    let ok: bool = renamed != null && renamed.toString() == target
+        && renamed.exists() && !source.exists() && renamed.readText() == "data";
+    check("Path.rename returns Path", ok);
+    if (renamed != null) { renamed.unlink(); }
+}
+
+public fn test_path_glob_bound(): void {
+    let dir: Path = new Path("cpython_round5_glob_probe");
+    dir.createDirectories();
+    new Path("cpython_round5_glob_probe/a.txt").writeText("a");
+    new Path("cpython_round5_glob_probe/b.txt").writeText("b");
+    new Path("cpython_round5_glob_probe/c.log").writeText("c");
+    let txt: ArrayList<Path> = dir.glob("*.txt");
+    let all: ArrayList<Path> = dir.glob("*");
+    check("Path.glob bound to path", txt.size() == 2 && all.size() == 3);
+    new Path("cpython_round5_glob_probe/a.txt").unlink();
+    new Path("cpython_round5_glob_probe/b.txt").unlink();
+    new Path("cpython_round5_glob_probe/c.log").unlink();
+    dir.delete();
+}
+
+public fn run_all_cpython_parity_round5_tests(): void {
+    io::println("=== CPython parity round 5 ===");
+    test_template_substitute_raises();
+    test_reduce_without_initializer();
+    test_random_generic_overloads();
+    test_path_rename_returns_path();
+    test_path_glob_bound();
+}
