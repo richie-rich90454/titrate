@@ -242,6 +242,11 @@ pub unsafe extern "C" fn titrate_Time_dayOfWeek(args: *const TitrateValue, arg_c
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Time_processTime(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Time_processTime", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Time_dayOfYear(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Time_dayOfYear", args, arg_count) }
 }

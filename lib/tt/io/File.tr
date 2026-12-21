@@ -1,4 +1,5 @@
 // File I/O operations. These are backed by VM built-ins.
+import tt::file::Path;
 import tt::sys::Atexit;
 
 // Paths queued by File.deleteOnExit, flushed by the registered exit handler.
@@ -53,35 +54,29 @@ public class File {
         return Fs_isDir(this.path);
     }
 
-    // Whether this path is readable. shortcut: no permission native, so this
-    // reports existence only; upgrade when an access-check native exists.
+    // Whether this path is readable (java.io.File.canRead).
     public fn canRead(): bool {
-        return Fs_exists(this.path);
+        return Fs_access(this.path, 4);
     }
 
-    // Whether this path is writable. shortcut: no permission native, so this
-    // reports existence only; upgrade when an access-check native exists.
+    // Whether this path is writable (java.io.File.canWrite).
     public fn canWrite(): bool {
-        return Fs_exists(this.path);
+        return Fs_access(this.path, 2);
     }
 
-    // Whether this path is executable. shortcut: no permission native, so this
-    // reports existence only; upgrade when an access-check native exists.
+    // Whether this path is executable (java.io.File.canExecute).
     public fn canExecute(): bool {
-        return Fs_exists(this.path);
+        return Fs_access(this.path, 8);
     }
 
-    // The path as a string. shortcut: io/File cannot depend on file/Path
-    // without an import cycle, so this is not a Path object; upgrade if the
-    // module graph allows the cycle.
-    public fn toPath(): string {
-        return this.path;
+    // This path as a Path object (java.io.File.toPath).
+    public fn toPath(): Path {
+        return new Path(this.path);
     }
 
     // Whether this path exists (java.io.File.exists already uses Fs_exists).
     public fn isHidden(): bool {
-        let name: string = this.getName();
-        return String.length(name) > 0 && String.charAt(name, 0) == ".";
+        return Fs_isHidden(this.path);
     }
 
     public fn readLine(): string {
@@ -221,9 +216,11 @@ public class File {
     }
 
     // Request deletion of this path on normal program exit
-    // (java.io.File.deleteOnExit). The runtime has no automatic shutdown
-    // hook, so the queued paths are removed when
-    // sys::Atexit.runExitHooks() or StdLib.exit() runs.
+    // (java.io.File.deleteOnExit). The queued paths are removed when the
+    // process terminates normally: an explicit Sys.exit() runs the Atexit
+    // hooks, and the VM runs them when main returns (see the note in
+    // docs/guide/stdlib-coverage.md). They do NOT run on a crash, abort, or
+    // a killed process, matching the JVM's shutdown-hook behavior.
     public fn deleteOnExit(): void {
         _deleteOnExitPaths.add(this.getPath());
         if (_deleteOnExitRegistered) { return; }

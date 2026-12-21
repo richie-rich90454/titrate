@@ -185,11 +185,85 @@ pub(crate) fn native_fs_size_ctx(ctx: &NativeContext, args: &[Value]) -> Result<
     }
 }
 
+/// Permission check: mode 2 = write, 4 = read, 8 (or 1) = execute, 0 = exists.
+pub(crate) fn native_fs_access_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
+    let path = match args.first() {
+        Some(Value::String(s)) => s.as_str().to_string(),
+        _ => return Err("Fs_access: expected a String path".to_string()),
+    };
+    let mode = match args.get(1) {
+        Some(Value::Int(m)) => *m,
+        Some(Value::Long(m)) => *m as i32,
+        _ => 0,
+    };
+    let resolved = super::resolve_path_ctx(ctx, &path);
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        let c_path = match CString::new(resolved.to_string_lossy().as_ref()) {
+            Ok(s) => s,
+            Err(_) => return Ok(Value::Bool(false)),
+        };
+        let c_mode = match mode {
+            2 => libc::W_OK,
+            4 => libc::R_OK,
+            8 | 1 => libc::X_OK,
+            _ => libc::F_OK,
+        };
+        // SAFETY: `libc::access` is FFI to POSIX `access(2)`; `c_path` is a
+        // valid NUL-terminated CString and `c_mode` is one of F_OK/W_OK/R_OK/X_OK.
+        let ret = unsafe { libc::access(c_path.as_ptr(), c_mode) };
+        Ok(Value::Bool(ret == 0))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(Value::Bool(windows_access(&resolved, mode)))
+    }
+}
+
+#[cfg(not(unix))]
+fn windows_access(p: &std::path::Path, mode: i32) -> bool {
+    match mode {
+        2 => p.exists() && std::fs::OpenOptions::new().append(true).open(p).is_ok(),
+        // Opening a directory as a file fails on Windows; treat it as readable.
+        4 => p.is_dir() || std::fs::File::open(p).is_ok(),
+        8 | 1 => p.exists(),
+        _ => p.exists(),
+    }
+}
+
+/// Hidden test: the Windows hidden attribute, or a dot-prefixed name on Unix.
+pub(crate) fn native_fs_is_hidden_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
+    let path = match args.first() {
+        Some(Value::String(s)) => s.as_str().to_string(),
+        _ => return Err("Fs_isHidden: expected a String path".to_string()),
+    };
+    let resolved = super::resolve_path_ctx(ctx, &path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let hidden = std::fs::metadata(&resolved)
+            .map(|m| m.file_attributes() & 0x2 != 0) // FILE_ATTRIBUTE_HIDDEN
+            .unwrap_or(false);
+        Ok(Value::Bool(hidden))
+    }
+    #[cfg(not(windows))]
+    {
+        let name = resolved
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        Ok(Value::Bool(name.starts_with('.') && name != "." && name != ".."))
+    }
+}
+
 trusted_natives! {
     native_fs_exists => native_fs_exists_ctx,
     native_fs_is_file => native_fs_is_file_ctx,
     native_fs_is_dir => native_fs_is_dir_ctx,
     native_fs_size => native_fs_size_ctx,
+    native_fs_access => native_fs_access_ctx,
+    native_fs_is_hidden => native_fs_is_hidden_ctx,
 }
 
 pub(crate) fn native_process_id(args: &[Value]) -> Result<Value, String> {
@@ -343,6 +417,39 @@ mod tests {
         ));
         #[cfg(windows)]
         assert!(SIGNAL_RECEIVED[10].load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn fs_access_reports_permissions_and_existence() {
+        let ctx = NativeContext::trusted();
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("titrate_access_{}.txt", std::process::id()));
+        std::fs::write(&path, b"x").unwrap();
+        let p = Value::String(Rc::new(path.to_string_lossy().to_string()));
+        assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(4)]), Ok(Value::Bool(true))));
+        assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(2)]), Ok(Value::Bool(true))));
+        assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(0)]), Ok(Value::Bool(true))));
+        std::fs::remove_file(&path).unwrap();
+        assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(4)]), Ok(Value::Bool(false))));
+    }
+
+    #[test]
+    fn fs_is_hidden_detects_dot_files_and_plain_files() {
+        let ctx = NativeContext::trusted();
+        let dir = std::env::temp_dir();
+        let plain = dir.join(format!("titrate_plain_{}.txt", std::process::id()));
+        std::fs::write(&plain, b"x").unwrap();
+        let plain_val = Value::String(Rc::new(plain.to_string_lossy().to_string()));
+        assert!(matches!(native_fs_is_hidden_ctx(&ctx, &[plain_val]), Ok(Value::Bool(false))));
+        std::fs::remove_file(&plain).unwrap();
+        #[cfg(not(windows))]
+        {
+            let dot = dir.join(format!(".titrate_dot_{}", std::process::id()));
+            std::fs::write(&dot, b"x").unwrap();
+            let dot_val = Value::String(Rc::new(dot.to_string_lossy().to_string()));
+            assert!(matches!(native_fs_is_hidden_ctx(&ctx, &[dot_val]), Ok(Value::Bool(true))));
+            std::fs::remove_file(&dot).unwrap();
+        }
     }
 
     #[test]

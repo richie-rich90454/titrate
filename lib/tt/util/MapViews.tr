@@ -1,0 +1,454 @@
+// Live views over a map, plus range views over a sorted map.
+//
+// A view never copies the map: every call re-reads the backing map through
+// the functions it was built with, so mutations made after the view is taken
+// (put/remove/clear) are visible through size/contains/iterator/forEach.
+//
+// Mutation support follows java.util where the language allows it:
+//   - KeySetView:  remove(key), clear(), and iterator().remove()
+//   - ValuesView:  remove(value), clear(), and iterator().remove()
+//   - EntrySetView: remove(key, value), clear(), and iterator().remove()
+//   - SubMapView:  put/remove/clear only inside the range; out-of-range
+//                  mutations are ignored (false) instead of throwing.
+import tt::util::ArrayList;
+import tt::util::Pair;
+import tt::lang::Iterable;
+import tt::lang::Iterator;
+import tt::util::TreeMap;
+
+// Iterates a snapshot of the elements but forwards remove() to the backing
+// view, so an iterator can still delete from the owning map.
+public class ViewIterator<E> implements Iterator<E> {
+    private ArrayList<E> _items;
+    private int _index;
+    private int _last;
+    private fn(E): void _removeFn;
+
+    public fn init(items: ArrayList<E>, removeFn: fn(E): void) {
+        this._items = items;
+        this._index = 0;
+        this._last = -1;
+        this._removeFn = removeFn;
+    }
+
+    public fn hasNext(): bool {
+        return this._index < this._items.size();
+    }
+
+    public fn next(): E {
+        if (!this.hasNext()) { throw "NoSuchElementException"; }
+        let item: E = this._items.get(this._index);
+        this._last = this._index;
+        this._index = this._index + 1;
+        return item;
+    }
+
+    public fn remove(): void {
+        if (this._last < 0) { throw "IllegalStateException"; }
+        let item: E = this._items.get(this._last);
+        this._removeFn(item);
+        this._items.remove(this._last);
+        this._index = this._last;
+        this._last = -1;
+    }
+}
+
+// Live Set view of a map's keys (java.util.Map.keySet).
+public class KeySetView<K> implements Iterable<K> {
+    private fn(): int _sizeFn;
+    private fn(): ArrayList<K> _keysFn;
+    private fn(K): bool _containsFn;
+    private fn(K): void _removeFn;
+    private fn(): void _clearFn;
+
+    public fn init(sizeFn: fn(): int, keysFn: fn(): ArrayList<K>,
+                   containsFn: fn(K): bool, removeFn: fn(K): void,
+                   clearFn: fn(): void) {
+        this._sizeFn = sizeFn;
+        this._keysFn = keysFn;
+        this._containsFn = containsFn;
+        this._removeFn = removeFn;
+        this._clearFn = clearFn;
+    }
+
+    public fn size(): int {
+        return this._sizeFn();
+    }
+
+    public fn isEmpty(): bool {
+        return this._sizeFn() == 0;
+    }
+
+    public fn contains(key: K): bool {
+        return this._containsFn(key);
+    }
+
+    public fn iterator(): Iterator<K> {
+        return new ViewIterator<K>(this._keysFn(), this._removeFn);
+    }
+
+    public fn forEach(action: fn(K): void): void {
+        let items: ArrayList<K> = this._keysFn();
+        var i: int = 0;
+        while (i < items.size()) {
+            action(items.get(i));
+            i = i + 1;
+        }
+    }
+
+    // Removes the key from the backing map; true when it was present.
+    public fn remove(key: K): bool {
+        if (!this._containsFn(key)) { return false; }
+        this._removeFn(key);
+        return true;
+    }
+
+    public fn clear(): void {
+        this._clearFn();
+    }
+
+    public fn toArrayList(): ArrayList<K> {
+        return this._keysFn();
+    }
+}
+
+// Live Collection view of a map's values (java.util.Map.values).
+public class ValuesView<K, V> implements Iterable<V> {
+    private fn(): int _sizeFn;
+    private fn(): ArrayList<V> _valuesFn;
+    private fn(V): bool _containsFn;
+    private fn(V): void _removeFn;
+    private fn(): void _clearFn;
+
+    public fn init(sizeFn: fn(): int, valuesFn: fn(): ArrayList<V>,
+                   containsFn: fn(V): bool, removeFn: fn(V): void,
+                   clearFn: fn(): void) {
+        this._sizeFn = sizeFn;
+        this._valuesFn = valuesFn;
+        this._containsFn = containsFn;
+        this._removeFn = removeFn;
+        this._clearFn = clearFn;
+    }
+
+    public fn size(): int {
+        return this._sizeFn();
+    }
+
+    public fn isEmpty(): bool {
+        return this._sizeFn() == 0;
+    }
+
+    public fn contains(value: V): bool {
+        return this._containsFn(value);
+    }
+
+    public fn iterator(): Iterator<V> {
+        return new ViewIterator<V>(this._valuesFn(), this._removeFn);
+    }
+
+    public fn forEach(action: fn(V): void): void {
+        let items: ArrayList<V> = this._valuesFn();
+        var i: int = 0;
+        while (i < items.size()) {
+            action(items.get(i));
+            i = i + 1;
+        }
+    }
+
+    // Removes one entry whose value equals value; true when one was removed.
+    public fn remove(value: V): bool {
+        if (!this._containsFn(value)) { return false; }
+        this._removeFn(value);
+        return true;
+    }
+
+    public fn clear(): void {
+        this._clearFn();
+    }
+
+    public fn toArrayList(): ArrayList<V> {
+        return this._valuesFn();
+    }
+}
+
+// Live Set view of a map's entries as (key, value) pairs
+// (java.util.Map.entrySet).
+public class EntrySetView<K, V> implements Iterable<Pair<K, V>> {
+    private fn(): int _sizeFn;
+    private fn(): ArrayList<Pair<K, V>> _entriesFn;
+    private fn(K, V): bool _containsFn;
+    private fn(K): void _removeFn;
+    private fn(): void _clearFn;
+
+    public fn init(sizeFn: fn(): int, entriesFn: fn(): ArrayList<Pair<K, V>>,
+                   containsFn: fn(K, V): bool, removeFn: fn(K): void,
+                   clearFn: fn(): void) {
+        this._sizeFn = sizeFn;
+        this._entriesFn = entriesFn;
+        this._containsFn = containsFn;
+        this._removeFn = removeFn;
+        this._clearFn = clearFn;
+    }
+
+    public fn size(): int {
+        return this._sizeFn();
+    }
+
+    public fn isEmpty(): bool {
+        return this._sizeFn() == 0;
+    }
+
+    public fn contains(key: K, value: V): bool {
+        return this._containsFn(key, value);
+    }
+
+    public fn iterator(): Iterator<Pair<K, V>> {
+        return new ViewIterator<Pair<K, V>>(this._entriesFn(), fn(e: Pair<K, V>): void {
+            this._removeFn(e.first);
+        });
+    }
+
+    public fn forEach(action: fn(K, V): void): void {
+        let items: ArrayList<Pair<K, V>> = this._entriesFn();
+        var i: int = 0;
+        while (i < items.size()) {
+            action(items.get(i).first, items.get(i).second);
+            i = i + 1;
+        }
+    }
+
+    // Removes the entry only when both key and value match.
+    public fn remove(key: K, value: V): bool {
+        if (!this._containsFn(key, value)) { return false; }
+        this._removeFn(key);
+        return true;
+    }
+
+    public fn clear(): void {
+        this._clearFn();
+    }
+
+    public fn toArrayList(): ArrayList<Pair<K, V>> {
+        return this._entriesFn();
+    }
+}
+
+// Live range view over a TreeMap (java.util.TreeMap.headMap/tailMap/subMap/
+// descendingMap). Reads always reflect the backing map. Writes are applied
+// only when the key stays inside the range; otherwise they return false and
+// leave the map untouched. headMap/tailMap/subMap on a view use natural key
+// order (they narrow the range), regardless of descending order.
+public class SubMapView<K, V> {
+    private TreeMap<K, V> _map;
+    private fn(K, K): int _cmp;
+    private K _lo;
+    private bool _loInc;
+    private K _hi;
+    private bool _hiInc;
+    private bool _desc;
+
+    public fn init(map: TreeMap<K, V>, cmp: fn(K, K): int,
+                   lo: K, loInc: bool, hi: K, hiInc: bool, desc: bool) {
+        this._map = map;
+        this._cmp = cmp;
+        this._lo = lo;
+        this._loInc = loInc;
+        this._hi = hi;
+        this._hiInc = hiInc;
+        this._desc = desc;
+    }
+
+    private fn inRange(key: K): bool {
+        if (this._lo != null) {
+            let c: int = this._cmp(key, this._lo);
+            if (c < 0 || (c == 0 && !this._loInc)) { return false; }
+        }
+        if (this._hi != null) {
+            let c: int = this._cmp(key, this._hi);
+            if (c > 0 || (c == 0 && !this._hiInc)) { return false; }
+        }
+        return true;
+    }
+
+    public fn size(): int {
+        return this.keys().size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.keys().size() == 0;
+    }
+
+    public fn containsKey(key: K): bool {
+        return this.inRange(key) && this._map.containsKey(key);
+    }
+
+    public fn get(key: K): V {
+        if (!this.inRange(key)) { return null; }
+        return this._map.get(key);
+    }
+
+    // Inserts only when key is inside the range; returns false otherwise.
+    public fn put(key: K, value: V): bool {
+        if (!this.inRange(key)) { return false; }
+        this._map.put(key, value);
+        return true;
+    }
+
+    // Removes only when key is inside the range; returns false otherwise.
+    public fn remove(key: K): bool {
+        if (!this.inRange(key)) { return false; }
+        return this._map.remove(key);
+    }
+
+    public fn clear(): void {
+        let ks: ArrayList<K> = this.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            this._map.remove(ks.get(i));
+            i = i + 1;
+        }
+    }
+
+    // Keys of the range in view order.
+    public fn keys(): ArrayList<K> {
+        let all: ArrayList<K> = this._map.keys();
+        let result: ArrayList<K> = new ArrayList<K>();
+        if (this._desc) {
+            var i: int = all.size() - 1;
+            while (i >= 0) {
+                if (this.inRange(all.get(i))) { result.add(all.get(i)); }
+                i = i - 1;
+            }
+        } else {
+            var i: int = 0;
+            while (i < all.size()) {
+                if (this.inRange(all.get(i))) { result.add(all.get(i)); }
+                i = i + 1;
+            }
+        }
+        return result;
+    }
+
+    public fn entries(): ArrayList<Pair<K, V>> {
+        let all: ArrayList<Pair<K, V>> = this._map.entries();
+        let result: ArrayList<Pair<K, V>> = new ArrayList<Pair<K, V>>();
+        if (this._desc) {
+            var i: int = all.size() - 1;
+            while (i >= 0) {
+                if (this.inRange(all.get(i).first)) { result.add(all.get(i)); }
+                i = i - 1;
+            }
+        } else {
+            var i: int = 0;
+            while (i < all.size()) {
+                if (this.inRange(all.get(i).first)) { result.add(all.get(i)); }
+                i = i + 1;
+            }
+        }
+        return result;
+    }
+
+    public fn values(): ArrayList<V> {
+        let es: ArrayList<Pair<K, V>> = this.entries();
+        let result: ArrayList<V> = new ArrayList<V>();
+        var i: int = 0;
+        while (i < es.size()) {
+            result.add(es.get(i).second);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn containsValue(value: V): bool {
+        let es: ArrayList<Pair<K, V>> = this.entries();
+        var i: int = 0;
+        while (i < es.size()) {
+            if (es.get(i).second == value) { return true; }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    public fn firstKey(): K {
+        let ks: ArrayList<K> = this.keys();
+        if (ks.size() == 0) { return null; }
+        return ks.get(0);
+    }
+
+    public fn lastKey(): K {
+        let ks: ArrayList<K> = this.keys();
+        if (ks.size() == 0) { return null; }
+        return ks.get(ks.size() - 1);
+    }
+
+    public fn keySet(): KeySetView<K> {
+        return new KeySetView<K>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<K> { return this.keys(); },
+            fn(k: K): bool { return this.containsKey(k); },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    public fn valuesView(): ValuesView<K, V> {
+        return new ValuesView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<V> { return this.values(); },
+            fn(v: V): bool { return this.containsValue(v); },
+            fn(v: V): void {
+                let es: ArrayList<Pair<K, V>> = this.entries();
+                var i: int = 0;
+                while (i < es.size()) {
+                    if (es.get(i).second == v) {
+                        this.remove(es.get(i).first);
+                        return;
+                    }
+                    i = i + 1;
+                }
+            },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    public fn entrySet(): EntrySetView<K, V> {
+        return new EntrySetView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<Pair<K, V>> { return this.entries(); },
+            fn(k: K, v: V): bool { return this.containsKey(k) && this.get(k) == v; },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    // Narrows the upper bound to key (exclusive), keeping the tighter bound.
+    public fn headMap(key: K): SubMapView<K, V> {
+        var hi: K = key;
+        var hiInc: bool = false;
+        if (this._hi != null && this._cmp(key, this._hi) > 0) {
+            hi = this._hi;
+            hiInc = this._hiInc;
+        }
+        return new SubMapView<K, V>(this._map, this._cmp, this._lo, this._loInc, hi, hiInc, this._desc);
+    }
+
+    // Narrows the lower bound to key (inclusive), keeping the tighter bound.
+    public fn tailMap(key: K): SubMapView<K, V> {
+        var lo: K = key;
+        var loInc: bool = true;
+        if (this._lo != null && this._cmp(key, this._lo) < 0) {
+            lo = this._lo;
+            loInc = this._loInc;
+        }
+        return new SubMapView<K, V>(this._map, this._cmp, lo, loInc, this._hi, this._hiInc, this._desc);
+    }
+
+    public fn subMap(fromKey: K, toKey: K): SubMapView<K, V> {
+        return this.tailMap(fromKey).headMap(toKey);
+    }
+
+    // Flips the iteration order of this view; the range is unchanged.
+    public fn descendingMap(): SubMapView<K, V> {
+        return new SubMapView<K, V>(this._map, this._cmp, this._lo, this._loInc, this._hi, this._hiInc, !this._desc);
+    }
+}

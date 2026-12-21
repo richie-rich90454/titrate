@@ -1204,6 +1204,17 @@ impl Vm {
             }
         }
 
+        // Run stdlib exit hooks (tt::sys::Atexit.runExitHooks) on normal
+        // termination. runExitHooks clears the handler list, so a second run
+        // is a no-op. Not reached on the error returns above (crash/abort).
+        if let Some(idx) = self
+            .functions
+            .iter()
+            .position(|f| f.name == "tt.sys.Atexit.runExitHooks")
+        {
+            self.call_function_by_index(idx)?;
+        }
+
         Ok(())
     }
 

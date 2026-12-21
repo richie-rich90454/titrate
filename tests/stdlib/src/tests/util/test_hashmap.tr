@@ -2,7 +2,13 @@
 // Exercises the public API of the HashMap class and its utility functions.
 import tt::util::HashMap;
 import tt::util::ArrayList;
+import tt::util::MapViews;
+import tt::lang::Iterator;
 import tt::lang::Integer;
+
+// Subclass probe: the VM's native HashMap intercepts the plain class, so the
+// .tr vtable methods (including the live views) are reached through a subclass.
+class HashMapViewProbe extends HashMap<string, int> {}
 
 public fn test_hashmap_put_get(): void {
     let map: HashMap<string, int> = new HashMap<string, int>();
@@ -254,6 +260,36 @@ public fn test_hashmap_mapMerge(): void {
     }
 }
 
+public fn test_hashmap_live_views(): void {
+    let map: HashMap<string, int> = new HashMapViewProbe();
+    let keys: KeySetView<string> = map.keySet();
+    let vals: ValuesView<string, int> = map.valuesView();
+    let entries: EntrySetView<string, int> = map.entrySet();
+    map.put("a", 1);
+    map.put("b", 2);
+    // Views were taken before the puts and must observe them.
+    var ok: bool = keys.size() == 2 && keys.contains("a")
+        && vals.size() == 2 && vals.contains(2)
+        && entries.size() == 2 && entries.contains("b", 2);
+    map.remove("a");
+    ok = ok && keys.size() == 1 && !keys.contains("a")
+        && !vals.contains(1) && !entries.contains("a", 1);
+    map.put("c", 3);
+    ok = ok && keys.remove("c") && !map.containsKey("c");
+    // Iterator remove writes through to the map.
+    let it: Iterator<string> = keys.iterator();
+    let first: string = it.next();
+    it.remove();
+    ok = ok && first == "b" && map.isEmpty();
+    map.put("x", 7);
+    ok = ok && vals.remove(7) && map.isEmpty();
+    if (ok) {
+        io::println("PASS: HashMap live views");
+    } else {
+        io::println("FAIL: HashMap live views");
+    }
+}
+
 public fn run_all_hashmap_tests(): void {
     io::println("=== HashMap.tr Tests ===");
     test_hashmap_put_get();
@@ -276,4 +312,5 @@ public fn run_all_hashmap_tests(): void {
     test_hashmap_fromKeys();
     test_hashmap_setDefault();
     test_hashmap_mapMerge();
+    test_hashmap_live_views();
 }

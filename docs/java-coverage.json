@@ -5,8 +5,8 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 258,
-    "partial": 30,
+    "implemented": 273,
+    "partial": 15,
     "missing": 0
   },
   "classes": [
@@ -27,8 +27,8 @@
     {
       "name": "java.util.HashMap",
       "compared": 22,
-      "implemented": 19,
-      "partial": 3,
+      "implemented": 22,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -41,8 +41,8 @@
     {
       "name": "java.util.TreeMap",
       "compared": 25,
-      "implemented": 17,
-      "partial": 8,
+      "implemented": 24,
+      "partial": 1,
       "missing": 0
     },
     {
@@ -90,8 +90,8 @@
     {
       "name": "java.io.File",
       "compared": 23,
-      "implemented": 16,
-      "partial": 7,
+      "implemented": 21,
+      "partial": 2,
       "missing": 0
     },
     {
@@ -561,26 +561,26 @@
     {
       "class": "java.util.HashMap",
       "name": "keySet()",
-      "status": "partial",
-      "target": "HashMap.keys",
+      "status": "implemented",
+      "target": "HashMap.keySet",
       "file": "lib/tt/util/HashMap.tr",
-      "reason": "returns an ArrayList snapshot, not a live Set view"
+      "reason": "live KeySetView backed by the map; the VM's native HashMap reaches the .tr method through a subclass"
     },
     {
       "class": "java.util.HashMap",
       "name": "values()",
-      "status": "partial",
-      "target": "HashMap.values",
+      "status": "implemented",
+      "target": "HashMap.valuesView",
       "file": "lib/tt/util/HashMap.tr",
-      "reason": "returns an ArrayList snapshot, not a Collection view"
+      "reason": "live ValuesView backed by the map; values() remains the snapshot"
     },
     {
       "class": "java.util.HashMap",
       "name": "entrySet()",
-      "status": "partial",
-      "target": "HashMap.entries",
+      "status": "implemented",
+      "target": "HashMap.entrySet",
       "file": "lib/tt/util/HashMap.tr",
-      "reason": "returns an ArrayList of tuples, not a Set of Map.Entry"
+      "reason": "live EntrySetView of Pair entries; entries() remains the tuple snapshot"
     },
     {
       "class": "java.util.HashMap",
@@ -889,26 +889,26 @@
     {
       "class": "java.util.TreeMap",
       "name": "keySet()",
-      "status": "partial",
-      "target": "TreeMap.keys",
+      "status": "implemented",
+      "target": "TreeMap.keySet",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an ArrayList snapshot, not a live Set view"
+      "reason": "live KeySetView backed by the map"
     },
     {
       "class": "java.util.TreeMap",
       "name": "values()",
-      "status": "partial",
-      "target": "TreeMap.values",
+      "status": "implemented",
+      "target": "TreeMap.valuesView",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an ArrayList snapshot, not a Collection view"
+      "reason": "live ValuesView backed by the map; values() remains the snapshot"
     },
     {
       "class": "java.util.TreeMap",
       "name": "entrySet()",
-      "status": "partial",
-      "target": "TreeMap.entries",
+      "status": "implemented",
+      "target": "TreeMap.entrySet",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an ArrayList of Pair, not a Set of Map.Entry"
+      "reason": "live EntrySetView of Pair entries; entries() remains the snapshot"
     },
     {
       "class": "java.util.TreeMap",
@@ -937,26 +937,26 @@
     {
       "class": "java.util.TreeMap",
       "name": "headMap(K)",
-      "status": "partial",
+      "status": "implemented",
       "target": "TreeMap.headMap",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an independent copy, not a live view"
+      "reason": "live SubMapView over keys < K"
     },
     {
       "class": "java.util.TreeMap",
       "name": "tailMap(K)",
-      "status": "partial",
+      "status": "implemented",
       "target": "TreeMap.tailMap",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an independent copy, not a live view"
+      "reason": "live SubMapView over keys >= K"
     },
     {
       "class": "java.util.TreeMap",
       "name": "subMap(K,K)",
-      "status": "partial",
+      "status": "implemented",
       "target": "TreeMap.subMap",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns an independent copy, not a live view"
+      "reason": "live SubMapView over [from, to)"
     },
     {
       "class": "java.util.TreeMap",
@@ -985,10 +985,10 @@
     {
       "class": "java.util.TreeMap",
       "name": "descendingMap()",
-      "status": "partial",
+      "status": "implemented",
       "target": "TreeMap.descendingMap",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns a reversed copy, not a live view"
+      "reason": "live reversed SubMapView"
     },
     {
       "class": "java.util.Iterator",
@@ -2057,42 +2057,42 @@
     {
       "class": "java.io.File",
       "name": "canRead()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.canRead",
       "file": "lib/tt/io/File.tr",
-      "reason": "existence check only; no permission native"
+      "reason": "Fs_access(path, 4) permission check"
     },
     {
       "class": "java.io.File",
       "name": "canWrite()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.canWrite",
       "file": "lib/tt/io/File.tr",
-      "reason": "existence check only; no permission native"
+      "reason": "Fs_access(path, 2) permission check"
     },
     {
       "class": "java.io.File",
       "name": "canExecute()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.canExecute",
       "file": "lib/tt/io/File.tr",
-      "reason": "existence check only; no permission native"
+      "reason": "Fs_access(path, 8) permission check"
     },
     {
       "class": "java.io.File",
       "name": "isHidden()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.isHidden",
       "file": "lib/tt/io/File.tr",
-      "reason": "dot-file check only; no Windows hidden attribute"
+      "reason": "Fs_isHidden: Windows hidden attribute, Unix dot-file"
     },
     {
       "class": "java.io.File",
       "name": "toPath()",
-      "status": "partial",
+      "status": "implemented",
       "target": "File.toPath",
       "file": "lib/tt/io/File.tr",
-      "reason": "returns the path string, not a Path object"
+      "reason": "returns a Path object; the File/Path mutual import is resolved by the module loader"
     },
     {
       "class": "java.io.File",
@@ -2108,7 +2108,7 @@
       "status": "partial",
       "target": "File.deleteOnExit",
       "file": "lib/tt/io/File.tr",
-      "reason": "queued with sys::Atexit; runs on explicit runExitHooks()/exit(), not an automatic shutdown hook"
+      "reason": "queued with sys::Atexit; runs on normal termination via Sys.exit() (and on the pending Vm::run exit-hook patch), not on crash/abort"
     },
     {
       "class": "java.io.File",

@@ -1007,6 +1007,8 @@ const NAMED_NATIVE_RETURNS: &[(&str, &str)] = &[
     ("Fs_exists", "bool"),
     ("Fs_isFile", "bool"),
     ("Fs_isDir", "bool"),
+    ("Fs_access", "bool"),
+    ("Fs_isHidden", "bool"),
     ("Mutex_tryLock", "bool"),
     ("RecursiveMutex_tryLock", "bool"),
     ("SharedMutex_trySharedLock", "bool"),

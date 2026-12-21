@@ -1,6 +1,7 @@
 // Sorted map backed by a binary search tree with red-black insertion balancing.
 import tt::util::ArrayList;
 import tt::util::Pair;
+import tt::util::MapViews;
 
 public class TreeMap<K, V> {
     private int root;
@@ -176,6 +177,59 @@ public class TreeMap<K, V> {
         return result;
     }
 
+    // Live Set view of the keys (java.util.Map.keySet); keys() is the snapshot.
+    public fn keySet(): KeySetView<K> {
+        return new KeySetView<K>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<K> { return this.keys(); },
+            fn(k: K): bool { return this.containsKey(k); },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    // Live Collection view of the values (java.util.Map.values); values() is
+    // the snapshot.
+    public fn valuesView(): ValuesView<K, V> {
+        return new ValuesView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<V> { return this.values(); },
+            fn(v: V): bool {
+                let vs: ArrayList<V> = this.values();
+                var i: int = 0;
+                while (i < vs.size()) {
+                    if (vs.get(i) == v) { return true; }
+                    i = i + 1;
+                }
+                return false;
+            },
+            fn(v: V): void {
+                let es: ArrayList<Pair<K, V>> = this.entries();
+                var i: int = 0;
+                while (i < es.size()) {
+                    if (es.get(i).second == v) {
+                        this.remove(es.get(i).first);
+                        return;
+                    }
+                    i = i + 1;
+                }
+            },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    // Live Set view of the entries (java.util.Map.entrySet); entries() is the
+    // snapshot of Pair objects.
+    public fn entrySet(): EntrySetView<K, V> {
+        return new EntrySetView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<Pair<K, V>> { return this.entries(); },
+            fn(k: K, v: V): bool { return this.containsKey(k) && this.get(k) == v; },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
+    }
+
     public fn clear(): void {
         this.keys = new ArrayList<K>();
         this.values = new ArrayList<V>();
@@ -239,49 +293,21 @@ public class TreeMap<K, V> {
         return best;
     }
 
-    // Copy of the entries with keys strictly less than key (java.util.TreeMap.headMap
-    // returns a live view; this returns an independent map).
-    public fn headMap(key: K): TreeMap<K, V> {
-        let result: TreeMap<K, V> = new TreeMap<K, V>();
-        let entries: ArrayList<Pair<K, V>> = this.entries();
-        var i: int = 0;
-        while (i < entries.size()) {
-            let e: Pair<K, V> = entries.get(i);
-            if (this._cmp(e.first, key) >= 0) { break; }
-            result.put(e.first, e.second);
-            i = i + 1;
-        }
-        return result;
+    // Live view of the entries with keys strictly less than key
+    // (java.util.TreeMap.headMap).
+    public fn headMap(key: K): SubMapView<K, V> {
+        return new SubMapView<K, V>(this, this._cmp, null, true, key, false, false);
     }
 
-    // Copy of the entries with keys >= key (java.util.TreeMap.tailMap returns a live view).
-    public fn tailMap(key: K): TreeMap<K, V> {
-        let result: TreeMap<K, V> = new TreeMap<K, V>();
-        let entries: ArrayList<Pair<K, V>> = this.entries();
-        var i: int = 0;
-        while (i < entries.size()) {
-            let e: Pair<K, V> = entries.get(i);
-            if (this._cmp(e.first, key) >= 0) {
-                result.put(e.first, e.second);
-            }
-            i = i + 1;
-        }
-        return result;
+    // Live view of the entries with keys >= key (java.util.TreeMap.tailMap).
+    public fn tailMap(key: K): SubMapView<K, V> {
+        return new SubMapView<K, V>(this, this._cmp, key, true, null, true, false);
     }
 
-    // Copy of the entries with fromKey <= key < toKey (java.util.TreeMap.subMap returns a live view).
-    public fn subMap(fromKey: K, toKey: K): TreeMap<K, V> {
-        let result: TreeMap<K, V> = new TreeMap<K, V>();
-        let entries: ArrayList<Pair<K, V>> = this.entries();
-        var i: int = 0;
-        while (i < entries.size()) {
-            let e: Pair<K, V> = entries.get(i);
-            if (this._cmp(e.first, fromKey) >= 0 && this._cmp(e.first, toKey) < 0) {
-                result.put(e.first, e.second);
-            }
-            i = i + 1;
-        }
-        return result;
+    // Live view of the entries with fromKey <= key < toKey
+    // (java.util.TreeMap.subMap).
+    public fn subMap(fromKey: K, toKey: K): SubMapView<K, V> {
+        return new SubMapView<K, V>(this, this._cmp, fromKey, true, toKey, false, false);
     }
 
     // Removes and returns the lowest entry, or null (java.util.TreeMap.pollFirstEntry).
@@ -303,18 +329,9 @@ public class TreeMap<K, V> {
         return this._cmp;
     }
 
-    // Reversed-order copy of this map (java.util.TreeMap.descendingMap returns a live view).
-    public fn descendingMap(): TreeMap<K, V> {
-        let result: TreeMap<K, V> = new TreeMap<K, V>();
-        result.initWithComparator(fn(a: K, b: K): int => this._cmp(b, a));
-        let entries: ArrayList<Pair<K, V>> = this.entries();
-        var i: int = 0;
-        while (i < entries.size()) {
-            let e: Pair<K, V> = entries.get(i);
-            result.put(e.first, e.second);
-            i = i + 1;
-        }
-        return result;
+    // Reversed-order live view of this map (java.util.TreeMap.descendingMap).
+    public fn descendingMap(): SubMapView<K, V> {
+        return new SubMapView<K, V>(this, this._cmp, null, true, null, true, true);
     }
 
     // --- Private helpers ---

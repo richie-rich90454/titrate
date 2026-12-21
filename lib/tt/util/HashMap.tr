@@ -1,6 +1,8 @@
 // Generic HashMap backed by the VM's built-in hash map support.
 import tt::lang::Iterable;
 import tt::util::ArrayList;
+import tt::util::Pair;
+import tt::util::MapViews;
 
 public class HashMap<K, V> implements Iterable<K> {
     private HashMap<K, V> map;
@@ -311,6 +313,63 @@ public class HashMap<K, V> implements Iterable<K> {
             result.add(this.map.get(key));
         }
         return result;
+    }
+
+    // Live Set view of the keys (java.util.Map.keySet); unlike keys() it is
+    // not a snapshot.
+    public fn keySet(): KeySetView<K> {
+        return new KeySetView<K>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<K> { return this.keys(); },
+            fn(k: K): bool { return this.containsKey(k); },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    // Live Collection view of the values (java.util.Map.values); values()
+    // stays the snapshot for existing callers.
+    public fn valuesView(): ValuesView<K, V> {
+        return new ValuesView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<V> { return this.values(); },
+            fn(v: V): bool { return this.containsValue(v); },
+            fn(v: V): void {
+                let ks: ArrayList<K> = this.keys();
+                var i: int = 0;
+                while (i < ks.size()) {
+                    let k: K = ks.get(i);
+                    if (this.get(k) == v) {
+                        this.remove(k);
+                        return;
+                    }
+                    i = i + 1;
+                }
+            },
+            fn(): void { this.clear(); }
+        );
+    }
+
+    // Live Set view of the entries (java.util.Map.entrySet); entries() stays
+    // the snapshot of tuples for existing callers.
+    public fn entrySet(): EntrySetView<K, V> {
+        return new EntrySetView<K, V>(
+            fn(): int { return this.size(); },
+            fn(): ArrayList<Pair<K, V>> {
+                let result: ArrayList<Pair<K, V>> = new ArrayList<Pair<K, V>>();
+                let es: ArrayList<(K, V)> = this.entries();
+                var i: int = 0;
+                while (i < es.size()) {
+                    let (k, v) = es.get(i);
+                    result.add(new Pair<K, V>(k, v));
+                    i = i + 1;
+                }
+                return result;
+            },
+            fn(k: K, v: V): bool { return this.containsKey(k) && this.get(k) == v; },
+            fn(k: K): void { this.remove(k); },
+            fn(): void { this.clear(); }
+        );
     }
 }
 

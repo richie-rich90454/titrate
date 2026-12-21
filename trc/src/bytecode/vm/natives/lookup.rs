@@ -182,6 +182,8 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Fs_isFile" => Some(system::native_fs_is_file),
         "Fs_isDir" => Some(system::native_fs_is_dir),
         "Fs_size" => Some(system::native_fs_size),
+        "Fs_access" => Some(system::native_fs_access),
+        "Fs_isHidden" => Some(system::native_fs_is_hidden),
         "Fs_totalSpace" => Some(system_os::native_fs_total_space),
         "Fs_freeSpace" => Some(system_os::native_fs_free_space),
         "Fs_closeWatch" => Some(system_os::native_fs_close_watch),

@@ -138,7 +138,7 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 258 `implemented`, 30 `partial`, 0 `missing`. Per-class counts live in
+entries: 272 `implemented`, 16 `partial`, 0 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
 regenerate the file rather than editing it by hand. The six entries that used to
 be `missing` (`ArrayList.remove(Object)`, `ArrayList.equals(Object)`,
@@ -146,7 +146,9 @@ be `missing` (`ArrayList.remove(Object)`, `ArrayList.equals(Object)`,
 `HashMap.equals`) are now reached through the `.tr` vtable: the VM's native
 `ArrayList`/`HashMap` dispatcher falls through on an unknown method, and
 `remove(Object)` is routed to the native index remove only for an Int/Long
-argument. Two entries are
+argument. `File.canRead`/`canWrite`/`canExecute`/`isHidden` are now backed by
+`Fs_access` (mode 2/4/8, `libc::access` on Unix, try-open on Windows) and
+`Fs_isHidden` (Windows hidden attribute, dot-file on Unix). Two entries are
 `partial` for runtime reasons: `File.deleteOnExit` is queued with
 `sys::Atexit` and runs on an explicit `runExitHooks()`/`exit()` because there is
 no automatic shutdown hook, and `Path.register` returns a polling

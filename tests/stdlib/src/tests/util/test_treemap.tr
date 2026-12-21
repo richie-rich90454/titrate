@@ -3,6 +3,7 @@
 import tt::util::TreeMap;
 import tt::util::ArrayList;
 import tt::util::Pair;
+import tt::util::MapViews;
 import tt::lang::Integer;
 
 public fn test_treemap_put_get_size(): void {
@@ -194,6 +195,80 @@ public fn test_treemap_equalRange(): void {
     }
 }
 
+public fn test_treemap_live_views(): void {
+    let map: TreeMap<int, string> = new TreeMap<int, string>();
+    map.put(10, "a");
+    map.put(20, "b");
+    map.put(30, "c");
+    let keys: KeySetView<int> = map.keySet();
+    let vals: ValuesView<int, string> = map.valuesView();
+    let entries: EntrySetView<int, string> = map.entrySet();
+    // Taken before the mutation below: must observe it.
+    var ok: bool = keys.size() == 3 && vals.contains("b") && entries.contains(20, "b");
+    map.put(40, "d");
+    ok = ok && keys.size() == 4 && vals.size() == 4 && entries.size() == 4;
+    map.remove(10);
+    ok = ok && !keys.contains(10) && !vals.contains("a") && !entries.contains(10, "a");
+    ok = ok && keys.remove(40) && !map.containsKey(40);
+    if (ok) {
+        io::println("PASS: TreeMap live views");
+    } else {
+        io::println("FAIL: TreeMap live views");
+    }
+}
+
+public fn test_treemap_submap_live(): void {
+    let map: TreeMap<int, string> = new TreeMap<int, string>();
+    map.put(10, "a");
+    map.put(20, "b");
+    map.put(30, "c");
+    map.put(40, "d");
+
+    let head: SubMapView<int, string> = map.headMap(20);
+    let tail: SubMapView<int, string> = map.tailMap(20);
+    let sub: SubMapView<int, string> = map.subMap(20, 40);
+    let desc: SubMapView<int, string> = map.descendingMap();
+
+    var ok: bool = head.size() == 1 && head.get(10) == "a"
+        && tail.size() == 3 && sub.size() == 2 && desc.firstKey() == 40;
+
+    // Mutating the backing map is visible through every view.
+    map.put(15, "x");
+    map.put(35, "y");
+    ok = ok && head.size() == 2 && head.containsKey(15)
+        && tail.size() == 4 && sub.size() == 3;
+
+    // Out-of-range writes/removes are refused, in-range ones apply.
+    ok = ok && !head.put(25, "outside") && map.get(25) == null;
+    ok = ok && head.put(18, "inside") && map.get(18) == "inside";
+    ok = ok && !sub.remove(10) && map.containsKey(10);
+    ok = ok && sub.remove(20) && !map.containsKey(20);
+
+    // clear() only clears the range.
+    sub.clear();
+    ok = ok && map.containsKey(15) && map.containsKey(40)
+        && !map.containsKey(30) && !map.containsKey(35);
+
+    // Descending order and liveness after a later put.
+    let dk: ArrayList<int> = desc.keys();
+    ok = ok && dk.get(0) == 40;
+    map.put(50, "e");
+    ok = ok && desc.containsKey(50) && desc.keys().get(0) == 50;
+
+    // A view of a view stays live, and descendingMap flips order.
+    let subKeys: KeySetView<int> = map.tailMap(30).keySet();
+    let count: int = subKeys.size();
+    map.put(60, "f");
+    ok = ok && subKeys.size() == count + 1;
+    ok = ok && map.tailMap(30).descendingMap().firstKey() == 60;
+
+    if (ok) {
+        io::println("PASS: TreeMap submap views");
+    } else {
+        io::println("FAIL: TreeMap submap views");
+    }
+}
+
 public fn run_all_treemap_tests(): void {
     io::println("=== TreeMap.tr Tests ===");
     test_treemap_put_get_size();
@@ -211,4 +286,6 @@ public fn run_all_treemap_tests(): void {
     test_treemap_ceilingKey();
     test_treemap_floorKey();
     test_treemap_equalRange();
+    test_treemap_live_views();
+    test_treemap_submap_live();
 }

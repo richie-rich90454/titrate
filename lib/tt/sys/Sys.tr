@@ -1,4 +1,5 @@
 // System operations backed by VM built-ins.
+import tt::sys::Atexit;
 import tt::util::ArrayList;
 import tt::lang::String;
 import tt::lang::Integer;
@@ -15,7 +16,10 @@ public fn setEnv(key: string, val: string): void {
     Sys_setEnv(key, val);
 }
 
+// Terminate the process normally. Runs registered Atexit hooks first, so
+// File.deleteOnExit paths are removed; then exits with the given status.
 public fn exit(code: int): void {
+    Atexit.runExitHooks();
     Sys_exit(code);
 }
 

@@ -636,6 +636,16 @@ pub unsafe extern "C" fn titrate_Fs_size(args: *const TitrateValue, arg_count: u
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Fs_access(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Fs_access", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Fs_isHidden(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Fs_isHidden", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Fs_totalSpace(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Fs_totalSpace", args, arg_count) }
 }

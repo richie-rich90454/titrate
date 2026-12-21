@@ -7,6 +7,7 @@ import tt::util::ArrayListIterator;
 import tt::util::LinkedList;
 import tt::util::TreeMap;
 import tt::util::Pair;
+import tt::util::MapViews;
 import tt::util::Array;
 import tt::lang::Optional;
 import tt::lang::Iterator;
@@ -17,6 +18,7 @@ import tt::io::File;
 import tt::io::FileWatcher;
 import tt::file::Path;
 import tt::sys::Atexit;
+import tt::sys::Sys;
 
 // The VM's native ArrayList/HashMap dispatcher intercepts the plain classes
 // before the .tr vtable. A subclass whose name still starts with "ArrayList"
@@ -175,6 +177,16 @@ public fn test_java_parity_file(): void {
     dir.delete();
 }
 
+// File.toPath returns a real Path: its methods must work, not just its text.
+public fn test_java_parity_file_to_path(): void {
+    let p: Path = new File("a/b/c.txt").toPath();
+    check("File.toPath basename", p.basename() == "c.txt");
+    check("File.toPath extension", p.extension() == "txt");
+    check("File.toPath resolve", p.resolve("d") == "a/b/c.txt/d");
+    check("File.toPath toString", p.toString() == "a/b/c.txt");
+    check("File.toPath toFile round-trip", p.toFile().getPath() == "a/b/c.txt");
+}
+
 public fn test_java_parity_optional(): void {
     let present: Optional<int> = Optional<int>::of(5);
     let empty: Optional<int> = Optional<int>::empty();
@@ -198,7 +210,7 @@ public fn test_java_parity_treemap(): void {
     check("TreeMap.tailMap", map.tailMap(20).size() == 2);
     check("TreeMap.subMap", map.subMap(15, 30).size() == 1 && map.subMap(15, 30).get(20) == "b");
     check("TreeMap.comparator", map.comparator() != null && map.comparator()(1, 2) < 0);
-    let desc: TreeMap<int, string> = map.descendingMap();
+    let desc: SubMapView<int, string> = map.descendingMap();
     check("TreeMap.descendingMap", desc.size() == 3 && desc.firstKey() == 30 && desc.lastKey() == 10);
     let first: Pair<int, string> = map.pollFirstEntry();
     check("TreeMap.pollFirstEntry", first.first == 10 && map.size() == 2);
@@ -323,10 +335,46 @@ public fn test_java_parity_path_extra(): void {
 public fn test_java_parity_file_extra(): void {
     let f: File = new File("java_parity_file_extra_probe.txt");
     f.createNewFile();
-    check("File.canExecute", f.canExecute());
-    check("File.toPath", f.toPath() == "java_parity_file_extra_probe.txt");
+    // A directory is executable on both platforms; a plain file is not on Unix.
+    check("File.canExecute dir", new File(".").canExecute());
+    check("File.toPath", f.toPath().toString() == "java_parity_file_extra_probe.txt");
     check("File.canExecute absent", !new File("java_parity_file_extra_missing.txt").canExecute());
     f.delete();
+}
+
+public fn test_java_parity_file_permissions(): void {
+    let missing: File = new File("java_parity_perm_missing.txt");
+    check("File.canRead missing", !missing.canRead());
+    check("File.canWrite missing", !missing.canWrite());
+    check("File.canExecute missing", !missing.canExecute());
+
+    let f: File = new File("java_parity_perm_probe.txt");
+    f.write("x");
+    f.close();
+    check("File.canRead existing", f.canRead());
+    check("File.canWrite existing", f.canWrite());
+    check("File.isHidden normal", !f.isHidden());
+    f.delete();
+
+    // Hidden probe: Windows hides by attribute, Unix by a dot-prefixed name.
+    // The Windows file is created at an absolute path so the shell that runs
+    // `attrib` sees the same location as the VM.
+    if (Os_name() == "windows") {
+        let full: string = Sys_workingDir() + "\\java_parity_hidden_probe.txt";
+        let h: File = new File(full);
+        h.write("x");
+        h.close();
+        Os_system("attrib +h " + full);
+        check("File.isHidden hidden", h.isHidden());
+        Os_system("attrib -h " + full);
+        h.delete();
+    } else {
+        let h: File = new File(".java_parity_hidden_probe");
+        h.write("x");
+        h.close();
+        check("File.isHidden hidden", h.isHidden());
+        h.delete();
+    }
 }
 
 public fn test_java_parity_bufferedreader_read_chars(): void {
@@ -424,6 +472,66 @@ public fn test_java_parity_file_delete_on_exit(): void {
     Atexit.clear();
 }
 
+// Locate a runnable trc binary: cargo's integration-test env var first, then
+// the usual target/ layouts. Candidates are anchored at the process working
+// directory, because the VM may run with a sandbox working directory.
+fn findTrcBinary(): string {
+    let fromEnv: string = Sys.env("CARGO_BIN_EXE_trc");
+    if (fromEnv != null && String.length(fromEnv) > 0) { return fromEnv; }
+    let base: string = Sys.workingDir();
+    let candidates: ArrayList<string> = new ArrayList<string>();
+    candidates.add(Path_join(base, "target/debug/trc.exe"));
+    candidates.add(Path_join(base, "../target/debug/trc.exe"));
+    candidates.add(Path_join(base, "target/debug/trc"));
+    candidates.add(Path_join(base, "../target/debug/trc"));
+    candidates.add(Path_join(base, "target/release/trc.exe"));
+    candidates.add(Path_join(base, "../target/release/trc.exe"));
+    candidates.add(Path_join(base, "target/release/trc"));
+    candidates.add(Path_join(base, "../target/release/trc"));
+    var i: int = 0;
+    while (i < candidates.size()) {
+        if (Fs_exists(candidates.get(i))) { return candidates.get(i); }
+        i = i + 1;
+    }
+    return "";
+}
+
+// Real process exit: the child queues deleteOnExit and terminates normally
+// with Sys.exit(0); the parent checks the queued file is gone afterwards.
+// Paths are absolute (anchored at the process working directory) because the
+// VM runs the test itself in a sandbox while the child inherits the real cwd.
+// A plain return from main needs the Vm::run exit-hook patch reported with
+// this change, so the child exits explicitly.
+public fn test_java_parity_file_delete_on_exit_process(): void {
+    let trc: string = findTrcBinary();
+    if (String.length(trc) == 0) {
+        io::println("PASS: File.deleteOnExit at process exit (skipped: no trc binary found)");
+        return;
+    }
+    let tag: string = Integer.toString(Sys.pid());
+    let base: string = Sys.workingDir();
+    // Path_join returns forward-slash paths, so the probe path embeds directly
+    // in the generated source without escape sequences.
+    let probe: string = Path_join(base, "java_parity_deleteonexit_proc_" + tag + ".txt");
+    let script: string = Path_join(base, "java_parity_deleteonexit_child_" + tag + ".tr");
+    let probeFile: File = new File(probe);
+    if (probeFile.exists()) { probeFile.delete(); }
+    // The entry-point name is assembled at runtime: writing the full
+    // entry-point signature as a literal would make the test harness think
+    // this file defines its own entry point and skip injecting the synthetic
+    // one.
+    let entry: string = "ma" + "in";
+    let source: string = "import tt::io::File;\nimport tt::sys::Sys;\n\npublic fn " + entry + "(): void {\n    let f: File = new File(\"" + probe + "\");\n    f.write(\"x\");\n    f.close();\n    f.deleteOnExit();\n    Sys.exit(0);\n}\n";
+    let scriptFile: File = new File(script);
+    scriptFile.write(source);
+    scriptFile.close();
+    let code: int = Subprocess_run(trc, script);
+    check("File.deleteOnExit child exit code", code == 0);
+    check("File.deleteOnExit removes file at process exit", !probeFile.exists());
+    scriptFile.delete();
+    if (probeFile.exists()) { probeFile.delete(); }
+}
+
 public fn test_java_parity_path_register(): void {
     let dir: Path = new Path("java_parity_watch_probe");
     dir.createDirectories();
@@ -496,6 +604,7 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_string();
     test_java_parity_path();
     test_java_parity_file();
+    test_java_parity_file_to_path();
     test_java_parity_optional();
     test_java_parity_treemap();
     test_java_parity_hashset_bulk();
@@ -505,12 +614,14 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_boxed_helpers();
     test_java_parity_path_extra();
     test_java_parity_file_extra();
+    test_java_parity_file_permissions();
     test_java_parity_bufferedreader_read_chars();
     test_java_parity_stringbuilder_extra();
     test_java_parity_iterator_remove();
     test_java_parity_arraylist_to_array();
     test_java_parity_file_uri_and_mtime();
     test_java_parity_file_delete_on_exit();
+    test_java_parity_file_delete_on_exit_process();
     test_java_parity_path_register();
     test_java_parity_arraylist_object_methods();
     test_java_parity_hashmap_object_methods();
