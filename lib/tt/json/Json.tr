@@ -42,6 +42,20 @@ public fn stringify(value: JsonValue): string {
     return value.toString();
 }
 
+// Parse JSON into native values (CPython json.loads): objects become
+// HashMap<string, Variant>, arrays ArrayList<Variant>, and numbers int or
+// double. See JsonValue.toNative for the exact mapping.
+public fn loadsNative(input: string): Variant {
+    return JsonValue.toNative(parse(input));
+}
+
+// Serialize a native value (CPython json.dumps): HashMap, ArrayList, string,
+// bool, int/long, double and null are accepted. Class instances and
+// functions are not encodable and serialize as null.
+public fn dumpsNative(value: Variant): string {
+    return JsonValue.fromNative(value).toString();
+}
+
 // Convert a JsonValue to a JSON string with indentation and optional key sorting
 public fn stringify(value: JsonValue, indent: int, sortKeys: bool): string {
     return dumps(value, sortKeys, indent);

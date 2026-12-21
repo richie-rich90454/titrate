@@ -1,0 +1,182 @@
+// CPython reference partials closed in round 6: native json values, live
+// os.environ, richer Formatter, cmp_to_key, lazy keyed groupby, multi-pool
+// product, Popen output capture, current_thread, shield and to_thread.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::util::Pair;
+import tt::lang::String;
+import tt::lang::Iterator;
+import tt::json::Json;
+import tt::sys::Os;
+import tt::sys::EnvironView;
+import tt::string::StringUtils;
+import tt::functools::Functools;
+import tt::itertools::Itertools;
+import tt::itertools::ItertoolsSeq;
+import tt::lang::Subprocess;
+import tt::concurrent::Thread;
+import tt::concurrent::Asyncio;
+import tt::file::Path;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_json_native_roundtrip(): void {
+    let value: Variant = Json.loadsNative("{\"a\":[1,2.5,true,null],\"b\":\"x\"}");
+    check("json.loads native object", value is HashMap);
+    let map: HashMap<string, Variant> = value as HashMap<string, Variant>;
+    check("json.loads native string", (map.get("b") as string) == "x");
+    let arr: ArrayList<Variant> = map.get("a") as ArrayList<Variant>;
+    check("json.loads native number kinds",
+        arr.size() == 4 && (arr.get(0) as int) == 1
+        && (arr.get(1) as double) == 2.5
+        && (arr.get(2) as bool) && arr.get(3) == null);
+
+    let round: HashMap<string, Variant> = new HashMap<string, Variant>();
+    round.put("n", 7);
+    round.put("f", 1.5);
+    round.put("ok", true);
+    round.put("s", "hi");
+    let text: string = Json.dumpsNative(round);
+    let back: Variant = Json.loadsNative(text);
+    let backMap: HashMap<string, Variant> = back as HashMap<string, Variant>;
+    check("json.dumps native roundtrip",
+        (backMap.get("n") as int) == 7 && (backMap.get("f") as double) == 1.5
+        && (backMap.get("ok") as bool) && (backMap.get("s") as string) == "hi");
+}
+
+public fn test_os_environ_live_view(): void {
+    let view: EnvironView = new EnvironView();
+    view.set("TITRATE_ENV_PROBE", "one");
+    check("os.environ view writes process env", Os.getEnv("TITRATE_ENV_PROBE") == "one");
+    Os.setEnv("TITRATE_ENV_PROBE", "two");
+    check("os.environ view reads process env", view.getOr("TITRATE_ENV_PROBE", "") == "two");
+    check("os.environ view contains key", view.containsKey("TITRATE_ENV_PROBE"));
+    view.unset("TITRATE_ENV_PROBE");
+    check("os.environ view unsets process env",
+        Os.getEnv("TITRATE_ENV_PROBE") == null && !view.containsKey("TITRATE_ENV_PROBE"));
+}
+
+public fn test_os_stat_extra_fields(): void {
+    let path: string = "cpython_round6_stat_probe.txt";
+    new Path(path).writeText("abc");
+    let result = Os.stat(path);
+    check("os.stat returns Ok", result.isOk());
+    let info: HashMap<string, int> = result.unwrap();
+    check("os.stat size", info.get("size") == 3);
+    check("os.stat isFile", info.get("isFile") == 1);
+    check("os.stat isSymlink", info.get("isSymlink") == 0);
+    check("os.stat mtime", info.containsKey("mtime") && info.get("mtime") > 0);
+    new Path(path).unlink();
+}
+
+public fn test_string_formatter_round6(): void {
+    let f: StringUtils.Formatter = new StringUtils.Formatter();
+    let args: ArrayList<string> = new ArrayList<string>();
+    args.add("ab");
+    args.add("cd");
+    check("Formatter positional", f.format("{}-{}", args) == "ab-cd");
+    let one: ArrayList<string> = new ArrayList<string>();
+    one.add("3.14159");
+    check("Formatter precision spec", f.format("{0:.2f}", one) == "3.14");
+    check("Formatter width align", f.format("{:>5}", args) == "   ab");
+    check("Formatter escape braces", f.format("{{x}}", args) == "{x}");
+    check("Formatter repr conversion", f.format("{0!r}", args) == "'ab'");
+    let named: HashMap<string, string> = new HashMap<string, string>();
+    named.put("who", "world");
+    check("Formatter named field", f.formatNamed("hello {who}", args, named) == "hello world");
+}
+
+public fn test_functools_cmp_to_key(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int { return a - b; };
+    let keyFn = Functools.cmpToKey<int>(cmp);
+    let low = keyFn(1);
+    let high = keyFn(2);
+    check("functools.cmp_to_key key function", low.compareTo(high) < 0);
+}
+
+public fn test_itertools_groupby_lazy(): void {
+    let items: ArrayList<int> = new ArrayList<int>();
+    items.add(1);
+    items.add(1);
+    items.add(2);
+    items.add(3);
+    items.add(3);
+    let it: Iterator<ArrayList<Variant>> =
+        ItertoolsSeq.groupbyLazy<int, int>(items, fn(x: int): int { return x; });
+    let first: ArrayList<Variant> = it.next();
+    check("itertools.groupby key", (first.get(0) as int) == 1);
+    let group: Iterator<int> = first.get(1) as Iterator<int>;
+    var sum: int = 0;
+    while (group.hasNext()) {
+        sum = sum + group.next();
+    }
+    check("itertools.groupby group", sum == 2);
+    let second: ArrayList<Variant> = it.next();
+    check("itertools.groupby advances", (second.get(0) as int) == 2);
+}
+
+public fn test_itertools_product_all(): void {
+    let a: ArrayList<Variant> = new ArrayList<Variant>();
+    a.add("x");
+    a.add("y");
+    let b: ArrayList<Variant> = new ArrayList<Variant>();
+    b.add(1);
+    b.add(2);
+    let pools: ArrayList<ArrayList<Variant>> = new ArrayList<ArrayList<Variant>>();
+    pools.add(a);
+    pools.add(b);
+    check("itertools.productAll two pools", Itertools.productAll(pools, 1).size() == 4);
+    let single: ArrayList<ArrayList<Variant>> = new ArrayList<ArrayList<Variant>>();
+    single.add(b);
+    check("itertools.productAll repeat", Itertools.productAll(single, 2).size() == 4);
+}
+
+public fn test_subprocess_popen_capture(): void {
+    let args: ArrayList<string> = new ArrayList<string>();
+    args.add("hi");
+    let p: Subprocess.Popen = new Subprocess.Popen("echo", args);
+    let captured: Pair<string, string> = p.communicate("", 5000 as long);
+    check("subprocess.Popen captures stdout",
+        String.indexOf(captured.first, "hi") >= 0);
+    check("subprocess.Popen pid", p.getPid() > 0);
+    check("subprocess.Popen not running after wait", !p.isRunning());
+}
+
+public fn test_threading_current_thread(): void {
+    let current: Thread.CurrentThread = Thread.currentThread();
+    check("threading.current_thread", current.ident >= 0 && current.getName() == "MainThread");
+}
+
+public fn test_asyncio_shield_and_to_thread(): void {
+    let loop: Asyncio.EventLoop = Asyncio.getEventLoop();
+    let inner: Asyncio.Task = loop.createTask(fn(): int { return 5; });
+    let protected: Asyncio.Task = Asyncio.shield(inner);
+    protected.cancel();
+    check("asyncio.shield protects inner from cancel", !inner.isCancelled());
+    loop.runForever();
+    check("asyncio.shield inner completes", inner.isDone() && (inner.getResult() as int) == 5);
+
+    let threaded: Asyncio.Task = Asyncio.toThread(fn(): int { return 11; });
+    loop.runForever();
+    check("asyncio.to_thread result", (threaded.getResult() as int) == 11);
+}
+
+public fn run_all_cpython_round6_tests(): void {
+    io::println("=== CPython round 6 partial closers ===");
+    test_json_native_roundtrip();
+    test_os_environ_live_view();
+    test_os_stat_extra_fields();
+    test_string_formatter_round6();
+    test_functools_cmp_to_key();
+    test_itertools_groupby_lazy();
+    test_itertools_product_all();
+    test_subprocess_popen_capture();
+    test_threading_current_thread();
+    test_asyncio_shield_and_to_thread();
+}

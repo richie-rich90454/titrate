@@ -2,6 +2,9 @@
 import tt::util::ArrayList;
 import tt::util::HashMap;
 import tt::lang::String;
+import tt::lang::Integer;
+import tt::lang::Double;
+import tt::lang::Long;
 import tt::lang::DataFile;
 import tt::json::JsonValue;
 
@@ -121,17 +124,406 @@ public class StringUtils {
 }
 
 // Formatter provides str.format-style substitution (Python string.Formatter).
-// Positional {} fields only: no named fields, conversion flags, or format specs.
+// Supports automatic {}, numbered {0} and named {name} fields, !s/!r/!a
+// conversions, and format specs for s, d, x, X, o, b, f, %, e, E, g and G
+// (fill/align/sign/width/precision/comma). Field attribute/index access
+// ({obj.attr}, {seq[0]}) and nested replacement fields inside a spec are not
+// supported.
 public class Formatter {
-    // Format template with positional arguments.
-    public fn format(template: string, args: ArrayList<string>): string {
-        return String.format(template, args);
+    private int _autoIndex;
+
+    public fn init() {
+        this._autoIndex = 0;
     }
 
-    // Alias of format() matching Formatter.vformat.
-    public fn vformat(template: string, args: ArrayList<string>): string {
-        return this.format(template, args);
+    // Format template with positional arguments.
+    public fn format(template: string, args: ArrayList<string>): string {
+        return this.vformat(template, args, new HashMap<string, string>());
     }
+
+    // Format template with positional and named arguments.
+    public fn formatNamed(template: string, args: ArrayList<string>, kwargs: HashMap<string, string>): string {
+        return this.vformat(template, args, kwargs);
+    }
+
+    // Core formatter: resolves fields in one pass.
+    public fn vformat(template: string, args: ArrayList<string>, kwargs: HashMap<string, string>): string {
+        this._autoIndex = 0;
+        var out: string = "";
+        var i: int = 0;
+        let total: int = String.length(template);
+        while (i < total) {
+            let c: string = String.charAt(template, i);
+            if (c == "{" && i + 1 < total && String.charAt(template, i + 1) == "{") {
+                out = out + "{";
+                i = i + 2;
+            } else if (c == "}" && i + 1 < total && String.charAt(template, i + 1) == "}") {
+                out = out + "}";
+                i = i + 2;
+            } else if (c == "{") {
+                let end: int = _formatterFieldEnd(template, i + 1);
+                if (end < 0) {
+                    throw "ValueError: expected '}' in format string";
+                }
+                out = out + this._renderField(String.substring(template, i + 1, end), args, kwargs);
+                i = end + 1;
+            } else if (c == "}") {
+                throw "ValueError: single '}' encountered in format string";
+            } else {
+                out = out + c;
+                i = i + 1;
+            }
+        }
+        return out;
+    }
+
+    private fn _renderField(field: string, args: ArrayList<string>, kwargs: HashMap<string, string>): string {
+        var nameEnd: int = String.length(field);
+        var spec: string = "";
+        let colon: int = String.indexOf(field, ":");
+        if (colon >= 0) {
+            nameEnd = colon;
+            spec = String.substring(field, colon + 1, String.length(field));
+        }
+        let nameAndConv: string = String.substring(field, 0, nameEnd);
+        var name: string = nameAndConv;
+        var conversion: string = "";
+        let bang: int = String.indexOf(nameAndConv, "!");
+        if (bang >= 0) {
+            name = String.substring(nameAndConv, 0, bang);
+            conversion = String.substring(nameAndConv, bang + 1, String.length(nameAndConv));
+        }
+        var value: string = _formatterResolve(name, args, kwargs, this._autoIndex);
+        if (String.length(name) == 0) {
+            this._autoIndex = this._autoIndex + 1;
+        }
+        if (conversion == "r") {
+            value = _formatterRepr(value);
+        } else if (conversion == "a") {
+            value = _formatterAscii(value);
+        } else if (String.length(conversion) > 0 && conversion != "s") {
+            throw "ValueError: unknown conversion '" + conversion + "'";
+        }
+        return _formatterApplySpec(value, spec);
+    }
+}
+
+fn _formatterFieldEnd(template: string, start: int): int {
+    var depth: int = 0;
+    var i: int = start;
+    while (i < String.length(template)) {
+        let c: string = String.charAt(template, i);
+        if (c == "{") {
+            depth = depth + 1;
+        } else if (c == "}") {
+            if (depth == 0) {
+                return i;
+            }
+            depth = depth - 1;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn _formatterResolve(name: string, args: ArrayList<string>, kwargs: HashMap<string, string>, autoIndex: int): string {
+    if (String.length(name) == 0) {
+        if (autoIndex >= args.size()) {
+            throw "IndexError: Replacement index " + Integer.toString(autoIndex) + " out of range";
+        }
+        return args.get(autoIndex);
+    }
+    if (_formatterAllDigits(name)) {
+        let index: int = Integer.parseInt(name);
+        if (index >= args.size()) {
+            throw "IndexError: Replacement index " + name + " out of range";
+        }
+        return args.get(index);
+    }
+    if (kwargs.containsKey(name)) {
+        return kwargs.get(name);
+    }
+    throw "KeyError: '" + name + "'";
+}
+
+fn _formatterAllDigits(s: string): bool {
+    if (String.length(s) == 0) {
+        return false;
+    }
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c < "0" || c > "9") {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn _formatterRepr(s: string): string {
+    var out: string = "'";
+    var i: int = 0;
+    while (i < String.length(s)) {
+        let c: string = String.charAt(s, i);
+        if (c == "\\") {
+            out = out + "\\\\";
+        } else if (c == "'") {
+            out = out + "\\'";
+        } else if (c == "\n") {
+            out = out + "\\n";
+        } else if (c == "\t") {
+            out = out + "\\t";
+        } else {
+            out = out + c;
+        }
+        i = i + 1;
+    }
+    return out + "'";
+}
+
+fn _formatterAscii(s: string): string {
+    // ASCII conversion: same as repr here; non-ASCII code units are kept.
+    return _formatterRepr(s);
+}
+
+fn _formatterApplySpec(value: string, spec: string): string {
+    let len: int = String.length(spec);
+    var pos: int = 0;
+    var fill: string = " ";
+    var align: string = "";
+    if (len >= 2 && _formatterIsAlign(String.charAt(spec, 1))) {
+        fill = String.charAt(spec, 0);
+        align = String.charAt(spec, 1);
+        pos = 2;
+    } else if (len >= 1 && _formatterIsAlign(String.charAt(spec, 0))) {
+        align = String.charAt(spec, 0);
+        pos = 1;
+    }
+    var sign: string = "";
+    if (pos < len && (String.charAt(spec, pos) == "+" || String.charAt(spec, pos) == "-" || String.charAt(spec, pos) == " ")) {
+        sign = String.charAt(spec, pos);
+        pos = pos + 1;
+    }
+    if (pos < len && String.charAt(spec, pos) == "#") {
+        pos = pos + 1;
+    }
+    var zeroPad: bool = false;
+    if (pos < len && String.charAt(spec, pos) == "0") {
+        zeroPad = true;
+        pos = pos + 1;
+    }
+    let widthStart: int = pos;
+    while (pos < len && _formatterIsDigit(String.charAt(spec, pos))) {
+        pos = pos + 1;
+    }
+    var width: int = 0;
+    if (pos > widthStart) {
+        width = Integer.parseInt(String.substring(spec, widthStart, pos));
+    }
+    var group: bool = false;
+    if (pos < len && String.charAt(spec, pos) == ",") {
+        group = true;
+        pos = pos + 1;
+    }
+    var precision: int = -1;
+    if (pos < len && String.charAt(spec, pos) == ".") {
+        pos = pos + 1;
+        let precisionStart: int = pos;
+        while (pos < len && _formatterIsDigit(String.charAt(spec, pos))) {
+            pos = pos + 1;
+        }
+        if (pos > precisionStart) {
+            precision = Integer.parseInt(String.substring(spec, precisionStart, pos));
+        } else {
+            precision = 0;
+        }
+    }
+    var kind: string = "s";
+    if (pos < len) {
+        kind = String.charAt(spec, pos);
+    }
+    if (String.length(align) == 0 && zeroPad) {
+        align = "=";
+        fill = "0";
+    }
+    var formatted: string = value;
+    var numeric: bool = false;
+    if (kind == "s") {
+        if (precision >= 0 && precision < String.length(formatted)) {
+            formatted = String.substring(formatted, 0, precision);
+        }
+    } else if (kind == "d" || kind == "n") {
+        numeric = true;
+        let n: long = Long.parse(value);
+        formatted = _formatterWithSign(n.toString(), sign);
+        if (group) {
+            formatted = _formatterGroup(formatted);
+        }
+    } else if (kind == "b" || kind == "o" || kind == "x" || kind == "X") {
+        numeric = true;
+        let n: long = Long.parse(value);
+        var radix: int = 10;
+        if (kind == "b") { radix = 2; }
+        if (kind == "o") { radix = 8; }
+        if (kind == "x" || kind == "X") { radix = 16; }
+        let digits: string = _formatterRadix(n < 0 ? -n : n, radix, kind == "X");
+        let body: string = (n < 0 ? "-" : "") + digits;
+        formatted = _formatterWithSign(body, sign);
+    } else if (kind == "f" || kind == "F") {
+        numeric = true;
+        let d: double = Double.parse(value);
+        let p: int = precision >= 0 ? precision : 6;
+        formatted = _formatterWithSign(_formatterFixed(d, p), sign);
+        if (group) {
+            formatted = _formatterGroup(formatted);
+        }
+    } else if (kind == "e" || kind == "E" || kind == "g" || kind == "G") {
+        numeric = true;
+        let d: double = Double.parse(value);
+        formatted = _formatterWithSign(d.toString(), sign);
+    } else if (kind == "%") {
+        numeric = true;
+        let d: double = Double.parse(value) * 100.0;
+        let p: int = precision >= 0 ? precision : 6;
+        formatted = _formatterWithSign(_formatterFixed(d, p) + "%", sign);
+    } else {
+        throw "ValueError: Unknown format code '" + kind + "'";
+    }
+    return _formatterPad(formatted, width, align, fill, numeric);
+}
+
+fn _formatterIsAlign(c: string): bool {
+    return c == "<" || c == ">" || c == "^" || c == "=";
+}
+
+fn _formatterIsDigit(c: string): bool {
+    return c >= "0" && c <= "9";
+}
+
+fn _formatterRepeat(c: string, n: int): string {
+    var out: string = "";
+    var i: int = 0;
+    while (i < n) {
+        out = out + c;
+        i = i + 1;
+    }
+    return out;
+}
+
+fn _formatterWithSign(s: string, sign: string): string {
+    if (String.charAt(s, 0) == "-") {
+        return s;
+    }
+    if (sign == "+") {
+        return "+" + s;
+    }
+    if (sign == " ") {
+        return " " + s;
+    }
+    return s;
+}
+
+fn _formatterPad(s: string, width: int, align: string, fill: string, numeric: bool): string {
+    let len: int = String.length(s);
+    if (width <= len) {
+        return s;
+    }
+    let pad: int = width - len;
+    var a: string = align;
+    if (String.length(a) == 0) {
+        a = numeric ? ">" : "<";
+    }
+    if (a == "<") {
+        return s + _formatterRepeat(fill, pad);
+    }
+    if (a == "^") {
+        let left: int = pad / 2;
+        return _formatterRepeat(fill, left) + s + _formatterRepeat(fill, pad - left);
+    }
+    if (a == "=") {
+        let first: string = String.charAt(s, 0);
+        if (first == "-" || first == "+" || first == " ") {
+            return first + _formatterRepeat(fill, pad) + String.substring(s, 1, len);
+        }
+        return _formatterRepeat(fill, pad) + s;
+    }
+    return _formatterRepeat(fill, pad) + s;
+}
+
+fn _formatterFixed(x: double, precision: int): string {
+    var scale: double = 1.0;
+    var i: int = 0;
+    while (i < precision) {
+        scale = scale * 10.0;
+        i = i + 1;
+    }
+    let scaled: double = x * scale;
+    let rounded: long = (scaled >= 0.0 ? scaled + 0.5 : scaled - 0.5) as long;
+    let negative: bool = rounded < 0;
+    let absValue: long = negative ? -rounded : rounded;
+    let divisor: long = scale as long;
+    let intPart: long = absValue / divisor;
+    let fracPart: long = absValue % divisor;
+    var frac: string = fracPart.toString();
+    while (String.length(frac) < precision) {
+        frac = "0" + frac;
+    }
+    var out: string = intPart.toString();
+    if (precision > 0) {
+        out = out + "." + frac;
+    }
+    if (negative) {
+        out = "-" + out;
+    }
+    return out;
+}
+
+fn _formatterGroup(s: string): string {
+    var sign: string = "";
+    var body: string = s;
+    let first: string = String.charAt(s, 0);
+    if (first == "-" || first == "+" || first == " ") {
+        sign = first;
+        body = String.substring(s, 1, String.length(s));
+    }
+    var intPart: string = body;
+    var rest: string = "";
+    let dot: int = String.indexOf(body, ".");
+    if (dot >= 0) {
+        intPart = String.substring(body, 0, dot);
+        rest = String.substring(body, dot, String.length(body));
+    }
+    var grouped: string = "";
+    var count: int = 0;
+    var i: int = String.length(intPart) - 1;
+    while (i >= 0) {
+        if (count > 0 && count % 3 == 0) {
+            grouped = "," + grouped;
+        }
+        grouped = String.charAt(intPart, i) + grouped;
+        count = count + 1;
+        i = i - 1;
+    }
+    return sign + grouped + rest;
+}
+
+fn _formatterRadix(value: long, radix: int, upper: bool): string {
+    if (value == 0) {
+        return "0";
+    }
+    let digits: string = "0123456789abcdef";
+    if (upper) {
+        digits = "0123456789ABCDEF";
+    }
+    var n: long = value;
+    var out: string = "";
+    while (n > 0) {
+        let d: int = (n % (radix as long)) as int;
+        out = String.charAt(digits, d) + out;
+        n = n / (radix as long);
+    }
+    return out;
 }
 
 // Template provides string substitution using $variable placeholders.

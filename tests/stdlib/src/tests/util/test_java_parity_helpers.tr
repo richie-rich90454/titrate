@@ -196,6 +196,11 @@ public fn test_java_parity_optional(): void {
     check("Optional.hashCode empty", empty.hashCode() == 0);
     check("Optional.hashCode stable", present.hashCode() == Optional<int>::of(5).hashCode());
     check("Optional.hashCode differs", present.hashCode() != Optional<int>::of(6).hashCode());
+    check("Optional.hashCode empty equals", empty.equals(Optional<int>::empty())
+        && empty.hashCode() == Optional<int>::empty().hashCode());
+    check("Optional.hashCode equals contract", present.equals(Optional<int>::of(5))
+        && present.hashCode() == Optional<int>::of(5).hashCode());
+    check("Optional.hashCode universal", Optional<string>::of("abc").hashCode() == String.hashCode("abc"));
 }
 
 public fn test_java_parity_treemap(): void {
@@ -398,6 +403,30 @@ public fn test_java_parity_bufferedreader_read_chars(): void {
         && filled.get(0) == "h" && filled.get(3) == "l");
 }
 
+public fn test_java_parity_bufferedreader_code_units(): void {
+    let path: string = "java_parity_codeunit_probe.txt";
+    let f: File = new File(path);
+    f.write("Aé");
+    f.close();
+
+    let reader: BufferedReader = new BufferedReader(path);
+    check("BufferedReader.readCodeUnit first", reader.readCodeUnit() == 65);
+    check("BufferedReader.readCodeUnit unicode", reader.readCodeUnit() == 233);
+    check("BufferedReader.readCodeUnit eof", reader.readCodeUnit() == -1);
+    reader.close();
+
+    let reader2: BufferedReader = new BufferedReader(path);
+    let first: ArrayList<string> = new ArrayList<string>();
+    check("BufferedReader.readInto count", reader2.readInto(first, 1) == 1
+        && first.size() == 1 && first.get(0) == "A");
+    let rest: ArrayList<string> = new ArrayList<string>();
+    check("BufferedReader.readInto rest", reader2.readInto(rest, 5) == 1 && rest.get(0) == "é");
+    check("BufferedReader.readInto eof", reader2.readInto(new ArrayList<string>(), 1) == 0);
+    reader2.close();
+
+    new File(path).delete();
+}
+
 public fn test_java_parity_iterator_remove(): void {
     let list: ArrayList<int> = new ArrayList<int>();
     list.add(1);
@@ -538,6 +567,17 @@ public fn test_java_parity_path_register(): void {
     let watcher: FileWatcher = dir.register(false);
     check("Path.register starts watcher", watcher.isRunning() && watcher.getPath() == dir.toString());
     watcher.close();
+
+    let service: WatchService = new WatchService();
+    let key: WatchKey = dir.register(service, false);
+    check("Path.register returns valid key", key.isValid());
+    check("WatchService.poll no changes", service.poll() == null);
+    check("WatchKey.pollEvents empty", key.pollEvents().size() == 0);
+    key.cancel();
+    check("WatchKey.cancel invalidates", !key.isValid());
+    check("WatchKey.reset after cancel", !key.reset());
+    service.close();
+
     dir.delete();
 }
 
@@ -616,6 +656,7 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_file_extra();
     test_java_parity_file_permissions();
     test_java_parity_bufferedreader_read_chars();
+    test_java_parity_bufferedreader_code_units();
     test_java_parity_stringbuilder_extra();
     test_java_parity_iterator_remove();
     test_java_parity_arraylist_to_array();

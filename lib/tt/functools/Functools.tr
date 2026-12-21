@@ -184,16 +184,14 @@ public class CmpKey<T> {
     }
 }
 
-// Convert a comparator function to a CmpKey wrapper.
-public fn cmpToKey<T>(cmp: fn(T, T): int): CmpKey<T> {
-    // Return a factory-like usage: the caller wraps values via CmpKey
-    // This function is used as a bridge; the CmpKey class does the comparison.
-    // We return a CmpKey with a placeholder value; the real usage is via the class.
-    // Since Titrate closures can't easily construct CmpKey, we provide the class directly.
-    // This function serves as the entry point: users call cmpToKey(cmp) to get the
-    // comparator-aware key class. In practice, sorting code creates CmpKey objects.
-    let placeholder: T = null;
-    return new CmpKey<T>(placeholder, cmp);
+// Convert a comparator function to a key function (CPython functools.cmp_to_key).
+// The returned function wraps a value in a CmpKey that compares through `cmp`,
+// so it can be passed directly to sorting helpers.
+public fn cmpToKey<T>(cmp: fn(T, T): int): fn(T): CmpKey<T> {
+    let keyFn: fn(T): CmpKey<T> = fn(value: T): CmpKey<T> {
+        return new CmpKey<T>(value, cmp);
+    };
+    return keyFn;
 }
 
 // LRU cache with specified capacity.

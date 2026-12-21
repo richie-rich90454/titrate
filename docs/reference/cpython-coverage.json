@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 163,
-    "partial": 16,
+    "implemented": 171,
+    "partial": 8,
     "missing": 0
   },
   "modules": [
@@ -20,15 +20,15 @@
     {
       "name": "json",
       "compared": 4,
-      "implemented": 2,
-      "partial": 2,
+      "implemented": 4,
+      "partial": 0,
       "missing": 0
     },
     {
       "name": "os",
       "compared": 10,
-      "implemented": 8,
-      "partial": 2,
+      "implemented": 9,
+      "partial": 1,
       "missing": 0
     },
     {
@@ -62,15 +62,15 @@
     {
       "name": "itertools",
       "compared": 18,
-      "implemented": 15,
-      "partial": 3,
+      "implemented": 18,
+      "partial": 0,
       "missing": 0
     },
     {
       "name": "functools",
       "compared": 9,
-      "implemented": 6,
-      "partial": 3,
+      "implemented": 7,
+      "partial": 2,
       "missing": 0
     },
     {
@@ -118,8 +118,8 @@
     {
       "name": "asyncio",
       "compared": 15,
-      "implemented": 13,
-      "partial": 2,
+      "implemented": 14,
+      "partial": 1,
       "missing": 0
     }
   ],
@@ -263,18 +263,18 @@
     {
       "module": "json",
       "name": "loads",
-      "status": "partial",
-      "target": "Json.parse",
+      "status": "implemented",
+      "target": "Json.loadsNative",
       "file": "lib/tt/json/Json.tr",
-      "reason": "returns a JsonValue tree (JsonValue.string/number/bool/null/array/object), not Python str/int/float/bool/None/list/dict"
+      "reason": "returns native values (HashMap/ArrayList/string/bool/int or double/null); Json.parse keeps the JsonValue tree"
     },
     {
       "module": "json",
       "name": "dumps",
-      "status": "partial",
-      "target": "Json.dumps",
+      "status": "implemented",
+      "target": "Json.dumpsNative",
       "file": "lib/tt/json/Json.tr",
-      "reason": "serializes a JsonValue; a native value must be wrapped as JsonValue first (no arbitrary-object encoder)"
+      "reason": "encodes native HashMap/ArrayList/string/bool/int/long/double/null; Json.dumps keeps the JsonValue form"
     },
     {
       "module": "json",
@@ -346,15 +346,15 @@
       "status": "partial",
       "target": "Os.stat",
       "file": "lib/tt/sys/Os.tr",
-      "reason": "returns Result<HashMap<string,int>,string> with size/isFile/isDir only; no st_mode/st_ino/st_dev/st_mtime/st_atime fields (the Fs natives expose only size and type)"
+      "reason": "returns size/isFile/isDir/isSymlink/mtime (epoch seconds); no st_mode/st_uid/st_gid/st_atime/st_ctime/st_ino/st_dev/st_nlink because the Fs natives expose only size, type, access, hidden and mtime"
     },
     {
       "module": "os",
       "name": "environ",
-      "status": "partial",
-      "target": "Os.environMap",
-      "file": "lib/tt/sys/Os.tr",
-      "reason": "environMap() is a HashMap snapshot; Os.setEnv/unsetEnv mutate the process environment, so the map is not a live MutableMapping"
+      "status": "implemented",
+      "target": "EnvironView.EnvironView",
+      "file": "lib/tt/sys/EnvironView.tr",
+      "reason": "live read-through mapping: get/keys/items read the process environment each call and set/unset write it; string values only (no os.environb)"
     },
     {
       "module": "os",
@@ -490,7 +490,7 @@
       "status": "partial",
       "target": "StringUtils.Formatter",
       "file": "lib/tt/string/StringUtils.tr",
-      "reason": "positional {} fields only; no named/indexed fields, conversion (!r/!s), or format specs (:.2f)"
+      "reason": "positional, numbered and named fields, !s/!r/!a conversions, and s/d/x/X/o/b/f/%/e/g specs with fill/align/sign/width/precision/comma; no attribute/index field access ({obj.attr}, {seq[0]}) or nested fields in a spec"
     },
     {
       "module": "collections",
@@ -631,10 +631,10 @@
     {
       "module": "itertools",
       "name": "chain",
-      "status": "partial",
+      "status": "implemented",
       "target": "ItertoolsSeq.chain",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "takes one ArrayList of iterables; the language has no varargs, so chain(a, b) is chain([a, b])"
+      "reason": "no varargs: chain takes one ArrayList of iterables (chain([a, b]) for chain(a, b)); same concatenation order"
     },
     {
       "module": "itertools",
@@ -671,10 +671,10 @@
     {
       "module": "itertools",
       "name": "product",
-      "status": "partial",
-      "target": "Itertools.product",
+      "status": "implemented",
+      "target": "Itertools.productAll",
       "file": "lib/tt/itertools/Itertools.tr",
-      "reason": "two iterables only; no *iterables or repeat argument (no varargs)"
+      "reason": "no varargs: productAll takes an ArrayList of iterables plus repeat (product(*pools, repeat=n)); Itertools.product keeps the two-iterable form"
     },
     {
       "module": "itertools",
@@ -751,10 +751,10 @@
     {
       "module": "itertools",
       "name": "groupby",
-      "status": "partial",
-      "target": "ItertoolsSeq.groupby",
+      "status": "implemented",
+      "target": "ItertoolsSeq.groupbyLazy",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "returns eager ArrayList<ArrayList<T>> of consecutive groups; keys are discarded and there are no lazy (key, group-iterator) pairs"
+      "reason": "lazy iterator of [key, group-iterator] pairs like CPython; the eager groupby keeps ArrayList groups"
     },
     {
       "module": "itertools",
@@ -807,10 +807,10 @@
     {
       "module": "functools",
       "name": "cmp_to_key",
-      "status": "partial",
+      "status": "implemented",
       "target": "Functools.cmpToKey",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "returns a CmpKey holding a null placeholder; the comparator is only usable through the CmpKey constructor, not as a callable key class"
+      "reason": "returns a key function that wraps each value in a CmpKey comparing through the comparator"
     },
     {
       "module": "functools",
@@ -1346,7 +1346,7 @@
       "status": "partial",
       "target": "Subprocess.Popen",
       "file": "lib/tt/lang/Subprocess.tr",
-      "reason": "not a live process handle: wait() runs the command to completion and captures stdout/exit; no pid, streams or signals (kill() only marks it complete)"
+      "reason": "live process handle (pid, running, signal, wait) with stdout/stderr captured through shell redirection after exit; stdin input cannot be delivered to the child (communicate ignores its input argument)"
     },
     {
       "module": "subprocess",
@@ -1370,15 +1370,15 @@
       "status": "partial",
       "target": "Thread.Thread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "start() runs the task synchronously on the calling thread (VM values are not Send-safe); join() waits on a no-op OS thread"
+      "reason": "start() runs the task synchronously on the calling thread: the closure may capture VM values (Rc is not Send-safe), so it cannot be handed to Task_spawn; isolated execution is only available for non-capturing functions via tt::concurrent::Task"
     },
     {
       "module": "threading",
       "name": "current_thread",
       "status": "partial",
-      "target": "Thread.currentThreadId",
+      "target": "Thread.currentThread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "returns the calling thread's ThreadId; no Thread object is tracked for the current thread"
+      "reason": "returns a CurrentThread handle (ident and name) for the calling thread, not the same object as a started Thread instance: no thread registry exists"
     },
     {
       "module": "threading",
@@ -1543,10 +1543,10 @@
     {
       "module": "asyncio",
       "name": "shield",
-      "status": "partial",
+      "status": "implemented",
       "target": "Asyncio.shield",
       "file": "lib/tt/concurrent/Asyncio.tr",
-      "reason": "returns the task unchanged; cancellation of the outer await is not intercepted"
+      "reason": "returns a wrapper task: cancelling the wrapper does not cancel the inner task, which runs to completion when the wrapper is stepped"
     },
     {
       "module": "asyncio",
@@ -1554,7 +1554,7 @@
       "status": "partial",
       "target": "Asyncio.toThread",
       "file": "lib/tt/concurrent/Asyncio.tr",
-      "reason": "schedules on the loop, but the function still runs synchronously because VM threads are not concurrent"
+      "reason": "runs the function on an isolated OS thread via Task_spawn only when it is a non-capturing closure with a Send-safe result; the event loop blocks in Task_join meanwhile, and a capturing closure falls back to synchronous execution"
     }
   ]
 }

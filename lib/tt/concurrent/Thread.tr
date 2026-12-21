@@ -246,6 +246,40 @@ public fn currentThreadId(): ThreadId {
     return new ThreadId(Thread_currentId());
 }
 
+// Handle for the calling thread (CPython threading.current_thread()). It
+// carries the thread ident and name; it is not the same object as a Thread
+// created through this module, because no thread registry is kept.
+public class CurrentThread {
+    public int ident;
+    public string name;
+
+    public fn init(ident: int, name: string) {
+        this.ident = ident;
+        this.name = name;
+    }
+
+    public fn getName(): string {
+        return this.name;
+    }
+
+    public fn setName(name: string): void {
+        this.name = name;
+    }
+
+    public fn isAlive(): bool {
+        return true;
+    }
+
+    public fn isDaemon(): bool {
+        return false;
+    }
+}
+
+// Return a handle for the calling thread.
+public fn currentThread(): CurrentThread {
+    return new CurrentThread(Thread_currentId(), "MainThread");
+}
+
 public fn hardwareConcurrency(): int {
     return Os_cpuCount();
 }

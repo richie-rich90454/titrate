@@ -138,7 +138,7 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 285 `implemented`, 3 `partial`, 0 `missing`. Per-class counts live in
+entries: 287 `implemented`, 1 `partial`, 0 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
 regenerate the file rather than editing it by hand.
 
@@ -165,11 +165,20 @@ for an Int/Long argument. `File.canRead`/`canWrite`/`canExecute`/`isHidden` are
 backed by `Fs_access` (mode 2/4/8, `libc::access` on Unix, try-open on Windows)
 and `Fs_isHidden` (Windows hidden attribute, dot-file on Unix).
 
-The remaining 3 `partial` entries are semantic limits, not missing source:
-`Optional.hashCode` has no universal value hash (it hashes the value's string
-form), `BufferedReader.read` is line-oriented rather than returning one UTF-16
-code unit as an int, and `Path.register` returns a polling `FileWatcher` rather
-than a `WatchService`/`WatchKey` pair.
+`Optional.hashCode` now uses the universal `valueHash`/`valueEquals` helpers
+(equality is the language `==`; the hash is the Java 31-multiplier hash of the
+value's string form, 0 when empty), which satisfies the equal-values-equal-hash
+contract. `Path.register(service, recursive)` now returns a `WatchKey` from a
+minimal `WatchService`/`WatchKey` pair built on the polling `FileWatcher`
+(`WatchService.poll()` drains pending events into the key), so the Java API
+shape exists even though no OS-native watch kinds are selected.
+`BufferedReader.readCodeUnit()` returns one UTF-16 code unit as an int (-1 at
+EOF) and `readInto(buffer, count)` aliases the existing `readChars` buffer form.
+
+The remaining `partial` entry is a semantic limit, not missing source:
+`BufferedReader.read()` is line-oriented (returns the next line as a string)
+and cannot be overloaded by return type, so the Java `read() -> int` shape lives
+in `readCodeUnit()` instead.
 
 ## NumPy top-level coverage (Phase E)
 
@@ -237,38 +246,57 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 163
-`implemented`, 16 `partial`, 0 `missing`. The counts are a snapshot;
+At the time of writing it covers 16 modules and 179 compared APIs: 171
+`implemented`, 8 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
 Recent closers: `itertools.accumulate` (integer addition default),
 `itertools.permutations` (full-length default), `itertools.repeat` and
 `itertools.cycle` (endless lazy `Iterator` forms), `itertools.tee`
-(independent iterators sharing one buffer), `functools.reduce` (CPython
-argument order via `reduceFunc`), `pathlib.Path.iterdir` (lazy iterator),
-`time.localtime` (`StructTime` with struct_time fields; `tm_isdst` is 0),
-`re.match` via `Regex.matchAtStart` (returns `Match` or null), `re.findall` via
-`Regex.findAllStrings`, `subprocess.run` via `Subprocess.runResult` (a
-`SubprocessResult` with stdout and the exit code; stderr is empty because no
-native captures it), the `subprocess.PIPE`/`DEVNULL` constants, and
-`threading.active_count`.
+(independent iterators sharing one buffer), `itertools.groupby` (lazy
+`[key, group-iterator]` pairs via `groupbyLazy`), `itertools.chain` and
+`itertools.product` (the array-based call form is the language's varargs
+equivalent; `productAll` takes the pools plus `repeat`), `functools.reduce`
+(CPython argument order via `reduceFunc`), `functools.cmp_to_key`
+(`cmpToKey` now returns a key function wrapping values in a `CmpKey`),
+`pathlib.Path.iterdir` (lazy iterator), `time.localtime` (`StructTime` with
+struct_time fields; `tm_isdst` is 0), `re.match` via `Regex.matchAtStart`
+(returns `Match` or null), `re.findall` via `Regex.findAllStrings`,
+`subprocess.run` via `Subprocess.runResult` (a `SubprocessResult` with stdout
+and the exit code; stderr is empty because no native captures it), the
+`subprocess.PIPE`/`DEVNULL` constants, `threading.active_count`,
+`json.loads`/`json.dumps` (`Json.loadsNative`/`Json.dumpsNative` convert between
+JSON and native values: object <-> `HashMap<string, Variant>`, array <->
+`ArrayList<Variant>`, number -> `int` when integral else `double`; the
+`JsonValue` tree API stays available), `os.environ` (`EnvironView` is a live
+read-through mapping over the process environment), and `asyncio.shield`
+(returns a wrapper task whose cancellation does not cancel the inner task).
 
 `time.process_time` is backed by `Time_processTime` (registered in
 `natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
 `GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
-The remaining `partial` entries are representation or platform limits:
-`json.loads`/`dumps` use `JsonValue` trees instead of native values;
-`os.stat` returns a `HashMap` without the `stat_result` fields and
-`os.environ` is a snapshot rather than a live mapping; `string.Formatter`
-handles only positional `{}`; `itertools.chain`/`product` lack varargs and
-`groupby` returns eager keyless groups; `functools.cmp_to_key` has no callable
-key class, `total_ordering` cannot inject methods, and `wraps` cannot copy
-function metadata; `subprocess.Popen` is not a live process handle;
-`threading.Thread` runs synchronously and `current_thread` returns a
-`ThreadId`; `asyncio.shield` does not intercept cancellation and `to_thread`
-still runs synchronously. `functools.wraps` and `functools.total_ordering`
-stay `partial` because Titrate function values carry no mutable metadata and
-methods cannot be added to an existing class at runtime.
+
+The remaining 8 `partial` entries are representation, platform, or language
+limits:
+
+- `os.stat` returns size/isFile/isDir/isSymlink/mtime; the Fs natives expose
+  no mode, uid, gid, atime, ctime, ino, dev or nlink.
+- `string.Formatter` handles positional, numbered and named fields,
+  conversions and most specs, but not attribute/index field access or nested
+  fields inside a spec.
+- `functools.total_ordering` cannot inject methods into a class at runtime,
+  and `functools.wraps` cannot copy function metadata because function values
+  have no mutable `__name__`/`__doc__`.
+- `subprocess.Popen` is a live handle (pid, signals, wait) whose stdout/stderr
+  are captured through shell redirection after exit; stdin cannot be sent to
+  the child.
+- `threading.Thread` runs its closure synchronously: a capturing closure is
+  not Send-safe, so it cannot be handed to `Task_spawn`.
+- `threading.current_thread` returns a `CurrentThread` handle, not the same
+  object as a started `Thread`, because no thread registry exists.
+- `asyncio.to_thread` runs the function on an isolated OS thread only for a
+  non-capturing closure with a Send-safe result, and the loop blocks while
+  joining it.
 
 The dataset is generated, never hand-edited, by the same command:
 

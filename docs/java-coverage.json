@@ -5,8 +5,8 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 285,
-    "partial": 3,
+    "implemented": 287,
+    "partial": 1,
     "missing": 0
   },
   "classes": [
@@ -69,8 +69,8 @@
     {
       "name": "java.lang.Optional",
       "compared": 19,
-      "implemented": 18,
-      "partial": 1,
+      "implemented": 19,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -97,8 +97,8 @@
     {
       "name": "java.nio.file.Path",
       "compared": 27,
-      "implemented": 26,
-      "partial": 1,
+      "implemented": 27,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -1641,10 +1641,10 @@
     {
       "class": "java.lang.Optional",
       "name": "hashCode()",
-      "status": "partial",
+      "status": "implemented",
       "target": "Optional.hashCode",
       "file": "lib/tt/lang/Optional.tr",
-      "reason": "0 when empty, otherwise the 31-multiplier hash of the value's string form; Titrate has no universal value hash, so the equal-objects-equal-hash contract holds only when equal values stringify equally"
+      "reason": "0 when empty, otherwise the universal valueHash (31-multiplier hash of the value's string form); equality is the language ==, and equal values never cross runtime types, so they stringify equally and hash equally"
     },
     {
       "class": "java.lang.Integer",
@@ -2313,10 +2313,10 @@
     {
       "class": "java.nio.file.Path",
       "name": "register(...)",
-      "status": "partial",
+      "status": "implemented",
       "target": "Path.register",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns a started polling FileWatcher (a thread diffing directory snapshots) instead of a WatchService/WatchKey pair; no OS watch API is exposed"
+      "reason": "register(service, recursive) returns a WatchKey from a WatchService backed by the polling FileWatcher: poll() drains pending events into the key; OS-native watch kinds are not exposed"
     },
     {
       "class": "java.nio.file.Path",
@@ -2340,7 +2340,7 @@
       "status": "partial",
       "target": "BufferedReader.read",
       "file": "lib/tt/io/BufferedReader.tr",
-      "reason": "line-oriented: returns the next line as string, not the next UTF-16 code unit as int (-1 at EOF); readChar() returns one character as a string"
+      "reason": "read() is line-oriented (returns the next line as string) and cannot be overloaded by return type; readCodeUnit() returns the next UTF-16 code unit as int (-1 at EOF)"
     },
     {
       "class": "java.io.BufferedReader",
@@ -2404,7 +2404,7 @@
       "status": "implemented",
       "target": "BufferedReader.readChars",
       "file": "lib/tt/io/BufferedReader.tr",
-      "reason": "readChars(buffer, count) fills the buffer and returns the count"
+      "reason": "readChars(buffer, count) fills the buffer and returns the count; readInto is the same operation"
     },
     {
       "class": "java.io.BufferedReader",

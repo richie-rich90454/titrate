@@ -174,6 +174,7 @@ public fn environ(): string {
 }
 
 // Get all environment variables as a HashMap.
+// This is a snapshot; EnvironView is the live mapping view (CPython os.environ).
 public fn environMap(): HashMap<string, string> {
     // Os_environMap has no native-bridge return type and is decoded as an int
     // natively. Parse the bridged KEY=VALUE string from Os_environ instead.
@@ -230,6 +231,9 @@ public fn access(path: string, mode: int): bool {
 }
 
 // Get file/directory status.
+// Returns the fields the Fs natives expose: size, isFile, isDir, isSymlink and
+// mtime (epoch seconds). st_mode/st_uid/st_gid/st_atime/st_ctime/st_ino/st_dev/
+// st_nlink have no native source.
 public fn stat(path: string): Result<HashMap<string, int>, string> {
     let result: HashMap<string, int> = new HashMap<string, int>();
     result.put("size", Fs_size(path));
@@ -237,6 +241,11 @@ public fn stat(path: string): Result<HashMap<string, int>, string> {
     if (Fs_isFile(path)) { result.put("isFile", 1); }
     result.put("isDir", 0);
     if (Fs_isDir(path)) { result.put("isDir", 1); }
+    result.put("isSymlink", 0);
+    if (Path_isSymlink(path)) { result.put("isSymlink", 1); }
+    if (Fs_exists(path)) {
+        result.put("mtime", (File_lastModified(path) / 1000) as int);
+    }
     return Ok(result);
 }
 

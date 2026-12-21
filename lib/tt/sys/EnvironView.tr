@@ -1,0 +1,130 @@
+// EnvironView is a live mapping view over the process environment
+// (CPython os.environ). Reads go to the process on every call and writes
+// update it, so a view never holds a stale snapshot. Values are strings;
+// os.environb (bytes) has no counterpart.
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::lang::String;
+
+public class EnvironView {
+    public fn init() {}
+
+    // Current value of `key`, or null when it is not set.
+    public fn get(key: string): Variant {
+        return Os_getenv(key);
+    }
+
+    // Current value of `key`, or `defaultValue` when it is not set.
+    public fn getOr(key: string, defaultValue: string): string {
+        let value: Variant = Os_getenv(key);
+        if (value == null) {
+            return defaultValue;
+        }
+        return value as string;
+    }
+
+    public fn containsKey(key: string): bool {
+        return Os_getenv(key) != null;
+    }
+
+    // Set `key` in the process environment.
+    public fn set(key: string, value: string): void {
+        Env_set(key, value);
+    }
+
+    // Remove `key` from the process environment.
+    public fn unset(key: string): void {
+        Os_unsetenv(key);
+    }
+
+    // Current key set, read from the process environment.
+    public fn keys(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        let pairs: HashMap<string, string> = this.toMap();
+        let ks: ArrayList<string> = pairs.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            result.add(ks.get(i));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Current values, read from the process environment.
+    public fn values(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        let pairs: HashMap<string, string> = this.toMap();
+        let ks: ArrayList<string> = pairs.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            result.add(pairs.get(ks.get(i)));
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Current [key, value] pairs, read from the process environment.
+    public fn items(): ArrayList<ArrayList<string>> {
+        let result: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+        let pairs: HashMap<string, string> = this.toMap();
+        let ks: ArrayList<string> = pairs.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            let pair: ArrayList<string> = new ArrayList<string>();
+            pair.add(ks.get(i));
+            pair.add(pairs.get(ks.get(i)));
+            result.add(pair);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    public fn size(): int {
+        return this.toMap().size();
+    }
+
+    public fn isEmpty(): bool {
+        return this.size() == 0;
+    }
+
+    // Apply every entry of `other` to the process environment.
+    public fn update(other: HashMap<string, string>): void {
+        let ks: ArrayList<string> = other.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            Env_set(ks.get(i), other.get(ks.get(i)));
+            i = i + 1;
+        }
+    }
+
+    // Remove every variable currently visible in the view.
+    public fn clear(): void {
+        let ks: ArrayList<string> = this.keys();
+        var i: int = 0;
+        while (i < ks.size()) {
+            Os_unsetenv(ks.get(i));
+            i = i + 1;
+        }
+    }
+
+    // Snapshot of the process environment as a HashMap.
+    public fn toMap(): HashMap<string, string> {
+        let result: HashMap<string, string> = new HashMap<string, string>();
+        let lines: ArrayList<string> = Env_vars();
+        var i: int = 0;
+        while (i < lines.size()) {
+            let line: string = lines.get(i);
+            let eq: int = String_indexOf(line, "=");
+            if (eq > 0) {
+                result.put(String_substring(line, 0, eq), String_substring(line, eq + 1, String_length(line)));
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+}
+
+// Create a live view over the process environment.
+public fn environ(): EnvironView {
+    return new EnvironView();
+}

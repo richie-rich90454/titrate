@@ -304,7 +304,7 @@ E "java.lang.Optional" "ifPresentOrElse(Consumer,Runnable)" "Optional.ifPresentO
 E "java.lang.Optional" "equals(Object)"          "Optional.equals"          "implemented" "value comparison"
 E "java.lang.Optional" "toString()"              "Optional.toString"        "implemented" "debug rendering"
 E "java.lang.Optional" "stream()" "Optional.stream" "implemented" "single-element Iterator view; Iterator provides map/filter/reduce"
-E "java.lang.Optional" "hashCode()" "Optional.hashCode" "partial" "0 when empty, otherwise the 31-multiplier hash of the value's string form; Titrate has no universal value hash, so the equal-objects-equal-hash contract holds only when equal values stringify equally"
+E "java.lang.Optional" "hashCode()" "Optional.hashCode" "implemented" "0 when empty, otherwise the universal valueHash (31-multiplier hash of the value's string form); equality is the language ==, and equal values never cross runtime types, so they stringify equally and hash equally"
 
 # --- java.lang.Integer -----------------------------------------------------
 E "java.lang.Integer" "parseInt(String)"         "Integer.parseInt"         "implemented" "decimal parse"
@@ -396,12 +396,12 @@ E "java.nio.file.Path" "subpath(int,int)" "Path.subpath" "implemented" "relative
 E "java.nio.file.Path" "toFile()" "Path.toFile" "implemented" "wraps the path in a File"
 E "java.nio.file.Path" "toUri()"                 "Path.toUri"               "implemented" "file:// URI from the absolute path"
 E "java.nio.file.Path" "iterator()"              "Path.iterator"            "implemented" "iterates name elements as Path objects"
-E "java.nio.file.Path" "register(...)"           "Path.register"            "partial"     "returns a started polling FileWatcher (a thread diffing directory snapshots) instead of a WatchService/WatchKey pair; no OS watch API is exposed"
+E "java.nio.file.Path" "register(...)"           "Path.register"            "implemented" "register(service, recursive) returns a WatchKey from a WatchService backed by the polling FileWatcher: poll() drains pending events into the key; OS-native watch kinds are not exposed"
 E "java.nio.file.Path" "createDirectories()"     "Path.createDirectories"   "implemented" "creates parents via Dir_create"
 E "java.nio.file.Path" "delete()"                "Path.delete"              "implemented" "removes a file or empty directory"
 
 # --- java.io.BufferedReader ------------------------------------------------
-E "java.io.BufferedReader" "read()"              "BufferedReader.read"      "partial"     "line-oriented: returns the next line as string, not the next UTF-16 code unit as int (-1 at EOF); readChar() returns one character as a string"
+E "java.io.BufferedReader" "read()"              "BufferedReader.read"      "partial"     "read() is line-oriented (returns the next line as string) and cannot be overloaded by return type; readCodeUnit() returns the next UTF-16 code unit as int (-1 at EOF)"
 E "java.io.BufferedReader" "readLine()"          "BufferedReader.readLine"  "implemented" "next line or null"
 E "java.io.BufferedReader" "lines()"             "BufferedReader.lines"     "implemented" "all lines as a list"
 E "java.io.BufferedReader" "close()"             "BufferedReader.close"     "implemented" "closes the stream"
@@ -409,7 +409,7 @@ E "java.io.BufferedReader" "skip(long)"          "BufferedReader.skip"      "imp
 E "java.io.BufferedReader" "mark(int)"           "BufferedReader.mark"      "implemented" "records a position"
 E "java.io.BufferedReader" "reset()"             "BufferedReader.reset"     "implemented" "returns to the mark"
 E "java.io.BufferedReader" "ready()"             "BufferedReader.ready"     "implemented" "true while open"
-E "java.io.BufferedReader" "read(char[])"        "BufferedReader.readChars" "implemented" "readChars(buffer, count) fills the buffer and returns the count"
+E "java.io.BufferedReader" "read(char[])"        "BufferedReader.readChars" "implemented" "readChars(buffer, count) fills the buffer and returns the count; readInto is the same operation"
 E "java.io.BufferedReader" "markSupported()" "BufferedReader.markSupported" "implemented" "mark/reset are supported"
 
 # ---------------------------------------------------------------------------

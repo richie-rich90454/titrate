@@ -132,20 +132,34 @@ public class Optional<T> {
         return new ArrayListIterator<T>(result);
     }
 
-    // Hash of the value's string form, 0 when empty (java.util.Optional.hashCode).
-    // shortcut: T has no hashCode of its own, so equal values must stringify
-    // equally for this to be a valid hash; upgrade when a universal hash exists.
+    // Hash of the value, 0 when empty (java.util.Optional.hashCode). Uses the
+    // same equality as equals(), so equal Optionals hash equally.
     public fn hashCode(): int {
         if (!this._present) { return 0; }
-        let s: string = "" + this._value;
-        var h: int = 0;
-        var i: int = 0;
-        while (i < String.length(s)) {
-            h = h * 31 + (String.charAt(s, i) as int);
-            i = i + 1;
-        }
-        return h;
+        return valueHash(this._value);
     }
+}
+
+// Universal value equality: the language == (same-type value equality for
+// primitives, strings, tuples and Results; class instances compare by
+// identity in the bytecode VM).
+public fn valueEquals(a: Variant, b: Variant): bool {
+    return a == b;
+}
+
+// Universal value hash consistent with valueEquals: the Java 31-multiplier
+// hash of the value's string form, 0 for null. Equal values stringify equally
+// (equality never crosses runtime types), so equal values hash equally.
+public fn valueHash(v: Variant): int {
+    if (v == null) { return 0; }
+    let s: string = "" + v;
+    var h: int = 0;
+    var i: int = 0;
+    while (i < String.length(s)) {
+        h = h * 31 + (String.charAt(s, i) as int);
+        i = i + 1;
+    }
+    return h;
 }
 
 // Returns an empty Optional with no value.

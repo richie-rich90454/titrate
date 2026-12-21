@@ -763,6 +763,59 @@ public fn fromNative(value: Variant): JsonValue {
     return JsonValue.ofNull();
 }
 
+// Convert a JsonValue tree into native Titrate values, the inverse of
+// fromNative (CPython json.loads result shape):
+//   null   -> null
+//   bool   -> bool
+//   number -> int when the stored double is integral, otherwise double
+//   string -> string
+//   array  -> ArrayList<Variant>
+//   object -> HashMap<string, Variant>
+// JsonValue stores every number as one double, so an integral literal such as
+// 1.0 is indistinguishable from 1 and becomes int.
+public fn toNative(value: JsonValue): Variant {
+    if (value.isNull()) {
+        return null;
+    }
+    if (value.isBool()) {
+        return value.asBool();
+    }
+    if (value.isString()) {
+        return value.asString();
+    }
+    if (value.isNumber()) {
+        let n: double = value.asNumber();
+        let i: int = n as int;
+        if ((i as double) == n) {
+            return i;
+        }
+        return n;
+    }
+    if (value.isArray()) {
+        let arr: ArrayList<JsonValue> = value.asArray();
+        let out: ArrayList<Variant> = new ArrayList<Variant>();
+        let i: int = 0;
+        while (i < arr.size()) {
+            out.add(toNative(arr.get(i)));
+            i = i + 1;
+        }
+        return out;
+    }
+    if (value.isObject()) {
+        let obj: HashMap<string, JsonValue> = value.asObject();
+        let out: HashMap<string, Variant> = new HashMap<string, Variant>();
+        let keys: ArrayList<string> = obj.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            let key: string = keys.get(i);
+            out.put(key, toNative(obj.get(key)));
+            i = i + 1;
+        }
+        return out;
+    }
+    return null;
+}
+
 // Escape a string for JSON output
 // Common control characters use short escapes; others use \uXXXX
 public fn escapeString(s: string): string {

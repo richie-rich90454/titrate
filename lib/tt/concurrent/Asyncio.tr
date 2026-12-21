@@ -772,16 +772,49 @@ public fn createTask<T>(coro: fn(): T): Task {
 }
 
 // Protect a task from cancellation by its awaiter (asyncio.shield).
-// shortcut: returns the task itself, so a direct cancel() still cancels it;
-// upgrade when Task supports cancellation interception.
+// Returns a wrapper task: cancelling the wrapper does not cancel the inner
+// task, which still runs to completion when the wrapper is stepped.
 public fn shield<T>(task: Task): Task {
-    return task;
+    if (task.isDone()) {
+        let completed: Task = new Task(0, fn(): Variant { return null; });
+        completed.state = TASK_DONE;
+        completed.result = task.result;
+        return completed;
+    }
+    if (task.isCancelled()) {
+        let cancelled: Task = new Task(0, fn(): Variant { return null; });
+        cancelled.state = TASK_CANCELLED;
+        return cancelled;
+    }
+    let loop: EventLoop = getEventLoop();
+    return loop.createTask(fn(): Variant {
+        while (!task.isDone() && !task.isCancelled()) {
+            task._step();
+            if (!task.isDone() && !task.isCancelled()) {
+                Thread_sleep(1);
+            }
+        }
+        return task.result;
+    });
 }
 
-// Run a blocking function as a loop task (asyncio.to_thread). Titrate's
-// threads execute synchronously, so this is a regular task.
+// Run a blocking function as a loop task (asyncio.to_thread). When `func` is a
+// non-capturing closure with a Send-safe result it runs on an isolated OS
+// thread through Task_spawn; the event loop blocks while joining it, so other
+// tasks cannot progress meanwhile. A capturing closure falls back to running
+// synchronously on the loop.
 public fn toThread<T>(func: fn(): T): Task {
-    return createTask(func);
+    let loop: EventLoop = getEventLoop();
+    var handle: long = -1;
+    try {
+        handle = Task_spawn(func);
+    } catch (e: string) {
+        return loop.createTask(func);
+    }
+    let h: long = handle;
+    return loop.createTask(fn(): Variant {
+        return Task_join(h);
+    });
 }
 
 // Async sleep for `seconds`. Blocks the current loop iteration.

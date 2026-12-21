@@ -304,12 +304,18 @@ public class Path {
     }
 
     // Register interest in changes under this path and return a started
-    // watcher (java.nio.file.Path.register). The watcher polls; it is not a
-    // WatchService/WatchKey pair.
+    // watcher (java.nio.file.Path.register). The watcher polls.
     public fn register(recursive: bool): FileWatcher {
         let watcher: FileWatcher = new FileWatcher(this.toString(), recursive);
         watcher.start();
         return watcher;
+    }
+
+    // Register this path with a WatchService and return its WatchKey
+    // (java.nio.file.Path.register(WatchService, WatchEvent.Kind...)).
+    // Backed by the polling FileWatcher; event kinds are not selected.
+    public fn register(service: WatchService, recursive: bool): WatchKey {
+        return service.register(this.toString(), recursive);
     }
 
     // Delete this path, file or empty directory (java.nio.file.Path.delete).
@@ -760,6 +766,104 @@ fn _normalize(p: string): string {
         joined = "/" + joined;
     }
     return joined;
+}
+
+// Registration handle for a watched path, carrying pending events
+// (java.nio.file.WatchKey).
+public class WatchKey {
+    private ArrayList<WatchEvent> events;
+    private bool valid;
+
+    public fn init() {
+        this.events = new ArrayList<WatchEvent>();
+        this.valid = true;
+    }
+
+    // Events since the last pollEvents, then clears them (WatchKey.pollEvents).
+    public fn pollEvents(): ArrayList<WatchEvent> {
+        let pending: ArrayList<WatchEvent> = this.events;
+        this.events = new ArrayList<WatchEvent>();
+        return pending;
+    }
+
+    public fn isValid(): bool {
+        return this.valid;
+    }
+
+    public fn hasEvents(): bool {
+        return this.events.size() > 0;
+    }
+
+    // Ready for a new round of events; false once cancelled (WatchKey.reset).
+    public fn reset(): bool {
+        if (!this.valid) { return false; }
+        this.events = new ArrayList<WatchEvent>();
+        return true;
+    }
+
+    public fn cancel(): void {
+        this.valid = false;
+    }
+
+    public fn addEvent(event: WatchEvent): void {
+        if (this.valid) { this.events.add(event); }
+    }
+}
+
+// Minimal WatchService over the polling FileWatcher: register paths, then
+// poll() returns the first key with pending events (java.nio.file.WatchService).
+public class WatchService {
+    private ArrayList<WatchKey> keys;
+    private ArrayList<FileWatcher> watchers;
+
+    public fn init() {
+        this.keys = new ArrayList<WatchKey>();
+        this.watchers = new ArrayList<FileWatcher>();
+    }
+
+    // Starts a polling watcher for path and returns its key.
+    public fn register(path: string, recursive: bool): WatchKey {
+        let watcher: FileWatcher = new FileWatcher(path, recursive);
+        watcher.start();
+        let key: WatchKey = new WatchKey();
+        this.watchers.add(watcher);
+        this.keys.add(key);
+        return key;
+    }
+
+    // Drains every watcher and returns the first valid key with events, or
+    // null when nothing changed (WatchService.poll).
+    public fn poll(): WatchKey {
+        var i: int = 0;
+        while (i < this.watchers.size()) {
+            let events: ArrayList<WatchEvent> = this.watchers.get(i).poll(0);
+            let key: WatchKey = this.keys.get(i);
+            var j: int = 0;
+            while (j < events.size()) {
+                key.addEvent(events.get(j));
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while (i < this.keys.size()) {
+            if (this.keys.get(i).isValid() && this.keys.get(i).hasEvents()) {
+                return this.keys.get(i);
+            }
+            i = i + 1;
+        }
+        return null;
+    }
+
+    public fn close(): void {
+        var i: int = 0;
+        while (i < this.watchers.size()) {
+            this.watchers.get(i).close();
+            i = i + 1;
+        }
+        this.watchers = new ArrayList<FileWatcher>();
+        this.keys = new ArrayList<WatchKey>();
+    }
 }
 
 // Yields directory entries one at a time as Path objects.

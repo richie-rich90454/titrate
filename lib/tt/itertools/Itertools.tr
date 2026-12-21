@@ -193,3 +193,67 @@ public fn product<T, U>(arr1: ArrayList<T>, arr2: ArrayList<U>): ArrayList<Array
     }
     return result;
 }
+
+// Cartesian product of any number of iterables with a repeat count
+// (CPython itertools.product(*iterables, repeat=1)). Varargs do not exist in
+// Titrate, so callers pass the pools as one ArrayList.
+public fn productAll(iterables: ArrayList<ArrayList<Variant>>, repeat: int): ArrayList<ArrayList<Variant>> {
+    let result: ArrayList<ArrayList<Variant>> = new ArrayList<ArrayList<Variant>>();
+    if (repeat < 0) {
+        return result;
+    }
+    let pools: ArrayList<ArrayList<Variant>> = new ArrayList<ArrayList<Variant>>();
+    var r: int = 0;
+    while (r < repeat) {
+        var i: int = 0;
+        while (i < iterables.size()) {
+            pools.add(iterables.get(i));
+            i = i + 1;
+        }
+        r = r + 1;
+    }
+    if (pools.size() == 0) {
+        let empty: ArrayList<Variant> = new ArrayList<Variant>();
+        result.add(empty);
+        return result;
+    }
+    // An empty pool makes the product empty.
+    var j: int = 0;
+    while (j < pools.size()) {
+        if (pools.get(j).size() == 0) {
+            return result;
+        }
+        j = j + 1;
+    }
+    // Odometer over the pool indices.
+    let indices: ArrayList<int> = new ArrayList<int>();
+    j = 0;
+    while (j < pools.size()) {
+        indices.add(0);
+        j = j + 1;
+    }
+    var running: bool = true;
+    while (running) {
+        let tuple: ArrayList<Variant> = new ArrayList<Variant>();
+        var k: int = 0;
+        while (k < pools.size()) {
+            tuple.add(pools.get(k).get(indices.get(k)));
+            k = k + 1;
+        }
+        result.add(tuple);
+        // Increment the odometer.
+        var pos: int = pools.size() - 1;
+        while (pos >= 0) {
+            indices.set(pos, indices.get(pos) + 1);
+            if (indices.get(pos) < pools.get(pos).size()) {
+                break;
+            }
+            indices.set(pos, 0);
+            pos = pos - 1;
+        }
+        if (pos < 0) {
+            running = false;
+        }
+    }
+    return result;
+}

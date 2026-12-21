@@ -13,6 +13,8 @@ public class Popen {
     public int exitCode;
     public bool running;
     private long handle;
+    private string outPath;
+    private string errPath;
 
     public fn init(command: string, args: ArrayList<string>) {
         this.command = command;
@@ -30,6 +32,21 @@ public class Popen {
             fullCmd = fullCmd + " " + args.get(i);
             i = i + 1;
         }
+        // The spawn native pipes stdout/stderr but exposes no read native, so
+        // redirect them to temp files and read them back after the child exits.
+        _popenSeq = _popenSeq + 1;
+        let tmpDir: string = Sys_env("TEMP");
+        if (tmpDir == null || String.length(tmpDir) == 0) {
+            tmpDir = "/tmp";
+        }
+        let unique: string = (Time_millis() as string) + "_" + (_popenSeq as string);
+        let sep: string = (Os_name() == "windows") ? "\\" : "/";
+        this.outPath = tmpDir + sep + "titrate_popen_" + unique + ".out";
+        this.errPath = tmpDir + sep + "titrate_popen_" + unique + ".err";
+        // Unquoted: the native passes the whole line as one cmd /C argument, so
+        // embedded quotes are mangled. A temp directory containing spaces would
+        // break the redirection.
+        fullCmd = fullCmd + " > " + this.outPath + " 2> " + this.errPath;
         this.handle = Subprocess_popenSpawn(fullCmd);
         this.pid = Subprocess_popenPid(this.handle);
         this.running = this.handle > 0;
@@ -80,7 +97,20 @@ public class Popen {
         }
         this.exitCode = Subprocess_popenWait(this.handle, timeoutMs);
         this.running = false;
+        this._captureOutput();
         return this.exitCode;
+    }
+
+    // Read the redirected stdout/stderr files into the public fields.
+    private fn _captureOutput(): void {
+        if (Fs_exists(this.outPath)) {
+            this.stdout = File_readFile(this.outPath);
+            File_delete(this.outPath);
+        }
+        if (Fs_exists(this.errPath)) {
+            this.stderr = File_readFile(this.errPath);
+            File_delete(this.errPath);
+        }
     }
 
     // Check whether the process is still running.
@@ -102,6 +132,9 @@ public class Popen {
         return this.exitCode;
     }
 }
+
+// Sequence used to make captured-output file names unique.
+var _popenSeq: int = 0;
 
 // SubprocessResult holds the output of a subprocess execution.
 public class SubprocessResult {

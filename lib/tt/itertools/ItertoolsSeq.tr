@@ -263,6 +263,117 @@ public fn groupby<T, K>(arr: ArrayList<T>, fn: fn(T): K): ArrayList<ArrayList<T>
     return result;
 }
 
+// Lazy keyed groupby (CPython itertools.groupby): yields [key, group] pairs
+// where each group is an Iterator over the consecutive run with that key.
+// Consume a group before advancing the outer iterator, as in CPython.
+public fn groupbyLazy<T, K>(arr: ArrayList<T>, keyFn: fn(T): K): Iterator<ArrayList<Variant>> {
+    return new KeyGroupIterator<T, K>(arr.iterator(), keyFn);
+}
+
+class KeyGroupIterator<T, K> implements Iterator<ArrayList<Variant>> {
+    private Iterator<T> _source;
+    private fn(T): K _keyFn;
+    private bool _hasPending;
+    private T _pending;
+    private K _pendingKey;
+    private bool _done;
+
+    public fn init(source: Iterator<T>, keyFn: fn(T): K) {
+        this._source = source;
+        this._keyFn = keyFn;
+        this._hasPending = false;
+        this._pending = null;
+        this._pendingKey = null;
+        this._done = false;
+    }
+
+    public fn hasNext(): bool {
+        if (this._hasPending) {
+            return true;
+        }
+        if (this._done) {
+            return false;
+        }
+        if (this._source.hasNext()) {
+            this._pending = this._source.next();
+            this._pendingKey = this._keyFn(this._pending);
+            this._hasPending = true;
+            return true;
+        }
+        this._done = true;
+        return false;
+    }
+
+    public fn next(): ArrayList<Variant> {
+        if (!this.hasNext()) {
+            throw "NoSuchElementException";
+        }
+        let key: K = this._pendingKey;
+        let group: KeyGroup<T, K> = new KeyGroup<T, K>(this, key);
+        let pair: ArrayList<Variant> = new ArrayList<Variant>();
+        pair.add(key);
+        pair.add(group);
+        return pair;
+    }
+
+    // Key of the pending element; ensures the lookahead is filled.
+    public fn peekKey(): K {
+        if (!this.hasNext()) {
+            throw "NoSuchElementException";
+        }
+        return this._pendingKey;
+    }
+
+    // Consume the pending element (or the next source element).
+    public fn take(): T {
+        if (this._hasPending) {
+            let value: T = this._pending;
+            this._hasPending = false;
+            return value;
+        }
+        if (this._source.hasNext()) {
+            return this._source.next();
+        }
+        this._done = true;
+        throw "NoSuchElementException";
+    }
+}
+
+// Iterator over one consecutive run of equal keys produced by KeyGroupIterator.
+class KeyGroup<T, K> implements Iterator<T> {
+    private KeyGroupIterator<T, K> _parent;
+    private K _key;
+    private bool _done;
+
+    public fn init(parent: KeyGroupIterator<T, K>, key: K) {
+        this._parent = parent;
+        this._key = key;
+        this._done = false;
+    }
+
+    public fn hasNext(): bool {
+        if (this._done) {
+            return false;
+        }
+        if (!this._parent.hasNext()) {
+            this._done = true;
+            return false;
+        }
+        if (this._parent.peekKey() == this._key) {
+            return true;
+        }
+        this._done = true;
+        return false;
+    }
+
+    public fn next(): T {
+        if (!this.hasNext()) {
+            throw "NoSuchElementException";
+        }
+        return this._parent.take();
+    }
+}
+
 // Pairwise: return consecutive pairs as ArrayList of ArrayList.
 // For [a, b, c, d] returns [[a, b], [b, c], [c, d]].
 public fn pairwise<T>(arr: ArrayList<T>): ArrayList<ArrayList<T>> {
