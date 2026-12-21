@@ -17,6 +17,9 @@
 //!   and is reported as unmapped rather than lowered incorrectly.
 //! - derived numeric methods (`log1p`, `expm1`, `sinh`, `cosh`, `tanh`,
 //!   `sign`) become `math_exp` / `math_ln` calls plus TIR arithmetic.
+//! - indexed reads and writes (`a[i]`, `a[i] = v`) become the typed host
+//!   imports (`str_char_at`, `list_get_*`, `list_set`, `map_get_*`,
+//!   `map_put_*`) using the receiver's declared type.
 //!
 //! Anything that cannot be mapped produces an explicit `wasm TIR ext:`
 //! diagnostic. No construct is silently dropped.
@@ -343,6 +346,109 @@ impl Rewriter {
         })
     }
 
+    /// Declared (or syntactically evident) TIR type of an expression. Indexing
+    /// needs it to pick the typed host import.
+    fn expr_tir_type(&self, expression: &TirExpr) -> Option<TirType> {
+        match expression {
+            TirExpr::Var(name, _) => self.var_types.get(name).cloned(),
+            TirExpr::Cast { typ, .. } => Some(typ.clone()),
+            TirExpr::New { class, .. } => {
+                Some(TirType::Named { name: *class, params: Vec::new() })
+            }
+            _ => None,
+        }
+    }
+
+    fn index_suffix(&self, ty: &TirType) -> Result<&'static str, String> {
+        let wty = tir_wty(ty, &self.program)
+            .ok_or_else(|| "wasm TIR ext: invalid index element type".to_string())?;
+        Ok(containers::host_suffix(wty))
+    }
+
+    fn rewrite_index(&mut self, args: Vec<TirExpr>, span: Span) -> Result<TirExpr, String> {
+        if args.len() != 2 {
+            return Err("wasm TIR ext: indexing expects two operands".to_string());
+        }
+        let mut args = args.into_iter();
+        let object = args.next().unwrap();
+        let index = args.next().unwrap();
+        let ty = self.expr_tir_type(&object).ok_or_else(|| {
+            "wasm TIR ext: index requires a receiver with a declared type; bind it to a typed local first"
+                .to_string()
+        })?;
+        let (container, params) = match &ty {
+            TirType::Named { name, params } => (self.name_of(*name), params.clone()),
+            _ => return Err("wasm TIR ext: index receiver must have a named type".to_string()),
+        };
+        match container.as_str() {
+            "string" | "String" => self.native_call("str_char_at", vec![object, index], span),
+            "ArrayList" | "List" => {
+                let element = params.first().ok_or_else(|| {
+                    "wasm TIR ext: ArrayList index needs an explicit element type".to_string()
+                })?;
+                let suffix = self.index_suffix(element)?;
+                self.native_call(&format!("list_get_{}", suffix), vec![object, index], span)
+            }
+            "HashMap" | "Map" => {
+                let key = params.first().ok_or_else(|| {
+                    "wasm TIR ext: HashMap index needs an explicit key type".to_string()
+                })?;
+                let value = params.get(1).ok_or_else(|| {
+                    "wasm TIR ext: HashMap index needs an explicit value type".to_string()
+                })?;
+                let host = format!(
+                    "map_get_{}_{}",
+                    self.index_suffix(key)?,
+                    self.index_suffix(value)?
+                );
+                self.native_call(&host, vec![object, index], span)
+            }
+            other => Err(format!("wasm TIR ext: cannot index into '{}'", other)),
+        }
+    }
+
+    fn rewrite_index_set(&mut self, args: Vec<TirExpr>, span: Span) -> Result<TirExpr, String> {
+        if args.len() != 3 {
+            return Err("wasm TIR ext: indexed assignment expects a receiver, index and value".to_string());
+        }
+        let mut args = args.into_iter();
+        let object = args.next().unwrap();
+        let index = args.next().unwrap();
+        let value = args.next().unwrap();
+        let ty = self.expr_tir_type(&object).ok_or_else(|| {
+            "wasm TIR ext: indexed assignment requires a receiver with a declared type"
+                .to_string()
+        })?;
+        let (container, params) = match &ty {
+            TirType::Named { name, params } => (self.name_of(*name), params.clone()),
+            _ => {
+                return Err(
+                    "wasm TIR ext: indexed assignment receiver must have a named type".to_string()
+                )
+            }
+        };
+        match container.as_str() {
+            "ArrayList" | "List" => {
+                if params.is_empty() {
+                    return Err(
+                        "wasm TIR ext: ArrayList assignment needs an explicit element type"
+                            .to_string(),
+                    );
+                }
+                // The base emitter boxes the value for `list_set`.
+                self.native_call("list_set", vec![object, index, value], span)
+            }
+            "HashMap" | "Map" => {
+                let key = params.first().ok_or_else(|| {
+                    "wasm TIR ext: HashMap assignment needs an explicit key type".to_string()
+                })?;
+                let host = format!("map_put_{}", self.index_suffix(key)?);
+                self.native_call(&host, vec![object, index, value], span)
+            }
+            other => Err(format!("wasm TIR ext: cannot assign through index of '{}'", other)),
+        }
+    }
+
     fn rewrite_call(
         &mut self,
         target: CallTarget,
@@ -353,6 +459,13 @@ impl Rewriter {
             CallTarget::Native { name } => self.name_of(*name),
             _ => return Ok(TirExpr::Call { target, type_args: Vec::new(), args, span }),
         };
+
+        if name == "__tir_index" {
+            return self.rewrite_index(args, span);
+        }
+        if name == "__tir_index_set" {
+            return self.rewrite_index_set(args, span);
+        }
 
         if let Some(host) = containers::host_alias(&name) {
             self.rewritten_calls += 1;
@@ -755,6 +868,29 @@ mod parity_tests {
         assert_module(&bytes, &tir);
         assert_eq!(shape.expanded_fors, 0);
         assert!(shape.base.field_accesses.iter().any(|field| field.field == "value"));
+    }
+
+    #[test]
+    fn index_rewrites_to_typed_container_imports() {
+        let source = r#"
+            public fn main(): void {
+                let xs: ArrayList<int> = new ArrayList<int>();
+                xs[0] = 5;
+                io::println(xs[0]);
+                let m: HashMap<string, int> = new HashMap<string, int>();
+                m["a"] = 1;
+                io::println(m["a"]);
+            }
+        "#;
+        let (_, _, shape) = compile_source(source);
+        for host in ["list_set", "list_get_i64", "map_put_str", "map_get_str_i64"] {
+            assert!(
+                shape.base.calls.iter().any(|call| call.target == host),
+                "missing {} in {:?}",
+                host,
+                shape.base.calls
+            );
+        }
     }
 
     #[test]

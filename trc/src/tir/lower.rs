@@ -30,6 +30,9 @@ struct Lowerer {
     current_capabilities: Capabilities,
     current_class: Option<ClassId>,
     temp_counter: u32,
+    /// Active `try` handlers: (thrown-value local, caught-flag local). `throw`
+    /// assigns both and breaks out of the handler loop.
+    handlers: Vec<(NameId, NameId)>,
 }
 
 impl Lowerer {
@@ -200,7 +203,9 @@ impl Lowerer {
             .collect::<Result<Vec<_>, String>>()?;
         let return_type = return_type.as_ref().map(|t| self.lower_type(t)).transpose()?;
         let saved_class = std::mem::replace(&mut self.current_class, method_class);
+        self.handlers.clear();
         let body = self.lower_block(&body);
+        self.handlers.clear();
         self.current_class = saved_class;
         let body = body?;
         let capability = std::mem::replace(&mut self.current_capabilities, Capabilities::NONE);
@@ -299,6 +304,15 @@ impl Lowerer {
             ast::Stmt::TupleDestructure { names, expr, span, .. } => {
                 self.lower_tuple_destructure(names, expr, *span)?
             }
+            ast::Stmt::Switch(stmt) => self.lower_switch(stmt)?,
+            ast::Stmt::Throw(value, span) => self.lower_throw(value, *span)?,
+            ast::Stmt::TryCatch {
+                try_block,
+                catch_var,
+                catch_var_type,
+                catch_block,
+                span,
+            } => self.lower_try(try_block, catch_var, catch_var_type, catch_block, *span)?,
             other => {
                 return Err(format!(
                     "TIR lowering does not support {} statement at {}",
@@ -550,6 +564,156 @@ impl Lowerer {
         Ok(TirStmt::Block(block))
     }
 
+    /// `switch` becomes a chain of `if`/`else if` over a temporary holding the
+    /// subject, so it needs no new TIR statement. Only literal and wildcard
+    /// patterns are lowered; constructor patterns need the VM's match opcodes.
+    fn lower_switch(&mut self, stmt: &ast::SwitchStmt) -> Result<TirStmt, String> {
+        let subject = self.next_temp("switch")?;
+        let mut block = vec![TirStmt::Let {
+            name: subject,
+            typ: None,
+            init: Some(self.lower_expr(&stmt.expr)?),
+            mutable: false,
+            span: stmt.span,
+        }];
+        let mut tail = match &stmt.default {
+            Some(body) => Some(self.lower_block(body)?),
+            None => None,
+        };
+        for case in stmt.cases.iter().rev() {
+            let body = self.lower_block(&case.body)?;
+            let cond = match &case.pattern {
+                ast::Pattern::Literal(literal) => TirExpr::Binary {
+                    op: ast::Operator::Eq,
+                    left: Box::new(TirExpr::Var(subject, stmt.span)),
+                    right: Box::new(TirExpr::Literal(literal.clone(), stmt.span)),
+                    span: stmt.span,
+                },
+                ast::Pattern::Wildcard => TirExpr::Literal(ast::Literal::Bool(true), stmt.span),
+                ast::Pattern::Constructor { .. } => {
+                    return Err(format!(
+                        "TIR lowering does not support constructor patterns in switch at {}",
+                        stmt.span
+                    ))
+                }
+            };
+            tail = Some(vec![TirStmt::If {
+                cond,
+                then_branch: body,
+                else_branch: tail,
+                span: stmt.span,
+            }]);
+        }
+        if let Some(tail) = tail {
+            block.extend(tail);
+        }
+        Ok(TirStmt::Block(block))
+    }
+
+    /// `throw` inside a `try` assigns the value and the caught flag, then
+    /// breaks out of the handler loop emitted by [`Self::lower_try`].
+    fn lower_throw(&mut self, value: &ast::Expr, span: Span) -> Result<TirStmt, String> {
+        let (err, caught) = *self.handlers.last().ok_or_else(|| {
+            format!("TIR lowering does not support throw outside try/catch at {}", span)
+        })?;
+        let value = self.lower_expr(value)?;
+        Ok(TirStmt::Block(vec![
+            TirStmt::Expr(TirExpr::Assign {
+                target: Box::new(TirExpr::Var(err, span)),
+                value: Box::new(value),
+                span,
+            }),
+            TirStmt::Expr(TirExpr::Assign {
+                target: Box::new(TirExpr::Var(caught, span)),
+                value: Box::new(TirExpr::Literal(ast::Literal::Bool(true), span)),
+                span,
+            }),
+            TirStmt::Break,
+        ]))
+    }
+
+    /// `try { .. } catch (e) { .. }` becomes a one-shot handler loop:
+    /// `let running = true; let caught = false; let err = "";
+    ///  while (running) { running = false; <try> }
+    ///  if (caught) { let e = err; <catch> }`.
+    ///
+    /// This only catches `throw`s lexically inside the try block (a throw in a
+    /// callee cannot unwind in WebAssembly). A `break`/`continue` in the try
+    /// body that targets an enclosing loop instead targets this handler loop.
+    fn lower_try(
+        &mut self,
+        try_block: &ast::Block,
+        catch_var: &str,
+        catch_var_type: &Option<ast::Type>,
+        catch_block: &ast::Block,
+        span: Span,
+    ) -> Result<TirStmt, String> {
+        let running = self.next_temp("try_running")?;
+        let caught = self.next_temp("try_caught")?;
+        let err = self.next_temp("try_err")?;
+        let catch_name = self.names.intern(catch_var)?;
+        let catch_typ = catch_var_type.as_ref().map(|t| self.lower_type(t)).transpose()?;
+        let bool_ty = TirType::Named { name: self.names.intern("bool")?, params: Vec::new() };
+        let string_ty = TirType::Named { name: self.names.intern("string")?, params: Vec::new() };
+
+        self.handlers.push((err, caught));
+        let try_body = self.lower_block(try_block);
+        self.handlers.pop();
+        let try_body = try_body?;
+
+        let mut loop_body = vec![TirStmt::Expr(TirExpr::Assign {
+            target: Box::new(TirExpr::Var(running, span)),
+            value: Box::new(TirExpr::Literal(ast::Literal::Bool(false), span)),
+            span,
+        })];
+        loop_body.extend(try_body);
+
+        let mut catch_branch = vec![TirStmt::Let {
+            name: catch_name,
+            typ: catch_typ,
+            init: Some(TirExpr::Var(err, span)),
+            mutable: false,
+            span,
+        }];
+        catch_branch.extend(self.lower_block(catch_block)?);
+
+        Ok(TirStmt::Block(vec![
+            TirStmt::Let {
+                name: running,
+                typ: Some(bool_ty.clone()),
+                init: Some(TirExpr::Literal(ast::Literal::Bool(true), span)),
+                mutable: true,
+                span,
+            },
+            TirStmt::Let {
+                name: caught,
+                typ: Some(bool_ty),
+                init: Some(TirExpr::Literal(ast::Literal::Bool(false), span)),
+                mutable: true,
+                span,
+            },
+            TirStmt::Let {
+                name: err,
+                typ: Some(string_ty),
+                init: Some(TirExpr::Literal(ast::Literal::String(String::new()), span)),
+                mutable: true,
+                span,
+            },
+            TirStmt::While {
+                cond: TirExpr::Var(running, span),
+                body: loop_body,
+                simd: SimdHint::None,
+                span,
+            },
+            TirStmt::If {
+                cond: TirExpr::Var(caught, span),
+                then_branch: catch_branch,
+                else_branch: None,
+                span,
+            },
+        ]))
+    }
+
     fn lower_expr(&mut self, expr: &ast::Expr) -> Result<TirExpr, String> {
         Ok(match expr {
             ast::Expr::Literal(value, span) => TirExpr::Literal(value.clone(), *span),
@@ -569,10 +733,28 @@ impl Lowerer {
             },
             ast::Expr::Assign(target, value, span) => {
                 self.current_capabilities.insert(Capabilities::MUTATION);
-                TirExpr::Assign {
-                    target: Box::new(self.lower_expr(target)?),
-                    value: Box::new(self.lower_expr(value)?),
-                    span: *span,
+                // Indexed assignment keeps the lvalue shape in a placeholder
+                // call; the WASM extended path resolves it against the
+                // receiver's declared collection type.
+                if let ast::Expr::Index(object, index, _) = target.as_ref() {
+                    TirExpr::Call {
+                        target: CallTarget::Native {
+                            name: self.names.intern("__tir_index_set")?,
+                        },
+                        type_args: Vec::new(),
+                        args: vec![
+                            self.lower_expr(object)?,
+                            self.lower_expr(index)?,
+                            self.lower_expr(value)?,
+                        ],
+                        span: *span,
+                    }
+                } else {
+                    TirExpr::Assign {
+                        target: Box::new(self.lower_expr(target)?),
+                        value: Box::new(self.lower_expr(value)?),
+                        span: *span,
+                    }
                 }
             }
             ast::Expr::Cast(value, ty, span) => TirExpr::Cast {
@@ -670,6 +852,17 @@ impl Lowerer {
                 condition: Box::new(self.lower_expr(condition)?),
                 then_expr: Box::new(self.lower_expr(then_expr)?),
                 else_expr: Box::new(self.lower_expr(else_expr)?),
+                span: *span,
+            },
+            // Indexed reads carry a placeholder native name; the WASM extended
+            // path rewrites it to a typed host import once it knows the
+            // receiver's declared type.
+            ast::Expr::Index(object, index, span) => TirExpr::Call {
+                target: CallTarget::Native {
+                    name: self.names.intern("__tir_index")?,
+                },
+                type_args: Vec::new(),
+                args: vec![self.lower_expr(object)?, self.lower_expr(index)?],
                 span: *span,
             },
             other => {

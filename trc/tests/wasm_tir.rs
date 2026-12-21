@@ -7,7 +7,8 @@
 //!
 //! The programs mirror the AST-path conformance cases in `wasm_conformance.rs`
 //! for the constructs the TIR path supports: straight-line code, locals,
-//! arithmetic, `if`/`else`, `return`, direct calls and `while` loops.
+//! arithmetic, `if`/`else`, `return`, direct calls, `while` loops, literal
+//! `switch`, string indexing and `try`/`catch`.
 
 mod wasm_common;
 
@@ -300,18 +301,82 @@ public fn main(): void {
 }
 
 #[test]
+fn tir_switch_literal_cases_and_default() {
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    let n: int = 2;
+    switch (n) {
+        case 0 => io::println("zero");
+        case 1 => io::println("one");
+        case _ => io::println("other");
+    }
+    switch (n) {
+        case 2 => io::println("two");
+    }
+    switch (n) {
+        case 9 => io::println("nine");
+    }
+    let s: string = "b";
+    switch (s) {
+        case "a" => io::println("A");
+        case "b" => io::println("B");
+        case _ => io::println("?");
+    }
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_string_indexing() {
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    let s: string = "hello";
+    io::println(s[0]);
+    io::println(s[4]);
+    var i: int = 1;
+    io::println(s[i]);
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_try_catch_handles_throw() {
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    try {
+        io::println("before");
+        throw "boom";
+        io::println("unreachable");
+    } catch (e: string) {
+        io::println("caught " + e);
+    }
+    io::println("after");
+    try {
+        io::println("clean");
+    } catch (e: string) {
+        io::println("never");
+    }
+}
+"#,
+    );
+}
+
+#[test]
 fn tir_rejects_unmodeled_constructs_explicitly() {
-    // C-style `for` and `switch` are not modeled by TIR; the lowering must say
-    // so instead of silently dropping them.
+    // C-style `for` is not modeled by TIR, and `throw` outside a `try` has no
+    // handler to break out of; the lowering must say so instead of silently
+    // dropping them.
     for (src, needle) in [
         (
             "public fn main(): void { for (let i = 0; i < 2; i++) { io::println(i); } }",
             "C-style for",
         ),
-        (
-            "public fn main(): void { let n: int = 1; switch (n) { case 0 => io::println(0); case _ => io::println(9); } }",
-            "switch",
-        ),
+        ("public fn main(): void { throw \"boom\"; }", "throw"),
     ] {
         let typed = typed_ast(src);
         let error = trc::tir::lower(&typed).expect_err("TIR must reject the construct");

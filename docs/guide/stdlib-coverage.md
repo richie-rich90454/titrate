@@ -246,8 +246,8 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 171
-`implemented`, 8 `partial`, 0 `missing`. The counts are a snapshot;
+At the time of writing it covers 16 modules and 179 compared APIs: 172
+`implemented`, 7 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
 Recent closers: `itertools.accumulate` (integer addition default),
@@ -262,6 +262,11 @@ equivalent; `productAll` takes the pools plus `repeat`), `functools.reduce`
 `pathlib.Path.iterdir` (lazy iterator), `time.localtime` (`StructTime` with
 struct_time fields; `tm_isdst` is 0), `re.match` via `Regex.matchAtStart`
 (returns `Match` or null), `re.findall` via `Regex.findAllStrings`,
+`os.stat` (`Os.stat` builds a stat_result-shaped map from the `Fs_stat`
+native: mode, ino, dev, nlink, uid, gid, size, atime, mtime, ctime as epoch
+seconds plus isFile/isDir/isSymlink; on Windows uid/gid/ino/dev are 0, nlink
+is 1, mode is the file-type bits plus a readonly-derived permission and
+ctime is the creation time),
 `subprocess.run` via `Subprocess.runResult` (a `SubprocessResult` with stdout
 and the exit code; stderr is empty because no native captures it), the
 `subprocess.PIPE`/`DEVNULL` constants, `threading.active_count`,
@@ -276,11 +281,9 @@ read-through mapping over the process environment), and `asyncio.shield`
 `natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
 `GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
 
-The remaining 8 `partial` entries are representation, platform, or language
+The remaining 7 `partial` entries are representation, platform, or language
 limits:
 
-- `os.stat` returns size/isFile/isDir/isSymlink/mtime; the Fs natives expose
-  no mode, uid, gid, atime, ctime, ino, dev or nlink.
 - `string.Formatter` handles positional, numbered and named fields,
   conversions and most specs, but not attribute/index field access or nested
   fields inside a spec.
@@ -290,10 +293,12 @@ limits:
 - `subprocess.Popen` is a live handle (pid, signals, wait) whose stdout/stderr
   are captured through shell redirection after exit; stdin cannot be sent to
   the child.
-- `threading.Thread` runs its closure synchronously: a capturing closure is
-  not Send-safe, so it cannot be handed to `Task_spawn`.
-- `threading.current_thread` returns a `CurrentThread` handle, not the same
-  object as a started `Thread`, because no thread registry exists.
+- `threading.Thread` runs a non-capturing task on its own OS thread in an
+  isolated VM (the `Task` model); a capturing closure still runs synchronously
+  because its shared cells are not Send-safe.
+- `threading.current_thread` returns a `CurrentThread` handle (ident and name)
+  for the calling thread. The native registry maps a running thread to its
+  handle, but a started `Thread` instance is not the same object.
 - `asyncio.to_thread` runs the function on an isolated OS thread only for a
   non-capturing closure with a Send-safe result, and the loop blocks while
   joining it.

@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 171,
-    "partial": 8,
+    "implemented": 172,
+    "partial": 7,
     "missing": 0
   },
   "modules": [
@@ -27,8 +27,8 @@
     {
       "name": "os",
       "compared": 10,
-      "implemented": 9,
-      "partial": 1,
+      "implemented": 10,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -343,10 +343,10 @@
     {
       "module": "os",
       "name": "stat",
-      "status": "partial",
+      "status": "implemented",
       "target": "Os.stat",
       "file": "lib/tt/sys/Os.tr",
-      "reason": "returns size/isFile/isDir/isSymlink/mtime (epoch seconds); no st_mode/st_uid/st_gid/st_atime/st_ctime/st_ino/st_dev/st_nlink because the Fs natives expose only size, type, access, hidden and mtime"
+      "reason": "stat_result-shaped map from the Fs_stat native: mode/uid/gid/size/atime/mtime/ctime/ino/dev/nlink (epoch seconds) plus isFile/isDir/isSymlink; Windows maps uid/gid/ino/dev to 0, nlink to 1, mode to file-type bits plus a readonly-derived permission and ctime to the creation time"
     },
     {
       "module": "os",
@@ -1370,7 +1370,7 @@
       "status": "partial",
       "target": "Thread.Thread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "start() runs the task synchronously on the calling thread: the closure may capture VM values (Rc is not Send-safe), so it cannot be handed to Task_spawn; isolated execution is only available for non-capturing functions via tt::concurrent::Task"
+      "reason": "start() runs a non-capturing task on its own OS thread in an isolated VM (the Task model); a capturing closure runs synchronously on the calling thread because its shared cells are not Send-safe"
     },
     {
       "module": "threading",
@@ -1378,7 +1378,7 @@
       "status": "partial",
       "target": "Thread.currentThread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "returns a CurrentThread handle (ident and name) for the calling thread, not the same object as a started Thread instance: no thread registry exists"
+      "reason": "returns a CurrentThread handle (ident and name) for the calling thread; the native registry maps a running thread to its handle, but a started Thread instance is not the same object"
     },
     {
       "module": "threading",
@@ -1434,7 +1434,7 @@
       "status": "implemented",
       "target": "Thread.activeCount",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "main thread plus live stdlib Thread instances; every thread in this VM is a stdlib Thread"
+      "reason": "main thread plus live started threads; the .tr counter mirrors the native thread registry"
     },
     {
       "module": "asyncio",

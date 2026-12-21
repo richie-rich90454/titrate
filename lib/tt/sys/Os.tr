@@ -231,21 +231,35 @@ public fn access(path: string, mode: int): bool {
 }
 
 // Get file/directory status.
-// Returns the fields the Fs natives expose: size, isFile, isDir, isSymlink and
-// mtime (epoch seconds). st_mode/st_uid/st_gid/st_atime/st_ctime/st_ino/st_dev/
-// st_nlink have no native source.
+// Returns a stat_result-shaped map: mode, ino, dev, nlink, uid, gid, size,
+// atime, mtime, ctime (epoch seconds), plus isFile, isDir and isSymlink
+// (0/1). Fs_stat returns these in a fixed order as a long array:
+//   [mode, uid, gid, size, atime, mtime, ctime, ino, dev, nlink,
+//    isFile, isDir, isSymlink]
+// Unix fills every field from the OS metadata. Windows has no POSIX
+// metadata: uid/gid/ino/dev are 0, nlink is 1, mode is the file-type bits
+// plus a readonly-derived permission (0444 readonly, 0666 writable) and
+// ctime is the creation time. Values are ints, so ino/dev truncate when
+// they exceed 32 bits.
 public fn stat(path: string): Result<HashMap<string, int>, string> {
-    let result: HashMap<string, int> = new HashMap<string, int>();
-    result.put("size", Fs_size(path));
-    result.put("isFile", 0);
-    if (Fs_isFile(path)) { result.put("isFile", 1); }
-    result.put("isDir", 0);
-    if (Fs_isDir(path)) { result.put("isDir", 1); }
-    result.put("isSymlink", 0);
-    if (Path_isSymlink(path)) { result.put("isSymlink", 1); }
-    if (Fs_exists(path)) {
-        result.put("mtime", (File_lastModified(path) / 1000) as int);
+    if (!Fs_exists(path)) {
+        return Err("no such file or directory: " + path);
     }
+    let raw: ArrayList<Variant> = Fs_stat(path);
+    let result: HashMap<string, int> = new HashMap<string, int>();
+    result.put("mode", raw.get(0) as int);
+    result.put("uid", raw.get(1) as int);
+    result.put("gid", raw.get(2) as int);
+    result.put("size", raw.get(3) as int);
+    result.put("atime", raw.get(4) as int);
+    result.put("mtime", raw.get(5) as int);
+    result.put("ctime", raw.get(6) as int);
+    result.put("ino", raw.get(7) as int);
+    result.put("dev", raw.get(8) as int);
+    result.put("nlink", raw.get(9) as int);
+    result.put("isFile", raw.get(10) as int);
+    result.put("isDir", raw.get(11) as int);
+    result.put("isSymlink", raw.get(12) as int);
     return Ok(result);
 }
 

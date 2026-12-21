@@ -13,13 +13,16 @@
 //! arithmetic, `if`/`else`, `return`, direct calls, `while` loops):
 //!
 //! - Statements: block, expression, `let`, `return`, `break`, `continue`,
-//!   `if`/`else`, `while`.
+//!   `if`/`else`, `while`. `switch` (literal/wildcard cases) and `try`/`catch`
+//!   arrive here already desugared by [`crate::tir::lower`] into these forms.
 //! - Expressions: literals (int, float, bool, char, string, `null`), variables
 //!   (locals and globals), `this`, unit, unary `-`/`~`/`!`, binary arithmetic
 //!   and comparisons (integer, float and string), short-circuiting `&&`/`||`,
 //!   bitwise/shift operators, assignment (variable and field), casts, `is`,
 //!   references (erased to their pointee), calls, field get/set, `new` with
-//!   constructor dispatch, tuples, and the ternary operator.
+//!   constructor dispatch, tuples, and the ternary operator. Indexed reads and
+//!   writes from the extended path reach this emitter as typed host calls
+//!   (`str_char_at`, `list_get_*`, `list_set`, `map_get_*`, `map_put_*`).
 //! - Calls: direct, virtual (via vtable slot), and native calls covered by
 //!   [`Emitter::native_plan`] -- the host import table, `io.println`/`print`,
 //!   `Math`/`MathAdvanced`/`MathTrig` functions with a host binding,
@@ -31,9 +34,10 @@
 //! Not supported on this path (each fails with an explicit error, never a
 //! silent fallback):
 //!
-//! - TIR does not model them at all: `switch`, C-style `for`, `throw`/`try`,
-//!   error propagation (`?`), closures, `async`/`await`, indexing, enum and
-//!   interface declarations, `Owned`/region operations.
+//! - TIR does not model them at all: C-style `for`, error propagation (`?`),
+//!   `throw` outside a `try`, constructor patterns in `switch`, closures,
+//!   `async`/`await`, enum and interface declarations, `Owned`/region
+//!   operations.
 //! - Modeled by TIR but not lowered here: `for-in` (rejected here; the
 //!   extended path in [`super::tir_ext`] expands it over typed collections),
 //!   instance method calls on a variable receiver (TIR lowers them to a
@@ -52,6 +56,11 @@
 //! - Globals are emitted from TIR global declarations, but the single-program
 //!   VM entry point does not register top-level `var` globals, so they cannot
 //!   be compared for parity.
+//! - An indexed assignment yields `void` here; the VM leaves the container on
+//!   the stack as the assignment's value.
+//! - `try`/`catch` only catches throws lexically inside the try block, and the
+//!   thrown value must coerce to the catch variable's type (the handler local
+//!   starts as an empty string).
 
 
 use std::collections::HashMap;
@@ -806,9 +815,69 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Emit a host call, giving the typed index/set imports the physical
+    /// argument shapes they expect (the generic path passes one value per
+    /// logical argument).
+    fn emit_host_call(&mut self, name: &str, index: u32, args: &[TirExpr]) -> Result<(), String> {
+        use Instruction::*;
+        if name == "str_char_at" {
+            if args.len() < 2 {
+                return Err("wasm TIR: string index expects two operands".to_string());
+            }
+            let object = self.emit_expr(&args[0])?;
+            self.coerce(object, WTy::Str)?;
+            let offset = self.emit_expr(&args[1])?;
+            self.coerce(offset, WTy::Char)?;
+            self.push(Call(index));
+            return Ok(());
+        }
+        if name == "list_set" {
+            if args.len() != 3 {
+                return Err("wasm TIR: list assignment expects a receiver, index and value".to_string());
+            }
+            let object = self.emit_expr(&args[0])?;
+            self.coerce(object, WTy::Handle)?;
+            let at = self.emit_expr(&args[1])?;
+            self.coerce(at, WTy::I64)?;
+            self.emit_boxed(&args[2])?;
+            self.push(Call(index));
+            return Ok(());
+        }
+        if let Some(key) = name.strip_prefix("map_put_") {
+            if args.len() != 3 {
+                return Err("wasm TIR: map assignment expects a receiver, key and value".to_string());
+            }
+            let key_ty = match key {
+                "str" => WTy::Str,
+                "i64" => WTy::I64,
+                "f64" => WTy::F64,
+                "bool" => WTy::Bool,
+                other => return Err(format!("wasm TIR: unsupported map key type '{}'", other)),
+            };
+            let object = self.emit_expr(&args[0])?;
+            self.coerce(object, WTy::Handle)?;
+            let key = self.emit_expr(&args[1])?;
+            self.coerce(key, key_ty)?;
+            self.emit_boxed(&args[2])?;
+            self.push(Call(index));
+            return Ok(());
+        }
+        for arg in args {
+            self.emit_expr(arg)?;
+        }
+        self.push(Call(index));
+        Ok(())
+    }
+
     fn native_ret(&self, name: &str) -> Result<WTy, String> {
         Ok(match self.native_plan(name)? {
-            NativeCall::Host { ret, .. } => ret,
+            NativeCall::Host { name, ret, .. } => {
+                if name == "str_char_at" {
+                    WTy::Char
+                } else {
+                    ret
+                }
+            }
             NativeCall::Println | NativeCall::Print => WTy::Void,
             NativeCall::Math { .. } => WTy::F64,
             NativeCall::StrLen => WTy::I64,
@@ -1479,11 +1548,8 @@ impl<'a> Emitter<'a> {
     fn emit_native(&mut self, plan: NativeCall, args: &[TirExpr]) -> Result<WTy, String> {
         use Instruction::*;
         match plan {
-            NativeCall::Host { index, ret, .. } => {
-                for arg in args {
-                    self.emit_expr(arg)?;
-                }
-                self.push(Call(index));
+            NativeCall::Host { name, index, ret } => {
+                self.emit_host_call(&name, index, args)?;
                 Ok(ret)
             }
             NativeCall::Println => {

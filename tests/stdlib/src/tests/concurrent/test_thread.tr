@@ -5,6 +5,7 @@
 // thread (Rc<> is not Send-safe), so start() completes the task before return.
 import tt::concurrent::Thread;
 import tt::lang::Integer;
+import tt::time::Time;
 
 public fn test_thread_init(): void {
     let t: Thread = new Thread(fn() { /* no-op */ });
@@ -160,6 +161,49 @@ public fn test_thread_task_with_closure(): void {
     }
 }
 
+// A non-capturing task runs on its own OS thread, so two 300ms sleeps overlap:
+// concurrent execution finishes well under the 600ms sequential total.
+public fn test_thread_runs_concurrently(): void {
+    let start: long = Time.millis();
+    let a: Thread = new Thread(fn(): void { Thread.sleep(300); });
+    let b: Thread = new Thread(fn(): void { Thread.sleep(300); });
+    a.start();
+    b.start();
+    a.join();
+    b.join();
+    let elapsed: long = Time.millis() - start;
+    if (elapsed < 600) {
+        io::println("PASS: Thread runs concurrently (" + (elapsed as string) + "ms)");
+    } else {
+        io::println("FAIL: Thread ran sequentially (" + (elapsed as string) + "ms)");
+    }
+}
+
+// A capturing task cannot cross a thread boundary, so it runs synchronously
+// and its captured variable is already updated when start() returns.
+public fn test_thread_capturing_falls_back(): void {
+    var ran: int = 0;
+    let t: Thread = new Thread(fn(): void { ran = ran + 1; });
+    t.start();
+    let done = ran == 1;
+    t.join();
+    if (done) {
+        io::println("PASS: capturing Thread falls back to synchronous");
+    } else {
+        io::println("FAIL: capturing Thread did not run synchronously");
+    }
+}
+
+// current_thread reports the calling thread: MainThread on the VM main thread.
+public fn test_thread_current_thread_main(): void {
+    let current: Thread.CurrentThread = Thread.currentThread();
+    if (current.getName() == "MainThread") {
+        io::println("PASS: currentThread names the main thread");
+    } else {
+        io::println("FAIL: currentThread name = " + current.getName());
+    }
+}
+
 public fn run_all_thread_tests(): void {
     io::println("=== Thread.tr Tests ===");
     test_thread_init();
@@ -177,4 +221,7 @@ public fn run_all_thread_tests(): void {
     test_thread_current_id();
     test_thread_hardware_concurrency();
     test_thread_task_with_closure();
+    test_thread_runs_concurrently();
+    test_thread_capturing_falls_back();
+    test_thread_current_thread_main();
 }

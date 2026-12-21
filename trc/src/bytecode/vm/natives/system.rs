@@ -185,6 +185,115 @@ pub(crate) fn native_fs_size_ctx(ctx: &NativeContext, args: &[Value]) -> Result<
     }
 }
 
+/// Field order of `Fs_stat`'s result array. Keep in sync with `Os.stat` in
+/// `lib/tt/sys/Os.tr`.
+#[cfg(test)]
+pub(crate) const FS_STAT_FIELDS: [&str; 13] = [
+    "mode", "uid", "gid", "size", "atime", "mtime", "ctime", "ino", "dev", "nlink",
+    "isFile", "isDir", "isSymlink",
+];
+
+/// Stat a path as a fixed-order `Value::Long` array (see `FS_STAT_FIELDS`).
+///
+/// Unix uses the real `MetadataExt` fields. Windows has no POSIX metadata, so
+/// uid/gid/ino/dev are 0, nlink is 1, mode is the file-type bits plus a
+/// readonly-derived permission (`0o444` readonly, `0o666` writable), and the
+/// three timestamps come from the Windows file times converted to Unix
+/// seconds (ctime is the creation time, matching CPython on Windows).
+pub(crate) fn native_fs_stat_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
+    let path = match args.first() {
+        Some(Value::String(s)) => s.as_str(),
+        _ => return Err("Fs_stat: expected a String path".to_string()),
+    };
+    let resolved = super::resolve_path_ctx(ctx, path);
+    let meta = std::fs::metadata(&resolved).map_err(|e| format!("Fs_stat: {}", e))?;
+    // metadata() follows symlinks, so ask separately whether the path itself is one.
+    let is_symlink = std::fs::symlink_metadata(&resolved)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+
+    #[cfg(unix)]
+    let (mode, uid, gid, atime, mtime, ctime, ino, dev, nlink) = {
+        use std::os::unix::fs::MetadataExt;
+        (
+            meta.mode() as i64,
+            meta.uid() as i64,
+            meta.gid() as i64,
+            meta.atime(),
+            meta.mtime(),
+            meta.ctime(),
+            meta.ino() as i64,
+            meta.dev() as i64,
+            meta.nlink() as i64,
+        )
+    };
+    #[cfg(windows)]
+    let (mode, uid, gid, atime, mtime, ctime, ino, dev, nlink) = {
+        use std::os::windows::fs::MetadataExt;
+        // FILETIME is 100ns ticks since 1601-01-01; Unix time starts 11644473600s later.
+        fn filetime_to_unix(ticks: u64) -> i64 {
+            (ticks / 10_000_000) as i64 - 11_644_473_600
+        }
+        let type_bits: i64 = if meta.is_dir() {
+            0o040000
+        } else if meta.is_file() {
+            0o100000
+        } else {
+            0
+        };
+        let perm_bits: i64 = if meta.permissions().readonly() { 0o444 } else { 0o666 };
+        (
+            type_bits | perm_bits,
+            0,
+            0,
+            filetime_to_unix(meta.last_access_time()),
+            filetime_to_unix(meta.last_write_time()),
+            filetime_to_unix(meta.creation_time()),
+            0,
+            0,
+            1,
+        )
+    };
+    #[cfg(not(any(unix, windows)))]
+    let (mode, uid, gid, atime, mtime, ctime, ino, dev, nlink) = {
+        let type_bits: i64 = if meta.is_dir() {
+            0o040000
+        } else if meta.is_file() {
+            0o100000
+        } else {
+            0
+        };
+        let perm_bits: i64 = if meta.permissions().readonly() { 0o444 } else { 0o666 };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        (type_bits | perm_bits, 0, 0, mtime, mtime, mtime, 0, 0, 1)
+    };
+
+    let flag = |b: bool| if b { 1i64 } else { 0 };
+    let fields = [
+        mode,
+        uid,
+        gid,
+        meta.len() as i64,
+        atime,
+        mtime,
+        ctime,
+        ino,
+        dev,
+        nlink,
+        flag(meta.is_file()),
+        flag(meta.is_dir()),
+        flag(is_symlink),
+    ];
+    Ok(Value::Array {
+        elements: fields.into_iter().map(Value::Long).collect(),
+    })
+}
+
 /// Permission check: mode 2 = write, 4 = read, 8 (or 1) = execute, 0 = exists.
 pub(crate) fn native_fs_access_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
     let path = match args.first() {
@@ -262,6 +371,7 @@ trusted_natives! {
     native_fs_is_file => native_fs_is_file_ctx,
     native_fs_is_dir => native_fs_is_dir_ctx,
     native_fs_size => native_fs_size_ctx,
+    native_fs_stat => native_fs_stat_ctx,
     native_fs_access => native_fs_access_ctx,
     native_fs_is_hidden => native_fs_is_hidden_ctx,
 }
@@ -431,6 +541,42 @@ mod tests {
         assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(0)]), Ok(Value::Bool(true))));
         std::fs::remove_file(&path).unwrap();
         assert!(matches!(native_fs_access_ctx(&ctx, &[p.clone(), Value::Int(4)]), Ok(Value::Bool(false))));
+    }
+
+    #[test]
+    fn fs_stat_reports_file_and_directory_fields() {
+        let ctx = NativeContext::trusted();
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("titrate_stat_{}.txt", std::process::id()));
+        std::fs::write(&path, b"abcd").unwrap();
+        let p = Value::String(Rc::new(path.to_string_lossy().to_string()));
+
+        let Value::Array { elements } = native_fs_stat_ctx(&ctx, &[p.clone()]).unwrap() else {
+            panic!("Fs_stat must return an array");
+        };
+        assert_eq!(elements.len(), FS_STAT_FIELDS.len());
+        let field = |name: &str| {
+            let i = FS_STAT_FIELDS.iter().position(|f| *f == name).unwrap();
+            elements[i].to_i64().unwrap()
+        };
+        assert_eq!(field("size"), 4);
+        assert_eq!(field("isFile"), 1);
+        assert_eq!(field("isDir"), 0);
+        assert_eq!(field("isSymlink"), 0);
+        assert!(field("mtime") > 0);
+        assert!(field("nlink") >= 1);
+        #[cfg(unix)]
+        assert_eq!(field("mode") & 0o170000, 0o100000);
+
+        let d = Value::String(Rc::new(dir.to_string_lossy().to_string()));
+        let Value::Array { elements } = native_fs_stat_ctx(&ctx, &[d]).unwrap() else {
+            panic!("Fs_stat must return an array");
+        };
+        let is_dir = FS_STAT_FIELDS.iter().position(|f| *f == "isDir").unwrap();
+        assert_eq!(elements[is_dir].to_i64().unwrap(), 1);
+
+        std::fs::remove_file(&path).unwrap();
+        assert!(native_fs_stat_ctx(&ctx, &[p]).is_err());
     }
 
     #[test]

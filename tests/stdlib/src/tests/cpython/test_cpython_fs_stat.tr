@@ -1,0 +1,63 @@
+// CPython os.stat parity: the Fs_stat native fills the stat_result-shaped
+// fields for both a regular file and a directory.
+import tt::sys::Os;
+import tt::sys::Stat;
+import tt::file::Path;
+import tt::util::HashMap;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_os_stat_file_fields(): void {
+    let path: string = "cpython_fs_stat_probe.txt";
+    new Path(path).writeText("abcd");
+    let result = Os.stat(path);
+    check("os.stat file returns Ok", result.isOk());
+    if (result.isOk()) {
+        let info: HashMap<string, int> = result.unwrap();
+        check("os.stat file size", info.get("size") == 4);
+        check("os.stat file type flags", info.get("isFile") == 1 && info.get("isDir") == 0);
+        check("os.stat file is not a symlink", info.get("isSymlink") == 0);
+        check("os.stat file mode is regular", Stat.S_ISREG(info.get("mode")));
+        check("os.stat file nlink", info.get("nlink") >= 1);
+        check("os.stat file timestamps",
+            info.get("mtime") > 0 && info.get("atime") > 0 && info.get("ctime") > 0);
+        check("os.stat file ids present",
+            info.get("uid") >= 0 && info.get("gid") >= 0
+            && info.get("ino") >= 0 && info.get("dev") >= 0);
+    }
+    new Path(path).unlink();
+}
+
+public fn test_os_stat_directory_fields(): void {
+    let path: string = "cpython_fs_stat_probe_dir";
+    let dir: Path = new Path(path);
+    dir.mkdir();
+    let result = Os.stat(path);
+    check("os.stat dir returns Ok", result.isOk());
+    if (result.isOk()) {
+        let info: HashMap<string, int> = result.unwrap();
+        check("os.stat dir type flags", info.get("isDir") == 1 && info.get("isFile") == 0);
+        check("os.stat dir mode is directory", Stat.S_ISDIR(info.get("mode")));
+        check("os.stat dir nlink", info.get("nlink") >= 1);
+        check("os.stat dir timestamps", info.get("mtime") > 0);
+    }
+    dir.delete();
+}
+
+public fn test_os_stat_missing_path_errors(): void {
+    let result = Os.stat("cpython_fs_stat_missing_path.txt");
+    check("os.stat missing path returns Err", result.isErr());
+}
+
+public fn run_all_cpython_fs_stat_tests(): void {
+    io::println("=== CPython os.stat fields ===");
+    test_os_stat_file_fields();
+    test_os_stat_directory_fields();
+    test_os_stat_missing_path_errors();
+}

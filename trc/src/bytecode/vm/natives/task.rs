@@ -283,6 +283,19 @@ pub(crate) struct SharedProgram {
     global_count: usize,
 }
 
+impl SharedProgram {
+    /// Number of functions in the shared program.
+    pub(crate) fn function_count(&self) -> usize {
+        self.functions.len()
+    }
+
+    /// Index of the first function with this name.
+    #[allow(dead_code)] // used by the thread registry tests
+    pub(crate) fn function_index(&self, name: &str) -> Option<usize> {
+        self.functions.iter().position(|f| f.name == name)
+    }
+}
+
 thread_local! {
     /// Program code of the VM running on this thread, installed by
     /// `Vm::load_program` (and by a task's worker before it runs).
@@ -307,17 +320,17 @@ pub(crate) fn publish_program(
     CURRENT_PROGRAM.with(|slot| *slot.borrow_mut() = Some(Arc::new(program)));
 }
 
-fn current_program() -> Option<Arc<SharedProgram>> {
+pub(crate) fn current_program() -> Option<Arc<SharedProgram>> {
     CURRENT_PROGRAM.with(|slot| slot.borrow().clone())
 }
 
-fn install_program(program: Arc<SharedProgram>) {
+pub(crate) fn install_program(program: Arc<SharedProgram>) {
     CURRENT_PROGRAM.with(|slot| *slot.borrow_mut() = Some(program));
 }
 
 /// Build a fresh Vm in this thread from shared program code. The Vm (and all
 /// its `Rc` state) is created here and never crosses a thread boundary.
-fn build_vm(program: &SharedProgram) -> Vm {
+pub(crate) fn build_vm(program: &SharedProgram) -> Vm {
     let mut vm = Vm::new();
     vm.functions = program.functions.iter().map(SharedFunction::to_function_def).collect();
     vm.classes = program.classes.iter().map(SharedClass::to_class_def).collect();
@@ -336,7 +349,7 @@ fn build_vm(program: &SharedProgram) -> Vm {
 
 /// Run `func_idx` with `args` to completion on `vm`, mirroring `Vm::run`'s
 /// error and exception handling. Returns the function's return value.
-fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Result<Value, String> {
+pub(crate) fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Result<Value, String> {
     if func_idx >= vm.functions.len() {
         return Err(format!("task function index {} out of range", func_idx));
     }
@@ -393,14 +406,14 @@ fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Result<Value, S
 //  so a caller-tightened budget is not inherited exactly; upgrade by passing the
 //  whole policy through the native context (see vm/mod.rs `set_policy`).
 #[derive(Clone)]
-struct PolicySnapshot {
+pub(crate) struct PolicySnapshot {
     sandbox_root: Option<PathBuf>,
     allocation_budget: usize,
     wall_deadline: Option<Instant>,
 }
 
 impl PolicySnapshot {
-    fn capture() -> Self {
+    pub(crate) fn capture() -> Self {
         Self {
             sandbox_root: super::SANDBOX_ROOT.with(|root| root.borrow().clone()),
             allocation_budget: super::ALLOCATION_BUDGET.with(|budget| *budget.borrow()),
@@ -411,7 +424,7 @@ impl PolicySnapshot {
     /// Rebuild the caller's policy in the task's VM. Trusted callers stay
     /// trusted; untrusted callers keep their sandbox root and the budgets that
     /// are observable, tightened rather than loosened.
-    fn to_policy(&self) -> RuntimePolicy {
+    pub(crate) fn to_policy(&self) -> RuntimePolicy {
         let Some(root) = &self.sandbox_root else {
             return RuntimePolicy::trusted();
         };

@@ -25,8 +25,8 @@
 //! | Declarations | functions, classes (fields, methods, constructors), globals/constants |
 //! | Class features | single inheritance, field slots/offsets, vtables, `super.method` calls |
 //! | Statements | block, expr, `let`/`const`, `if`, `while`, `for`, `return`, `break`, `continue` |
-//! | Desugared statements | `do`/`while`, range `for`, `while let` (over `Result`), `with`, tuple destructuring, `unsafe`/`region` blocks |
-//! | Expressions | literals, names, `this`, unit, unary/binary, assignment, cast, `is`, references, calls, fields, `new`, tuples, ternary |
+//! | Desugared statements | `do`/`while`, range `for`, `while let` (over `Result`), `with`, tuple destructuring, `unsafe`/`region` blocks, `switch` (literal/wildcard), `throw` inside `try`, `try`/`catch` |
+//! | Expressions | literals, names, `this`, unit, unary/binary, assignment, cast, `is`, references, calls, fields, `new`, tuples, ternary, indexing (as a resolved-later native call) |
 //!
 //! Notes on the desugared forms:
 //!
@@ -38,15 +38,24 @@
 //! - `with (r) { ... }` binds the resource and appends `r.close()`.
 //! - `unsafe`/`region` blocks are lowered only in statement position, as a
 //!   plain block (the VM runs them as lexical scopes).
+//! - `switch` becomes an `if`/`else if` chain over a temporary holding the
+//!   subject. Literal and wildcard patterns are supported; constructor
+//!   patterns need the VM's `MATCH_*` opcodes and are rejected.
+//! - `a[i]` becomes a call to the placeholder native `__tir_index` (and
+//!   `a[i] = v` to `__tir_index_set`); a backend resolves it once it knows the
+//!   receiver's declared type.
+//! - `try`/`catch` becomes a one-shot handler loop: `throw` assigns the value
+//!   and a caught flag, then breaks. This catches throws lexically inside the
+//!   try block only; a throw in a callee cannot unwind, and a `break` or
+//!   `continue` in the try body that targeted an enclosing loop targets the
+//!   handler loop instead.
 //!
 //! Not lowered (each fails with an error naming the construct):
 //!
 //! - `enum` and `interface` declarations: [`TirProgram`] has no table for them.
-//! - `switch` (the VM matches with dedicated `MATCH_*` opcodes).
-//! - C-style `for`, `throw`/`try`/`catch`, error propagation (`?`).
+//! - C-style `for`, error propagation (`?`), `throw` outside a `try`.
 //! - closures, async functions and `await`, range values outside a `for`,
-//!   indexing (`a[i]`), `super` outside a call, `Owned` boxing/deref, region
-//!   allocation.
+//!   `super` outside a call, `Owned` boxing/deref, region allocation.
 //!
 //! The blocker for most of these is the shape of [`TirStmt`]/[`TirExpr`]:
 //! `codegen/wasm` matches them exhaustively, so new variants require
@@ -68,11 +77,14 @@
 //! 2. **Desugared forms** (low risk): range `for`, `do`/`while`, `with`,
 //!    `while let` and tuple destructuring already lower to plain TIR, so the VM
 //!    can run them without new opcodes.
-//! 3. **`switch`** (medium risk): needs new statement/pattern nodes carrying
+//! 3. **`switch`** (medium risk): literal/wildcard cases now lower to an `if`
+//!    chain. Constructor patterns still need statement/pattern nodes carrying
 //!    the VM's `MATCH_ENUM`/`MATCH_OK`/`MATCH_ERR` semantics and binding
-//!    extraction. Do this together with the wasm backend.
-//! 4. **`throw`/`try`** (medium risk): needs a statement pair so the VM can
-//!    emit `PUSH_HANDLER`/`POP_HANDLER` around the try block.
+//!    extraction; do that together with the wasm backend.
+//! 4. **`throw`/`try`** (medium risk): throws inside a try now lower to a
+//!    handler loop. Real cross-function unwinding still needs a statement
+//!    pair so the VM can emit `PUSH_HANDLER`/`POP_HANDLER` around the try
+//!    block.
 //! 5. **Closures** (high risk): needs a function-value node and environment
 //!    lowering; the VM currently builds closure objects from AST captures.
 //! 6. **`enum`/`interface` tables** (high risk): needs new program tables and
