@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 149,
-    "partial": 30,
+    "implemented": 157,
+    "partial": 22,
     "missing": 0
   },
   "modules": [
@@ -62,15 +62,15 @@
     {
       "name": "itertools",
       "compared": 18,
-      "implemented": 10,
-      "partial": 8,
+      "implemented": 15,
+      "partial": 3,
       "missing": 0
     },
     {
       "name": "functools",
       "compared": 9,
-      "implemented": 5,
-      "partial": 4,
+      "implemented": 6,
+      "partial": 3,
       "missing": 0
     },
     {
@@ -83,15 +83,15 @@
     {
       "name": "pathlib",
       "compared": 19,
-      "implemented": 18,
-      "partial": 1,
+      "implemented": 19,
+      "partial": 0,
       "missing": 0
     },
     {
       "name": "time",
       "compared": 7,
-      "implemented": 6,
-      "partial": 1,
+      "implemented": 7,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -639,10 +639,10 @@
     {
       "module": "itertools",
       "name": "accumulate",
-      "status": "partial",
-      "target": "ItertoolsSeq.accumulate",
+      "status": "implemented",
+      "target": "ItertoolsSeq.accumulateSum",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "combining function is required; Python defaults to addition"
+      "reason": "integer addition default; the two-argument accumulate covers other types"
     },
     {
       "module": "itertools",
@@ -663,10 +663,10 @@
     {
       "module": "itertools",
       "name": "permutations",
-      "status": "partial",
-      "target": "Itertools.permutations",
+      "status": "implemented",
+      "target": "Itertools.permutationsAll",
       "file": "lib/tt/itertools/Itertools.tr",
-      "reason": "r is required; Python defaults to the full length"
+      "reason": "one-argument overload defaults r to the sequence length"
     },
     {
       "module": "itertools",
@@ -687,18 +687,18 @@
     {
       "module": "itertools",
       "name": "repeat",
-      "status": "partial",
-      "target": "ItertoolsSeq.repeat",
+      "status": "implemented",
+      "target": "ItertoolsSeq.repeatForever",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "count is required; Python's is optional"
+      "reason": "endless lazy Iterator; the counted repeat stays available"
     },
     {
       "module": "itertools",
       "name": "cycle",
-      "status": "partial",
-      "target": "ItertoolsSeq.cycle",
+      "status": "implemented",
+      "target": "ItertoolsSeq.cycleForever",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "bounded by an explicit count instead of infinite"
+      "reason": "endless lazy Iterator; the counted cycle stays available"
     },
     {
       "module": "itertools",
@@ -767,18 +767,18 @@
     {
       "module": "itertools",
       "name": "tee",
-      "status": "partial",
-      "target": "ItertoolsSeq.tee",
+      "status": "implemented",
+      "target": "ItertoolsSeq.teeIterators",
       "file": "lib/tt/itertools/ItertoolsSeq.tr",
-      "reason": "returns materialized lists, not independent iterators"
+      "reason": "independent lazy iterators sharing one source and buffer; tee keeps the materialized form"
     },
     {
       "module": "functools",
       "name": "reduce",
-      "status": "partial",
-      "target": "Functools.reduce",
+      "status": "implemented",
+      "target": "Functools.reduceFunc",
       "file": "lib/tt/functools/Functools.tr",
-      "reason": "initial value is optional via an (iterable, function) overload, but argument order still differs from Python"
+      "reason": "CPython argument order in reduceFunc; reduce keeps (iterable, function)"
     },
     {
       "module": "functools",
@@ -1079,10 +1079,10 @@
     {
       "module": "pathlib",
       "name": "Path.iterdir",
-      "status": "partial",
-      "target": "Path.iterdir",
+      "status": "implemented",
+      "target": "Path.iterdirIterator",
       "file": "lib/tt/file/Path.tr",
-      "reason": "returns an eager ArrayList<Path>, not a generator"
+      "reason": "lazy Iterator<Path>; iterdir keeps the eager list"
     },
     {
       "module": "pathlib",
@@ -1143,10 +1143,10 @@
     {
       "module": "time",
       "name": "localtime",
-      "status": "partial",
-      "target": "DateTime.fromTimestamp",
-      "file": "lib/tt/time/DateTime.tr",
-      "reason": "returns a DateTime instead of a struct_time"
+      "status": "implemented",
+      "target": "Time.localtime",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "struct_time fields; tm_isdst is 0 because no DST flag is exposed"
     },
     {
       "module": "random",

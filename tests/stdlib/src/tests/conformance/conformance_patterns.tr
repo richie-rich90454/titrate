@@ -1,0 +1,267 @@
+// Conformance tests for AGENTS.md section 8.8 (switch/case pattern matching).
+// Runtime semantics only: matching, payload binding, wildcard, first-match wins,
+// and the no-match/no-default case (nothing runs). Compile-time exhaustiveness
+// is not observable at runtime, so it is not asserted here.
+
+enum CptColor {
+    CptRed,
+    CptGreen,
+    CptBlue,
+}
+
+enum CptToken {
+    CptNumber(int),
+    CptWord(string),
+    CptBlank,
+}
+
+fn cptCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+fn cptClassify(n: int): string {
+    switch (n) {
+        case 0 => return "zero";
+        case 1 => return "one";
+        case _ => return "many";
+    }
+    return "unreachable";
+}
+
+public fn test_pat_switch_int(): void {
+    var out: string = "unset";
+    switch (3) {
+        case 1 => out = "one";
+        case 3 => out = "three";
+        case _ => out = "other";
+    }
+    cptCheck(out == "three", "int pattern matches the exact literal");
+
+    switch (99) {
+        case 1 => out = "one";
+        case _ => out = "wild";
+    }
+    cptCheck(out == "wild", "int pattern falls through to wildcard");
+
+    // Note: `case -5` is not valid syntax here - the pattern parser only
+    // accepts a bare int literal, so a negative literal pattern is a parse
+    // error ("Expected pattern, found -"). Switch on the positive value instead.
+    let neg: int = -5;
+    switch (0 - neg) {
+        case 5 => out = "five";
+        case _ => out = "other";
+    }
+    cptCheck(out == "five", "guarded negative value matches after negation");
+}
+
+public fn test_pat_switch_string(): void {
+    var out: string = "";
+    switch ("beta") {
+        case "alpha" => out = "a";
+        case "beta" => out = "b";
+        case _ => out = "?";
+    }
+    cptCheck(out == "b", "string pattern matches the exact literal");
+
+    switch ("") {
+        case "" => out = "empty";
+        case _ => out = "nonempty";
+    }
+    cptCheck(out == "empty", "empty string literal pattern matches");
+
+    switch ("gamma") {
+        case "alpha" => out = "a";
+        case _ => out = "?";
+    }
+    cptCheck(out == "?", "string pattern falls through to wildcard");
+}
+
+public fn test_pat_switch_bool_char_float(): void {
+    var out: string = "";
+    switch (true) {
+        case true => out = "yes";
+        case false => out = "no";
+    }
+    cptCheck(out == "yes", "bool true pattern matches");
+
+    switch (false) {
+        case true => out = "yes";
+        case false => out = "no";
+    }
+    cptCheck(out == "no", "bool false pattern matches");
+
+    switch ('b') {
+        case 'a' => out = "a";
+        case 'b' => out = "b";
+        case _ => out = "?";
+    }
+    cptCheck(out == "b", "char pattern matches");
+
+    switch (2.5) {
+        case 1.5 => out = "one-and-half";
+        case 2.5 => out = "two-and-half";
+        case _ => out = "?";
+    }
+    cptCheck(out == "two-and-half", "float pattern matches");
+}
+
+public fn test_pat_switch_enum_unit(): void {
+    var out: string = "";
+    let c: CptColor = CptGreen();
+    switch (c) {
+        case CptRed => out = "red";
+        case CptGreen => out = "green";
+        case CptBlue => out = "blue";
+    }
+    cptCheck(out == "green", "unit enum variant pattern matches");
+
+    let b: CptColor = CptBlue();
+    switch (b) {
+        case CptRed => out = "red";
+        case CptGreen => out = "green";
+        case _ => out = "wild";
+    }
+    cptCheck(out == "wild", "unit enum variant falls through to wildcard");
+}
+
+public fn test_pat_switch_enum_payload(): void {
+    var intPayload: int = -1;
+    let n: CptToken = CptNumber(42);
+    switch (n) {
+        case CptNumber(v) => intPayload = v;
+        case CptWord(w) => intPayload = -2;
+        case CptBlank => intPayload = -3;
+    }
+    cptCheck(intPayload == 42, "enum int payload is bound to the pattern name");
+
+    var text: string = "";
+    let word: CptToken = CptWord("hello");
+    switch (word) {
+        case CptNumber(v) => text = "num";
+        case CptWord(w) => text = w;
+        case _ => text = "other";
+    }
+    cptCheck(text == "hello", "enum string payload is bound to the pattern name");
+
+    var hits: int = 0;
+    let blank: CptToken = CptBlank();
+    switch (blank) {
+        case CptNumber(_) => hits = 1;
+        case CptWord(_) => hits = 2;
+        case CptBlank => hits = 3;
+    }
+    cptCheck(hits == 3, "unit variant after wildcard-payload cases matches");
+
+    var ignored: int = 0;
+    switch (n) {
+        case CptNumber(_) => ignored = 7;
+        case _ => ignored = -1;
+    }
+    cptCheck(ignored == 7, "wildcard binding _ matches a payload without naming it");
+}
+
+public fn test_pat_switch_result(): void {
+    var tag: string = "";
+    var got: int = 0;
+    let okv: Result<int, string> = Ok(7);
+    switch (okv) {
+        case Ok(v) => {
+            tag = "ok";
+            got = v;
+        }
+        case Err(e) => tag = "err";
+    }
+    cptCheck(tag == "ok" && got == 7, "Result Ok pattern binds the value");
+
+    let errv: Result<int, string> = Err("boom");
+    switch (errv) {
+        case Ok(_) => tag = "ok";
+        case Err(msg) => tag = "err:" + msg;
+    }
+    cptCheck(tag == "err:boom", "Result Err pattern binds the message");
+
+    var which: string = "";
+    switch (errv) {
+        case Err(_) => which = "err";
+        case Ok(_) => which = "ok";
+    }
+    cptCheck(which == "err", "Result Err wildcard binding matches");
+}
+
+public fn test_pat_first_match_wins(): void {
+    var count: int = 0;
+    switch (2) {
+        case 2 => count = count + 1;
+        case 2 => count = count + 10;
+        case _ => count = count + 100;
+    }
+    cptCheck(count == 1, "duplicate literal cases: only the first runs");
+
+    var shadowed: string = "";
+    switch (5) {
+        case _ => shadowed = "wild-first";
+        case 5 => shadowed = "literal";
+    }
+    cptCheck(shadowed == "wild-first", "wildcard before a literal shadows it");
+}
+
+public fn test_pat_no_match_no_default(): void {
+    var touched: bool = false;
+    switch (123) {
+        case 1 => touched = true;
+        case 2 => touched = true;
+    }
+    cptCheck(!touched, "no matching case and no default runs nothing");
+
+    var after: int = 1;
+    switch (8) {
+        case 1 => after = 2;
+    }
+    after = after + 10;
+    cptCheck(after == 11, "execution continues after a switch with no match");
+}
+
+public fn test_pat_case_block_body(): void {
+    var a: int = 0;
+    var b: int = 0;
+    switch ("x") {
+        case "x" => {
+            a = 1;
+            b = 2;
+        }
+        case _ => a = 9;
+    }
+    cptCheck(a == 1 && b == 2, "block case body runs every statement");
+
+    cptCheck(cptClassify(0) == "zero", "switch with returns inside cases: zero");
+    cptCheck(cptClassify(1) == "one", "switch with returns inside cases: one");
+    cptCheck(cptClassify(77) == "many", "switch with returns inside cases: wildcard");
+}
+
+public fn test_pat_switch_null(): void {
+    var out: string = "";
+    let maybe: string = null;
+    switch (maybe) {
+        case null => out = "null";
+        case _ => out = "non-null";
+    }
+    cptCheck(out == "null", "null literal pattern matches a null value");
+}
+
+public fn run_all_conformance_patterns_tests(): void {
+    io::println("=== Conformance: switch/case patterns (AGENTS.md 8.8) ===");
+    test_pat_switch_int();
+    test_pat_switch_string();
+    test_pat_switch_bool_char_float();
+    test_pat_switch_enum_unit();
+    test_pat_switch_enum_payload();
+    test_pat_switch_result();
+    test_pat_first_match_wins();
+    test_pat_no_match_no_default();
+    test_pat_case_block_body();
+    test_pat_switch_null();
+}

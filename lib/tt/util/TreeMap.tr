@@ -116,6 +116,15 @@ public class TreeMap<K, V> {
         return true;
     }
 
+    // Removes key and returns the previous value, or null (java.util.Map.remove).
+    public fn removeEntry(key: K): V {
+        let idx: int = this.findNode(key);
+        if (idx < 0) { return null; }
+        let previous: V = this.values.get(idx);
+        this.deleteNode(idx);
+        return previous;
+    }
+
     public fn firstKey(): K {
         if (this.isEmpty()) { return null; }
         let idx: int = this.minimum(this.root);

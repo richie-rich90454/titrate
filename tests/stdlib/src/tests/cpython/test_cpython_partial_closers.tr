@@ -1,0 +1,113 @@
+// CPython reference partials closed at the .tr level: default itertools
+// behaviors, endless lazy iterators, independent tee iterators, Python-order
+// reduce, lazy iterdir, and time.localtime as struct_time.
+import tt::util::ArrayList;
+import tt::itertools::Itertools;
+import tt::itertools::ItertoolsSeq;
+import tt::functools::Functools;
+import tt::file::Path;
+import tt::time::Time;
+import tt::time::DateTime;
+import tt::lang::Iterator;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_itertools_accumulate_default(): void {
+    let nums: ArrayList<int> = new ArrayList<int>();
+    nums.add(1);
+    nums.add(2);
+    nums.add(3);
+    nums.add(4);
+    let acc: ArrayList<int> = ItertoolsSeq.accumulateSum(nums);
+    check("itertools.accumulate default", acc.size() == 4 && acc.get(3) == 10);
+}
+
+public fn test_itertools_permutations_default(): void {
+    let items: ArrayList<int> = new ArrayList<int>();
+    items.add(1);
+    items.add(2);
+    items.add(3);
+    let perms: ArrayList<ArrayList<int>> = Itertools.permutationsAll(items);
+    check("itertools.permutations default r", perms.size() == 6);
+}
+
+public fn test_itertools_endless_iterators(): void {
+    let repeated: Iterator<int> = ItertoolsSeq.repeatForever(7);
+    check("itertools.repeat endless",
+        repeated.hasNext() && repeated.next() == 7 && repeated.next() == 7);
+    let items: ArrayList<int> = new ArrayList<int>();
+    items.add(1);
+    items.add(2);
+    items.add(3);
+    let cycled: Iterator<int> = ItertoolsSeq.cycleForever(items);
+    check("itertools.cycle endless",
+        cycled.next() == 1 && cycled.next() == 2 && cycled.next() == 3
+        && cycled.next() == 1);
+}
+
+public fn test_itertools_tee_iterators(): void {
+    let items: ArrayList<int> = new ArrayList<int>();
+    items.add(1);
+    items.add(2);
+    items.add(3);
+    let tees: ArrayList<Iterator<int>> = ItertoolsSeq.teeIterators(items, 2);
+    check("itertools.tee independent iterators",
+        tees.get(0).next() == 1 && tees.get(1).next() == 1
+        && tees.get(0).next() == 2 && tees.get(1).next() == 2);
+}
+
+public fn test_functools_reduce_python_order(): void {
+    let nums: ArrayList<int> = new ArrayList<int>();
+    nums.add(1);
+    nums.add(2);
+    nums.add(3);
+    nums.add(4);
+    let adder: fn(int, int): int = fn(a: int, b: int): int { return a + b; };
+    check("functools.reduce(function, iterable)",
+        Functools.reduceFunc(adder, nums) == 10);
+}
+
+public fn test_path_iterdir_iterator(): void {
+    let dir: Path = new Path("cpython_partial_iterdir_probe");
+    dir.createDirectories();
+    new Path("cpython_partial_iterdir_probe/a.txt").writeText("a");
+    new Path("cpython_partial_iterdir_probe/b.txt").writeText("b");
+    let it: Iterator<Path> = dir.iterdirIterator();
+    var count: int = 0;
+    while (it.hasNext()) {
+        it.next();
+        count = count + 1;
+    }
+    check("pathlib.Path.iterdir iterator", count == 2);
+    new Path("cpython_partial_iterdir_probe/a.txt").unlink();
+    new Path("cpython_partial_iterdir_probe/b.txt").unlink();
+    dir.delete();
+}
+
+public fn test_time_localtime_struct(): void {
+    let seconds: double = 1000000000.0;
+    let dt: DateTime = DateTime.fromTimestamp(seconds);
+    let st = Time.localtime(seconds);
+    check("time.localtime struct_time",
+        st.tm_year == dt.getYear() && st.tm_mon == dt.getMonth()
+        && st.tm_mday == dt.getDay() && st.tm_hour == dt.getHour()
+        && st.tm_min == dt.getMinute() && st.tm_sec == dt.getSecond()
+        && st.tm_wday == dt.dayOfWeek() && st.tm_yday == dt.dayOfYear());
+}
+
+public fn run_all_cpython_partial_closer_tests(): void {
+    io::println("=== CPython partial closers ===");
+    test_itertools_accumulate_default();
+    test_itertools_permutations_default();
+    test_itertools_endless_iterators();
+    test_itertools_tee_iterators();
+    test_functools_reduce_python_order();
+    test_path_iterdir_iterator();
+    test_time_localtime_struct();
+}

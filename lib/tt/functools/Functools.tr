@@ -60,6 +60,12 @@ public fn reduce<T>(arr: ArrayList<T>, fn: fn(T, T): T): T {
     return acc;
 }
 
+// Reduce in CPython's argument order: reduce(function, iterable).
+// Named reduceFunc because same-arity overloads do not dispatch on type.
+public fn reduceFunc<T>(f: fn(T, T): T, arr: ArrayList<T>): T {
+    return reduce<T>(arr, f);
+}
+
 // Reduce without an explicit initial value -uses the first element as the initial value.
 public fn reduceNoInit(arr: ArrayList<Variant>, fn: fn(Variant, Variant): Variant): Variant {
     var acc: Variant = arr.get(0);

@@ -30,6 +30,11 @@ use std::path::{Path, PathBuf};
 use crate::ast;
 use super::Compiler;
 
+/// Separates a short symbol name from its defining module in the extra
+/// symbol-table keys that keep one candidate per imported module
+/// (e.g. `sum#tt.lang.Integer`). `#` cannot appear in an identifier.
+pub(super) const IMPORT_CANDIDATE_SEP: char = '#';
+
 // ---------------------------------------------------------------------------
 // ModuleResolver – resolves import paths to file paths and caches results
 // ---------------------------------------------------------------------------
@@ -387,23 +392,21 @@ impl Compiler {
                 let mangled = format!("{}.{}", module_name, decl_name);
                 match decl {
                     ast::Declaration::Function(fn_decl) => {
-                        if !fn_decl.type_params.is_empty() {
-                            if let Some(&idx) = self.generic_function_map.get(&mangled) {
-                                // Generic functions always take priority over
-                                // non-generic functions with the same name.
-                                self.symbol_table.insert(decl_name.clone(), super::Symbol::GenericFunction(idx));
-                            }
-                        } else if let Some(&fn_idx) = self.function_map.get(&mangled) {
-                            // Only register a non-generic function if there is
-                            // no generic function already registered with the
-                            // same name.  Generic functions are more specific
-                            // (they require type arguments) and should take
-                            // priority in symbol resolution.
-                            let existing = self.symbol_table.get(decl_name);
-                            let should_insert = !matches!(existing, Some(super::Symbol::GenericFunction(_)));
-                            if should_insert {
-                                self.symbol_table.insert(decl_name.clone(), super::Symbol::Function(fn_idx));
-                            }
+                        let candidate = if !fn_decl.type_params.is_empty() {
+                            self.generic_function_map
+                                .get(&mangled)
+                                .map(|&idx| super::Symbol::GenericFunction(idx))
+                        } else {
+                            self.function_map
+                                .get(&mangled)
+                                .map(|&fn_idx| super::Symbol::Function(fn_idx))
+                        };
+                        if let Some(symbol) = candidate {
+                            self.register_imported_function_candidate(
+                                decl_name,
+                                &module_name,
+                                symbol,
+                            );
                         }
                     }
                     ast::Declaration::Class(_) => {
@@ -429,6 +432,73 @@ impl Compiler {
                 }
             }
         }
+    }
+
+    /// Register one imported function candidate under both its short name and
+    /// a module-scoped key (`name#module`).
+    ///
+    /// Several imported modules may export the same short name, so the
+    /// short-name entry is only a hint for bare references; call resolution
+    /// collects every module-scoped candidate and disambiguates by signature
+    /// (see `imported_function_candidates`). The last import no longer
+    /// silently replaces earlier ones.
+    pub(super) fn register_imported_function_candidate(
+        &mut self,
+        short_name: &str,
+        module_name: &str,
+        symbol: super::Symbol,
+    ) {
+        self.symbol_table.insert(
+            format!("{}{}{}", short_name, IMPORT_CANDIDATE_SEP, module_name),
+            symbol.clone(),
+        );
+        match self.symbol_table.get(short_name) {
+            None => {
+                self.symbol_table.insert(short_name.to_string(), symbol);
+            }
+            Some(existing) => {
+                // Preserve the previous preference of a generic function over a
+                // non-generic one for bare references that read the short key.
+                if matches!(symbol, super::Symbol::GenericFunction(_))
+                    && !matches!(existing, super::Symbol::GenericFunction(_))
+                {
+                    self.symbol_table.insert(short_name.to_string(), symbol);
+                }
+            }
+        }
+    }
+
+    /// All imported function candidates for `short_name`, deduplicated.
+    ///
+    /// Includes the short-name entry plus every `name#module` entry registered
+    /// by [`register_imported_function_candidate`](Self::register_imported_function_candidate).
+    pub(super) fn imported_function_candidates(&self, short_name: &str) -> Vec<super::Symbol> {
+        let prefix = format!("{}{}", short_name, IMPORT_CANDIDATE_SEP);
+        let mut candidates: Vec<super::Symbol> = Vec::new();
+
+        let push = |symbol: &super::Symbol, out: &mut Vec<super::Symbol>| {
+            if !matches!(symbol, super::Symbol::Function(_) | super::Symbol::GenericFunction(_)) {
+                return;
+            }
+            let duplicate = out.iter().any(|existing| match (existing, symbol) {
+                (super::Symbol::Function(a), super::Symbol::Function(b)) => a == b,
+                (super::Symbol::GenericFunction(a), super::Symbol::GenericFunction(b)) => a == b,
+                _ => false,
+            });
+            if !duplicate {
+                out.push(symbol.clone());
+            }
+        };
+
+        if let Some(symbol) = self.symbol_table.get(short_name) {
+            push(symbol, &mut candidates);
+        }
+        for (key, symbol) in &self.symbol_table {
+            if key.starts_with(&prefix) {
+                push(symbol, &mut candidates);
+            }
+        }
+        candidates
     }
 
     /// Register declarations from a module with mangled names.

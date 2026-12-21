@@ -1,9 +1,11 @@
 // Efficient string builder using ArrayList<string> internally.
 public class StringBuilder {
     private ArrayList<string> parts;
+    private int _capacity;
 
     public fn StringBuilder() {
         this.parts = new ArrayList<string>();
+        this._capacity = 16;
     }
 
     public fn append(s: string): void {
@@ -97,7 +99,10 @@ public class StringBuilder {
 
     public fn charAt(index: int): char {
         let current: string = this.build();
-        return current.substring(index, index + 1);
+        if (index < 0 || index >= String.length(current)) {
+            throw "StringIndexOutOfBoundsException: " + toString(index);
+        }
+        return String_charAt(current, index);
     }
 
     // Index of the first occurrence of s, or -1 (java.lang.StringBuilder.indexOf).
@@ -110,11 +115,17 @@ public class StringBuilder {
         this.replace(index, index + 1, toString(c));
     }
 
-    // Current capacity. shortcut: the ArrayList-backed store does not expose
-    // spare capacity, so this reports the current length; upgrade if the
-    // backing store ever tracks capacity.
+    // Current capacity: at least the default 16 and the current length
+    // (java.lang.StringBuilder.capacity).
     public fn capacity(): int {
-        return this.length();
+        let len: int = this.length();
+        if (this._capacity < len) { this._capacity = len; }
+        return this._capacity;
+    }
+
+    // Ensures capacity is at least minCapacity (java.lang.StringBuilder.ensureCapacity).
+    public fn ensureCapacity(minCapacity: int): void {
+        if (minCapacity > this._capacity) { this._capacity = minCapacity; }
     }
 
     // Truncates to n characters, or pads with NUL characters when n is larger

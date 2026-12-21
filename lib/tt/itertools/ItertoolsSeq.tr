@@ -1,4 +1,5 @@
 import tt::util::ArrayList;
+import tt::lang::Iterator;
 
 // ItertoolsSeq: sequential iteration utilities (chain, accumulate, cycle, islice, zipLongest, count, repeat, starmap, compress, filterFalse, dropWhile, takeWhile, groupby)
 
@@ -35,6 +36,14 @@ public fn accumulate<T>(arr: ArrayList<T>, fn: fn(T, T): T): ArrayList<T> {
     return result;
 }
 
+// Accumulate integers with addition, the default in CPython
+// (itertools.accumulate). Named accumulateSum because overloads with the
+// same name do not dispatch reliably; the two-argument accumulate handles
+// every other type.
+public fn accumulateSum(arr: ArrayList<int>): ArrayList<int> {
+    return accumulate<int>(arr, fn(a: int, b: int): int { return a + b; });
+}
+
 // Repeat the array n times (cycle).
 public fn cycle<T>(arr: ArrayList<T>, n: int): ArrayList<T> {
     let result: ArrayList<T> = new ArrayList<T>();
@@ -48,6 +57,32 @@ public fn cycle<T>(arr: ArrayList<T>, n: int): ArrayList<T> {
         c = c + 1;
     }
     return result;
+}
+
+// Endless cycle over the array (CPython itertools.cycle without a bound).
+public fn cycleForever<T>(arr: ArrayList<T>): Iterator<T> {
+    return new CycleIterator<T>(arr);
+}
+
+class CycleIterator<T> implements Iterator<T> {
+    private ArrayList<T> _items;
+    private int _index;
+
+    public fn init(items: ArrayList<T>) {
+        this._items = items;
+        this._index = 0;
+    }
+
+    public fn hasNext(): bool {
+        return this._items.size() > 0;
+    }
+
+    public fn next(): T {
+        if (!this.hasNext()) { throw "NoSuchElementException"; }
+        let value: T = this._items.get(this._index);
+        this._index = (this._index + 1) % this._items.size();
+        return value;
+    }
 }
 
 // Slice with step (islice).
@@ -110,6 +145,27 @@ public fn repeat<T>(value: T, n: int): ArrayList<T> {
         i = i + 1;
     }
     return result;
+}
+
+// Endless repetition of one value (CPython itertools.repeat without count).
+public fn repeatForever<T>(value: T): Iterator<T> {
+    return new RepeatIterator<T>(value);
+}
+
+class RepeatIterator<T> implements Iterator<T> {
+    private T _value;
+
+    public fn init(value: T) {
+        this._value = value;
+    }
+
+    public fn hasNext(): bool {
+        return true;
+    }
+
+    public fn next(): T {
+        return this._value;
+    }
 }
 
 // Starmap: apply function to each argument list.
@@ -246,8 +302,52 @@ public fn batched<T>(arr: ArrayList<T>, n: int): ArrayList<ArrayList<T>> {
     return result;
 }
 
-// Tee: create n independent copies of the iterable.
-// Since Titrate doesn't have lazy iterators, this materializes copies.
+// Tee: create n independent lazy iterators sharing one source and a common
+// buffer (CPython itertools.tee).
+public fn teeIterators<T>(arr: ArrayList<T>, n: int): ArrayList<Iterator<T>> {
+    let result: ArrayList<Iterator<T>> = new ArrayList<Iterator<T>>();
+    if (n <= 0) { return result; }
+    let source: Iterator<T> = arr.iterator();
+    let buffer: ArrayList<T> = new ArrayList<T>();
+    let i: int = 0;
+    while (i < n) {
+        result.add(new TeeIterator<T>(source, buffer));
+        i = i + 1;
+    }
+    return result;
+}
+
+class TeeIterator<T> implements Iterator<T> {
+    private Iterator<T> _source;
+    private ArrayList<T> _buffer;
+    private int _index;
+
+    public fn init(source: Iterator<T>, buffer: ArrayList<T>) {
+        this._source = source;
+        this._buffer = buffer;
+        this._index = 0;
+    }
+
+    public fn hasNext(): bool {
+        if (this._index < this._buffer.size()) { return true; }
+        return this._source.hasNext();
+    }
+
+    public fn next(): T {
+        if (this._index < this._buffer.size()) {
+            let cached: T = this._buffer.get(this._index);
+            this._index = this._index + 1;
+            return cached;
+        }
+        if (!this._source.hasNext()) { throw "NoSuchElementException"; }
+        let value: T = this._source.next();
+        this._buffer.add(value);
+        this._index = this._index + 1;
+        return value;
+    }
+}
+
+// Tee: materialized copies (see teeIterators for independent lazy iterators).
 public fn tee<T>(arr: ArrayList<T>, n: int): ArrayList<ArrayList<T>> {
     let result: ArrayList<ArrayList<T>> = new ArrayList<ArrayList<T>>();
     if (n <= 0) {

@@ -1,0 +1,164 @@
+// Conformance tests for AGENTS.md section 14: region blocks, unsafe blocks,
+// references and `with` resource management, in combination.
+
+public class RgnResource {
+    public bool closed;
+    public int value;
+
+    public fn init(v: int) {
+        this.closed = false;
+        this.value = v;
+    }
+
+    public fn close(): void {
+        this.closed = true;
+    }
+}
+
+fn rgnCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+fn rgnRegionReturn(): int {
+    region r {
+        return 11;
+    }
+    return 0;
+}
+
+public fn test_rgn_three_nested_regions(): void {
+    var depth: int = 0;
+    region a {
+        depth = depth + 1;
+        region b {
+            depth = depth + 10;
+            region c {
+                depth = depth + 100;
+            }
+            depth = depth + 1000;
+        }
+    }
+    rgnCheck(depth == 1111, "three nested regions run in order and share outer locals");
+}
+
+public fn test_rgn_region_inside_unsafe(): void {
+    var total: int = 0;
+    unsafe {
+        total = total + 1;
+        region inner {
+            total = total + 2;
+        }
+        total = total + 4;
+    }
+    rgnCheck(total == 7, "region block inside an unsafe block runs in place");
+}
+
+public fn test_rgn_unsafe_inside_region(): void {
+    var total: int = 0;
+    region outer {
+        total = total + 1;
+        unsafe {
+            total = total + 2;
+        }
+        total = total + 4;
+    }
+    rgnCheck(total == 7, "unsafe block inside a region block runs in place");
+}
+
+public fn test_rgn_doubly_nested_unsafe(): void {
+    var v: int = 0;
+    unsafe {
+        v = v + 1;
+        unsafe {
+            v = v + 10;
+        }
+        v = v + 100;
+    }
+    rgnCheck(v == 111, "nested unsafe blocks run in order");
+}
+
+public fn test_rgn_region_scoping(): void {
+    let outer: int = 5;
+    var seen: int = 0;
+    region r {
+        let inner: int = outer + 1;
+        seen = inner;
+    }
+    rgnCheck(seen == 6, "region body sees outer locals and writes outer vars");
+    rgnCheck(outer == 5, "region body does not change the outer let");
+}
+
+public fn test_rgn_references(): void {
+    let x: int = 5;
+    let r = &x;
+    rgnCheck(*r == 5, "*r reads the referenced value");
+    var doubled: int = 0;
+    region r2 {
+        doubled = *r * 2;
+    }
+    rgnCheck(doubled == 10, "a reference created outside is dereferenced inside a region");
+
+    let y: int = 9;
+    let m = &mut y;
+    unsafe {
+        rgnCheck(*m == 9, "*m reads a mutable reference inside unsafe");
+    }
+}
+
+public fn test_rgn_region_return(): void {
+    rgnCheck(rgnRegionReturn() == 11, "return inside a region block leaves the function");
+}
+
+public fn test_rgn_with_in_region(): void {
+    let res: RgnResource = new RgnResource(1);
+    region r {
+        with (res) {
+            res.value = res.value + 1;
+            rgnCheck(!res.closed, "with body runs before close (inside region)");
+        }
+    }
+    rgnCheck(res.closed, "with closes the resource after the region body");
+    rgnCheck(res.value == 2, "with mutation persists after the region");
+}
+
+public fn test_rgn_nested_with_close_order(): void {
+    let outer: RgnResource = new RgnResource(1);
+    let inner: RgnResource = new RgnResource(2);
+    var order: string = "";
+    with (outer) {
+        with (inner) {
+            order = order + "body";
+        }
+        order = order + (inner.closed ? "-inner-closed" : "-inner-open");
+    }
+    order = order + (outer.closed ? "-outer-closed" : "-outer-open");
+    rgnCheck(order == "body-inner-closed-outer-closed", "nested with closes inner before outer");
+}
+
+public fn test_rgn_with_inside_unsafe(): void {
+    let res: RgnResource = new RgnResource(5);
+    unsafe {
+        with (res) {
+            res.value = 7;
+        }
+    }
+    rgnCheck(res.closed && res.value == 7, "with inside unsafe still closes the resource");
+}
+
+public fn run_all_conformance_regions_tests(): void {
+    io::println("=== Conformance: regions, unsafe, references, with (AGENTS.md 14) ===");
+    test_rgn_three_nested_regions();
+    test_rgn_region_inside_unsafe();
+    test_rgn_unsafe_inside_region();
+    test_rgn_doubly_nested_unsafe();
+    test_rgn_region_scoping();
+    test_rgn_references();
+    test_rgn_region_return();
+    test_rgn_with_in_region();
+    test_rgn_nested_with_close_order();
+    test_rgn_with_inside_unsafe();
+}

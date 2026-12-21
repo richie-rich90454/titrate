@@ -1,0 +1,94 @@
+// Conformance tests for module-qualified calls and module-level globals
+// (AGENTS.md 4.2 and 3.1). Multi-file module layout cannot be exercised from a
+// single .tr file, so this covers the callable surface instead:
+//   * `Module.fn(...)` and `Module::fn(...)` qualified calls
+//   * top-level `const` and `var` declarations shared by all functions
+import tt::lang::String;
+import tt::lang::Integer;
+import tt::math::Math;
+import tt::math::MathAdvanced;
+import tt::math::MathTrig;
+
+const CPM_LIMIT: int = 5;
+var cpmCounter: int = 0;
+var cpmLog: string = "";
+
+fn cpmCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+fn cpmBump(): int {
+    cpmCounter = cpmCounter + 1;
+    cpmLog = cpmLog + "*";
+    return cpmCounter;
+}
+
+public fn test_mod_qualified_string(): void {
+    cpmCheck(String.length("hello") == 5, "String.length via dot");
+    cpmCheck(String::length("") == 0, "String.length via :: separator");
+    cpmCheck(String.toUpperCase("abc") == "ABC", "String.toUpperCase via dot");
+    cpmCheck(String.substring("abcdef", 1, 4) == "bcd", "String.substring via dot");
+    cpmCheck(String.indexOf("abcabc", "bc") == 1, "String.indexOf via dot");
+}
+
+public fn test_mod_qualified_integer(): void {
+    cpmCheck(Integer.toString(42) == "42", "Integer.toString via dot");
+    cpmCheck(Integer::toString(-7) == "-7", "Integer.toString via :: separator");
+    cpmCheck(Integer.parseInt("123") == 123, "Integer.parseInt via dot");
+}
+
+public fn test_mod_qualified_math(): void {
+    cpmCheck(Math.max(3.0, 7.0) == 7.0, "Math.max via dot");
+    cpmCheck(Math.min(3.0, 7.0) == 3.0, "Math.min via dot");
+    cpmCheck(Math::max(-1.0, 2.0) == 2.0, "Math.max via :: separator");
+    cpmCheck(Math.abs(-4) == 4, "Math.abs via dot");
+    cpmCheck(Math.floor(2.9) == 2.0, "Math.floor via dot");
+    cpmCheck(Math.ceil(2.1) == 3.0, "Math.ceil via dot");
+    cpmCheck(Math.PI() > 3.14 && Math.PI() < 3.15, "Math.PI constant function");
+}
+
+public fn test_mod_split_math_modules(): void {
+    cpmCheck(MathAdvanced.sqrt(16.0) == 4.0, "MathAdvanced.sqrt");
+    cpmCheck(MathAdvanced.pow(2.0, 10.0) == 1024.0, "MathAdvanced.pow");
+    cpmCheck(MathTrig.sin(0.0) == 0.0, "MathTrig.sin(0)");
+    cpmCheck(MathTrig.cos(0.0) == 1.0, "MathTrig.cos(0)");
+}
+
+public fn test_mod_global_const(): void {
+    cpmCheck(CPM_LIMIT == 5, "top-level const is readable");
+    cpmCheck(CPM_LIMIT > 0, "top-level const is typed as int");
+    let twice: int = CPM_LIMIT * 2;
+    cpmCheck(twice == 10, "top-level const participates in expressions");
+}
+
+public fn test_mod_global_var_mutation(): void {
+    cpmCheck(cpmCounter == 0, "top-level var starts at its initializer");
+    let first: int = cpmBump();
+    cpmCheck(first == 1, "top-level var is incremented by a helper");
+    let second: int = cpmBump();
+    cpmCheck(second == 2, "top-level var keeps its value across calls");
+    cpmCheck(cpmLog == "**", "top-level var string accumulates across calls");
+}
+
+public fn test_mod_global_var_shared_within_call(): void {
+    let before: int = cpmCounter;
+    cpmCounter = cpmCounter + 10;
+    cpmCheck(cpmCounter == before + 10, "top-level var is writable from a test function");
+    cpmCounter = before;
+    cpmCheck(cpmCounter == before, "top-level var can be restored");
+}
+
+public fn run_all_conformance_modules_tests(): void {
+    io::println("=== Conformance: module-qualified calls and globals (AGENTS.md 4.2/3.1) ===");
+    test_mod_qualified_string();
+    test_mod_qualified_integer();
+    test_mod_qualified_math();
+    test_mod_split_math_modules();
+    test_mod_global_const();
+    test_mod_global_var_mutation();
+    test_mod_global_var_shared_within_call();
+}

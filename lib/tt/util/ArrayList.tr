@@ -29,6 +29,8 @@ public class ArrayList<T> implements Iterable<T> {
         this.list.sort();
     }
 
+
+
     public fn lastIndexOf(element: T): int {
         let i: int = this.list.size() - 1;
         while (i >= 0) {
@@ -301,6 +303,24 @@ public class ArrayList<T> implements Iterable<T> {
 // --- Task 195: ArrayList deepening utility functions ---
 
 // Sort list with a custom comparator.
+// Sorts in place with a comparator (java.util.List.sort(Comparator)).
+// Top-level because instance overloads on the native ArrayList class
+// resolve to the native sort().
+public fn sortWith<T>(list: ArrayList<T>, comp: fn(T, T): int): void {
+    let n: int = list.size();
+    var i: int = 1;
+    while (i < n) {
+        let value: T = list.get(i);
+        var j: int = i - 1;
+        while (j >= 0 && comp(list.get(j), value) > 0) {
+            list.set(j + 1, list.get(j));
+            j = j - 1;
+        }
+        list.set(j + 1, value);
+        i = i + 1;
+    }
+}
+
 public fn sortWithComparator(list: ArrayList<string>, comp: fn(string, string): int): void {
     let n: int = list.size();
     var i: int = 0;

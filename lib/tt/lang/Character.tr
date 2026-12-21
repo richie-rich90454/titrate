@@ -81,6 +81,20 @@ public fn codePointAt(chars: ArrayList<int>, index: int): int {
     return high;
 }
 
+// Code point at index in a string of UTF-16 code units, combining a
+// surrogate pair (java.lang.Character.codePointAt(char[],int); a string is
+// the char[] equivalent here).
+public fn codePointAtString(s: string, index: int): int {
+    let high: int = String_charAt(s, index) as int;
+    if (high >= 0xD800 && high <= 0xDBFF && index + 1 < String_length(s)) {
+        let low: int = String_charAt(s, index + 1) as int;
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+            return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00);
+        }
+    }
+    return high;
+}
+
 // ==================== C <cuchar> parity: char16_t / char32_t ====================
 
 // Char16 — analog of C char16_t. Wraps a 16-bit UTF-16 code unit.

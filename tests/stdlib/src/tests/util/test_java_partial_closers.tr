@@ -1,0 +1,81 @@
+// Java reference partials closed at the .tr level: comparator sort,
+// value-returning map removal, int indexOf, lazy chars, code-point lookup,
+// and real StringBuilder char/capacity behavior.
+import tt::util::ArrayList;
+import tt::util::TreeMap;
+import tt::util::StringBuilder;
+import tt::lang::String;
+import tt::lang::Character;
+import tt::lang::Iterator;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_arraylist_sort_comparator(): void {
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("bbb");
+    names.add("a");
+    names.add("cc");
+    sortWith<string>(names, fn(a: string, b: string): int {
+        return String.length(a) - String.length(b);
+    });
+    check("ArrayList.sort(comparator)",
+        names.get(0) == "a" && names.get(1) == "cc" && names.get(2) == "bbb");
+}
+
+public fn test_treemap_remove_entry(): void {
+    let map: TreeMap<string, int> = new TreeMap<string, int>();
+    map.put("x", 1);
+    map.put("y", 2);
+    let previous: int = map.removeEntry("x");
+    check("TreeMap.removeEntry returns value",
+        previous == 1 && !map.containsKey("x") && map.size() == 1);
+    check("TreeMap.removeEntry absent", map.removeEntry("zz") == null);
+}
+
+public fn test_string_index_of_code_point(): void {
+    check("String.indexOf(int)", String.indexOfChar("abcabc", 98) == 1);
+    check("String.indexOf(int,start)", String.indexOfCharFrom("abcabc", 98, 2) == 4);
+    check("String.indexOf(int) absent", String.indexOfChar("abc", 120) == -1);
+    let emoji: string = "a" + String.fromCharCode(0x1F600) + "b";
+    check("String.indexOf(supplementary)", String.indexOfChar(emoji, 0x1F600) == 1);
+}
+
+public fn test_string_chars_iterator(): void {
+    let it: Iterator<int> = String.charsIterator("AB");
+    let first: int = it.next();
+    let second: int = it.next();
+    check("String.charsIterator", first == 65 && second == 66 && !it.hasNext());
+}
+
+public fn test_character_code_point_at_string(): void {
+    check("Character.codePointAt(string)", Character.codePointAtString("A", 0) == 65);
+    let emoji: string = String.fromCharCode(0x1F600);
+    check("Character.codePointAt(supplementary)",
+        Character.codePointAtString(emoji, 0) == 0x1F600);
+}
+
+public fn test_stringbuilder_char_and_capacity(): void {
+    let sb: StringBuilder = new StringBuilder();
+    sb.append("hello");
+    check("StringBuilder.charAt char", sb.charAt(1) == 'e');
+    check("StringBuilder.capacity >= length",
+        sb.capacity() >= 16 && sb.capacity() >= sb.length());
+    sb.ensureCapacity(100);
+    check("StringBuilder.ensureCapacity", sb.capacity() == 100);
+}
+
+public fn run_all_java_partial_closer_tests(): void {
+    io::println("=== Java partial closers ===");
+    test_arraylist_sort_comparator();
+    test_treemap_remove_entry();
+    test_string_index_of_code_point();
+    test_string_chars_iterator();
+    test_character_code_point_at_string();
+    test_stringbuilder_char_and_capacity();
+}

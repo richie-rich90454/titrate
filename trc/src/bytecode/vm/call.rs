@@ -85,8 +85,8 @@ impl Vm {
         // Pre-allocate stack slots for all local variables.
         let local_count = self.functions[fi].local_count;
         let needed = base + local_count;
-        while self.stack.len() < needed {
-            self.stack.push(Value::Null);
+        if self.stack.len() < needed {
+            self.stack.resize(needed, Value::Null);
         }
         // Arguments and locals are live memory for as long as the frame is.
         self.charge_frame(base, local_count)?;
@@ -121,8 +121,8 @@ impl Vm {
 
         let local_count = self.functions[fi].local_count;
         let needed = base + local_count;
-        while self.stack.len() < needed {
-            self.stack.push(Value::Null);
+        if self.stack.len() < needed {
+            self.stack.resize(needed, Value::Null);
         }
 
         Ok(())
@@ -131,6 +131,11 @@ impl Vm {
     /// Search the stack for a Closure value with the given function index
     /// and return its upvalues if found.
     pub(super) fn find_closure_upvalues(&self, func_idx: u16) -> Option<Vec<Rc<RefCell<Value>>>> {
+        // No closure of this function has ever been created, so none can be
+        // on the stack: skip the O(stack depth) scan on every ordinary call.
+        if !self.closure_funcs.contains(&func_idx) {
+            return None;
+        }
         for val in self.stack.iter().rev() {
             if let Value::Closure { func_idx: idx, upvalues } = val {
                 if *idx == func_idx as usize {
@@ -193,8 +198,8 @@ impl Vm {
         // Pre-allocate local slots.
         let local_count = self.functions[fi].local_count;
         let needed = base + local_count;
-        while self.stack.len() < needed {
-            self.stack.push(Value::Null);
+        if self.stack.len() < needed {
+            self.stack.resize(needed, Value::Null);
         }
         self.charge_frame(base, local_count.max(ac))?;
         Ok(())

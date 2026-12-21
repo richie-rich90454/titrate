@@ -49,6 +49,44 @@ public fn main(): void {
 The `::` syntax is used primarily in `import` statements. Once you have imported something, you use `.` (dot) to call its methods — like `Integer.parseInt("42")`, not `Integer::parseInt("42")`. Note that `::` also works for calling module-level functions (e.g., `Integer::parseInt("42")` is valid), but `.` is the recommended style.
 :::
 
+## Name Resolution Across Imports
+
+Two imported modules can export a function with the same short name. When you
+call that name unqualified, Titrate resolves it by the call's arguments, not by
+the order of the imports:
+
+1. **Exact parameter match wins.** A candidate whose declared parameter types
+   match the argument types is chosen, even if another module was imported
+   later. Unknown argument types (e.g. a variable whose type is not tracked)
+   impose no constraint.
+2. **Otherwise, a unique arity match wins.** If exactly one candidate accepts
+   the number of arguments you passed, it is chosen.
+3. **Otherwise the call is ambiguous.** The compiler reports an error naming
+   every candidate module instead of silently picking one.
+
+```titrate
+import tt::xml::XPathFunctions;  // sum(node: XmlNode, path: string)
+import tt::lang::Integer;        // sum(a: int, b: int)
+
+// Resolved to XPathFunctions.sum by the argument types,
+// regardless of which import came last:
+let total = sum(node, "//item");
+
+// Resolved to Integer.sum by the argument types:
+let n = sum(1, 2);
+```
+
+When two candidates are equally good matches, qualify the call with the module
+name to disambiguate:
+
+```titrate
+let total = XPathFunctions.sum(node, "//item");
+let n = Integer.sum(1, 2);
+```
+
+A fully qualified call (`Module.fn(...)`) always resolves to exactly that
+module's function and is never affected by these rules.
+
 ## The `tt` Namespace Convention
 
 All standard library modules live under the `tt` namespace. This convention keeps the standard library organized and avoids conflicts with your own code:

@@ -171,6 +171,11 @@ public fn permutations<T>(arr: ArrayList<T>, r: int): ArrayList<ArrayList<T>> {
     return result;
 }
 
+// Generate full-length permutations (CPython itertools.permutations without r).
+public fn permutationsAll<T>(arr: ArrayList<T>): ArrayList<ArrayList<T>> {
+    return permutations<T>(arr, arr.size());
+}
+
 // Cartesian product of two arrays.
 public fn product<T, U>(arr1: ArrayList<T>, arr2: ArrayList<U>): ArrayList<ArrayList<Variant>> {
     let result: ArrayList<ArrayList<Variant>> = new ArrayList<ArrayList<Variant>>();

@@ -51,6 +51,39 @@ then `bytecode::execute` is timed. Mean per iteration:
 | `hashmap_put_get` (400 put + 400 get) | 9.38 ms |
 | `ndarray_nested_loops` (64x64x8) | 13.5 ms |
 
+### VM hot-path pass (2026-12-21)
+
+Three behaviour-preserving changes to the VM call path and string hot path:
+
+- `find_closure_upvalues` no longer scans the whole value stack on every
+  call. A `HashSet<u16>` records function indices that have actually been
+  instantiated as a closure (`CLOSURE_NEW` / `CLOSURE_NEW_CAPTURED`); for every
+  other function the scan is skipped, turning an O(stack depth) walk per call
+  into an O(1) lookup.
+- Frame setup uses `Vec::resize` instead of a `while push` loop when
+  pre-allocating local slots.
+- `STR_CONCAT` builds the result with one `String::with_capacity` instead of
+  cloning the left operand and possibly reallocating on append.
+
+Raw full-suite runs on the same machine, same session:
+
+| Benchmark | Before | After (run 1) | After (run 2, identical binary) |
+|---|---:|---:|---:|
+| `fibonacci_recursive` | 2.153 ms | 1.774 ms | 2.204 ms |
+| `sum_of_squares` | 430.1 µs | 416.2 µs | 558.3 µs |
+| `string_concat` | 356.3 µs | 365.5 µs | 378.0 µs |
+| `arraylist_build_iterate` | 2.725 ms | 2.761 ms | 2.915 ms |
+| `hashmap_put_get` | 2.302 ms | 2.944 ms | 2.777 ms |
+| `ndarray_nested_loops` | 15.844 ms | 19.115 ms | 19.705 ms |
+
+Honest caveat: the machine was shared and concurrently compiling other work,
+and the last two rows are the *same binary* run twice - they differ by up to
+34% (`sum_of_squares`). Run-to-run variance therefore exceeds any effect of
+these changes, so no speedup can be attributed from these numbers. The changes
+are kept because they strictly remove work (a per-call stack scan, a push loop,
+an extra allocation), not because a delta was measured. A quiet machine is
+required to publish a real before/after figure.
+
 ## Backend comparison (`comparison_kernels`)
 
 Identical inputs in three implementations: Titrate bytecode (in-process VM),

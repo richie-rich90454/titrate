@@ -620,7 +620,8 @@ impl Vm {
                 let a = self.pop_unwrapped();
                 let result = match (&a, &b) {
                     (Value::String(x), Value::String(y)) => {
-                        let mut result = (**x).clone();
+                        let mut result = String::with_capacity(x.len() + y.len());
+                        result.push_str(x);
                         result.push_str(y);
                         result
                     }

@@ -2,13 +2,158 @@
 
 use crate::ast;
 use super::super::opcodes::OpCode;
-use super::{Compiler, Symbol};
+use super::{Compiler, InferredType, Symbol};
 
 impl Compiler {
     /// Emit a static function-call opcode, using TAIL_CALL when this call is
     /// the whole value of a `return` statement.
     fn emit_call_opcode(&mut self, tail: bool, line: u32) {
         self.emit_opcode(if tail { OpCode::TAIL_CALL } else { OpCode::CALL }, line);
+    }
+
+    /// Resolve an unqualified call to one of the imported functions named
+    /// `name`.
+    ///
+    /// With a single candidate the call resolves as before. With several
+    /// candidates from different modules, an exact declared-parameter match
+    /// wins; otherwise a unique arity match wins; otherwise the call is
+    /// ambiguous and an error lists the candidate modules. The last import is
+    /// never picked silently.
+    fn resolve_imported_call(
+        &self,
+        name: &str,
+        args: &[ast::Expr],
+    ) -> Result<Option<Symbol>, String> {
+        let candidates = self.imported_function_candidates(name);
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        if candidates.len() == 1 {
+            return Ok(Some(candidates[0].clone()));
+        }
+
+        let arity = args.len();
+        let arity_matches: Vec<&Symbol> = candidates
+            .iter()
+            .filter(|candidate| {
+                self.candidate_signature(candidate)
+                    .is_some_and(|(param_count, _)| param_count == arity)
+            })
+            .collect();
+
+        if arity_matches.is_empty() {
+            let mut modules: Vec<String> =
+                candidates.iter().filter_map(|c| self.candidate_module(c)).collect();
+            modules.sort();
+            modules.dedup();
+            return Err(format!(
+                "no imported function '{}' takes {} argument(s); candidates: {}",
+                name,
+                arity,
+                modules.join(", ")
+            ));
+        }
+
+        let arg_types: Vec<InferredType> =
+            args.iter().map(|arg| self.infer_expr_type(arg)).collect();
+        let exact: Vec<&Symbol> = arity_matches
+            .iter()
+            .copied()
+            .filter(|candidate| {
+                self.candidate_signature(candidate).is_some_and(|(_, params)| {
+                    Self::params_match_exactly(&params, &arg_types)
+                })
+            })
+            .collect();
+
+        match exact.len() {
+            1 => Ok(Some(exact[0].clone())),
+            0 if arity_matches.len() == 1 => Ok(Some(arity_matches[0].clone())),
+            _ => {
+                let matches: &[&Symbol] = if exact.is_empty() { &arity_matches } else { &exact };
+                let modules: Vec<String> = {
+                    let mut m: Vec<String> =
+                        matches.iter().filter_map(|c| self.candidate_module(c)).collect();
+                    m.sort();
+                    m.dedup();
+                    m
+                };
+                Err(format!(
+                    "ambiguous call to '{}': matches {}; qualify it as Module.{} to disambiguate",
+                    name,
+                    modules.join(", "),
+                    name
+                ))
+            }
+        }
+    }
+
+    /// Arity and declared parameter type names of a function candidate.
+    fn candidate_signature(&self, symbol: &Symbol) -> Option<(usize, Vec<String>)> {
+        match symbol {
+            Symbol::Function(idx) => {
+                let f = self.functions.get(*idx as usize)?;
+                Some((f.arity, f.param_types.clone()))
+            }
+            Symbol::GenericFunction(idx) => {
+                let f = self.generic_functions.get(*idx)?;
+                Some((
+                    f.params.len(),
+                    f.params.iter().map(|p| p.typ.name().to_string()).collect(),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Defining module name of a candidate, for diagnostics.
+    fn candidate_module(&self, candidate: &Symbol) -> Option<String> {
+        match candidate {
+            Symbol::Function(idx) => self
+                .functions
+                .get(*idx as usize)
+                .and_then(|f| f.name.rsplit_once('.').map(|(module, _)| module.to_string())),
+            Symbol::GenericFunction(idx) => self
+                .generic_functions
+                .get(*idx)
+                .and_then(|f| f.name.rsplit_once('.').map(|(module, _)| module.to_string())),
+            _ => None,
+        }
+    }
+
+    /// True when every argument type that is known matches the candidate's
+    /// declared parameter type. Unknown argument types impose no constraint.
+    fn params_match_exactly(params: &[String], arg_types: &[InferredType]) -> bool {
+        params.len() == arg_types.len()
+            && params
+                .iter()
+                .zip(arg_types)
+                .all(|(param, inferred)| Self::param_type_matches(param, *inferred) != Some(false))
+    }
+
+    /// Compare one declared parameter type name with an inferred argument
+    /// type. `None` means the argument type carries no information.
+    fn param_type_matches(param: &str, inferred: InferredType) -> Option<bool> {
+        match inferred {
+            InferredType::Unknown | InferredType::Class | InferredType::Void | InferredType::Null => None,
+            InferredType::String => Some(param == "string" || param == "String"),
+            InferredType::Bool => Some(param == "bool"),
+            InferredType::Char => Some(param == "char"),
+            InferredType::I8
+            | InferredType::I16
+            | InferredType::I32
+            | InferredType::I64
+            | InferredType::I128
+            | InferredType::U128 => Some(matches!(
+                param,
+                "byte" | "short" | "int" | "long" | "vast" | "uvast" | "size"
+                    | "u8" | "u16" | "u32" | "u64"
+            )),
+            InferredType::F32 | InferredType::F64 => Some(matches!(
+                param,
+                "float" | "double" | "half" | "quad"
+            )),
+        }
     }
 
     /// Pick the concrete type arguments for a generic call. Explicit call-site
@@ -203,13 +348,10 @@ impl Compiler {
                 }
             }
 
-            // Check the imported symbol table for functions BEFORE falling
-            // back to mangled-name lookup. When two modules export a function
-            // with the same name (e.g. String.count and XPath.count), an
-            // explicit `import tt::xml::XPath` must win over a mangled-name
-            // candidate from another module. Otherwise the caller cannot
-            // disambiguate which `count` they meant.
-            if let Some(symbol) = self.symbol_table.get(name).cloned() {
+            // Resolve an unqualified call against every imported module that
+            // exports this name. The symbol table keeps one candidate per
+            // module, so argument count/types decide instead of import order.
+            if let Some(symbol) = self.resolve_imported_call(name, args)? {
                 match symbol {
                     Symbol::Function(fn_idx) => {
                         for arg in args {

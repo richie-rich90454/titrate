@@ -1,5 +1,6 @@
 import tt::util::ArrayList;
 import tt::util::HashMap;
+import tt::lang::Iterator;
 
 var _internPool: HashMap<string, string> = new HashMap<string, string>();
 
@@ -81,6 +82,33 @@ public fn toCharArray(s: string): ArrayList<string> {
         i = i + 1;
     }
     return chars;
+}
+
+// Lazily yields the UTF-16 code units of s (java.lang.String.chars;
+// Iterator is the Stream-like type here).
+class StringCharsIterator implements Iterator<int> {
+    private string _s;
+    private int _index;
+
+    public fn init(s: string) {
+        this._s = s;
+        this._index = 0;
+    }
+
+    public fn hasNext(): bool {
+        return this._index < String_length(this._s);
+    }
+
+    public fn next(): int {
+        if (!this.hasNext()) { throw "NoSuchElementException"; }
+        let value: int = String_charAt(this._s, this._index) as int;
+        this._index = this._index + 1;
+        return value;
+    }
+}
+
+public fn charsIterator(s: string): Iterator<int> {
+    return new StringCharsIterator(s);
 }
 
 public fn substring(s: string, start: int, end: int): string {
@@ -174,6 +202,28 @@ public fn indexOf(s: string, sub: string, start: int): int {
             j = j + 1;
         }
         if (match) { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// First index of a code point (java.lang.String.indexOf(int)). A
+// supplementary code point is matched as its UTF-16 surrogate pair.
+// Named indexOfChar because same-arity overloads do not dispatch on type.
+public fn indexOfChar(s: string, ch: int): int {
+    return indexOfCharFrom(s, ch, 0);
+}
+
+public fn indexOfCharFrom(s: string, ch: int, start: int): int {
+    let n: int = String_length(s);
+    var from: int = start;
+    if (from < 0) { from = 0; }
+    if (ch < 0) { return -1; }
+    var i: int = from;
+    // Titrate strings are indexed by code point, so one comparison covers
+    // both BMP characters and supplementary code points.
+    while (i < n) {
+        if ((String_charAt(s, i) as int) == ch) { return i; }
         i = i + 1;
     }
     return -1;

@@ -2,7 +2,7 @@
 // Precision in every step – richie-rich90454, 2026
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::runtime_policy::RuntimePolicy;
@@ -52,6 +52,10 @@ pub struct Vm {
     pub(super) natives: Vec<NativeFn>,
     /// Native function name → index mapping
     pub(super) native_names: HashMap<String, u16>,
+    /// Function indices that have been instantiated as a `Closure` at least
+    /// once. `find_closure_upvalues` can skip its full-stack scan for every
+    /// other function, since a closure of that function cannot exist.
+    pub(super) closure_funcs: HashSet<u16>,
     /// Reverse mapping so native dispatch can check the policy by name.
     pub(super) native_name_by_idx: Vec<String>,
     /// Heap memory for references/regions
@@ -289,6 +293,7 @@ impl Vm {
             // rehashing and regrowth that dominated `Vm::new` startup.
             natives: Vec::with_capacity(512),
             native_names: HashMap::with_capacity(512),
+            closure_funcs: HashSet::new(),
             native_name_by_idx: Vec::with_capacity(512),
             heap: Vec::new(),
             region_stack: Vec::new(),
@@ -1240,8 +1245,8 @@ impl Vm {
         // Pre-allocate stack slots for local variables
         let local_count = self.functions[func_idx].local_count;
         let needed = base + local_count;
-        while self.stack.len() < needed {
-            self.stack.push(Value::Null);
+        if self.stack.len() < needed {
+            self.stack.resize(needed, Value::Null);
         }
 
         while !self.frames.is_empty() {

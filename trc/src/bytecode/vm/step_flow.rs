@@ -841,8 +841,8 @@ impl Vm {
                 // Pre-allocate local slots
                 let local_count = self.functions[fi].local_count;
                 let needed = base + local_count;
-                while self.stack.len() < needed {
-                    self.stack.push(Value::Null);
+                if self.stack.len() < needed {
+                    self.stack.resize(needed, Value::Null);
                 }
             }
             OpCode::TUPLE_NEW => {
@@ -884,6 +884,7 @@ impl Vm {
             // -- Closures --------------------------------------------------------
             OpCode::CLOSURE_NEW => {
                 let func_idx = self.read_u16()? as usize;
+                self.closure_funcs.insert(func_idx as u16);
                 let upvalue_count = self.read_u8()? as usize;
                 let mut upvalues = Vec::with_capacity(upvalue_count);
                 for _ in 0..upvalue_count {
@@ -951,6 +952,7 @@ impl Vm {
             }
             OpCode::CLOSURE_NEW_CAPTURED => {
                 let func_idx = self.read_u16()? as usize;
+                self.closure_funcs.insert(func_idx as u16);
                 let capture_count = self.read_u8()? as usize;
                 let mut upvalues = Vec::with_capacity(capture_count);
                 for _ in 0..capture_count {

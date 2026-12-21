@@ -1,0 +1,118 @@
+// Conformance tests for AGENTS.md 1.3/3.2 async/await syntax and the
+// tt::async::Future protocol.
+//
+// Semantics in this VM (see lib/tt/async/Future.tr and
+// bytecode/compiler/expr.rs): `async fn` runs eagerly and returns its plain
+// value; `await` is total and lowers by runtime shape:
+//   * Future instance -> awaitResult() (runs an attached task, then yields or throws)
+//   * Result          -> unwrap Ok, propagate Err like `?`
+//   * anything else   -> identity
+// `await` outside an `async fn` is a compile-time error, so it cannot be
+// expressed as a runtime check here.
+import tt::async::Future;
+
+fn cpaCheck(ok: bool, label: string): void {
+    if (ok) {
+        io::println("PASS: " + label);
+    } else {
+        io::println("FAIL: " + label);
+    }
+}
+
+async fn cpaCompute(): int {
+    return 5;
+}
+
+async fn cpaNoAwait(): string {
+    return "plain";
+}
+
+async fn cpaAwaitOk(): Result<int, string> {
+    let v: int = await Ok(7);
+    return Ok(v + 1);
+}
+
+async fn cpaAwaitErr(): Result<int, string> {
+    let v: int = await Err("bad");
+    return Ok(v + 1);
+}
+
+async fn cpaAwaitCompleted(): int {
+    let f: Future<int> = Future.completed(5);
+    let v: int = await f;
+    return v;
+}
+
+async fn cpaAwaitSpawn(): int {
+    let f: Future<int> = Future.spawn(fn(): int { return 21; });
+    let v: int = await f;
+    return v;
+}
+
+async fn cpaAwaitFailed(): string {
+    try {
+        let f: Future<int> = Future.failed("boom");
+        let v: int = await f;
+        return "no-throw:" + (v as string);
+    } catch (e: string) {
+        return "caught:" + e;
+    }
+}
+
+public fn test_async_declaration(): void {
+    cpaCheck(cpaCompute() == 5, "async fn returns its value");
+    cpaCheck(cpaNoAwait() == "plain", "async fn without await returns its value");
+}
+
+public fn test_async_callable_from_sync(): void {
+    let v: int = cpaCompute();
+    cpaCheck(v == 5, "sync code calls an async fn and gets the plain value");
+    let s: string = cpaNoAwait();
+    cpaCheck(s == "plain", "sync code calls an async string fn");
+}
+
+public fn test_async_await_result_ok(): void {
+    let r: Result<int, string> = cpaAwaitOk();
+    cpaCheck(r.isOk() && r.unwrap() == 8, "await Ok unwraps to the inner value");
+}
+
+public fn test_async_await_result_err(): void {
+    let r: Result<int, string> = cpaAwaitErr();
+    cpaCheck(r.isErr() && r.unwrapErr() == "bad", "await Err propagates the error");
+}
+
+public fn test_async_await_future_completed(): void {
+    cpaCheck(cpaAwaitCompleted() == 5, "await a completed Future yields its value");
+    let f: Future<int> = Future.completed(3);
+    cpaCheck(f.isDone() && !f.hasError(), "completed Future is done without error");
+    cpaCheck(f.get() == 3, "completed Future get() returns the value");
+}
+
+public fn test_async_await_future_spawn(): void {
+    cpaCheck(cpaAwaitSpawn() == 21, "await a spawned Future runs the task and yields it");
+    var ran: bool = false;
+    let f: Future<int> = Future.spawn(fn(): int {
+        ran = true;
+        return 9;
+    });
+    cpaCheck(!f.isDone(), "spawned Future is pending before await");
+    let v: int = await f;
+    cpaCheck(v == 9 && ran && f.isDone(), "await runs the task once and completes the Future");
+    let again: int = await f;
+    cpaCheck(again == 9, "awaiting a done Future yields the cached value");
+}
+
+public fn test_async_await_future_failed(): void {
+    cpaCheck(cpaAwaitFailed() == "caught:boom", "await a failed Future throws its error");
+}
+
+public fn run_all_conformance_async_tests(): void {
+    io::println("=== Conformance: async/await (AGENTS.md 1.3/3.2) ===");
+    test_async_declaration();
+    test_async_callable_from_sync();
+    test_async_await_result_ok();
+    test_async_await_result_err();
+    test_async_await_future_completed();
+    test_async_await_future_spawn();
+    test_async_await_future_failed();
+}

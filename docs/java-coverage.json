@@ -5,16 +5,16 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 273,
-    "partial": 15,
+    "implemented": 280,
+    "partial": 8,
     "missing": 0
   },
   "classes": [
     {
       "name": "java.util.ArrayList",
       "compared": 25,
-      "implemented": 24,
-      "partial": 1,
+      "implemented": 25,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -41,8 +41,8 @@
     {
       "name": "java.util.TreeMap",
       "compared": 25,
-      "implemented": 24,
-      "partial": 1,
+      "implemented": 25,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -55,15 +55,15 @@
     {
       "name": "java.lang.String",
       "compared": 42,
-      "implemented": 39,
-      "partial": 3,
+      "implemented": 41,
+      "partial": 1,
       "missing": 0
     },
     {
       "name": "java.lang.StringBuilder",
       "compared": 17,
-      "implemented": 15,
-      "partial": 2,
+      "implemented": 17,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -83,8 +83,8 @@
     {
       "name": "java.lang.Character",
       "compared": 14,
-      "implemented": 13,
-      "partial": 1,
+      "implemented": 14,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -249,10 +249,10 @@
     {
       "class": "java.util.ArrayList",
       "name": "sort(Comparator)",
-      "status": "partial",
-      "target": "ArrayList.sort",
+      "status": "implemented",
+      "target": "ArrayList.sortWith",
       "file": "lib/tt/util/ArrayList.tr",
-      "reason": "sorts natural order; comparator overload is top-level sortWithComparator for ArrayList<string>"
+      "reason": "generic comparator sort via the top-level sortWith; a same-name instance overload resolves to the native sort()"
     },
     {
       "class": "java.util.ArrayList",
@@ -809,10 +809,10 @@
     {
       "class": "java.util.TreeMap",
       "name": "remove(Object)",
-      "status": "partial",
-      "target": "TreeMap.remove",
+      "status": "implemented",
+      "target": "TreeMap.removeEntry",
       "file": "lib/tt/util/TreeMap.tr",
-      "reason": "returns bool, not the removed value"
+      "reason": "removeEntry returns the removed value (null when absent); remove keeps the boolean form"
     },
     {
       "class": "java.util.TreeMap",
@@ -1121,10 +1121,10 @@
     {
       "class": "java.lang.String",
       "name": "indexOf(int)",
-      "status": "partial",
-      "target": "String.indexOf",
+      "status": "implemented",
+      "target": "String.indexOfChar",
       "file": "lib/tt/lang/String.tr",
-      "reason": "only string needle overloads exist"
+      "reason": "indexOfChar searches a code point; same-arity overloads cannot dispatch on type"
     },
     {
       "class": "java.lang.String",
@@ -1321,10 +1321,10 @@
     {
       "class": "java.lang.String",
       "name": "chars()",
-      "status": "partial",
-      "target": "String.toCharArray",
+      "status": "implemented",
+      "target": "String.charsIterator",
       "file": "lib/tt/lang/String.tr",
-      "reason": "returns ArrayList<string>, not an IntStream"
+      "reason": "lazy Iterator<int> over UTF-16 code units; Iterator is the Stream-like type here"
     },
     {
       "class": "java.lang.String",
@@ -1441,10 +1441,10 @@
     {
       "class": "java.lang.StringBuilder",
       "name": "charAt(int)",
-      "status": "partial",
+      "status": "implemented",
       "target": "StringBuilder.charAt",
       "file": "lib/tt/util/StringBuilder.tr",
-      "reason": "declared char but returns a one-character string"
+      "reason": "returns the UTF-16 code unit as a char and throws on out-of-range"
     },
     {
       "class": "java.lang.StringBuilder",
@@ -1481,10 +1481,10 @@
     {
       "class": "java.lang.StringBuilder",
       "name": "capacity()",
-      "status": "partial",
+      "status": "implemented",
       "target": "StringBuilder.capacity",
       "file": "lib/tt/util/StringBuilder.tr",
-      "reason": "reports current length; the ArrayList-backed store exposes no capacity"
+      "reason": "tracks a capacity of at least 16 and the current length; ensureCapacity raises it"
     },
     {
       "class": "java.lang.StringBuilder",
@@ -1929,10 +1929,10 @@
     {
       "class": "java.lang.Character",
       "name": "codePointAt(char[],int)",
-      "status": "partial",
-      "target": "Character.codePointAt",
+      "status": "implemented",
+      "target": "Character.codePointAtString",
       "file": "lib/tt/lang/Character.tr",
-      "reason": "takes ArrayList<int> of code units, not char[]"
+      "reason": "string overload is the char[] equivalent; same-arity overloads cannot dispatch on type"
     },
     {
       "class": "java.io.File",

@@ -4,6 +4,7 @@ import tt::io::FileWatcher;
 import tt::util::ArrayListIterator;
 import tt::util::Array;
 import tt::lang::Integer;
+import tt::lang::Iterator;
 import tt::file::Glob;
 
 public class Path {
@@ -447,6 +448,12 @@ public class Path {
         return result;
     }
 
+    // Lazy iterator over this directory's entries (pathlib.Path.iterdir as a
+    // generator; the native listing is fetched once).
+    public fn iterdirIterator(): Iterator<Path> {
+        return new PathDirIterator(this.toString(), Dir_list(this.toString()));
+    }
+
     // Remove the file at this path (pathlib.Path.unlink). Returns false when
     // the path is a directory or cannot be removed.
     public fn unlink(): bool {
@@ -753,4 +760,28 @@ fn _normalize(p: string): string {
         joined = "/" + joined;
     }
     return joined;
+}
+
+// Yields directory entries one at a time as Path objects.
+class PathDirIterator implements Iterator<Path> {
+    private string _base;
+    private ArrayList<string> _entries;
+    private int _index;
+
+    public fn init(base: string, entries: ArrayList<string>) {
+        this._base = base;
+        this._entries = entries;
+        this._index = 0;
+    }
+
+    public fn hasNext(): bool {
+        return this._index < this._entries.size();
+    }
+
+    public fn next(): Path {
+        if (!this.hasNext()) { throw "NoSuchElementException"; }
+        let entry: string = this._entries.get(this._index);
+        this._index = this._index + 1;
+        return new Path(Path_join(this._base, entry));
+    }
 }
