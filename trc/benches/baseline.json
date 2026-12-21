@@ -1,0 +1,33 @@
+{
+  "generated_at": "2026-12-21T02:34:25.8046895Z",
+  "bench": "vm_kernels",
+  "commit": "6e67829b842d065d3c546946e8a1b1187c6d9d70",
+  "toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "benchmarks": {
+    "arraylist_build_iterate": {
+      "mean_ns": 22893050.0,
+      "std_error_ns": 321122.0551
+    },
+    "fibonacci_recursive": {
+      "mean_ns": 1326846.0938,
+      "std_error_ns": 454.322
+    },
+    "hashmap_put_get": {
+      "mean_ns": 11367357.0312,
+      "std_error_ns": 227024.7583
+    },
+    "ndarray_nested_loops": {
+      "mean_ns": 20424008.9844,
+      "std_error_ns": 113730.5474
+    },
+    "string_concat": {
+      "mean_ns": 215837.9883,
+      "std_error_ns": 303.1717
+    },
+    "sum_of_squares": {
+      "mean_ns": 263606.6406,
+      "std_error_ns": 715.5943
+    }
+  }
+}

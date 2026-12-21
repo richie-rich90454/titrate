@@ -11,6 +11,7 @@ use super::frame::{ClassDef, EnumDef, ExceptionHandler, Frame, FunctionDef};
 use super::chunk::Chunk;
 use super::value::{NativeFn, Value};
 
+mod heap;
 mod step;
 mod step_stack_arith;
 mod step_cmp_logic;
@@ -90,6 +91,9 @@ pub struct Vm {
     pub(super) native_context: Rc<RefCell<natives::NativeContext>>,
     /// Context-aware implementations for natives that touch paths or allocate.
     pub(super) native_ctx_fns: HashMap<u16, natives::ContextNativeFn>,
+    /// Weak handles to Rc/RefCell nodes created by this VM, used to break
+    /// reference cycles when the VM is dropped (see `heap`).
+    tracked: heap::TrackedNodes,
     /// Optional debugger hook, consulted before each instruction.
     debug_hook: Option<Box<dyn DebugHook>>,
 }
@@ -302,6 +306,7 @@ impl Vm {
             policy: RuntimePolicy::trusted(),
             native_context: Rc::new(RefCell::new(natives::NativeContext::trusted())),
             native_ctx_fns: HashMap::new(),
+            tracked: heap::TrackedNodes::default(),
             debug_hook: None,
         };
 

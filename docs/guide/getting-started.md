@@ -135,6 +135,50 @@ Before moving on, try modifying the program to get comfortable:
 - Try printing a number: `io::println(Integer.toString(42));`
 :::
 
+## Interactive REPL
+
+For quick experiments you can evaluate Titrate code interactively instead of
+writing a file:
+
+```bash
+trc repl
+```
+
+Each line is evaluated in a session that remembers what you defined before, so
+functions, classes and variables from earlier lines stay available:
+
+```
+tr> let x = 40;
+tr> x + 2
+42
+tr> fn double(v: int): int { return v * 2; }
+tr> double(x)
+80
+```
+
+A bare expression prints its value; statements run silently. Unclosed braces,
+parentheses or brackets continue the entry on the next line. Errors are printed
+and the session keeps going. Commands start with `:`:
+
+| Command | Effect |
+|---------|--------|
+| `:help` | Show the command list |
+| `:quit`, `:q` | Leave the REPL |
+| `:clear` | Forget all definitions and start fresh |
+| `:load <file>` | Run a `.tr` file into the session |
+
+The prompt is only printed when stdin is a terminal, so you can also pipe input:
+
+```bash
+echo "1 + 2" | trc repl
+```
+
+::: note
+The REPL replays the accepted history on every line to rebuild state. Side
+effects such as file writes, `io::readLine` or randomness run again on each
+replay, and functions cannot close over variables defined at the prompt.
+:::
+
 ## Using Pipette
 
 Titrate ships with **pipette**, a build tool and package manager. For projects larger than a single file, pipette manages compilation, dependencies, and execution.

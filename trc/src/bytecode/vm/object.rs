@@ -41,9 +41,11 @@ impl Vm {
             n if n.starts_with("ArrayList") => {
                 let mut fields = HashMap::new();
                 fields.insert("_elements".to_string(), Value::Array { elements: vec![] });
+                let fields = Rc::new(std::cell::RefCell::new(fields));
+                self.tracked.track_fields(&fields);
                 let instance = Value::ClassInstance {
                     class_name: class_name.clone(),
-                    fields: Rc::new(std::cell::RefCell::new(fields)),
+                    fields,
                     vtable: HashMap::new(),
                 };
                 self.push(instance);
@@ -53,9 +55,11 @@ impl Vm {
                 let mut fields = HashMap::new();
                 fields.insert("_keys".to_string(), Value::Array { elements: vec![] });
                 fields.insert("_values".to_string(), Value::Array { elements: vec![] });
+                let fields = Rc::new(std::cell::RefCell::new(fields));
+                self.tracked.track_fields(&fields);
                 let instance = Value::ClassInstance {
                     class_name: class_name.clone(),
-                    fields: Rc::new(std::cell::RefCell::new(fields)),
+                    fields,
                     vtable: HashMap::new(),
                 };
                 self.push(instance);
@@ -85,9 +89,11 @@ impl Vm {
             fields.insert(name.clone(), Value::Null);
         }
 
+        let fields = Rc::new(std::cell::RefCell::new(fields));
+        self.tracked.track_fields(&fields);
         let instance = Value::ClassInstance {
             class_name,
-            fields: Rc::new(std::cell::RefCell::new(fields)),
+            fields,
             vtable,
         };
 

@@ -6,6 +6,53 @@
 //! [`TirProgram`]. Constructs TIR does not model (or that this first path
 //! cannot yet emit) produce an explicit `wasm TIR:` error rather than falling
 //! back to the AST lowering.
+//!
+//! # Coverage
+//!
+//! Supported here (the AST-path conformance set: straight-line code, locals,
+//! arithmetic, `if`/`else`, `return`, direct calls, `while` loops):
+//!
+//! - Statements: block, expression, `let`, `return`, `break`, `continue`,
+//!   `if`/`else`, `while`.
+//! - Expressions: literals (int, float, bool, char, string, `null`), variables
+//!   (locals and globals), `this`, unit, unary `-`/`~`/`!`, binary arithmetic
+//!   and comparisons (integer, float and string), short-circuiting `&&`/`||`,
+//!   bitwise/shift operators, assignment (variable and field), casts, `is`,
+//!   references (erased to their pointee), calls, field get/set, `new` with
+//!   constructor dispatch, tuples, and the ternary operator.
+//! - Calls: direct, virtual (via vtable slot), and native calls covered by
+//!   [`Emitter::native_plan`] -- the host import table, `io.println`/`print`,
+//!   `Math`/`MathAdvanced`/`MathTrig` functions with a host binding,
+//!   `String.length`/`equals`, and the `toString` family (bare `toString`,
+//!   `Integer.toString`, `Double.toString`, `Boolean.toString`, ...).
+//!   `CallTarget::External` names are resolved against the same native table,
+//!   since TIR deliberately leaves module-qualified names unresolved.
+//!
+//! Not supported on this path (each fails with an explicit error, never a
+//! silent fallback):
+//!
+//! - TIR does not model them at all: `switch`, C-style `for`, `throw`/`try`,
+//!   error propagation (`?`), closures, `async`/`await`, indexing, enum and
+//!   interface declarations, `Owned`/region operations.
+//! - Modeled by TIR but not lowered here: `for-in` (rejected here; the
+//!   extended path in [`super::tir_ext`] expands it over typed collections),
+//!   instance method calls on a variable receiver (TIR lowers them to a
+//!   native `recv.method` name, e.g. `b.get()`), collection instance methods
+//!   (`xs.add`), module natives outside the table above (`Integer.parseInt`,
+//!   `String.substring`, `Math.gcd`, ...), generic calls without
+//!   monomorphized type arguments, and field accesses whose name is
+//!   ambiguous across class layouts.
+//!
+//! Known divergences from the bytecode VM:
+//!
+//! - An uninitialized local (`let x: int;`) reads as `0` here but as `null`
+//!   in the VM.
+//! - The VM leaks a `let` declared in an inner block to the outer scope; this
+//!   path restores the lexical scope, so shadowing differs (WASM is correct).
+//! - Globals are emitted from TIR global declarations, but the single-program
+//!   VM entry point does not register top-level `var` globals, so they cannot
+//!   be compared for parity.
+
 
 use std::collections::HashMap;
 
@@ -245,6 +292,9 @@ enum NativeCall {
     Math { index: u32 },
     StrLen,
     StrEq,
+    /// `toString` / `Integer.toString` / `Double.toString` / ...: stringify
+    /// the single argument using the same coercion as `+` on strings.
+    ToString,
 }
 
 impl NativeCall {
@@ -256,6 +306,7 @@ impl NativeCall {
             Self::Math { index } => format!("host:{}", index),
             Self::StrLen => "str_len".to_string(),
             Self::StrEq => "str_eq".to_string(),
+            Self::ToString => "to_string".to_string(),
         }
     }
 }
@@ -718,6 +769,12 @@ impl<'a> Emitter<'a> {
                 .unwrap_or(WTy::Void);
             return Ok(NativeCall::Host { name: name.to_string(), index, ret });
         }
+        // The analyzer rewrites `Integer.toString(x)` to a bare `toString(x)`;
+        // `Boolean.toString` and friends keep their module qualifier. Both
+        // forms stringify whatever value they are given.
+        if name == "toString" || name.ends_with(".toString") {
+            return Ok(NativeCall::ToString);
+        }
         let (module, method) = name
             .split_once('.')
             .ok_or_else(|| format!("wasm TIR: native call '{}' is not a module.method name", name))?;
@@ -748,6 +805,7 @@ impl<'a> Emitter<'a> {
             NativeCall::Math { .. } => WTy::F64,
             NativeCall::StrLen => WTy::I64,
             NativeCall::StrEq => WTy::Bool,
+            NativeCall::ToString => WTy::Str,
         })
     }
 
@@ -923,10 +981,13 @@ impl<'a> Emitter<'a> {
                 Ok(self.func_plan(target)?.ret)
             }
             CallTarget::Native { name } => self.native_ret(self.name(*name)?),
-            CallTarget::External { name } => Err(format!(
-                "wasm TIR: unresolved external call target '{}'",
-                self.name(*name).unwrap_or("<invalid name>")
-            )),
+            CallTarget::External { name } => {
+                // Mirrors `emit_call`: unresolved TIR names may still be
+                // builtins the backend knows.
+                let raw = self.name(*name)?.to_string();
+                self.native_ret(&raw)
+                    .map_err(|_| format!("wasm TIR: unresolved external call target '{}'", raw))
+            }
         }
     }
 
@@ -963,9 +1024,18 @@ impl<'a> Emitter<'a> {
                 }
             },
             TirExpr::Var(name, _) => {
-                let (index, ty) = self.lookup(*name)?;
-                self.push(LocalGet(index));
-                Ok(ty)
+                if let Some(&(index, ty)) = self.local_map.get(name) {
+                    self.push(LocalGet(index));
+                    return Ok(ty);
+                }
+                if let Some(&(index, ty)) = self.globals.get(name) {
+                    self.push(GlobalGet(index));
+                    return Ok(ty);
+                }
+                Err(format!(
+                    "wasm TIR: unknown variable '{}'",
+                    self.name(*name).unwrap_or("<invalid name>")
+                ))
             }
             TirExpr::This(_) => {
                 if !self.is_method {
@@ -1381,10 +1451,20 @@ impl<'a> Emitter<'a> {
                 self.record_call(CallKind::Native, name, target, labels, None);
                 Ok(ret)
             }
-            CallTarget::External { name } => Err(format!(
-                "wasm TIR: unresolved external call target '{}'",
-                self.name(*name).unwrap_or("<invalid name>")
-            )),
+            CallTarget::External { name } => {
+                // TIR leaves module-qualified and builtin names unresolved
+                // (`External`) on purpose: the consuming backend performs the
+                // final resolution. Try the native table before giving up.
+                let raw = self.name(*name)?.to_string();
+                if let Ok(plan) = self.native_plan(&raw) {
+                    let target = plan.target();
+                    let ret = self.emit_native(plan, args)?;
+                    let labels = self.call_type_args(type_args)?;
+                    self.record_call(CallKind::Native, raw, target, labels, None);
+                    return Ok(ret);
+                }
+                Err(format!("wasm TIR: unresolved external call target '{}'", raw))
+            }
         }
     }
 
@@ -1457,6 +1537,14 @@ impl<'a> Emitter<'a> {
                 self.coerce(b, WTy::Str)?;
                 self.call_host("str_eq")?;
                 Ok(WTy::Bool)
+            }
+            NativeCall::ToString => {
+                let arg = args
+                    .first()
+                    .ok_or("wasm TIR: toString expects one argument")?;
+                let ty = self.emit_expr(arg)?;
+                self.coerce_to_str(ty)?;
+                Ok(WTy::Str)
             }
         }
     }

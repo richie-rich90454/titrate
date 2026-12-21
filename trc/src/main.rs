@@ -17,13 +17,15 @@ enum DiagnosticsFormat {
     Json,
 }
 
-/// Developer subcommand that operates on a source file without compiling it.
+/// Developer subcommand: file-oriented tools (`fmt`, `lint`) plus the
+/// stdio-driven `lsp`, `dap` and `repl`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Command {
     Fmt,
     Lint,
     Lsp,
     Dap,
+    Repl,
 }
 
 /// Parsed command-line arguments.
@@ -47,7 +49,8 @@ struct Args {
     program_args: Vec<String>,
     /// Emit compiler errors as machine-readable JSON lines instead of text.
     diagnostics_format: DiagnosticsFormat,
-    /// Developer subcommand (`fmt` or `lint`), if one was given.
+    /// Developer subcommand (`fmt`, `lint`, `lsp`, `dap` or `repl`), if one
+    /// was given.
     command: Option<Command>,
     /// Rewrite the input file in place (`fmt --write`).
     write: bool,
@@ -126,6 +129,7 @@ fn parse_args(args: &[String]) -> Args {
                         "lint" => parsed.command = Some(Command::Lint),
                         "lsp" => parsed.command = Some(Command::Lsp),
                         "dap" => parsed.command = Some(Command::Dap),
+                        "repl" => parsed.command = Some(Command::Repl),
                         _ => parsed.file = Some(s.to_string()),
                     }
                 } else if parsed.file.is_none() {
@@ -598,10 +602,14 @@ fn emit_semantic_errors(errs: &[String], file: &str, source: &str, format: Diagn
 /// `--write` is given. `lint` prints diagnostics and exits with status 1 when
 /// any warning was produced.
 fn run_dx(command: Command, parsed: &Args) {
-    if matches!(command, Command::Lsp | Command::Dap) {
+    if matches!(command, Command::Lsp | Command::Dap | Command::Repl) {
         let result = match command {
             Command::Lsp => trc::dx::lsp::run(),
-            _ => trc::dx::dap::run(),
+            Command::Dap => trc::dx::dap::run(),
+            _ => {
+                trc::dx::repl::run();
+                Ok(())
+            }
         };
         if let Err(e) = result {
             eprintln!("{} error: {}", command_name(command), e);
@@ -646,6 +654,7 @@ fn run_dx(command: Command, parsed: &Args) {
         }
         Command::Lsp => unreachable!("lsp is handled before reading a file"),
         Command::Dap => unreachable!("dap is handled before reading a file"),
+        Command::Repl => unreachable!("repl is handled before reading a file"),
     }
 }
 
@@ -655,6 +664,7 @@ fn command_name(command: Command) -> &'static str {
         Command::Lint => "lint",
         Command::Lsp => "lsp",
         Command::Dap => "dap",
+        Command::Repl => "repl",
     }
 }
 
@@ -685,6 +695,7 @@ fn print_usage() {
     eprintln!("    lint <file>   Print lint warnings; exits 1 when any are found");
     eprintln!("    lsp           Run the language server on stdio (LSP)");
     eprintln!("    dap           Run the debug adapter on stdio (DAP)");
+    eprintln!("    repl          Start an interactive REPL (stdin/stdout)");
     eprintln!();
     eprintln!("MODES:");
     eprintln!("    Default        Run the file using the bytecode VM");
@@ -697,6 +708,7 @@ fn print_usage() {
     eprintln!("    trc hello.tr --native          Compile hello.tr to a native executable");
     eprintln!("    trc hello.tr --release         Compile with optimizations");
     eprintln!("    trc hello.tr --emit-ir         Emit LLVM IR to hello.ll");
+    eprintln!("    trc repl                       Start the interactive REPL");
     eprintln!("    trc --target x86_64-unknown-none");
     eprintln!("                                   Build the freestanding runtime");
     eprintln!();

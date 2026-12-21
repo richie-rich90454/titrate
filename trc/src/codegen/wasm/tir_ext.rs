@@ -20,6 +20,12 @@
 //!
 //! Anything that cannot be mapped produces an explicit `wasm TIR ext:`
 //! diagnostic. No construct is silently dropped.
+//!
+//! Remaining gaps of the TIR WASM path as a whole are documented on
+//! [`super::tir_lower`]; this module only widens the set by expanding `for-in`
+//! over typed `ArrayList`/`HashMap` and the container/numeric rewrites above.
+//! Collection instance methods on a variable receiver (`xs.add`, ...) are
+//! still not rewritten, because the receiver's class is not tracked here.
 
 use std::collections::{HashMap, HashSet};
 

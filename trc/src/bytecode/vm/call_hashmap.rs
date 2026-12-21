@@ -25,31 +25,37 @@ impl Vm {
                 let stack_len = self.stack.len();
                 let key = self.stack[stack_len - 2].clone();
                 let value = self.stack[stack_len - 1].clone();
-                let mut keys = match fields.borrow().get("_keys") {
-                    Some(Value::Array { elements }) => elements.clone(),
-                    _ => vec![],
+                // Charge before touching the map so an allocation-limit error
+                // leaves it unchanged, as the cloned-array version did.
+                let exists = match fields.borrow().get("_keys") {
+                    Some(Value::Array { elements }) => elements.contains(&key),
+                    _ => false,
                 };
-                let mut values = match fields.borrow().get("_values") {
-                    Some(Value::Array { elements }) => elements.clone(),
-                    _ => vec![],
-                };
-                let mut found = false;
-                for (i, k) in keys.iter().enumerate() {
-                    if *k == key {
-                        values[i] = value.clone();
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
+                if !exists {
                     self.charge_allocation(
                         super::value_size(&key) + super::value_size(&value),
                     )?;
-                    keys.push(key);
-                    values.push(value);
                 }
-                fields.borrow_mut().insert("_keys".to_string(), Value::Array { elements: keys });
-                fields.borrow_mut().insert("_values".to_string(), Value::Array { elements: values });
+                // Move the backing arrays out, mutate, and put them back instead
+                // of cloning both on every insert.
+                let mut f = fields.borrow_mut();
+                let mut keys = match f.remove("_keys") {
+                    Some(Value::Array { elements }) => elements,
+                    _ => vec![],
+                };
+                let mut values = match f.remove("_values") {
+                    Some(Value::Array { elements }) => elements,
+                    _ => vec![],
+                };
+                match keys.iter().position(|k| *k == key) {
+                    Some(i) => values[i] = value,
+                    None => {
+                        keys.push(key);
+                        values.push(value);
+                    }
+                }
+                f.insert("_keys".to_string(), Value::Array { elements: keys });
+                f.insert("_values".to_string(), Value::Array { elements: values });
                 Ok(Value::Void)
             }
             "get" => {
@@ -57,12 +63,13 @@ impl Vm {
                     return Err("HashMap.get requires 1 argument".to_string());
                 }
                 let key = self.stack.last().cloned().unwrap_or(Value::Void);
-                let keys = match fields.borrow().get("_keys") {
-                    Some(Value::Array { elements }) => elements.clone(),
+                let f = fields.borrow();
+                let keys = match f.get("_keys") {
+                    Some(Value::Array { elements }) => elements,
                     _ => return Ok(Value::Null),
                 };
-                let values = match fields.borrow().get("_values") {
-                    Some(Value::Array { elements }) => elements.clone(),
+                let values = match f.get("_values") {
+                    Some(Value::Array { elements }) => elements,
                     _ => return Ok(Value::Null),
                 };
                 for (i, k) in keys.iter().enumerate() {
@@ -77,11 +84,10 @@ impl Vm {
                     return Err("HashMap.containsKey requires 1 argument".to_string());
                 }
                 let key = self.stack.last().cloned().unwrap_or(Value::Void);
-                let keys = match fields.borrow().get("_keys") {
-                    Some(Value::Array { elements }) => elements.clone(),
-                    _ => return Ok(Value::Bool(false)),
-                };
-                Ok(Value::Bool(keys.contains(&key)))
+                match fields.borrow().get("_keys") {
+                    Some(Value::Array { elements }) => Ok(Value::Bool(elements.contains(&key))),
+                    _ => Ok(Value::Bool(false)),
+                }
             }
             "keys" => {
                 let keys = match fields.borrow().get("_keys") {

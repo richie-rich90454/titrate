@@ -900,6 +900,9 @@ impl Vm {
                         other => Rc::new(RefCell::new(other)),
                     })
                     .collect();
+                for cell in &shared {
+                    self.tracked.track_cell(cell);
+                }
                 self.push(Value::Closure {
                     func_idx,
                     upvalues: shared,
@@ -958,6 +961,9 @@ impl Vm {
                     .into_iter()
                     .map(|v| Rc::new(RefCell::new(v)))
                     .collect();
+                for cell in &shared {
+                    self.tracked.track_cell(cell);
+                }
                 self.push(Value::Closure {
                     func_idx,
                     upvalues: shared,
@@ -996,6 +1002,7 @@ impl Vm {
                             rc
                         }
                     };
+                    self.tracked.track_cell(&cell);
                     self.push(Value::Cell(cell));
                 } else {
                     return Err(format!(

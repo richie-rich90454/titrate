@@ -146,7 +146,7 @@ On Windows PowerShell, set them with `$env:TITRATE_BENCH_SMOKE = "1"` first.
 ## Reading results
 
 Criterion writes results under `target/criterion/<group>/<benchmark>/`, with
-the latest run in `new/estimates.json`. The repo ships three helpers:
+the latest run in `new/estimates.json`. The repo ships four helpers:
 
 - `scripts/bench-report.ps1` aggregates `new/estimates.json` files into a
   Markdown table with environment metadata (commit, toolchain, OS, CPU, RAM).
@@ -155,6 +155,9 @@ the latest run in `new/estimates.json`. The repo ships three helpers:
   `mean.point_estimate` (values always in ns) while the script reads
   `mean.estimate`, so `estimates.json` must be read directly until the script
   is updated.
+- `scripts/bench-gate.ps1` is the regression gate: it runs one bench target
+  and compares every mean against a committed baseline (see
+  [Regression gate](#regression-gate)).
 - `scripts/bench-comparison.ps1` runs `comparison_kernels` and prints a
   per-kernel table with losses against Rust. Flags: `-Smoke`, `-CompileOnly`,
   `-NoNative`.
@@ -179,15 +182,62 @@ name matches `-BaselineToken`, default `rust`).
 Two workflows touch the suite; neither publishes timing numbers.
 
 - `.github/workflows/bench.yml` runs on pull requests and manual dispatch. It
-  installs LLVM 23, compiles every bench target, then smoke-runs each one with
-  `-- --test`.
+  installs LLVM 23, compiles every bench target, smoke-runs each one with
+  `-- --test`, and runs `scripts/bench-gate.ps1` for `vm_kernels` and
+  `comparison_kernels` in report-only mode.
 - `.github/workflows/nightly-perf.yml` runs nightly (and on dispatch). It does
   the same smoke run with output captured to `bench-smoke.log`, then uploads
   that log as the `nightly-bench-smoke-log` artifact.
 
 CI archives raw smoke output only. Real numbers are not produced or posted by
 CI, so a green CI run says the benchmarks still build and pass, not how fast
-anything is.
+anything is. The gate job is report-only for the reason described in the next
+section.
+
+## Regression gate
+
+`scripts/bench-gate.ps1` implements the continuous benchmark regression gate
+(ROADMAP Phase 3, ~5% threshold). It runs one bench target, reads the fresh
+`new/estimates.json` files, and compares each benchmark's mean against a
+committed baseline:
+
+```powershell
+.\scripts\bench-gate.ps1                                  # vm_kernels, 5% threshold, gating
+.\scripts\bench-gate.ps1 -Bench comparison_kernels -ReportOnly
+.\scripts\bench-gate.ps1 -Threshold 10 -ExtraArgs '--measurement-time 2'
+.\scripts\bench-gate.ps1 -UpdateBaseline                   # re-record the baseline
+```
+
+The baseline lives in `trc/benches/baseline.json`: per benchmark id (the
+Criterion directory path, e.g. `comparison_kernels/sum_of_squares_rust`) it
+stores `mean_ns` and `std_error_ns`, alongside the commit, toolchain, OS and
+timestamp it was recorded with. `-UpdateBaseline` merges the current run into
+the file, keeping entries for benchmarks that did not run, and writes UTF-8
+without a BOM so any JSON reader accepts it.
+
+A benchmark is a **regression** only when both hold:
+
+1. the mean is slower by more than `-Threshold` percent, and
+2. the slowdown is larger than the combined 2-sigma uncertainty,
+   `2 * sqrt(se_new^2 + se_base^2)`.
+
+The second condition is the noise tolerance. Criterion already runs many
+samples per benchmark, so its standard error says how sure the estimate is: a
+6% delta with 8% error bars is reported as noise, not as a failure. A
+benchmark that was slower but not significantly so is annotated as
+`slower (within noise)`. Benchmarks missing from this run are listed as
+`not measured`; benchmarks without a baseline entry are listed as `new`.
+`-ReportOnly` never fails: regressions become GitHub `::warning::`
+annotations instead of `::error::`.
+
+Absolute timings are machine-specific. A baseline recorded on one machine
+does not describe another, so the gate is only meaningful on hardware of the
+same class as the recording. That is why `bench.yml` runs it with
+`-ReportOnly` on GitHub's shared runners (their CPU and neighbor load vary),
+and why the committed baseline should be re-recorded with `-UpdateBaseline`
+on whatever fixed machine is used for real gating (self-hosted runner or a
+quiet developer machine). Dropping `-ReportOnly` makes the script exit 1 on a
+gated regression, which is what a fixed-hardware job should do.
 
 ## Comparing against Rust baselines
 

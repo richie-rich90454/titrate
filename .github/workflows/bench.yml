@@ -51,3 +51,60 @@ jobs:
         run: |
           cargo bench -p trc --no-run
           cargo bench -p trc --bench vm_kernels --bench sys_latency --bench native_vs_rust --bench comparison_kernels -- --test
+
+  # Continuous benchmark regression gate (ROADMAP Phase 3/5, ~5% threshold).
+  #
+  # This job is report-only on purpose. The committed baseline
+  # (trc/benches/baseline.json) is recorded on one machine, and absolute
+  # timings are not comparable across machines: GitHub's shared runners vary in
+  # CPU and neighbor load, so a hard 5% gate here would fail on hardware
+  # differences rather than real regressions. The script itself gates when
+  # -ReportOnly is omitted, which is what a self-hosted, fixed-hardware runner
+  # (or a developer machine) should use.
+  bench-gate:
+    name: Benchmark regression gate (report-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      # inkwell links the LLVM C API directly and llvm-sys is pinned to LLVM
+      # 23, so the runner's default LLVM must be replaced before trc builds.
+      - name: Install LLVM 23 (Linux)
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 23
+          src=$(find /usr/lib/llvm-23/lib -maxdepth 1 -name 'libLLVM*.so*' 2>/dev/null | head -n 1)
+          if [ -z "$src" ]; then
+            echo "No shared LLVM library in /usr/lib/llvm-23/lib" >&2
+            exit 1
+          fi
+          sudo ln -sf "$src" /usr/lib/llvm-23/lib/libLLVM-C.so
+          echo "LLVM_SYS_231_PREFIX=/usr/lib/llvm-23" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/lib/llvm-23/lib" >> "$GITHUB_ENV"
+
+      # Shorter than Criterion's defaults to keep the job bounded; the
+      # standard error still comes from Criterion's own estimate.
+      - name: VM kernels (report-only)
+        shell: pwsh
+        run: ./scripts/bench-gate.ps1 -Bench vm_kernels -ReportOnly -ExtraArgs '--warm-up-time 1 --measurement-time 2'
+
+      # The native backend is skipped: it needs a release `trc` binary and
+      # includes process launch, both of which make the comparison numbers
+      # less stable, and this job only reports.
+      - name: Comparison kernels (report-only)
+        shell: pwsh
+        env:
+          TITRATE_BENCH_NO_NATIVE: '1'
+        run: ./scripts/bench-gate.ps1 -Bench comparison_kernels -ReportOnly -ExtraArgs '--warm-up-time 1 --measurement-time 2'

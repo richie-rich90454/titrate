@@ -23,30 +23,32 @@ impl Vm {
                 if arg_count == 0 {
                     return Err("ArrayList.add requires at least 1 argument".to_string());
                 }
-                let mut elements = match fields.borrow().get("_elements") {
-                    Some(Value::Array { elements }) => elements.clone(),
-                    _ => vec![],
-                };
-                if arg_count == 1 {
-                    let item = self.stack.last().cloned().unwrap_or(Value::Void);
-                    self.charge_allocation(super::value_size(&item))?;
-                    elements.push(item);
+                let item = self.stack.last().cloned().unwrap_or(Value::Void);
+                let idx = if arg_count == 1 {
+                    None
                 } else {
-                    let item = self.stack.last().cloned().unwrap_or(Value::Void);
                     let idx_val = self.stack.get(self.stack.len() - 2).cloned().unwrap_or(Value::Void);
-                    let idx = match idx_val {
+                    Some(match idx_val {
                         Value::Int(i) => i as usize,
                         Value::Long(i) => i as usize,
                         _ => return Err("ArrayList.add with index requires integer index".to_string()),
-                    };
-                    self.charge_allocation(super::value_size(&item))?;
-                    if idx <= elements.len() {
-                        elements.insert(idx, item);
-                    } else {
-                        elements.push(item);
-                    }
+                    })
+                };
+                self.charge_allocation(super::value_size(&item))?;
+                // Mutate the shared backing vec in place: cloning it per add made
+                // building an n-element list O(n^2).
+                let mut f = fields.borrow_mut();
+                if !matches!(f.get("_elements"), Some(Value::Array { .. })) {
+                    f.insert("_elements".to_string(), Value::Array { elements: Vec::new() });
                 }
-                fields.borrow_mut().insert("_elements".to_string(), Value::Array { elements });
+                let elements = match f.get_mut("_elements") {
+                    Some(Value::Array { elements }) => elements,
+                    _ => unreachable!("_elements was just normalized to an array"),
+                };
+                match idx {
+                    Some(i) if i <= elements.len() => elements.insert(i, item),
+                    _ => elements.push(item),
+                }
                 Ok(Value::Void)
             }
             "get" => {
