@@ -1,0 +1,55 @@
+// FnMeta - metadata (name, doc, module) attached to function values.
+//
+// CPython keeps __name__/__doc__/__module__ on the function object itself, so
+// functools.wraps can copy them onto a wrapper. Titrate function values are
+// immutable and expose no such fields, so the metadata lives in this side table
+// keyed by the function value. That key is stable on the bytecode VM: a closure's
+// identity is its function index plus its captured cells, so the same function
+// value reads back exactly the metadata recorded for it. (The tree-walking
+// interpreter treats closures as never-equal, so the registry only round-trips
+// on the bytecode VM.)
+import tt::util::HashMap;
+
+// FnMetaInfo carries the metadata CPython keeps on a function object.
+public class FnMetaInfo {
+    public string name;
+    public string doc;
+    public string moduleName;
+
+    public fn init(name: string, doc: string, moduleName: string) {
+        this.name = name;
+        this.doc = doc;
+        this.moduleName = moduleName;
+    }
+
+    public fn toString(): string {
+        return "<function " + this.moduleName + "." + this.name + ">";
+    }
+}
+
+// Side table shared by every caller of this module.
+var _registry: HashMap<Variant, FnMetaInfo> = new HashMap<Variant, FnMetaInfo>();
+
+// Record metadata for a function value, overwriting any previous entry.
+public fn registerFnMeta(f: Variant, name: string, doc: string, moduleName: string): void {
+    _registry.put(f, new FnMetaInfo(name, doc, moduleName));
+}
+
+// Read the metadata recorded for a function value, or null if none.
+public fn wrapperInfo(f: Variant): FnMetaInfo {
+    return _registry.get(f);
+}
+
+// wraps - copy the wrapped function's metadata onto the wrapper, mirroring
+// functools.wraps, and return the wrapper so it can be used inline.
+// The wrapped function's metadata must already be registered (registerFnMeta);
+// when none is, the wrapped function's display name is recorded with an empty
+// doc and module, since a function value carries no intrinsic __name__.
+public fn wraps(wrapper: Variant, wrapped: Variant): Variant {
+    let info: FnMetaInfo = _registry.get(wrapped);
+    if (info == null) {
+        info = new FnMetaInfo(wrapped.toString(), "", "");
+    }
+    _registry.put(wrapper, info);
+    return wrapper;
+}

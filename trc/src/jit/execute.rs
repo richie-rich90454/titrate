@@ -165,6 +165,9 @@ pub fn run_main(program: &Program) -> Result<(), String> {
     }
 
     let result = engine.invoke("main");
+    // Background compiles may still be running; let them report before the
+    // tier state (and its worker) is torn down, so the log is complete.
+    tiering::wait_for_pending();
     tiering::reset();
     result.map_err(|e| format!("could not run compiled main: {}", e))?;
     Ok(())

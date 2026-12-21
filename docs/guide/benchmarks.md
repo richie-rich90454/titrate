@@ -170,3 +170,20 @@ estimates:
   their baseline code and the dispatcher logs why. Timing this tier is future
   work; the tests in `trc/tests/jit_execution.rs` only check that tiered output
   matches the VM.
+
+  Compilation runs on a worker thread, not on the calling thread: crossing the
+  threshold enqueues a job, the interpreter keeps running baseline code, and
+  the worker publishes the tiered entry address into an atomic slot once the
+  code is ready. A dispatch therefore sees either the baseline entry or the
+  complete tiered entry, never a partial one.
+
+  **On-stack replacement (OSR) is not implemented.** A loop that tiers up
+  mid-call finishes that call in baseline code; the next call enters the
+  compiled function. OSR is unsafe without frame-layout changes: baseline and
+  tiered code are lowered independently (each with its own `alloca` slots and
+  SSA temporaries), the `trc_jit_tick` back-edge call carries no live-value
+  metadata, and there is no resumable loop entry that could take a slot array
+  and branch to the loop header. Transferring a live frame would need a shared
+  canonical slot layout, a map from SSA temporaries to slots at every back
+  edge, and a continuation for the rest of the function - a frame-layout
+  contract this tier does not have.

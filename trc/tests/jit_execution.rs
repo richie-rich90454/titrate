@@ -168,9 +168,15 @@ public fn loopSum(n: int): int {
 }
 
 public fn main(): void {
-    io::println(fib(12));
-    io::println(loopSum(1000));
-    io::println(loopSum(1000));
+    var total: int = 0;
+    var k: int = 0;
+    while (k < 200) {
+        total = total + fib(10);
+        k = k + 1;
+    }
+    io::println(total);
+    io::println(loopSum(60000));
+    io::println(loopSum(60000));
 }
 "#;
 
@@ -205,8 +211,8 @@ fn unsupported_constructs_fall_back_explicitly() {
 }
 
 /// A recursive function tiers up from its call count and a loop-heavy
-/// function from its back edges; both must run the compiled entry afterwards
-/// and still produce the VM's exact output.
+/// function from its back edges; both must be compiled in the background and
+/// still produce the VM's exact output.
 #[test]
 fn hot_functions_are_tiered_and_match_the_vm() {
     let path = write_program("tiering.tr", TIERING);
@@ -220,6 +226,8 @@ fn hot_functions_are_tiered_and_match_the_vm() {
     assert_eq!(stdout(&jit), stdout(&vm), "tiered output differs from the vm");
 
     if jit_backend_available() {
+        // The binary drains pending compiles before exiting, so the tiered log
+        // is complete even when a compile outlives the call that queued it.
         let log = stderr(&jit);
         for function in ["fib", "loopSum"] {
             assert!(
@@ -228,13 +236,44 @@ fn hot_functions_are_tiered_and_match_the_vm() {
                 function,
                 log
             );
-            assert!(
-                log.contains(&format!("running tiered '{}'", function)),
-                "'{}' should have run its compiled entry: {}",
-                function,
-                log
-            );
         }
+        assert!(!log.contains("falling back"), "tiering must not fall back: {}", log);
+    }
+}
+
+/// A loop that crosses the hot threshold mid-iteration: the background compile
+/// must not disturb the running loop, and the output must be byte-identical to
+/// the VM whether the entry lands mid-loop or between calls.
+#[test]
+fn a_loop_that_tiers_mid_execution_matches_the_vm() {
+    const LOOP: &str = r#"
+public fn sumTo(n: int): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+public fn main(): void {
+    io::println(sumTo(60000));
+}
+"#;
+    let path = write_program("loop_tiering.tr", LOOP);
+    let path = path.to_str().expect("utf-8 path");
+
+    let vm = run(&[path]);
+    let jit = run(&["--jit", path]);
+
+    assert!(vm.status.success(), "vm failed: {}", stderr(&vm));
+    assert!(jit.status.success(), "jit run failed: {}", stderr(&jit));
+    assert_eq!(stdout(&jit), stdout(&vm), "mid-loop tiering changed the output");
+
+    if jit_backend_available() {
+        let log = stderr(&jit);
+        assert!(log.contains("tiered 'sumTo'"), "sumTo should have been tiered: {}", log);
         assert!(!log.contains("falling back"), "tiering must not fall back: {}", log);
     }
 }

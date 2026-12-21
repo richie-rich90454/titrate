@@ -8,8 +8,24 @@
 // once it is hot, and then calls the freshly compiled entry. Until a function
 // is hot - or when it cannot be compiled - the dispatcher keeps calling the
 // baseline entry it was registered with, so no call is ever lost.
+//
+// Compilation runs on a worker thread: crossing the hot threshold only enqueues
+// a job. The interpreter keeps running baseline code, and the worker publishes
+// the tiered entry address into an `AtomicUsize` slot (release) once the code is
+// fully compiled. A dispatch loads that slot (acquire), so it sees either the
+// baseline entry or the complete tiered entry, never a partial one. The worker
+// never touches interpreter state; its log messages travel back over a channel
+// and are drained on the interpreter thread.
+//
+// On-stack replacement (OSR) is intentionally not implemented. A loop that
+// tiers up mid-call finishes in baseline code; the next call enters the tiered
+// function. See `docs/guide/benchmarks.md` for the frame-layout reasons.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use crate::jit::NativeCode;
 
@@ -106,31 +122,98 @@ unsafe fn call_6(address: usize, a: i64, b: i64, c: i64, d: i64, e: i64, g: i64)
     unsafe { f(a, b, c, d, e, g) }
 }
 
-/// Produces native code for a tier key (see [`tier_key`]).
-pub type TierCompiler = Box<dyn Fn(&str) -> Result<NativeCode, String>>;
+/// Produces native code for a tier key (see [`tier_key`]). It runs on the
+/// compile worker, so it must be `Send`; the ORC session behind it is already
+/// serialized by a mutex.
+pub type TierCompiler = Box<dyn Fn(&str) -> Result<NativeCode, String> + Send + 'static>;
 
-#[derive(Debug)]
+/// One compile request handed to the worker.
+struct CompileJob {
+    key: String,
+    name: String,
+    calls: u64,
+    /// Slot the worker publishes the entry address into when compilation ends.
+    slot: Arc<AtomicUsize>,
+}
+
+/// Outcome of one compile, sent back so the interpreter thread can log it.
+enum CompileReport {
+    Tiered { name: String, calls: u64 },
+    Failed { name: String, reason: String },
+}
+
+/// The worker thread plus the channels that feed it and receive its reports.
+struct CompileWorker {
+    jobs: Sender<CompileJob>,
+    reports: Receiver<CompileReport>,
+    /// Jobs sent but whose reports have not been applied yet.
+    in_flight: usize,
+    /// Dropping the handle detaches the worker; it exits once `jobs` closes.
+    _handle: JoinHandle<()>,
+}
+
+impl CompileWorker {
+    fn spawn(compiler: TierCompiler) -> Self {
+        let (jobs, job_rx) = mpsc::channel::<CompileJob>();
+        let (report_tx, reports) = mpsc::channel::<CompileReport>();
+        let handle = std::thread::spawn(move || {
+            while let Ok(job) = job_rx.recv() {
+                match compiler(&job.key) {
+                    Ok(code) => {
+                        // Publish only after the code is complete and callable.
+                        job.slot.store(code.address, Ordering::Release);
+                        let _ = report_tx.send(CompileReport::Tiered {
+                            name: job.name,
+                            calls: job.calls,
+                        });
+                    }
+                    Err(reason) => {
+                        let _ = report_tx.send(CompileReport::Failed { name: job.name, reason });
+                    }
+                }
+            }
+        });
+        Self { jobs, reports, in_flight: 0, _handle: handle }
+    }
+}
+
 struct FunctionTier {
     name: String,
     arity: usize,
     /// Typed entry of the baseline module; always callable.
     baseline: Option<NativeEntry>,
-    /// Typed entry of the separately compiled version; callable once hot.
-    tiered: Option<NativeEntry>,
+    /// Address of the separately compiled entry, published by the worker.
+    /// Zero means it is not ready yet.
+    tiered_address: Arc<AtomicUsize>,
     calls: u64,
     tier_up_attempted: bool,
     tiered_call_logged: bool,
 }
 
+impl FunctionTier {
+    /// The tiered entry, once the worker has published a non-zero address.
+    fn tiered(&self) -> Option<NativeEntry> {
+        match self.tiered_address.load(Ordering::Acquire) {
+            0 => None,
+            address => Some(NativeEntry { address, arity: self.arity }),
+        }
+    }
+}
+
 /// Bookkeeping for one program run: per-function counters and entries, the
-/// compiler used to tier up, and a log of the decisions taken.
-#[derive(Default)]
+/// compile worker, and a log of the decisions taken.
 pub struct TieringState {
     functions: Vec<Option<FunctionTier>>,
     threshold: u64,
-    compiler: Option<TierCompiler>,
+    worker: Option<CompileWorker>,
     logging: bool,
     events: Vec<String>,
+}
+
+impl Default for TieringState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl TieringState {
@@ -138,7 +221,7 @@ impl TieringState {
         Self {
             functions: Vec::new(),
             threshold: DEFAULT_THRESHOLD,
-            compiler: None,
+            worker: None,
             logging: false,
             events: Vec::new(),
         }
@@ -154,8 +237,10 @@ impl TieringState {
         self.threshold = threshold.max(1);
     }
 
+    /// Install the compiler and start its worker. Replacing a compiler drops
+    /// the old worker; it finishes its current job and then exits.
     pub fn set_compiler(&mut self, compiler: TierCompiler) {
-        self.compiler = Some(compiler);
+        self.worker = Some(CompileWorker::spawn(compiler));
     }
 
     pub fn set_logging(&mut self, logging: bool) {
@@ -176,7 +261,7 @@ impl TieringState {
             name: name.to_string(),
             arity,
             baseline,
-            tiered: None,
+            tiered_address: Arc::new(AtomicUsize::new(0)),
             calls: 0,
             tier_up_attempted: false,
             tiered_call_logged: false,
@@ -186,19 +271,21 @@ impl TieringState {
     /// Typed entry currently installed for `id`, preferring the tiered one.
     pub fn entry(&self, id: FunctionId) -> Option<NativeEntry> {
         let function = self.functions.get(id.0 as usize)?.as_ref()?;
-        function.tiered.or(function.baseline)
+        function.tiered().or(function.baseline)
     }
 
     pub fn is_tiered(&self, id: FunctionId) -> bool {
         self.functions
             .get(id.0 as usize)
             .and_then(|entry| entry.as_ref())
-            .is_some_and(|function| function.tiered.is_some())
+            .is_some_and(|function| function.tiered().is_some())
     }
 
-    /// Count one call and return the entry to run. Compiles the function when
-    /// this call made it hot.
+    /// Count one call and return the entry to run. Crossing the hot threshold
+    /// enqueues a background compile; this call still runs whatever entry is
+    /// published at the time.
     pub fn prepare_call(&mut self, id: FunctionId) -> Option<CallSite> {
+        self.drain_reports();
         let threshold = self.threshold;
         let index = id.0 as usize;
         let calls = {
@@ -210,12 +297,13 @@ impl TieringState {
             self.tier_up(id);
         }
         let function = self.functions.get(index)?.as_ref()?;
-        let entry = function.tiered.or(function.baseline)?;
-        let fallback = match (function.tiered, function.baseline) {
+        let tiered = function.tiered();
+        let entry = tiered.or(function.baseline)?;
+        let fallback = match (tiered, function.baseline) {
             (Some(_), Some(baseline)) => Some(baseline),
             _ => None,
         };
-        let first_tiered_call = function.tiered.is_some() && !function.tiered_call_logged;
+        let first_tiered_call = tiered.is_some() && !function.tiered_call_logged;
         if first_tiered_call {
             let name = function.name.clone();
             if let Some(function) = self.functions[index].as_mut() {
@@ -229,6 +317,7 @@ impl TieringState {
     /// Count one loop back-edge. Enough back-edges also make a function hot,
     /// so a function called once but looping heavily still gets tiered.
     pub fn tick(&mut self, id: FunctionId) {
+        self.drain_reports();
         let threshold = self.threshold;
         let index = id.0 as usize;
         let hot = {
@@ -243,33 +332,79 @@ impl TieringState {
         }
     }
 
-    /// Compile `id` once. Failures are logged and keep the baseline entry.
+    /// Block until every queued compile has reported. Only for shutdown and
+    /// tests; the hot path never waits.
+    pub fn wait_for_pending(&mut self) {
+        loop {
+            if self.worker.as_ref().map_or(0, |worker| worker.in_flight) == 0 {
+                break;
+            }
+            let report = match self.worker.as_ref().and_then(|worker| worker.reports.recv().ok()) {
+                Some(report) => report,
+                // Worker gone: nothing else will arrive.
+                None => break,
+            };
+            if let Some(worker) = self.worker.as_mut() {
+                worker.in_flight = worker.in_flight.saturating_sub(1);
+            }
+            self.apply(report);
+        }
+    }
+
+    /// Enqueue one compile for `id`, at most once. Failures are logged and keep
+    /// the baseline entry.
     fn tier_up(&mut self, id: FunctionId) {
         let index = id.0 as usize;
-        let (name, arity, calls) = {
+        let job = {
             let Some(function) = self.functions.get_mut(index).and_then(|entry| entry.as_mut()) else {
                 return;
             };
-            if function.tier_up_attempted || function.tiered.is_some() {
+            if function.tier_up_attempted || function.tiered().is_some() {
                 return;
             }
             function.tier_up_attempted = true;
-            (function.name.clone(), function.arity, function.calls)
-        };
-        let key = tier_key(&name);
-        let result = match self.compiler.as_ref() {
-            Some(compiler) => compiler(&key),
-            None => Err("no JIT compiler is installed".to_string()),
-        };
-        match result {
-            Ok(code) => {
-                let entry = NativeEntry { address: code.address, arity };
-                if let Some(function) = self.functions[index].as_mut() {
-                    function.tiered = Some(entry);
-                }
-                self.log(format!("tiered '{}' to native after {} call(s)", name, calls));
+            CompileJob {
+                key: tier_key(&function.name),
+                name: function.name.clone(),
+                calls: function.calls,
+                slot: Arc::clone(&function.tiered_address),
             }
-            Err(reason) => self.log(format!("keeping baseline for '{}': {}", name, reason)),
+        };
+        let name = job.name.clone();
+        match self.worker.as_mut() {
+            Some(worker) => {
+                if worker.jobs.send(job).is_ok() {
+                    worker.in_flight += 1;
+                } else {
+                    self.log(format!("keeping baseline for '{}': compile worker is gone", name));
+                }
+            }
+            None => self.log(format!("keeping baseline for '{}': no JIT compiler is installed", name)),
+        }
+    }
+
+    /// Apply every report that has already arrived, without blocking.
+    fn drain_reports(&mut self) {
+        while let Some(report) = self
+            .worker
+            .as_ref()
+            .and_then(|worker| worker.reports.try_recv().ok())
+        {
+            if let Some(worker) = self.worker.as_mut() {
+                worker.in_flight = worker.in_flight.saturating_sub(1);
+            }
+            self.apply(report);
+        }
+    }
+
+    fn apply(&mut self, report: CompileReport) {
+        match report {
+            CompileReport::Tiered { name, calls } => {
+                self.log(format!("tiered '{}' to native after {} call(s)", name, calls))
+            }
+            CompileReport::Failed { name, reason } => {
+                self.log(format!("keeping baseline for '{}': {}", name, reason))
+            }
         }
     }
 
@@ -323,6 +458,11 @@ pub fn register(id: FunctionId, name: &str, arity: usize, baseline: Option<Nativ
 
 pub fn is_tiered(id: FunctionId) -> bool {
     TIERING.with(|state| state.borrow().is_tiered(id))
+}
+
+/// Wait for background compiles to finish before tearing the tier down.
+pub fn wait_for_pending() {
+    TIERING.with(|state| state.borrow_mut().wait_for_pending());
 }
 
 /// Forget every function and the compiler. Called before and after one run.
@@ -388,6 +528,7 @@ pub(crate) fn helper_symbols() -> Vec<(&'static str, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
 
     extern "C" fn double(value: i64) -> i64 {
         value * 2
@@ -442,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn hot_calls_compile_and_run_the_tiered_entry() {
+    fn hot_calls_compile_in_the_background_and_then_run_the_tiered_entry() {
         let mut state = TieringState::with_threshold(2);
         state.register(FunctionId(0), "double", 1, Some(baseline()));
         state.set_compiler(Box::new(|key: &str| {
@@ -451,13 +592,45 @@ mod tests {
         }));
         let first = state.prepare_call(FunctionId(0)).expect("registered");
         assert_eq!(first.entry, baseline());
+        // The second call makes it hot and queues the compile. The entry is not
+        // published yet, so this call still runs the baseline.
         let second = state.prepare_call(FunctionId(0)).expect("registered");
-        assert_eq!(second.entry, tiered());
-        assert_eq!(second.fallback, Some(baseline()));
-        assert_eq!(call_typed(second.entry, &[2]).expect("call"), 6);
+        assert_eq!(second.entry, baseline());
+        assert_eq!(call_typed(second.entry, &[2]).expect("call"), 4);
+        state.wait_for_pending();
         assert!(state.is_tiered(FunctionId(0)));
+        let third = state.prepare_call(FunctionId(0)).expect("registered");
+        assert_eq!(third.entry, tiered());
+        assert_eq!(third.fallback, Some(baseline()));
+        assert_eq!(call_typed(third.entry, &[2]).expect("call"), 6);
         assert!(events(&state).contains(&"tiered 'double' to native after 2 call(s)"));
         assert!(events(&state).contains(&"running tiered 'double'"));
+    }
+
+    #[test]
+    fn a_compile_in_flight_does_not_change_results() {
+        let (release, blocked) = mpsc::channel::<()>();
+        let mut state = TieringState::with_threshold(1);
+        state.register(FunctionId(0), "double", 1, Some(baseline()));
+        state.set_compiler(Box::new(move |_| {
+            blocked.recv().expect("worker released");
+            Ok(NativeCode { address: address(triple), size: 0 })
+        }));
+        let site = state.prepare_call(FunctionId(0)).expect("registered");
+        assert_eq!(site.entry, baseline());
+        assert!(!state.is_tiered(FunctionId(0)), "entry must stay unpublished while compiling");
+        // Every call while the compile is in flight keeps running baseline and
+        // returns the baseline result.
+        for value in [1, 2, 3] {
+            let site = state.prepare_call(FunctionId(0)).expect("registered");
+            assert_eq!(site.entry, baseline());
+            assert_eq!(call_typed(site.entry, &[value]).expect("call"), value * 2);
+        }
+        release.send(()).expect("release worker");
+        state.wait_for_pending();
+        assert!(state.is_tiered(FunctionId(0)));
+        let site = state.prepare_call(FunctionId(0)).expect("registered");
+        assert_eq!(site.entry, tiered());
     }
 
     #[test]
@@ -467,6 +640,7 @@ mod tests {
         state.set_compiler(Box::new(|_| Err("unsupported".to_string())));
         let site = state.prepare_call(FunctionId(0)).expect("registered");
         assert_eq!(site.entry, baseline());
+        state.wait_for_pending();
         assert!(!state.is_tiered(FunctionId(0)));
         assert!(events(&state)
             .iter()
@@ -482,6 +656,7 @@ mod tests {
         state.tick(FunctionId(0));
         assert!(!state.is_tiered(FunctionId(0)));
         state.tick(FunctionId(0));
+        state.wait_for_pending();
         assert!(state.is_tiered(FunctionId(0)));
     }
 

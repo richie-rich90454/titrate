@@ -268,3 +268,29 @@ public fn totalOrdering(eqFn: fn(Variant, Variant): bool, ltFn: fn(Variant, Vari
     result.put("ge", geFn);
     return result;
 }
+
+// TotalOrdering - derives the full comparison set from one compareTo function.
+// This is the explicit form of CPython's @functools.total_ordering: Titrate
+// cannot inject methods into a class at runtime, so a caller wraps a value and
+// uses eq/ne/lt/le/gt/ge directly instead of relying on operators. Callers must
+// opt in by constructing a TotalOrdering, unlike the CPython decorator.
+public class TotalOrdering<T> {
+    public T value;
+    private fn(T, T): int _cmp;
+
+    public fn init(value: T, cmp: fn(T, T): int) {
+        this.value = value;
+        this._cmp = cmp;
+    }
+
+    public fn compareTo(other: TotalOrdering<T>): int {
+        return this._cmp(this.value, other.value);
+    }
+
+    public fn eq(other: TotalOrdering<T>): bool { return this.compareTo(other) == 0; }
+    public fn ne(other: TotalOrdering<T>): bool { return this.compareTo(other) != 0; }
+    public fn lt(other: TotalOrdering<T>): bool { return this.compareTo(other) < 0; }
+    public fn le(other: TotalOrdering<T>): bool { return this.compareTo(other) <= 0; }
+    public fn gt(other: TotalOrdering<T>): bool { return this.compareTo(other) > 0; }
+    public fn ge(other: TotalOrdering<T>): bool { return this.compareTo(other) >= 0; }
+}

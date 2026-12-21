@@ -24,6 +24,11 @@ public class BufferedReader implements Reader {
         this.charLoaded = false;
     }
 
+    // Returns the next line as a string (Titrate strings are line-oriented
+    // here), not the next UTF-16 code unit that java.io.Reader.read() returns.
+    // The two shapes cannot coexist: read() -> int and read() -> string differ
+    // only by return type, and this VM does not overload on return type.
+    // Use readCodeUnit() for the Java read() -> int contract.
     public fn read(): string {
         if (this.bufferPos < this.buffer.size()) {
             let line: string = this.buffer.get(this.bufferPos);

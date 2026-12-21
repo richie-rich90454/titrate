@@ -1,0 +1,55 @@
+// Tests for the FnMeta function-metadata registry (functools.wraps) and the
+// TotalOrdering helper (functools.total_ordering).
+import tt::lang::FnMeta;
+import tt::lang::Functools;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_fnmeta_registry_roundtrip(): void {
+    let f: fn(int): int = fn(x: int): int { return x + 1; };
+    FnMeta.registerFnMeta(f, "inc", "increment", "demo");
+    let info: FnMeta.FnMetaInfo = FnMeta.wrapperInfo(f);
+    check("fnmeta registered info is found", info != null);
+    if (info != null) {
+        check("fnmeta name", info.name == "inc");
+        check("fnmeta doc", info.doc == "increment");
+        check("fnmeta module", info.moduleName == "demo");
+    }
+}
+
+public fn test_fnmeta_wraps_copies(): void {
+    let original: fn(int): int = fn(x: int): int { return x * 2; };
+    FnMeta.registerFnMeta(original, "double", "twice", "demo");
+    let wrapper: fn(int): int = fn(x: int): int { return original(x); };
+    let returned: Variant = FnMeta.wraps(wrapper, original);
+    check("wraps returns non-null", returned != null);
+    let info: FnMeta.FnMetaInfo = FnMeta.wrapperInfo(wrapper);
+    check("wraps copies name", info != null && info.name == "double");
+    check("wraps copies doc", info != null && info.doc == "twice");
+    check("unregistered wrapper has no info", FnMeta.wrapperInfo(fn(x: int): int { return x; }) == null);
+}
+
+public fn test_total_ordering(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int { return a - b; };
+    let one: TotalOrdering<int> = new TotalOrdering<int>(1, cmp);
+    let two: TotalOrdering<int> = new TotalOrdering<int>(2, cmp);
+    check("total_ordering lt", one.lt(two));
+    check("total_ordering le", one.le(two) && one.le(one));
+    check("total_ordering gt", two.gt(one));
+    check("total_ordering ge", two.ge(one) && one.ge(one));
+    check("total_ordering eq", one.eq(one) && !one.eq(two));
+    check("total_ordering ne", one.ne(two));
+}
+
+public fn run_all_fnmeta_tests(): void {
+    io::println("=== FnMeta / TotalOrdering tests ===");
+    test_fnmeta_registry_roundtrip();
+    test_fnmeta_wraps_copies();
+    test_total_ordering();
+}

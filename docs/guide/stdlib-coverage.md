@@ -246,8 +246,8 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 172
-`implemented`, 7 `partial`, 0 `missing`. The counts are a snapshot;
+At the time of writing it covers 16 modules and 179 compared APIs: 173
+`implemented`, 6 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
 Recent closers: `itertools.accumulate` (integer addition default),
@@ -274,22 +274,30 @@ and the exit code; stderr is empty because no native captures it), the
 JSON and native values: object <-> `HashMap<string, Variant>`, array <->
 `ArrayList<Variant>`, number -> `int` when integral else `double`; the
 `JsonValue` tree API stays available), `os.environ` (`EnvironView` is a live
-read-through mapping over the process environment), and `asyncio.shield`
-(returns a wrapper task whose cancellation does not cancel the inner task).
+read-through mapping over the process environment), `asyncio.shield`
+(returns a wrapper task whose cancellation does not cancel the inner task), and
+`functools.wraps` (`FnMeta` keeps a side table keyed by the function value;
+`wraps` copies the wrapped function's name/doc/module onto the wrapper and
+`wrapperInfo` reads it back. Function values are stable keys on the bytecode VM
+- a closure's identity is its code index plus captured cells - while the
+tree-walking interpreter treats closures as never-equal. Metadata is supplied
+through `registerFnMeta`, since a function value carries no intrinsic
+`__name__`/`__doc__`).
 
 `time.process_time` is backed by `Time_processTime` (registered in
 `natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
 `GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
 
-The remaining 7 `partial` entries are representation, platform, or language
+The remaining 6 `partial` entries are representation, platform, or language
 limits:
 
 - `string.Formatter` handles positional, numbered and named fields,
   conversions and most specs, but not attribute/index field access or nested
   fields inside a spec.
-- `functools.total_ordering` cannot inject methods into a class at runtime,
-  and `functools.wraps` cannot copy function metadata because function values
-  have no mutable `__name__`/`__doc__`.
+- `functools.total_ordering` cannot inject methods into a class vtable at
+  runtime. The generic `TotalOrdering<T>` helper wraps a value around one
+  `compareTo` and exposes `lt`/`le`/`gt`/`ge`/`eq`/`ne`, but callers must use it
+  explicitly instead of the decorator adding operators.
 - `subprocess.Popen` is a live handle (pid, signals, wait) whose stdout/stderr
   are captured through shell redirection after exit; stdin cannot be sent to
   the child.

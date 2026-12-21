@@ -125,8 +125,11 @@ $totalApis = 0
 $numpySourceDirectories = @("math", "ml")
 $numpyDeclarations = @{}
 # Every public declaration keyed "<file-stem>.<name>" (first file wins). Used by
-# the CPython reference section at the bottom of this script.
-$allDeclarations = @{}
+# the CPython reference section at the bottom of this script. Ordinal comparison:
+# the default PowerShell hashtable is case-insensitive, which would merge
+# same-named declarations that differ only in case (Functools.totalOrdering vs
+# Functools.TotalOrdering) and attribute them to the wrong file.
+$allDeclarations = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($sourceRoot.Length + 1).Replace("\", "/")
@@ -489,8 +492,8 @@ $cpythonEntries = @(
     @{ Module = "functools"; Name = "cache";                 Target = "Functools.cache";            Status = "implemented"; Reason = "unbounded memoization" },
     @{ Module = "functools"; Name = "lru_cache";             Target = "Functools.lruCache";         Status = "implemented"; Reason = "capacity-bounded memoization" },
     @{ Module = "functools"; Name = "cmp_to_key";            Target = "Functools.cmpToKey";         Status = "implemented"; Reason = "returns a key function that wraps each value in a CmpKey comparing through the comparator" },
-    @{ Module = "functools"; Name = "total_ordering";        Target = "Functools.totalOrdering";    Status = "partial";     Reason = "returns the class unchanged: methods cannot be added to a class at runtime" },
-    @{ Module = "functools"; Name = "wraps";                 Target = "Functools.wraps";            Status = "partial";     Reason = "returns WrapperInfo (name + empty doc); function values have no mutable __name__/__doc__ to copy onto a wrapper" },
+    @{ Module = "functools"; Name = "total_ordering";        Target = "Functools.TotalOrdering";    Status = "partial";     Reason = "no runtime method injection into a class vtable: the generic TotalOrdering<T> wraps a value around one compareTo and exposes lt/le/gt/ge/eq/ne, which callers must use explicitly instead of the decorator adding operators" },
+    @{ Module = "functools"; Name = "wraps";                 Target = "FnMeta.wraps";              Status = "implemented"; Reason = "side-table registry keyed by the function value: wraps copies the wrapped function's FnMetaInfo (name/doc/moduleName) onto the wrapper and wrapperInfo reads it back; metadata is supplied through registerFnMeta because function values expose no intrinsic __name__/__doc__; round-trips on the bytecode VM (closure identity), not the tree-walking interpreter" },
     @{ Module = "functools"; Name = "singledispatch";        Target = "Functools.singledispatch";   Status = "implemented"; Reason = "type-name dispatch registry" },
     @{ Module = "functools"; Name = "cached_property";       Target = "Functools.cachedProperty";   Status = "implemented"; Reason = "computes once and caches" },
     @{ Module = "re"; Name = "compile";                      Target = "Regex.Regex";               Status = "implemented"; Reason = "new Regex(pattern) constructs a pattern object" },

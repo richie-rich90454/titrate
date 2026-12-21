@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 172,
-    "partial": 7,
+    "implemented": 173,
+    "partial": 6,
     "missing": 0
   },
   "modules": [
@@ -69,8 +69,8 @@
     {
       "name": "functools",
       "compared": 9,
-      "implemented": 7,
-      "partial": 2,
+      "implemented": 8,
+      "partial": 1,
       "missing": 0
     },
     {
@@ -816,17 +816,17 @@
       "module": "functools",
       "name": "total_ordering",
       "status": "partial",
-      "target": "Functools.totalOrdering",
-      "file": "lib/tt/functools/Functools.tr",
-      "reason": "returns the class unchanged: methods cannot be added to a class at runtime"
+      "target": "Functools.TotalOrdering",
+      "file": "lib/tt/lang/Functools.tr",
+      "reason": "no runtime method injection into a class vtable: the generic TotalOrdering<T> wraps a value around one compareTo and exposes lt/le/gt/ge/eq/ne, which callers must use explicitly instead of the decorator adding operators"
     },
     {
       "module": "functools",
       "name": "wraps",
-      "status": "partial",
-      "target": "Functools.wraps",
-      "file": "lib/tt/functools/Functools.tr",
-      "reason": "returns WrapperInfo (name + empty doc); function values have no mutable __name__/__doc__ to copy onto a wrapper"
+      "status": "implemented",
+      "target": "FnMeta.wraps",
+      "file": "lib/tt/lang/FnMeta.tr",
+      "reason": "side-table registry keyed by the function value: wraps copies the wrapped function's FnMetaInfo (name/doc/moduleName) onto the wrapper and wrapperInfo reads it back; metadata is supplied through registerFnMeta because function values expose no intrinsic __name__/__doc__; round-trips on the bytecode VM (closure identity), not the tree-walking interpreter"
     },
     {
       "module": "functools",
