@@ -7,6 +7,8 @@ import tt::util::LinkedList;
 import tt::util::TreeMap;
 import tt::util::Pair;
 import tt::lang::Optional;
+import tt::lang::Character;
+import tt::lang::Integer;
 import tt::io::BufferedReader;
 import tt::io::File;
 import tt::file::Path;
@@ -243,6 +245,108 @@ public fn test_java_parity_bufferedreader_mark_supported(): void {
     cleanup.delete();
 }
 
+public fn test_java_parity_string_extra(): void {
+    check("String.replaceFirst", String.replaceFirst("a1b22", r"\d+", "#") == "a#b22");
+    check("String.replaceFirst no match", String.replaceFirst("abc", r"\d", "#") == "abc");
+    let bytes: ArrayList<int> = String.getBytes("Aé");
+    check("String.getBytes ascii", bytes.get(0) == 65);
+    check("String.getBytes utf8", bytes.size() == 3 && bytes.get(1) == 0xC3 && bytes.get(2) == 0xA9);
+    check("String.getBytes empty", String.getBytes("").size() == 0);
+    check("String.intern", String.intern("pooled") == "pooled");
+    check("String.intern stable", String.intern("pooled") == String.intern("pooled"));
+}
+
+public fn test_java_parity_boxed_helpers(): void {
+    check("Integer.sum", Integer.sum(2, 3) == 5);
+    check("Integer.valueOf int", Integer.valueOf(7) == 7);
+    check("Integer.valueOf string", Integer.valueOf("42") == 42);
+    check("Character.compare less", Character.compare('a', 'b') < 0);
+    check("Character.compare equal", Character.compare('x', 'x') == 0);
+    check("Character.compare greater", Character.compare('z', 'a') > 0);
+    check("Integer.parseInt radix", Integer.parseInt("ff", 16) == 255);
+    check("Integer.parseInt radix negative", Integer.parseInt("-101", 2) == -5);
+    check("Character.isJavaIdentifierStart letter", Character.isJavaIdentifierStart('a'));
+    check("Character.isJavaIdentifierStart underscore", Character.isJavaIdentifierStart('_'));
+    check("Character.isJavaIdentifierStart rejects digit", !Character.isJavaIdentifierStart('1'));
+    let units: ArrayList<int> = new ArrayList<int>();
+    units.add(0xD83D);
+    units.add(0xDE00);
+    check("Character.codePointAt pair", Character.codePointAt(units, 0) == 0x1F600);
+    check("Character.codePointAt bmp", Character.codePointAt(String.getBytes("A"), 0) == 65);
+}
+
+public fn test_java_parity_path_extra(): void {
+    let p: Path = new Path("dir/sub/file.txt");
+    check("Path.resolveSibling relative", p.resolveSibling("other.txt") == "dir/sub/other.txt");
+    check("Path.resolveSibling absolute", String.endsWith(p.resolveSibling("/abs/x"), "abs/x"));
+    check("Path.resolveSibling bare", new Path("file.txt").resolveSibling("x.txt") == "x.txt");
+    check("Path.toUri scheme", String.startsWith(new Path("/tmp/a b").toUri(), "file:///tmp/a b"));
+    let elements: ArrayListIterator<string> = new Path("a/b/c").iterator();
+    let joined: string = "";
+    while (elements.hasNext()) {
+        joined = joined + elements.next();
+    }
+    check("Path.iterator", joined == "abc");
+    let nested: Path = new Path("java_parity_helpers_tmp/a/b");
+    check("Path.createDirectories", nested.createDirectories() && nested.exists());
+    check("Path.delete empty dir", nested.delete());
+    check("Path.delete gone", !nested.exists());
+    new Path("java_parity_helpers_tmp/a").delete();
+    new Path("java_parity_helpers_tmp").delete();
+}
+
+public fn test_java_parity_file_extra(): void {
+    let f: File = new File("java_parity_file_extra_probe.txt");
+    f.createNewFile();
+    check("File.canExecute", f.canExecute());
+    check("File.toPath", f.toPath() == "java_parity_file_extra_probe.txt");
+    check("File.canExecute absent", !new File("java_parity_file_extra_missing.txt").canExecute());
+    f.delete();
+}
+
+public fn test_java_parity_bufferedreader_read_chars(): void {
+    let path: string = "java_parity_readchars_probe.txt";
+    let f: File = new File(path);
+    f.write("hello");
+    f.close();
+    let reader: BufferedReader = new BufferedReader(path);
+    let chars: ArrayList<string> = reader.readChars(3);
+    let rest: ArrayList<string> = reader.readChars(10);
+    reader.close();
+    new File(path).delete();
+    check("BufferedReader.readChars count", chars.size() == 3);
+    check("BufferedReader.readChars values", chars.get(0) == "h" && chars.get(2) == "l");
+    check("BufferedReader.readChars eof", rest.size() == 2 && rest.get(1) == "o");
+}
+
+public fn test_java_parity_iterator_remove_default(): void {
+    let list: ArrayList<int> = new ArrayList<int>();
+    list.add(1);
+    let it: ArrayListIterator<int> = new ArrayListIterator<int>(list);
+    var threw: bool = false;
+    try {
+        it.remove();
+    } catch (e: string) {
+        threw = true;
+    }
+    check("Iterator.remove default throws", threw && list.size() == 1);
+}
+
+public fn test_java_parity_stringbuilder_extra(): void {
+    let sb: StringBuilder = new StringBuilder();
+    sb.append("hello");
+    check("StringBuilder.indexOf", sb.indexOf("ll") == 2);
+    check("StringBuilder.indexOf absent", sb.indexOf("z") < 0);
+    sb.setCharAt(0, 'H');
+    check("StringBuilder.setCharAt", sb.build() == "Hello");
+    check("StringBuilder.capacity", sb.capacity() >= sb.length());
+    sb.setLength(3);
+    check("StringBuilder.setLength shrink", sb.build() == "Hel");
+    sb.setLength(5);
+    check("StringBuilder.setLength grow", sb.length() == 5);
+    check("StringBuilder.setLength grow content", sb.substring(0, 3) == "Hel");
+}
+
 public fn run_all_java_parity_helpers_tests(): void {
     io::println("=== Java parity helpers Tests ===");
     test_java_parity_hashset_iterator();
@@ -259,4 +363,11 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_hashset_bulk();
     test_java_parity_linkedlist_deque();
     test_java_parity_bufferedreader_mark_supported();
+    test_java_parity_string_extra();
+    test_java_parity_boxed_helpers();
+    test_java_parity_path_extra();
+    test_java_parity_file_extra();
+    test_java_parity_bufferedreader_read_chars();
+    test_java_parity_stringbuilder_extra();
+    test_java_parity_iterator_remove_default();
 }

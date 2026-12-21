@@ -14,6 +14,7 @@ thread_local! {
 }
 
 pub(crate) fn native_file_read_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
+    super::check_wall_deadline("File_readFile")?;
     if args.is_empty() {
         return Err("File_readFile: expected 1 argument (path)".to_string());
     }
@@ -132,6 +133,7 @@ pub(crate) fn native_file_read_chunk_ctx(ctx: &NativeContext, args: &[Value]) ->
 }
 
 pub(crate) fn native_file_read_lines_ctx(ctx: &NativeContext, args: &[Value]) -> Result<Value, String> {
+    super::check_wall_deadline("File_readLines")?;
     if args.is_empty() {
         return Err("File_readLines: expected 1 argument (path)".to_string());
     }
@@ -207,6 +209,9 @@ pub(crate) fn native_file_read_line_ctx(ctx: &NativeContext, args: &[Value]) -> 
                     let mut result = String::new();
                     let mut byte = [0u8; 1];
                     loop {
+                        // A pipe-backed handle can block forever; stop once
+                        // the run's wall-clock deadline is spent.
+                        super::check_wall_deadline("File_readLine")?;
                         match file.read(&mut byte) {
                             Ok(0) => break, // EOF
                             Ok(_) => {
@@ -249,6 +254,7 @@ pub(crate) fn native_file_read_line_ctx(ctx: &NativeContext, args: &[Value]) -> 
             let mut byte = [0u8; 1];
             let mut read_any = false;
             loop {
+                super::check_wall_deadline("File_readLine")?;
                 match file.read(&mut byte) {
                     Ok(0) => break,
                     Ok(_) => {

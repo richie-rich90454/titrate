@@ -4,6 +4,8 @@
 import tt::random::Random;
 import tt::file::Path;
 import tt::util::ArrayList;
+import tt::string::StringUtils;
+import tt::subprocess::Subprocess;
 
 public fn test_random_seed_reproducible(): void {
     seed(12345L);
@@ -97,6 +99,51 @@ public fn test_path_unlink(): void {
     }
 }
 
+public fn test_string_formatter(): void {
+    let formatter: Formatter = new Formatter();
+    let args: ArrayList<string> = new ArrayList<string>();
+    args.add("left");
+    args.add("right");
+    let formatted: string = formatter.format("{} + {}", args);
+    let viaVformat: string = formatter.vformat("{} + {}", args);
+    if (formatted == "left + right" && viaVformat == formatted) {
+        io::println("PASS: string Formatter");
+    } else {
+        io::println("FAIL: string Formatter '" + formatted + "'");
+    }
+}
+
+public fn test_path_iterdir(): void {
+    let dir: Path = new Path("cpython_parity_iterdir_probe");
+    dir.createDirectories();
+    new Path("cpython_parity_iterdir_probe/a.txt").writeText("a");
+    new Path("cpython_parity_iterdir_probe/b.txt").writeText("b");
+    let entries: ArrayList<Path> = dir.iterdir();
+    let count: int = entries.size();
+    let names: string = "";
+    var i: int = 0;
+    while (i < entries.size()) {
+        names = names + entries.get(i).fileName();
+        i = i + 1;
+    }
+    new Path("cpython_parity_iterdir_probe/a.txt").unlink();
+    new Path("cpython_parity_iterdir_probe/b.txt").unlink();
+    dir.delete();
+    if (count == 2 && String.contains(names, "a.txt") && String.contains(names, "b.txt")) {
+        io::println("PASS: Path iterdir");
+    } else {
+        io::println("FAIL: Path iterdir count=" + (count as string) + " names=" + names);
+    }
+}
+
+public fn test_subprocess_sentinels(): void {
+    if (PIPE() == -1 && DEVNULL() == -3 && PIPE() != DEVNULL()) {
+        io::println("PASS: subprocess PIPE/DEVNULL");
+    } else {
+        io::println("FAIL: subprocess PIPE/DEVNULL");
+    }
+}
+
 public fn run_all_cpython_parity_extra_tests(): void {
     io::println("=== CPython parity extra tests ===");
     test_random_seed_reproducible();
@@ -107,4 +154,7 @@ public fn run_all_cpython_parity_extra_tests(): void {
     test_path_suffixes();
     test_path_withSuffix();
     test_path_unlink();
+    test_string_formatter();
+    test_path_iterdir();
+    test_subprocess_sentinels();
 }

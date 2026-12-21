@@ -10,8 +10,13 @@ use std::path::Path;
 pub enum Dependency {
     /// A version-based dependency: package name and version string.
     Version(String),
-    /// A git-based dependency: URL to a git repository.
-    Git { url: String },
+    /// A git-based dependency: URL plus an optional tag, branch or revision.
+    Git {
+        url: String,
+        reference: Option<String>,
+    },
+    /// A local path dependency: path to the package directory.
+    Path { path: String },
 }
 
 impl Dependency {
@@ -19,15 +24,31 @@ impl Dependency {
     pub fn version(&self) -> Option<&str> {
         match self {
             Dependency::Version(v) => Some(v),
-            Dependency::Git { .. } => None,
+            Dependency::Git { .. } | Dependency::Path { .. } => None,
         }
     }
 
     /// Returns the git URL if this is a git dependency.
     pub fn git_url(&self) -> Option<&str> {
         match self {
-            Dependency::Version(_) => None,
-            Dependency::Git { url } => Some(url),
+            Dependency::Git { url, .. } => Some(url),
+            Dependency::Version(_) | Dependency::Path { .. } => None,
+        }
+    }
+
+    /// Returns the git tag/branch/revision if one was declared.
+    pub fn git_reference(&self) -> Option<&str> {
+        match self {
+            Dependency::Git { reference, .. } => reference.as_deref(),
+            Dependency::Version(_) | Dependency::Path { .. } => None,
+        }
+    }
+
+    /// Returns the local path if this is a path dependency.
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Dependency::Path { path } => Some(path),
+            Dependency::Version(_) | Dependency::Git { .. } => None,
         }
     }
 }
@@ -36,7 +57,15 @@ impl std::fmt::Display for Dependency {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Dependency::Version(v) => write!(f, "\"{}\"", v),
-            Dependency::Git { url } => write!(f, "{{ git = \"{}\" }}", url),
+            Dependency::Git {
+                url,
+                reference: Some(r),
+            } => write!(f, "{{ git = \"{}\", tag = \"{}\" }}", url, r),
+            Dependency::Git {
+                url,
+                reference: None,
+            } => write!(f, "{{ git = \"{}\" }}", url),
+            Dependency::Path { path } => write!(f, "{{ path = \"{}\" }}", path),
         }
     }
 }
@@ -135,14 +164,14 @@ fn parse_string_array(value: &str) -> Vec<String> {
 }
 
 /// Minimal TOML parser – handles the flat structure we need,
-/// plus nested `[dependencies.name]` sections for git-based deps.
+/// plus nested `[dependencies.name]` sections for git/path deps.
 fn parse_toml(contents: &str) -> Result<Config, String> {
     let mut config = Config::default();
     let mut current_section = String::new();
 
-    // Track the current nested dependency name when inside [dependencies.name]
-    let mut current_dep_name: Option<String> = None;
-    let mut current_dep_git: Option<String> = None;
+    // Accumulates keys of the current [dependencies.name] section until the
+    // next section header (or EOF) decides which kind of dependency it is.
+    let mut pending: Option<PendingDep> = None;
 
     for line in contents.lines() {
         let trimmed = line.trim();
@@ -154,20 +183,16 @@ fn parse_toml(contents: &str) -> Result<Config, String> {
 
         // Section header like [package] or [dependencies] or [dependencies.name]
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            // Flush any pending nested dependency
-            if let Some(name) = current_dep_name.take() {
-                if let Some(url) = current_dep_git.take() {
-                    config.dependencies.insert(name, Dependency::Git { url });
-                }
-            }
+            flush_pending(&mut config, &mut pending);
 
             current_section = trimmed[1..trimmed.len() - 1].trim().to_string();
 
             // Check for nested dependency section like [dependencies.mylib]
             if let Some(stripped) = current_section.strip_prefix("dependencies.") {
-                let dep_name = stripped.trim().to_string();
-                current_dep_name = Some(dep_name);
-                current_dep_git = None;
+                pending = Some(PendingDep {
+                    name: stripped.trim().to_string(),
+                    ..PendingDep::default()
+                });
             }
 
             // Initialize [native] config when entering the section. Fields
@@ -217,22 +242,13 @@ fn parse_toml(contents: &str) -> Result<Config, String> {
                 }
                 _ => {
                     // Handle nested [dependencies.name] section
-                    if current_section.starts_with("dependencies.") {
+                    if let Some(ref mut dep) = pending {
                         match key.as_str() {
-                            "version" => {
-                                // Flush as version dependency if no git key follows
-                                if let Some(ref name) = current_dep_name {
-                                    // Store temporarily; will be flushed on section change
-                                    // For now, just store as version dep
-                                    let name = name.clone();
-                                    config.dependencies.insert(name, Dependency::Version(value));
-                                    current_dep_name = None;
-                                }
-                            }
-                            "git" => {
-                                current_dep_git = Some(value);
-                            }
-                            _ => {}
+                            "version" => dep.version = Some(value),
+                            "git" => dep.git = Some(value),
+                            "path" => dep.path = Some(value),
+                            "tag" | "branch" | "rev" => dep.reference = Some(value),
+                            _ => {} // Ignore unknown keys
                         }
                     }
                 }
@@ -240,18 +256,43 @@ fn parse_toml(contents: &str) -> Result<Config, String> {
         }
     }
 
-    // Flush any remaining nested dependency
-    if let Some(name) = current_dep_name.take() {
-        if let Some(url) = current_dep_git.take() {
-            config.dependencies.insert(name, Dependency::Git { url });
-        }
-    }
+    flush_pending(&mut config, &mut pending);
 
     if config.package.name.is_empty() {
         return Err("Titrate.toml missing [package] name".to_string());
     }
 
     Ok(config)
+}
+
+/// Intermediate state for a `[dependencies.name]` section.
+#[derive(Default)]
+struct PendingDep {
+    name: String,
+    version: Option<String>,
+    git: Option<String>,
+    reference: Option<String>,
+    path: Option<String>,
+}
+
+fn flush_pending(config: &mut Config, pending: &mut Option<PendingDep>) {
+    let Some(dep) = pending.take() else { return };
+    if dep.name.is_empty() {
+        return;
+    }
+    let value = if let Some(path) = dep.path {
+        Dependency::Path { path }
+    } else if let Some(url) = dep.git {
+        Dependency::Git {
+            url,
+            reference: dep.reference,
+        }
+    } else if let Some(version) = dep.version {
+        Dependency::Version(version)
+    } else {
+        return;
+    };
+    config.dependencies.insert(dep.name, value);
 }
 
 /// Generate the default Titrate.toml content for a new project.
@@ -370,5 +411,57 @@ link_args = []
         let native = cfg.native.expect("native section present");
         assert!(native.link_libs.is_empty());
         assert!(native.link_args.is_empty());
+    }
+
+    #[test]
+    fn parses_path_dependency() {
+        let toml = r#"[package]
+name = "demo"
+
+[dependencies]
+[dependencies.mylib]
+path = "../mylib"
+"#;
+        let cfg = parse_toml(toml).expect("parse ok");
+        assert_eq!(
+            cfg.dependencies.get("mylib"),
+            Some(&Dependency::Path {
+                path: "../mylib".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn parses_git_dependency_with_reference() {
+        let toml = r#"[package]
+name = "demo"
+
+[dependencies]
+[dependencies.serde]
+git = "https://github.com/example/titrate-serde"
+tag = "v0.3.0"
+"#;
+        let cfg = parse_toml(toml).expect("parse ok");
+        let dep = cfg.dependencies.get("serde").expect("serde dependency");
+        assert_eq!(
+            dep.git_url(),
+            Some("https://github.com/example/titrate-serde")
+        );
+        assert_eq!(dep.git_reference(), Some("v0.3.0"));
+    }
+
+    #[test]
+    fn parses_nested_version_dependency() {
+        let toml = r#"[package]
+name = "demo"
+
+[dependencies.mylib]
+version = "1.2.3"
+"#;
+        let cfg = parse_toml(toml).expect("parse ok");
+        assert_eq!(
+            cfg.dependencies.get("mylib"),
+            Some(&Dependency::Version("1.2.3".to_string()))
+        );
     }
 }

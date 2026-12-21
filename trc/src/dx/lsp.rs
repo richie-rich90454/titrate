@@ -8,7 +8,9 @@
 //! * features: `textDocument/publishDiagnostics`, `textDocument/formatting`,
 //!   `textDocument/hover`, `textDocument/completion`,
 //!   `textDocument/definition`, `textDocument/documentSymbol`,
-//!   `textDocument/references`
+//!   `textDocument/references`, `textDocument/prepareRename`,
+//!   `textDocument/rename`, `textDocument/codeAction`,
+//!   `textDocument/inlayHint`
 //!
 //! Diagnostics come from the real compiler pipeline (lexer → parser →
 //! analyzer), formatting reuses [`crate::dx::fmt`], and hover shows the
@@ -1631,6 +1633,236 @@ pub fn references(text: &str, line: usize, character: usize) -> Vec<Range> {
 }
 
 // ---------------------------------------------------------------------------
+// Rename, code actions, inlay hints
+// ---------------------------------------------------------------------------
+
+/// Whether `name` lexes to a single identifier token, so it is a legal
+/// replacement name (rejects keywords and malformed input via the real lexer).
+fn is_valid_identifier(name: &str) -> bool {
+    let tokens = match lexer::tokenize(name) {
+        Ok(tokens) => tokens,
+        Err(_) => return false,
+    };
+    let mut significant = tokens
+        .iter()
+        .filter(|token| !matches!(token.token, Token::Eof));
+    match (significant.next(), significant.next()) {
+        (Some(token), None) => matches!(&token.token, Token::Identifier(n) if n == name),
+        _ => false,
+    }
+}
+
+/// Whether `name` at `line` denotes a renameable symbol: a parameter or local
+/// in the enclosing scope, or a top-level declaration.
+fn is_renameable(program: &ast::Program, scopes: &[ScopeInfo], name: &str, line: usize) -> bool {
+    let cursor_line = line as u32 + 1;
+    if let Some(scope) = enclosing_scope(scopes, line) {
+        if scope.params.iter().any(|(param, _)| param == name) {
+            return true;
+        }
+        if scope
+            .locals
+            .iter()
+            .any(|(local, span)| local == name && span.line <= cursor_line)
+        {
+            return true;
+        }
+    }
+    program.declarations.iter().any(|decl| match decl {
+        Declaration::Function(f) => f.name == name,
+        Declaration::Class(c) => c.name == name,
+        Declaration::Interface(i) => i.name == name,
+        Declaration::Enum(e) => e.name == name,
+        Declaration::VarDecl(v) | Declaration::ConstDecl(v) => v.name == name,
+    })
+}
+
+/// Range of the identifier that may be renamed at a position, if it names a
+/// local, parameter or top-level declaration.
+pub fn prepare_rename(text: &str, line: usize, character: usize) -> Option<Range> {
+    let (tokens, program) = parse_program(text)?;
+    let word = identifier_at(text, &tokens, line, character)?;
+    let name = match &word.token {
+        Token::Identifier(name) => name,
+        _ => return None,
+    };
+    let scopes = collect_scopes(&program);
+    if !is_renameable(&program, &scopes, name, line) {
+        return None;
+    }
+    identifier_range(text, word)
+}
+
+/// Every occurrence to rewrite when renaming the identifier at a position.
+/// Reuses [`references`], so shadowed names with the same spelling are renamed
+/// together. Returns `None` when the position is not renameable or the new
+/// name is not a valid identifier.
+pub fn rename(text: &str, line: usize, character: usize, new_name: &str) -> Option<Vec<Range>> {
+    if !is_valid_identifier(new_name) {
+        return None;
+    }
+    prepare_rename(text, line, character)?;
+    let ranges = references(text, line, character);
+    if ranges.is_empty() {
+        None
+    } else {
+        Some(ranges)
+    }
+}
+
+fn ranges_overlap(a: &Range, b: &Range) -> bool {
+    let a_start = (a.start_line, a.start_char);
+    let a_end = (a.end_line, a.end_char);
+    let b_start = (b.start_line, b.start_char);
+    let b_end = (b.end_line, b.end_char);
+    a_start <= b_end && b_start <= a_end
+}
+
+fn diagnostic_range(diagnostic: &LspDiagnostic) -> Range {
+    Range {
+        start_line: diagnostic.line,
+        start_char: diagnostic.character,
+        end_line: diagnostic.end_line,
+        end_char: diagnostic.end_character,
+    }
+}
+
+/// A quick fix that inserts the `;` the parser expected, when the diagnostic
+/// says `Expected ;, ...`. The semicolon goes after the last non-whitespace
+/// character before the position the parser stopped at.
+fn semicolon_quickfix(text: &str, uri: &str, diagnostic: &LspDiagnostic) -> Option<Json> {
+    if !diagnostic.message.starts_with("Expected ;") {
+        return None;
+    }
+    let offset = position_to_offset(text, diagnostic.line, diagnostic.character)?;
+    let trimmed = text[..offset].trim_end().len();
+    let last = text[..trimmed].chars().next_back()?;
+    // Only after something a statement could end with.
+    if !(last.is_alphanumeric() || matches!(last, ')' | ']' | '"' | '\'' | '_')) {
+        return None;
+    }
+    let (line, character) = offset_to_position(text, trimmed);
+    let range = Range {
+        start_line: line,
+        start_char: character,
+        end_line: line,
+        end_char: character,
+    };
+    let edit = jobj(vec![("range", range.to_json()), ("newText", jstr(";"))]);
+    Some(jobj(vec![
+        ("title", jstr("Insert missing ';'")),
+        ("kind", jstr("quickfix")),
+        ("diagnostics", Json::Array(vec![diagnostic.to_json()])),
+        (
+            "edit",
+            jobj(vec![(
+                "changes",
+                Json::Object(vec![(uri.to_string(), Json::Array(vec![edit]))]),
+            )]),
+        ),
+    ]))
+}
+
+/// Quick fixes for the diagnostics that overlap `range`, computable from the
+/// existing diagnostic text alone.
+pub fn code_actions(text: &str, uri: &str, range: &Range) -> Vec<Json> {
+    collect_diagnostics(text)
+        .iter()
+        .filter(|diagnostic| ranges_overlap(&diagnostic_range(diagnostic), range))
+        .filter_map(|diagnostic| semicolon_quickfix(text, uri, diagnostic))
+        .collect()
+}
+
+fn inlay_hint_json(line: usize, character: usize, label: &str) -> Json {
+    jobj(vec![
+        (
+            "position",
+            jobj(vec![("line", jnum(line)), ("character", jnum(character))]),
+        ),
+        ("label", jstr(label)),
+        ("kind", jnum(1)), // Type
+    ])
+}
+
+fn literal_type(token: &Token) -> Option<&'static str> {
+    match token {
+        Token::IntLiteral(_) => Some("int"),
+        Token::FloatLiteral { .. } => Some("double"),
+        Token::StringLiteral(_) | Token::RawStringLiteral(_) => Some("string"),
+        Token::CharLiteral(_) => Some("char"),
+        Token::BoolLiteral(_) => Some("bool"),
+        _ => None,
+    }
+}
+
+/// Type hints for `let`/`var` declarations without an annotation whose
+/// initializer has an obvious type (a literal or a `new Type(...)`).
+pub fn inlay_hints(text: &str, range: &Range) -> Vec<Json> {
+    let tokens = match lexer::tokenize(text) {
+        Ok(tokens) => tokens,
+        Err(_) => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if !matches!(tokens[i].token, Token::Let | Token::Var) {
+            i += 1;
+            continue;
+        }
+        let name_token = match tokens.get(i + 1) {
+            Some(token) if matches!(token.token, Token::Identifier(_)) => token,
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        // Scan the declaration header for '=' while noting a type annotation.
+        let mut j = i + 2;
+        let mut has_type = false;
+        while j < tokens.len() {
+            match &tokens[j].token {
+                Token::Equals => break,
+                Token::Semicolon => {
+                    j = tokens.len();
+                    break;
+                }
+                Token::Let | Token::Var => {
+                    // Malformed declaration; don't attribute a later initializer.
+                    j = tokens.len();
+                    break;
+                }
+                Token::Colon => has_type = true,
+                _ => {}
+            }
+            j += 1;
+        }
+        if !has_type && j < tokens.len() {
+            let inferred = tokens.get(j + 1).and_then(|token| match &token.token {
+                Token::New => tokens.get(j + 2).and_then(|name| match &name.token {
+                    Token::Identifier(name) => Some(name.as_str()),
+                    _ => None,
+                }),
+                other => literal_type(other),
+            });
+            if let Some(typ) = inferred {
+                if let Some(range_of_name) = identifier_range(text, name_token) {
+                    if ranges_overlap(&range_of_name, range) {
+                        out.push(inlay_hint_json(
+                            range_of_name.end_line,
+                            range_of_name.end_char,
+                            &format!(": {}", typ),
+                        ));
+                    }
+                }
+            }
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
+
+// ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
 
@@ -1678,6 +1910,12 @@ impl Server {
                             ("definitionProvider", Json::Bool(true)),
                             ("documentSymbolProvider", Json::Bool(true)),
                             ("referencesProvider", Json::Bool(true)),
+                            (
+                                "renameProvider",
+                                jobj(vec![("prepareProvider", Json::Bool(true))]),
+                            ),
+                            ("codeActionProvider", Json::Bool(true)),
+                            ("inlayHintProvider", Json::Bool(true)),
                             ("positionEncoding", jstr("utf-16")),
                         ]),
                     ),
@@ -1841,6 +2079,65 @@ impl Server {
                     .unwrap_or_default();
                 respond(writer, id, Json::Array(locations))?;
             }
+            "textDocument/prepareRename" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let (line, character) = range_position(params.get("position"));
+                let result = self
+                    .documents
+                    .get(uri)
+                    .and_then(|text| prepare_rename(text, line, character))
+                    .map(|range| range.to_json())
+                    .unwrap_or(Json::Null);
+                respond(writer, id, result)?;
+            }
+            "textDocument/rename" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let (line, character) = range_position(params.get("position"));
+                let new_name = params.get("newName").and_then(Json::as_str).unwrap_or("");
+                let result = self
+                    .documents
+                    .get(uri)
+                    .and_then(|text| rename(text, line, character, new_name))
+                    .map(|ranges| workspace_edit(uri, &ranges, new_name))
+                    .unwrap_or(Json::Null);
+                respond(writer, id, result)?;
+            }
+            "textDocument/codeAction" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let range = requested_range(&params);
+                let actions = self
+                    .documents
+                    .get(uri)
+                    .map(|text| code_actions(text, uri, &range))
+                    .unwrap_or_default();
+                respond(writer, id, Json::Array(actions))?;
+            }
+            "textDocument/inlayHint" => {
+                let uri = params
+                    .get("textDocument")
+                    .and_then(|d| d.get("uri"))
+                    .and_then(Json::as_str)
+                    .unwrap_or("");
+                let range = requested_range(&params);
+                let hints = self
+                    .documents
+                    .get(uri)
+                    .map(|text| inlay_hints(text, &range))
+                    .unwrap_or_default();
+                respond(writer, id, Json::Array(hints))?;
+            }
             _ => {
                 if id.is_some() {
                     respond_error(writer, id, -32601, "method not found")?;
@@ -1864,6 +2161,39 @@ impl Server {
         ]);
         send_notification(writer, "textDocument/publishDiagnostics", params)
     }
+}
+
+/// Range from a JSON `{start, end}` value, or the whole document when absent.
+fn requested_range(params: &Json) -> Range {
+    match params.get("range") {
+        Some(value) => {
+            let (start_line, start_char) = range_position(value.get("start"));
+            let (end_line, end_char) = range_position(value.get("end"));
+            Range {
+                start_line,
+                start_char,
+                end_line,
+                end_char,
+            }
+        }
+        None => Range {
+            start_line: 0,
+            start_char: 0,
+            end_line: usize::MAX,
+            end_char: usize::MAX,
+        },
+    }
+}
+
+fn workspace_edit(uri: &str, ranges: &[Range], new_name: &str) -> Json {
+    let edits: Vec<Json> = ranges
+        .iter()
+        .map(|range| jobj(vec![("range", range.to_json()), ("newText", jstr(new_name))]))
+        .collect();
+    jobj(vec![(
+        "changes",
+        Json::Object(vec![(uri.to_string(), Json::Array(edits))]),
+    )])
 }
 
 fn range_position(value: Option<&Json>) -> (usize, usize) {
@@ -2372,6 +2702,167 @@ mod tests {
         let names = labels(&completion(text, 0, 7, Some(&root.join("src"))));
         assert!(names.contains(&"spin".to_string()), "expected spin in {names:?}");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    fn full_range() -> Range {
+        Range {
+            start_line: 0,
+            start_char: 0,
+            end_line: usize::MAX,
+            end_char: usize::MAX,
+        }
+    }
+
+    #[test]
+    fn initialize_advertises_rename_code_action_and_inlay_hints() {
+        let mut server = Server::new();
+        let mut out = Vec::new();
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        assert!(server.handle(init, &mut out).unwrap());
+        let mut reader = io::BufReader::new(Cursor::new(out));
+        let body = read_message(&mut reader).unwrap().unwrap();
+        let response = Json::parse(&body).unwrap();
+        let caps = response
+            .get("result")
+            .and_then(|r| r.get("capabilities"))
+            .unwrap();
+        let rename = caps.get("renameProvider").unwrap();
+        assert_eq!(rename.get("prepareProvider"), Some(&Json::Bool(true)));
+        assert_eq!(caps.get("codeActionProvider"), Some(&Json::Bool(true)));
+        assert_eq!(caps.get("inlayHintProvider"), Some(&Json::Bool(true)));
+    }
+
+    #[test]
+    fn prepare_rename_accepts_locals_and_parameters() {
+        let text = "fn f(alpha: int): void {\n    let value = 1;\n    let copy = value;\n}\n";
+        // Local declaration and a parameter are renameable.
+        assert!(prepare_rename(text, 1, 8).is_some());
+        assert!(prepare_rename(text, 0, 8).is_some());
+    }
+
+    #[test]
+    fn prepare_rename_accepts_top_level_declaration() {
+        let text = "fn helper(): int {\n    return 1;\n}\nfn main(): void {\n    let x = helper();\n}\n";
+        // Usage of the top-level function on line 4.
+        assert!(prepare_rename(text, 4, 13).is_some());
+    }
+
+    #[test]
+    fn prepare_rename_rejects_unknown_identifier() {
+        let text = "fn f(): void {\n    let x = missing;\n}\n";
+        assert_eq!(prepare_rename(text, 1, 12), None);
+    }
+
+    #[test]
+    fn rename_returns_every_occurrence() {
+        let text = "fn f(): void {\n    let value = 1;\n    let copy = value;\n}\n";
+        let ranges = rename(text, 1, 8, "renamed").unwrap();
+        assert_eq!(ranges.len(), 2);
+        assert_eq!((ranges[0].start_line, ranges[0].start_char), (1, 8));
+        assert_eq!((ranges[1].start_line, ranges[1].start_char), (2, 15));
+    }
+
+    #[test]
+    fn rename_rejects_invalid_identifier() {
+        let text = "fn f(): void {\n    let value = 1;\n}\n";
+        assert!(rename(text, 1, 8, "let").is_none());
+        assert!(rename(text, 1, 8, "1bad").is_none());
+        assert!(rename(text, 1, 8, "good_name").is_some());
+    }
+
+    #[test]
+    fn code_action_inserts_missing_semicolon() {
+        let text = "let x = 1\nlet y = 2;\n";
+        let actions = code_actions(text, "file:///a.tr", &full_range());
+        assert_eq!(actions.len(), 1);
+        let action = &actions[0];
+        assert_eq!(action.get("kind").and_then(Json::as_str), Some("quickfix"));
+        let edits = action
+            .get("edit")
+            .and_then(|e| e.get("changes"))
+            .and_then(|c| c.get("file:///a.tr"))
+            .and_then(Json::as_array)
+            .unwrap();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].get("newText").and_then(Json::as_str), Some(";"));
+        let start = edits[0].get("range").and_then(|r| r.get("start")).unwrap();
+        assert_eq!(start.get("line").and_then(Json::as_i64), Some(0));
+        assert_eq!(start.get("character").and_then(Json::as_i64), Some(9));
+    }
+
+    #[test]
+    fn code_action_skips_unfixable_diagnostics() {
+        let text = "let x = ;\n";
+        assert!(code_actions(text, "file:///a.tr", &full_range()).is_empty());
+    }
+
+    #[test]
+    fn inlay_hints_infer_literal_types() {
+        let text = "fn f(): void {\n    let count = 42;\n    let name = \"x\";\n    let ok = true;\n    let ratio = 1.5;\n}\n";
+        let hints = inlay_hints(text, &full_range());
+        let labels: Vec<&str> = hints
+            .iter()
+            .filter_map(|h| h.get("label").and_then(Json::as_str))
+            .collect();
+        assert_eq!(labels, vec![": int", ": string", ": bool", ": double"]);
+        // Hint sits at the end of the declared name.
+        let position = hints[0].get("position").unwrap();
+        assert_eq!(position.get("line").and_then(Json::as_i64), Some(1));
+        assert_eq!(position.get("character").and_then(Json::as_i64), Some(13));
+    }
+
+    #[test]
+    fn inlay_hint_for_constructor() {
+        let text = "fn f(): void {\n    let p = new Point(1.0, 2.0);\n}\n";
+        let hints = inlay_hints(text, &full_range());
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0].get("label").and_then(Json::as_str), Some(": Point"));
+    }
+
+    #[test]
+    fn inlay_hint_skips_explicit_type_and_non_literal() {
+        let text = "fn f(): void {\n    let a: int = 1;\n    let b = other;\n}\n";
+        assert!(inlay_hints(text, &full_range()).is_empty());
+    }
+
+    #[test]
+    fn inlay_hints_respect_range() {
+        let text = "fn f(): void {\n    let a = 1;\n    let b = 2;\n}\n";
+        let range = Range {
+            start_line: 2,
+            start_char: 0,
+            end_line: 2,
+            end_char: 30,
+        };
+        let hints = inlay_hints(text, &range);
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0].get("label").and_then(Json::as_str), Some(": int"));
+    }
+
+    #[test]
+    fn rename_request_returns_workspace_edit() {
+        let mut server = Server::new();
+        server.documents.insert(
+            "file:///a.tr".to_string(),
+            "fn f(): void {\n    let value = 1;\n    let copy = value;\n}\n".to_string(),
+        );
+        let mut out = Vec::new();
+        let request = r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///a.tr"},"position":{"line":2,"character":18},"newName":"renamed"}}"#;
+        assert!(server.handle(request, &mut out).unwrap());
+        let mut reader = io::BufReader::new(Cursor::new(out));
+        let body = read_message(&mut reader).unwrap().unwrap();
+        let response = Json::parse(&body).unwrap();
+        let edits = response
+            .get("result")
+            .and_then(|r| r.get("changes"))
+            .and_then(|c| c.get("file:///a.tr"))
+            .and_then(Json::as_array)
+            .unwrap();
+        assert_eq!(edits.len(), 2);
+        assert_eq!(
+            edits[0].get("newText").and_then(Json::as_str),
+            Some("renamed")
+        );
     }
 }
 

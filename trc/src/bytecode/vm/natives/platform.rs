@@ -8,9 +8,12 @@
 //
 // Each function is compiled on every platform so the lookup table can
 // reference it unconditionally. On Windows the registry and sound
-// functions are real (winreg / winapi crates). Unix-only functions return
-// an error on other platforms, and vice versa — the same contract as
-// Python, which raises on unavailable platform APIs.
+// functions are real (winreg / winapi crates). Unix-only functions return,
+// on other platforms, a value of the same declared type filled with a
+// documented sentinel (e.g. -1 for int results, [-1, -1] for the pty/limit
+// arrays) rather than a differently-typed value, so a direct caller and the
+// native marshaller always see the shape the declared type promises. The
+// stdlib wrappers additionally short-circuit on _isUnix() before calling.
 
 use super::super::super::value::Value;
 
@@ -664,6 +667,11 @@ pub(crate) fn native_winsound_message_beep(args: &[Value]) -> Result<Value, Stri
 // Unix File Control (Fcntl_*)
 // ===========================================================================
 
+// Non-Unix contract for the Fcntl_* stubs: the declared return type is
+// `int`, so they return the syscall-failure sentinel -1 instead of an error
+// whose Value shape would not match the declared type. Unix returns the raw
+// syscall result (also -1 on failure).
+
 /// Fcntl_fcntl(fd: Int, cmd: Int, [arg]) -> Int
 pub(crate) fn native_fcntl_fcntl(args: &[Value]) -> Result<Value, String> {
     #[cfg(unix)]
@@ -674,7 +682,7 @@ pub(crate) fn native_fcntl_fcntl(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Fcntl_fcntl: Unix file control is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -688,7 +696,7 @@ pub(crate) fn native_fcntl_ioctl(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Fcntl_ioctl: Unix file control is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -702,7 +710,7 @@ pub(crate) fn native_fcntl_flock(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Fcntl_flock: Unix file control is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -716,7 +724,7 @@ pub(crate) fn native_fcntl_lockf(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Fcntl_lockf: Unix file control is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -724,104 +732,66 @@ pub(crate) fn native_fcntl_lockf(args: &[Value]) -> Result<Value, String> {
 // Unix Terminal Control (Termios_*)
 // ===========================================================================
 
-/// Termios_tcgetattr(fd: Int) -> Long handle
-///
-/// Returns a handle to a termios structure for the file descriptor. Stub
-/// returns a fake handle; real implementation requires libc::tcgetattr.
+// Non-Unix contract for the Termios_* stubs: the declared return types are
+// `ArrayList<int>` for tcgetattr and `int` for the rest. The array natives
+// return the same 23-word shape the Unix path produces (all zero when there
+// is no terminal), and the int natives return the failure sentinel -1.
+
+/// Termios_tcgetattr(fd: Int) -> ArrayList<int> of 23 raw termios words
+/// (iflag, oflag, cflag, lflag, ispeed, ospeed, then 17 cc entries).
 pub(crate) fn native_termios_tcgetattr(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Long(1))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Termios_tcgetattr: Unix terminal control is only available on Unix".to_string())
-    }
+    let _ = args;
+    // 23 zero words: 6 termios flags/speeds + 17 control characters.
+    Ok(Value::Array {
+        elements: (0..23).map(|_| Value::Int(0)).collect(),
+    })
 }
 
-/// Termios_tcsetattr(fd: Int, when: Int, handle: Long) -> Null
+/// Termios_tcsetattr(fd: Int, when: Int, handle: Long) -> Int
 pub(crate) fn native_termios_tcsetattr(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Termios_tcsetattr: Unix terminal control is only available on Unix".to_string())
-    }
+    let _ = args;
+    // Non-Unix has no termios; the declared `int` result carries the
+    // failure sentinel -1 (the stdlib short-circuits on _isUnix() first).
+    Ok(Value::Int(-1))
 }
 
-/// Termios_tcdrain(fd: Int) -> Null
+/// Termios_tcdrain(fd: Int) -> Int
 pub(crate) fn native_termios_tcdrain(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Termios_tcdrain: Unix terminal control is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Int(-1))
 }
 
-/// Termios_tcflush(fd: Int, queue: Int) -> Null
+/// Termios_tcflush(fd: Int, queue: Int) -> Int
 pub(crate) fn native_termios_tcflush(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Termios_tcflush: Unix terminal control is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Int(-1))
 }
 
-/// Termios_tcsendbreak(fd: Int, duration: Int) -> Null
+/// Termios_tcsendbreak(fd: Int, duration: Int) -> Int
 pub(crate) fn native_termios_tcsendbreak(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Termios_tcsendbreak: Unix terminal control is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Int(-1))
 }
 
 // ===========================================================================
 // Unix Pseudo-Terminal (Pty_*)
 // ===========================================================================
 
-/// Pty_openpty() -> (masterFd: Long, slaveFd: Long)
+/// Pty_openpty() -> ArrayList<int> of [masterFd, slaveFd].
 ///
-/// Returns a tuple of (master_fd, slave_fd). Stub returns fake descriptors.
+/// Non-Unix has no pty layer, so the declared array carries the failure
+/// sentinel [-1, -1] (the same pair the Unix path returns on failure).
 pub(crate) fn native_pty_openpty(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Tuple {
-            elements: vec![Value::Long(3), Value::Long(4)],
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Pty_openpty: Unix pseudo-terminal is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Array {
+        elements: vec![Value::Long(-1), Value::Long(-1)],
+    })
 }
 
 /// Pty_fork() -> Int pid
 ///
-/// Stub returns a fake pid of 1 (parent side).
+/// Stub returns a fake pid of 1 (parent side) on Unix and the failure
+/// sentinel -1 elsewhere.
 pub(crate) fn native_pty_fork(args: &[Value]) -> Result<Value, String> {
     #[cfg(unix)]
     {
@@ -831,13 +801,14 @@ pub(crate) fn native_pty_fork(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Pty_fork: Unix pseudo-terminal is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
 /// Pty_spawn(argv: Array) -> Int pid
 ///
-/// Stub returns a fake pid of 1.
+/// Stub returns a fake pid of 1 on Unix and the failure sentinel -1
+/// elsewhere.
 pub(crate) fn native_pty_spawn(args: &[Value]) -> Result<Value, String> {
     #[cfg(unix)]
     {
@@ -847,7 +818,7 @@ pub(crate) fn native_pty_spawn(args: &[Value]) -> Result<Value, String> {
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Pty_spawn: Unix pseudo-terminal is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -855,51 +826,32 @@ pub(crate) fn native_pty_spawn(args: &[Value]) -> Result<Value, String> {
 // Unix Syslog (Syslog_*)
 // ===========================================================================
 
+// Non-Unix contract for the Syslog_* stubs: void-returning calls return
+// Null (matching the declared type) and setlogmask returns the `int`
+// sentinel -1. There is no syslog service off Unix, so these are no-ops.
+
 /// Syslog_openlog(ident: String, option: Int, facility: Int) -> Null
 pub(crate) fn native_syslog_openlog(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Syslog_openlog: Unix syslog is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Null)
 }
 
 /// Syslog_syslog(priority: Int, message: String) -> Null
 pub(crate) fn native_syslog_syslog(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Syslog_syslog: Unix syslog is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Null)
 }
 
 /// Syslog_closelog() -> Null
 pub(crate) fn native_syslog_closelog(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Syslog_closelog: Unix syslog is only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Null)
 }
 
 /// Syslog_setlogmask(mask: Int) -> Int
 ///
-/// Returns the previous log mask. Stub returns 0.
+/// Returns the previous log mask (0 on the Unix stub); -1 where no syslog
+/// exists.
 pub(crate) fn native_syslog_setlogmask(args: &[Value]) -> Result<Value, String> {
     #[cfg(unix)]
     {
@@ -909,7 +861,7 @@ pub(crate) fn native_syslog_setlogmask(args: &[Value]) -> Result<Value, String> 
     #[cfg(not(unix))]
     {
         let _ = args;
-        Err("Syslog_setlogmask: Unix syslog is only available on Unix".to_string())
+        Ok(Value::Int(-1))
     }
 }
 
@@ -917,52 +869,46 @@ pub(crate) fn native_syslog_setlogmask(args: &[Value]) -> Result<Value, String> 
 // Unix Resource Limits (Resource_*)
 // ===========================================================================
 
-/// Resource_getrlimit(resource: Int) -> (soft: Long, hard: Long)
+// Non-Unix contract for the Resource_* stubs: getrlimit and getrusage are
+// declared to return `ArrayList<int>`, so they return the same array shape
+// the Unix path produces, filled with sentinels: [-1, -1] means
+// RLIM_INFINITY for both limits, and getrusage returns 16 zero fields.
+// setrlimit is declared `int` and returns the failure sentinel -1.
+
+/// Resource_getrlimit(resource: Int) -> ArrayList<int> [soft, hard]
 ///
-/// Returns a tuple of (soft_limit, hard_limit). Stub returns (-1, -1) to
-/// represent RLIM_INFINITY.
+/// -1 in either slot represents RLIM_INFINITY.
 pub(crate) fn native_resource_getrlimit(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Tuple {
-            elements: vec![Value::Long(-1), Value::Long(-1)],
-        })
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Resource_getrlimit: Unix resource limits are only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Array {
+        elements: vec![Value::Long(-1), Value::Long(-1)],
+    })
 }
 
-/// Resource_setrlimit(resource: Int, soft: Long, hard: Long) -> Null
+/// Resource_setrlimit(resource: Int, soft: Long, hard: Long) -> Int
 pub(crate) fn native_resource_setrlimit(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Null)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Resource_setrlimit: Unix resource limits are only available on Unix".to_string())
-    }
+    let _ = args;
+    // No setrlimit(2) off Unix; -1 is the "cannot set" sentinel.
+    Ok(Value::Int(-1))
 }
 
-/// Resource_getrusage(who: Int) -> Long handle
+/// Resource_getrusage(who: Int) -> ArrayList of 16 fields
+/// (utime, stime, maxrss, ixrss, idrss, isrss, minflt, majflt, nswap,
+///  inblock, oublock, msgsnd, msgrcv, nsignals, nvcsw, nivcsw).
 ///
-/// Returns a handle to an rusage structure. Stub returns a fake handle.
+/// Off Unix there is no getrusage(2), so every field is zero; the two time
+/// fields are Doubles to match the Unix path.
 pub(crate) fn native_resource_getrusage(args: &[Value]) -> Result<Value, String> {
-    #[cfg(unix)]
-    {
-        let _ = args;
-        Ok(Value::Long(1))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = args;
-        Err("Resource_getrusage: Unix resource limits are only available on Unix".to_string())
-    }
+    let _ = args;
+    Ok(Value::Array {
+        elements: vec![
+            Value::Double(0.0), Value::Double(0.0),
+            Value::Long(0), Value::Long(0), Value::Long(0), Value::Long(0),
+            Value::Long(0), Value::Long(0), Value::Long(0),
+            Value::Long(0), Value::Long(0),
+            Value::Long(0), Value::Long(0), Value::Long(0),
+            Value::Long(0), Value::Long(0),
+        ],
+    })
 }
 

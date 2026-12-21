@@ -6,8 +6,8 @@
     "modules": 16,
     "compared": 179,
     "implemented": 135,
-    "partial": 36,
-    "missing": 8
+    "partial": 43,
+    "missing": 1
   },
   "modules": [
     {
@@ -49,8 +49,8 @@
       "name": "string",
       "compared": 8,
       "implemented": 6,
-      "partial": 1,
-      "missing": 1
+      "partial": 2,
+      "missing": 0
     },
     {
       "name": "collections",
@@ -84,8 +84,8 @@
       "name": "pathlib",
       "compared": 19,
       "implemented": 11,
-      "partial": 7,
-      "missing": 1
+      "partial": 8,
+      "missing": 0
     },
     {
       "name": "time",
@@ -105,22 +105,22 @@
       "name": "subprocess",
       "compared": 7,
       "implemented": 3,
-      "partial": 2,
-      "missing": 2
+      "partial": 4,
+      "missing": 0
     },
     {
       "name": "threading",
       "compared": 9,
       "implemented": 6,
-      "partial": 2,
-      "missing": 1
+      "partial": 3,
+      "missing": 0
     },
     {
       "name": "asyncio",
       "compared": 15,
       "implemented": 13,
-      "partial": 0,
-      "missing": 2
+      "partial": 2,
+      "missing": 0
     }
   ],
   "entries": [
@@ -487,10 +487,10 @@
     {
       "module": "string",
       "name": "Formatter",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "StringUtils.Formatter",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "positional {} fields only; no named fields, conversions, or format specs"
     },
     {
       "module": "collections",
@@ -1079,10 +1079,10 @@
     {
       "module": "pathlib",
       "name": "Path.iterdir",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Path.iterdir",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns an eager ArrayList<Path>, not a generator"
     },
     {
       "module": "pathlib",
@@ -1351,18 +1351,18 @@
     {
       "module": "subprocess",
       "name": "PIPE",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Subprocess.PIPE",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "sentinel constant only; run()/Popen do not wire stdio"
     },
     {
       "module": "subprocess",
       "name": "DEVNULL",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Subprocess.DEVNULL",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "sentinel constant only; run()/Popen do not wire stdio"
     },
     {
       "module": "threading",
@@ -1431,10 +1431,10 @@
     {
       "module": "threading",
       "name": "active_count",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Thread.activeCount",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "counts the main thread plus stdlib Thread instances only"
     },
     {
       "module": "asyncio",
@@ -1543,18 +1543,18 @@
     {
       "module": "asyncio",
       "name": "shield",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Asyncio.shield",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "returns the task unchanged; cancellation is not intercepted"
     },
     {
       "module": "asyncio",
       "name": "to_thread",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no Titrate counterpart located"
+      "status": "partial",
+      "target": "Asyncio.toThread",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "runs as a loop task; VM threads execute synchronously"
     }
   ]
 }

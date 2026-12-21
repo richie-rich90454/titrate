@@ -54,6 +54,33 @@ public fn isISOControl(c: char): bool {
     return (code >= 0 && code <= 31) || (code >= 127 && code <= 159);
 }
 
+// Compares two chars by code point (java.lang.Character.compare).
+public fn compare(a: char, b: char): int {
+    let x: int = a as int;
+    let y: int = b as int;
+    if (x < y) { return -1; }
+    if (x > y) { return 1; }
+    return 0;
+}
+
+// True for a letter, '_' or '$' (java.lang.Character.isJavaIdentifierStart).
+public fn isJavaIdentifierStart(c: char): bool {
+    return isLetter(c) || c == '_' || c == '$';
+}
+
+// Code point at index in an array of UTF-16 code units, combining a
+// surrogate pair (java.lang.Character.codePointAt(char[],int)).
+public fn codePointAt(chars: ArrayList<int>, index: int): int {
+    let high: int = chars.get(index);
+    if (high >= 0xD800 && high <= 0xDBFF && index + 1 < chars.size()) {
+        let low: int = chars.get(index + 1);
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+            return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00);
+        }
+    }
+    return high;
+}
+
 // ==================== C <cuchar> parity: char16_t / char32_t ====================
 
 // Char16 — analog of C char16_t. Wraps a 16-bit UTF-16 code unit.

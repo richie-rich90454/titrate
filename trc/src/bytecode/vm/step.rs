@@ -39,6 +39,20 @@ impl Vm {
                 }
             }
         }
+        if self.debug_hook.is_some() {
+            // Take the hook out so the view can borrow the VM immutably.
+            let mut hook = self.debug_hook.take().expect("checked above");
+            let action = {
+                let view = super::DebugView { vm: self };
+                hook.on_step(&view)
+            };
+            self.debug_hook = Some(hook);
+            if matches!(action, super::DebugAction::Abort) {
+                let msg = "debugger disconnected".to_string();
+                self.fatal_error = Some(msg.clone());
+                return Err(msg);
+            }
+        }
         let op_byte = self.read_u8()?;
         let op = OpCode::try_from(op_byte)
             .map_err(|v| format!("Unknown opcode: {}", v))?;

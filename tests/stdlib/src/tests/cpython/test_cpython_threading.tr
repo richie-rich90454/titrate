@@ -1,0 +1,21 @@
+// Tests for the CPython threading-parity helpers in tt::concurrent::Thread.
+import tt::concurrent::Thread;
+
+public fn test_thread_active_count(): void {
+    let before: int = activeCount();
+    let t: Thread = new Thread(fn(): void { });
+    t.start();
+    let during: int = activeCount();
+    t.join();
+    let after: int = activeCount();
+    if (during == before + 1 && after == before) {
+        io::println("PASS: threading activeCount");
+    } else {
+        io::println("FAIL: threading activeCount before=" + (before as string) + " during=" + (during as string) + " after=" + (after as string));
+    }
+}
+
+public fn run_all_cpython_threading_tests(): void {
+    io::println("=== CPython threading parity tests ===");
+    test_thread_active_count();
+}

@@ -7,6 +7,37 @@ public fn parseInt(s: string): int {
     return Integer_parseInt(s);
 }
 
+// Parses s in the given radix 2..36 (java.lang.Integer.parseInt(String,int)).
+public fn parseInt(s: string, radix: int): int {
+    if (radix < 2 || radix > 36) {
+        throw "NumberFormatException: radix " + toString(radix);
+    }
+    var i: int = 0;
+    var sign: int = 1;
+    if (String_length(s) > 0) {
+        let first: string = String_charAt(s, 0);
+        if (first == "-") { sign = -1; i = 1; }
+        else if (first == "+") { i = 1; }
+    }
+    if (i >= String_length(s)) {
+        throw "NumberFormatException: For input string: \"" + s + "\"";
+    }
+    var result: int = 0;
+    while (i < String_length(s)) {
+        let c: char = String_charAt(s, i);
+        var digit: int = -1;
+        if (c >= '0' && c <= '9') { digit = (c as int) - ('0' as int); }
+        else if (c >= 'a' && c <= 'z') { digit = (c as int) - ('a' as int) + 10; }
+        else if (c >= 'A' && c <= 'Z') { digit = (c as int) - ('A' as int) + 10; }
+        if (digit < 0 || digit >= radix) {
+            throw "NumberFormatException: For input string: \"" + s + "\"";
+        }
+        result = result * radix + digit;
+        i = i + 1;
+    }
+    return sign * result;
+}
+
 public fn toString(value: int): string {
     return value.toString();
 }
@@ -45,6 +76,22 @@ public fn max(a: int, b: int): int {
 public fn min(a: int, b: int): int {
     if (a < b) { return a; }
     return b;
+}
+
+// Adds two ints (java.lang.Integer.sum).
+public fn sum(a: int, b: int): int {
+    return a + b;
+}
+
+// Boxes an int. Titrate ints are primitives, so this is the identity
+// (java.lang.Integer.valueOf(int)).
+public fn valueOf(value: int): int {
+    return value;
+}
+
+// Parses a decimal string (java.lang.Integer.valueOf(String)).
+public fn valueOf(s: string): int {
+    return Integer_parseInt(s);
 }
 
 public fn toHexString(n: int): string {

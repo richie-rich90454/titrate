@@ -4,6 +4,12 @@ interface Iterator<E> {
     fn next(): E;
     fn hasNext(): bool;
 
+    // Removes the last returned element (java.util.Iterator.remove). The
+    // default matches Java's: iterators that do not support removal throw.
+    fn remove(): void {
+        throw "UnsupportedOperationException";
+    }
+
     fn forEachRemaining(func: fn(E): void) {
         while (this.hasNext()) {
             func(this.next());

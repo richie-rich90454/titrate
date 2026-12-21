@@ -1,22 +1,36 @@
-// Titrate Alpha 0.2 - JIT tier: executable subset of `main`
+// Titrate Alpha 0.2 - JIT tier: executable subset of a Titrate program
 //
-// This is the smallest real JIT integration: `trc --jit` lowers a supported
-// subset of `main` to textual LLVM IR whose entry has the `i64 ()` ABI the
-// engine already expects, compiles it through `JitEngine`, and runs it.
+// `trc --jit` lowers a supported subset of a program to textual LLVM IR whose
+// entry has the `i64 ()` ABI the engine already expects, compiles it through
+// `JitEngine`, and runs it.
 //
-// The supported subset is deliberately small (integers, booleans, strings used
-// only for printing, `let`, assignment, `if`/`while`, `break`/`continue`,
-// `return`, and `io::println`). Anything else lowers to an explicit error and
-// the caller keeps running the program on the VM; the fallback is never silent.
+// Supported: declarations, assignment, integer/boolean/double arithmetic and
+// comparisons, ternary, if/else, while, for over integer ranges,
+// break/continue, return, calls to user functions with int/bool/string/double
+// parameters and return values (including recursion), string equality and
+// concatenation, and `io::println` of int/bool/double/string.
+//
+// Anything else lowers to an explicit error and the caller keeps running the
+// program on the VM; the fallback is never silent.
+//
+// Values are uniformly `i64`: ints are direct, bools are 0/1, strings are
+// pointers to null-terminated UTF-8, and doubles are stored as their bit
+// pattern. Each user function is lowered exactly once into the module, so
+// every call site - including recursive ones - reuses the same compiled code.
+// Per-function recompilation at runtime ("tiering") is not wired: the engine's
+// entry ABI takes no arguments and the VM has no mixed-mode call hook here.
 //
 // Calls into the runtime are plain `extern "C"` functions in this module. They
 // are mapped into the ORC session by address in `jit/compile.rs`, so the IR
 // needs no host symbol lookup.
 
-use std::collections::HashMap;
-use std::ffi::{c_char, CStr};
+use std::collections::{HashMap, HashSet};
+use std::ffi::{c_char, CStr, CString};
 
-use crate::ast::{Block, Expr, FnDecl, IfStmt, Literal, Operator, Program, Stmt, UnOp, WhileStmt};
+use crate::ast::{
+    Block, Declaration, Expr, FnDecl, ForStmt, IfStmt, Literal, Operator, Program, Stmt, Type, UnOp,
+    WhileStmt,
+};
 use crate::jit::JitEngine;
 
 /// Entry symbol the engine resolves. Matches `compile::entry_symbol("main")`.
@@ -28,7 +42,10 @@ pub(crate) fn helper_symbols() -> Vec<(&'static str, usize)> {
     vec![
         ("trc_jit_print_int", print_int as *const () as usize),
         ("trc_jit_print_bool", print_bool as *const () as usize),
+        ("trc_jit_print_double", print_double as *const () as usize),
         ("trc_jit_print_str", print_str as *const () as usize),
+        ("trc_jit_str_eq", str_eq as *const () as usize),
+        ("trc_jit_str_concat", str_concat as *const () as usize),
     ]
 }
 
@@ -38,6 +55,11 @@ extern "C" fn print_int(value: i64) {
 
 extern "C" fn print_bool(value: i64) {
     println!("{}", if value != 0 { "true" } else { "false" });
+}
+
+/// Doubles cross the ABI as their `i64` bit pattern, like every other value.
+extern "C" fn print_double(bits: i64) {
+    println!("{}", f64::from_bits(bits as u64));
 }
 
 extern "C" fn print_str(ptr: i64) {
@@ -50,22 +72,37 @@ extern "C" fn print_str(ptr: i64) {
     println!("{}", text.to_string_lossy());
 }
 
+/// Read a string value produced by this module.
+fn cstr(ptr: i64) -> String {
+    if ptr == 0 {
+        return String::new();
+    }
+    unsafe { CStr::from_ptr(ptr as *const c_char) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+extern "C" fn str_eq(a: i64, b: i64) -> i64 {
+    i64::from(cstr(a) == cstr(b))
+}
+
+extern "C" fn str_concat(a: i64, b: i64) -> i64 {
+    let mut joined = cstr(a);
+    joined.push_str(&cstr(b));
+    // The JIT runs once per process and strings are immutable in Titrate, so
+    // the allocation is deliberately leaked for the program's lifetime.
+    CString::new(joined)
+        .map(|s| s.into_raw() as i64)
+        .unwrap_or(0)
+}
+
 /// Compile and run `main` natively.
 ///
 /// `Ok(())` means `main` executed in the JIT. `Err(reason)` means it did not
 /// (unsupported construct, unavailable backend, or a compile failure) and the
 /// caller must log `reason` and continue on the VM.
 pub fn run_main(program: &Program) -> Result<(), String> {
-    let main = program
-        .declarations
-        .iter()
-        .find_map(|d| match d {
-            crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
-            _ => None,
-        })
-        .ok_or_else(|| "no 'main' function to compile".to_string())?;
-
-    let ir = lower_main(main)?;
+    let ir = lower_program(program)?;
     let engine = JitEngine::new();
     engine.register_module_ir("main", &ir);
     engine
@@ -77,11 +114,33 @@ pub fn run_main(program: &Program) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+fn lower_program(program: &Program) -> Result<String, String> {
+    let mut module = Module::new(program);
+    if !module.has_function("main") {
+        return Err("no 'main' function to compile".to_string());
+    }
+    let main_sig = module.signature("main")?;
+    if !main_sig.params.is_empty() {
+        return Err("main with parameters is not supported".to_string());
+    }
+    module.lower_function("main")?;
+    Ok(module.finish())
+}
+
+/// Runtime representation of a value. Every one is an `i64` in the IR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ty {
     Int,
     Bool,
     Str,
+    Double,
+}
+
+/// Parameter and return types of a user function.
+#[derive(Clone, Debug)]
+struct Sig {
+    params: Vec<Ty>,
+    ret: Ty,
 }
 
 #[derive(Clone)]
@@ -90,49 +149,192 @@ struct Var {
     ty: Ty,
 }
 
-fn lower_main(main: &FnDecl) -> Result<String, String> {
-    if !main.params.is_empty() {
-        return Err("main with parameters is not supported".to_string());
+fn ty_of(typ: &Type) -> Result<Ty, String> {
+    match typ {
+        Type::Named { name, params } if params.is_empty() => match name.as_str() {
+            "int" | "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64" | "vast"
+            | "uvast" | "size" | "void" => Ok(Ty::Int),
+            "bool" => Ok(Ty::Bool),
+            "string" => Ok(Ty::Str),
+            "double" | "float" | "half" | "quad" => Ok(Ty::Double),
+            _ => Err(format!("type '{}' is not supported by the JIT", typ)),
+        },
+        _ => Err(format!("type '{}' is not supported by the JIT", typ)),
     }
-    if !main.type_params.is_empty() {
-        return Err("generic main is not supported".to_string());
-    }
-    if main.is_async {
-        return Err("async main is not supported".to_string());
-    }
-    let mut lowerer = Lowerer::new();
-    let terminated = lowerer.lower_block(&main.body)?;
-    Ok(lowerer.finish(terminated))
 }
 
-struct Lowerer {
+fn mangle(name: &str) -> String {
+    format!("tfn_{}", sanitize(name))
+}
+
+/// Shared state for one compiled program: the function table, the IR of every
+/// lowered function, and the string constants they reference.
+struct Module<'a> {
+    functions: HashMap<&'a str, &'a FnDecl>,
+    signatures: HashMap<String, Sig>,
+    lowered: HashSet<String>,
+    lowering: HashSet<String>,
+    /// Static call counts. Each function is lowered once no matter how often
+    /// it is called; the counts only describe reuse (and hotness) of that code.
+    call_counts: HashMap<String, u64>,
+    strings: String,
+    defs: String,
+    next_str: usize,
+}
+
+impl<'a> Module<'a> {
+    fn new(program: &'a Program) -> Self {
+        let mut functions = HashMap::new();
+        for decl in &program.declarations {
+            if let Declaration::Function(function) = decl {
+                functions.insert(function.name.as_str(), function);
+            }
+        }
+        Self {
+            functions,
+            signatures: HashMap::new(),
+            lowered: HashSet::new(),
+            lowering: HashSet::new(),
+            call_counts: HashMap::new(),
+            strings: String::new(),
+            defs: String::new(),
+            next_str: 0,
+        }
+    }
+
+    fn has_function(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
+    }
+
+    /// Resolve (and cache) the parameter and return types of `name`.
+    fn signature(&mut self, name: &str) -> Result<Sig, String> {
+        if let Some(sig) = self.signatures.get(name) {
+            return Ok(sig.clone());
+        }
+        let decl = *self
+            .functions
+            .get(name)
+            .ok_or_else(|| format!("unknown function '{}'", name))?;
+        if !decl.type_params.is_empty() {
+            return Err(format!("generic function '{}' is not supported", name));
+        }
+        let params = decl
+            .params
+            .iter()
+            .map(|param| ty_of(&param.typ))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ret = match &decl.return_type {
+            Some(typ) => ty_of(typ)?,
+            None => Ty::Int,
+        };
+        let sig = Sig { params, ret };
+        self.signatures.insert(name.to_string(), sig.clone());
+        Ok(sig)
+    }
+
+    fn string_global(&mut self, text: &str) -> String {
+        let name = format!("@.str.{}", self.next_str);
+        self.next_str += 1;
+        let bytes = text.as_bytes();
+        let mut escaped = String::new();
+        for &b in bytes {
+            match b {
+                b'\\' => escaped.push_str("\\5C"),
+                b'"' => escaped.push_str("\\22"),
+                0x20..=0x7e => escaped.push(b as char),
+                _ => escaped.push_str(&format!("\\{:02X}", b)),
+            }
+        }
+        self.strings.push_str(&format!(
+            "{} = private unnamed_addr constant [{} x i8] c\"{}\\00\", align 1\n",
+            name,
+            bytes.len() + 1,
+            escaped
+        ));
+        name
+    }
+
+    /// Lower `name` (and, transitively, everything it calls) exactly once.
+    fn lower_function(&mut self, name: &str) -> Result<(), String> {
+        if self.lowered.contains(name) || self.lowering.contains(name) {
+            return Ok(());
+        }
+        let decl = *self
+            .functions
+            .get(name)
+            .ok_or_else(|| format!("unknown function '{}'", name))?;
+        if !decl.type_params.is_empty() {
+            return Err(format!("generic function '{}' is not supported", name));
+        }
+        if decl.is_async {
+            return Err(format!("async function '{}' is not supported", name));
+        }
+        let sig = self.signature(name)?;
+        // Marked before the body is lowered so recursive calls reuse it.
+        self.lowering.insert(name.to_string());
+        let mut lowerer = FnLowerer::new(self, name, sig);
+        lowerer.bind_params(decl);
+        let terminated = lowerer.lower_block(&decl.body)?;
+        lowerer.finish(terminated);
+        Ok(())
+    }
+
+    fn finish(self) -> String {
+        let mut out = self.strings;
+        out.push_str("declare void @trc_jit_print_int(i64)\n");
+        out.push_str("declare void @trc_jit_print_bool(i64)\n");
+        out.push_str("declare void @trc_jit_print_double(i64)\n");
+        out.push_str("declare void @trc_jit_print_str(i64)\n");
+        out.push_str("declare i64 @trc_jit_str_eq(i64, i64)\n");
+        out.push_str("declare i64 @trc_jit_str_concat(i64, i64)\n");
+        out.push_str(&format!(
+            "define i64 @{}() {{\nentry:\n  %entry_result = call i64 @tfn_main()\n  ret i64 %entry_result\n}}\n",
+            ENTRY
+        ));
+        out.push_str(&self.defs);
+        out
+    }
+}
+
+/// Per-function lowering state. One instance exists at a time while a
+/// function body is lowered; callees get their own instance.
+struct FnLowerer<'m, 'a> {
+    module: &'m mut Module<'a>,
+    name: String,
+    sig: Sig,
     /// `alloca` lines, emitted at the top of the entry block.
     allocas: String,
     /// Instructions of the function body.
     body: String,
-    /// Global string constants referenced from the body.
-    strings: String,
     next_tmp: usize,
     next_label: usize,
     next_slot: usize,
-    next_str: usize,
     scopes: Vec<HashMap<String, Var>>,
     /// (break target, continue target) for each enclosing loop.
     loops: Vec<(String, String)>,
 }
 
-impl Lowerer {
-    fn new() -> Self {
+impl<'m, 'a> FnLowerer<'m, 'a> {
+    fn new(module: &'m mut Module<'a>, name: &str, sig: Sig) -> Self {
         Self {
+            module,
+            name: name.to_string(),
+            sig,
             allocas: String::new(),
             body: String::new(),
-            strings: String::new(),
             next_tmp: 0,
             next_label: 0,
             next_slot: 0,
-            next_str: 0,
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+        }
+    }
+
+    fn bind_params(&mut self, decl: &FnDecl) {
+        for (index, param) in decl.params.iter().enumerate() {
+            let ty = self.sig.params[index];
+            let var = self.declare_var(&param.name, ty);
+            self.emit(format!("store i64 %arg{}, ptr {}", index, var.slot));
         }
     }
 
@@ -159,25 +361,41 @@ impl Lowerer {
         self.body.push_str(":\n");
     }
 
-    fn finish(self, terminated: bool) -> String {
-        let mut out = self.strings;
-        out.push_str("declare void @trc_jit_print_int(i64)\n");
-        out.push_str("declare void @trc_jit_print_bool(i64)\n");
-        out.push_str("declare void @trc_jit_print_str(i64)\n");
-        out.push_str(&format!("define i64 @{}() {{\nentry:\n", ENTRY));
+    /// Reserve an `i64` stack slot for a value that must merge across blocks.
+    fn alloc_slot(&mut self) -> String {
+        let slot = format!("%s{}", self.next_slot);
+        self.next_slot += 1;
+        self.allocas.push_str(&format!("  {} = alloca i64\n", slot));
+        slot
+    }
+
+    fn finish(self, terminated: bool) {
+        let params = (0..self.sig.params.len())
+            .map(|index| format!("i64 %arg{}", index))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut out = format!("define i64 @{}({}) {{\nentry:\n", mangle(&self.name), params);
         out.push_str(&self.allocas);
         out.push_str(&self.body);
         if !terminated {
             out.push_str("  ret i64 0\n");
         }
         out.push_str("}\n");
-        out
+        self.module.defs.push_str(&out);
+        self.module.lowered.insert(self.name.clone());
+        self.module.lowering.remove(&self.name);
     }
 
     /// Lower a block. Returns whether it ended in a terminator (`return`,
     /// `break`, `continue`), in which case the caller must not emit after it.
     fn lower_block(&mut self, block: &Block) -> Result<bool, String> {
         self.scopes.push(HashMap::new());
+        let result = self.lower_block_in_scope(block);
+        self.scopes.pop();
+        result
+    }
+
+    fn lower_block_in_scope(&mut self, block: &Block) -> Result<bool, String> {
         let mut terminated = false;
         for stmt in block {
             if terminated {
@@ -185,7 +403,6 @@ impl Lowerer {
             }
             terminated = self.lower_stmt(stmt)?;
         }
-        self.scopes.pop();
         Ok(terminated)
     }
 
@@ -197,21 +414,28 @@ impl Lowerer {
                 Ok(false)
             }
             Stmt::VarDecl(decl) | Stmt::ConstDecl(decl) => {
-                let (value, ty) = match &decl.init {
+                let declared = decl.typ.as_ref().map(ty_of).transpose()?;
+                let (mut value, mut ty) = match &decl.init {
                     Some(init) => self.lower_expr(init)?,
-                    None => ("0".to_string(), Ty::Int),
+                    None => ("0".to_string(), declared.unwrap_or(Ty::Int)),
                 };
+                if let Some(want) = declared {
+                    value = self.coerce(value, ty, want)?;
+                    ty = want;
+                }
                 let var = self.declare_var(&decl.name, ty);
                 self.emit(format!("store i64 {}, ptr {}", value, var.slot));
                 Ok(false)
             }
             Stmt::If(ifs) => self.lower_if(ifs),
             Stmt::While(wh) => self.lower_while(wh),
+            Stmt::For(for_stmt) => self.lower_for(for_stmt),
             Stmt::Return(expr) => {
-                let value = match expr {
-                    Some(expr) => self.lower_expr(expr)?.0,
-                    None => "0".to_string(),
+                let (value, ty) = match expr {
+                    Some(expr) => self.lower_expr(expr)?,
+                    None => ("0".to_string(), Ty::Int),
                 };
+                let value = self.coerce(value, ty, self.sig.ret)?;
                 self.emit(format!("ret i64 {}", value));
                 Ok(true)
             }
@@ -238,8 +462,8 @@ impl Lowerer {
     }
 
     fn lower_if(&mut self, ifs: &IfStmt) -> Result<bool, String> {
-        let (cond, _) = self.lower_expr(&ifs.condition)?;
-        let condition = self.as_condition(&cond);
+        let (cond, ty) = self.lower_expr(&ifs.condition)?;
+        let condition = self.as_condition(&cond, ty)?;
         let then_label = self.label();
         let else_label = self.label();
         let merge_label = self.label();
@@ -272,8 +496,8 @@ impl Lowerer {
 
         self.emit(format!("br label %{}", head_label));
         self.label_line(&head_label);
-        let (cond, _) = self.lower_expr(&wh.condition)?;
-        let condition = self.as_condition(&cond);
+        let (cond, ty) = self.lower_expr(&wh.condition)?;
+        let condition = self.as_condition(&cond, ty)?;
         self.emit(format!(
             "br i1 {}, label %{}, label %{}",
             condition, body_label, exit_label
@@ -288,6 +512,60 @@ impl Lowerer {
         }
 
         self.label_line(&exit_label);
+        Ok(false)
+    }
+
+    /// `for (x in start..end)` and `for (x in start..=end)` over integers.
+    fn lower_for(&mut self, for_stmt: &ForStmt) -> Result<bool, String> {
+        let (start, end, inclusive) = match &for_stmt.iterable {
+            Expr::Range(start, end, _) => (start, end, false),
+            Expr::RangeInclusive(start, end, _) => (start, end, true),
+            _ => return Err("for loops are only supported over integer ranges".to_string()),
+        };
+        let (start_value, start_ty) = self.lower_expr(start)?;
+        let (end_value, end_ty) = self.lower_expr(end)?;
+        if start_ty != Ty::Int || end_ty != Ty::Int {
+            return Err("range bounds must be integers".to_string());
+        }
+
+        let head_label = self.label();
+        let body_label = self.label();
+        let inc_label = self.label();
+        let exit_label = self.label();
+
+        self.scopes.push(HashMap::new());
+        let var = self.declare_var(&for_stmt.var, Ty::Int);
+        self.emit(format!("store i64 {}, ptr {}", start_value, var.slot));
+        self.emit(format!("br label %{}", head_label));
+
+        self.label_line(&head_label);
+        let current = self.fresh();
+        self.emit(format!("{} = load i64, ptr {}", current, var.slot));
+        let cmp = self.fresh();
+        let predicate = if inclusive { "sle" } else { "slt" };
+        self.emit(format!("{} = icmp {} i64 {}, {}", cmp, predicate, current, end_value));
+        self.emit(format!("br i1 {}, label %{}, label %{}", cmp, body_label, exit_label));
+
+        self.label_line(&body_label);
+        // `continue` must reach the increment, not the condition, or the loop
+        // would repeat the same iteration forever.
+        self.loops.push((exit_label.clone(), inc_label.clone()));
+        let terminated = self.lower_block(&for_stmt.body);
+        self.loops.pop();
+        if !terminated? {
+            self.emit(format!("br label %{}", inc_label));
+        }
+
+        self.label_line(&inc_label);
+        let current = self.fresh();
+        self.emit(format!("{} = load i64, ptr {}", current, var.slot));
+        let next = self.fresh();
+        self.emit(format!("{} = add i64 {}, 1", next, current));
+        self.emit(format!("store i64 {}, ptr {}", next, var.slot));
+        self.emit(format!("br label %{}", head_label));
+
+        self.label_line(&exit_label);
+        self.scopes.pop();
         Ok(false)
     }
 
@@ -312,33 +590,57 @@ impl Lowerer {
         Err(format!("unknown variable '{}'", name))
     }
 
-    /// Normalize an `i64` value to the `i1` a branch needs.
-    fn as_condition(&mut self, operand: &str) -> String {
-        let cond = self.fresh();
-        self.emit(format!("{} = icmp ne i64 {}, 0", cond, operand));
-        cond
+    /// Normalize a value to the `i1` a branch needs.
+    fn as_condition(&mut self, value: &str, ty: Ty) -> Result<String, String> {
+        match ty {
+            Ty::Int | Ty::Bool => {
+                let cond = self.fresh();
+                self.emit(format!("{} = icmp ne i64 {}, 0", cond, value));
+                Ok(cond)
+            }
+            Ty::Double => {
+                let double = self.coerce_to_double(value.to_string(), ty)?;
+                let cond = self.fresh();
+                // `une` treats NaN as true, matching Rust's `NaN != 0.0`.
+                self.emit(format!("{} = fcmp une double {}, 0.000000e+00", cond, double));
+                Ok(cond)
+            }
+            Ty::Str => Err("string conditions are not supported".to_string()),
+        }
     }
 
-    fn string_global(&mut self, text: &str) -> String {
-        let name = format!("@.str.{}", self.next_str);
-        self.next_str += 1;
-        let bytes = text.as_bytes();
-        let mut escaped = String::new();
-        for &b in bytes {
-            match b {
-                b'\\' => escaped.push_str("\\5C"),
-                b'"' => escaped.push_str("\\22"),
-                0x20..=0x7e => escaped.push(b as char),
-                _ => escaped.push_str(&format!("\\{:02X}", b)),
+    /// Convert an `i64` value to an SSA `double`.
+    fn coerce_to_double(&mut self, value: String, ty: Ty) -> Result<String, String> {
+        match ty {
+            Ty::Double => {
+                let double = self.fresh();
+                self.emit(format!("{} = bitcast i64 {} to double", double, value));
+                Ok(double)
             }
+            Ty::Int | Ty::Bool => {
+                let double = self.fresh();
+                self.emit(format!("{} = sitofp i64 {} to double", double, value));
+                Ok(double)
+            }
+            Ty::Str => Err("cannot use a string as a number".to_string()),
         }
-        self.strings.push_str(&format!(
-            "{} = private unnamed_addr constant [{} x i8] c\"{}\\00\", align 1\n",
-            name,
-            bytes.len() + 1,
-            escaped
-        ));
-        name
+    }
+
+    /// Adapt a value to an expected type. Only widening conversions exist:
+    /// int/bool to double, and no-op when the types already match.
+    fn coerce(&mut self, value: String, from: Ty, to: Ty) -> Result<String, String> {
+        if from == to {
+            return Ok(value);
+        }
+        match (from, to) {
+            (Ty::Int | Ty::Bool, Ty::Double) => {
+                let double = self.coerce_to_double(value, from)?;
+                let bits = self.fresh();
+                self.emit(format!("{} = bitcast double {} to i64", bits, double));
+                Ok(bits)
+            }
+            _ => Err(format!("cannot use a {:?} value where {:?} is expected", from, to)),
+        }
     }
 
     fn lower_expr(&mut self, expr: &Expr) -> Result<(String, Ty), String> {
@@ -346,8 +648,13 @@ impl Lowerer {
             Expr::Literal(lit, _) => match lit {
                 Literal::Int(n) => Ok((n.to_string(), Ty::Int)),
                 Literal::Bool(b) => Ok(((if *b { "1" } else { "0" }).to_string(), Ty::Bool)),
+                Literal::Float(n) => {
+                    let tmp = self.fresh();
+                    self.emit(format!("{} = bitcast double 0x{:016X} to i64", tmp, n.to_bits()));
+                    Ok((tmp, Ty::Double))
+                }
                 Literal::String(s) => {
-                    let global = self.string_global(s);
+                    let global = self.module.string_global(s);
                     let tmp = self.fresh();
                     self.emit(format!("{} = ptrtoint ptr {} to i64", tmp, global));
                     Ok((tmp, Ty::Str))
@@ -361,76 +668,27 @@ impl Lowerer {
                 Ok((tmp, var.ty))
             }
             Expr::Binary(left, op, right, _) => self.lower_binary(left, op, right),
-            Expr::Unary(op, operand, _) => {
-                let (value, _ty) = self.lower_expr(operand)?;
-                let tmp = self.fresh();
-                match op {
-                    UnOp::Neg => {
-                        self.emit(format!("{} = sub i64 0, {}", tmp, value));
-                        Ok((tmp, Ty::Int))
-                    }
-                    UnOp::BitNot => {
-                        self.emit(format!("{} = xor i64 {}, -1", tmp, value));
-                        Ok((tmp, Ty::Int))
-                    }
-                    UnOp::Not => {
-                        let cmp = self.fresh();
-                        self.emit(format!("{} = icmp eq i64 {}, 0", cmp, value));
-                        self.emit(format!("{} = zext i1 {} to i64", tmp, cmp));
-                        Ok((tmp, Ty::Bool))
-                    }
-                }
-            }
-            Expr::Call(callee, args, _, _) if is_io_println(callee) => {
-                if args.len() > 1 {
-                    return Err("io::println with more than one argument".to_string());
-                }
-                match args.first() {
-                    None => {
-                        let global = self.string_global("");
-                        let ptr = self.fresh();
-                        self.emit(format!("{} = ptrtoint ptr {} to i64", ptr, global));
-                        self.emit(format!("call void @trc_jit_print_str(i64 {})", ptr));
-                    }
-                    Some(arg) => {
-                        let (value, ty) = self.lower_expr(arg)?;
-                        let helper = match ty {
-                            Ty::Int => "trc_jit_print_int",
-                            Ty::Bool => "trc_jit_print_bool",
-                            Ty::Str => "trc_jit_print_str",
-                        };
-                        self.emit(format!("call void @{}(i64 {})", helper, value));
-                    }
-                }
-                Ok(("0".to_string(), Ty::Int))
-            }
-            Expr::Call(callee, _, _, _) => Err(format!(
-                "unsupported call: {}",
-                callee_kind(callee)
-            )),
+            Expr::Unary(op, operand, _) => self.lower_unary(op, operand),
+            Expr::Call(callee, args, _, _) => self.lower_call(callee, args),
             Expr::Assign(target, value, _) => {
                 let (operand, ty) = self.lower_expr(value)?;
                 match &**target {
                     Expr::Identifier(name, _) => {
                         let var = self.lookup(name)?;
-                        if var.ty != ty {
-                            return Err(format!("variable '{}' changes type", name));
-                        }
+                        let operand = self.coerce(operand, ty, var.ty)?;
                         self.emit(format!("store i64 {}, ptr {}", operand, var.slot));
-                        Ok((operand, ty))
+                        Ok((operand, var.ty))
                     }
                     _ => Err("unsupported assignment target".to_string()),
                 }
             }
             Expr::Ternary { condition, then_expr, else_expr, .. } => {
-                let (cond, _) = self.lower_expr(condition)?;
-                let condition = self.as_condition(&cond);
+                let (cond, cond_ty) = self.lower_expr(condition)?;
+                let condition = self.as_condition(&cond, cond_ty)?;
                 let then_label = self.label();
                 let else_label = self.label();
                 let merge_label = self.label();
-                let slot = format!("%tern{}", self.next_slot);
-                self.next_slot += 1;
-                self.allocas.push_str(&format!("  {} = alloca i64\n", slot));
+                let slot = self.alloc_slot();
 
                 self.emit(format!(
                     "br i1 {}, label %{}, label %{}",
@@ -458,12 +716,224 @@ impl Lowerer {
         }
     }
 
-    fn lower_binary(&mut self, left: &Expr, op: &Operator, right: &Expr) -> Result<(String, Ty), String> {
+    fn lower_unary(&mut self, op: &UnOp, operand: &Expr) -> Result<(String, Ty), String> {
+        let (value, ty) = self.lower_expr(operand)?;
+        let tmp = self.fresh();
+        match op {
+            UnOp::Neg => match ty {
+                Ty::Int => {
+                    self.emit(format!("{} = sub i64 0, {}", tmp, value));
+                    Ok((tmp, Ty::Int))
+                }
+                Ty::Double => {
+                    let double = self.coerce_to_double(value, ty)?;
+                    let negated = self.fresh();
+                    self.emit(format!("{} = fneg double {}", negated, double));
+                    self.emit(format!("{} = bitcast double {} to i64", tmp, negated));
+                    Ok((tmp, Ty::Double))
+                }
+                _ => Err("unary '-' is only supported on numbers".to_string()),
+            },
+            UnOp::BitNot => match ty {
+                Ty::Int => {
+                    self.emit(format!("{} = xor i64 {}, -1", tmp, value));
+                    Ok((tmp, Ty::Int))
+                }
+                _ => Err("unary '~' is only supported on integers".to_string()),
+            },
+            UnOp::Not => {
+                let cond = self.as_condition(&value, ty)?;
+                let inverted = self.fresh();
+                self.emit(format!("{} = xor i1 {}, true", inverted, cond));
+                self.emit(format!("{} = zext i1 {} to i64", tmp, inverted));
+                Ok((tmp, Ty::Bool))
+            }
+        }
+    }
+
+    fn lower_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<(String, Ty), String> {
+        if is_io_println(callee) {
+            return self.lower_println(args);
+        }
+        if let Expr::Identifier(name, _) = callee {
+            if self.module.has_function(name) {
+                return self.lower_user_call(name, args);
+            }
+        }
+        Err(format!("unsupported call: {}", callee_kind(callee)))
+    }
+
+    fn lower_println(&mut self, args: &[Expr]) -> Result<(String, Ty), String> {
+        if args.len() > 1 {
+            return Err("io::println with more than one argument".to_string());
+        }
+        match args.first() {
+            None => {
+                let global = self.module.string_global("");
+                let ptr = self.fresh();
+                self.emit(format!("{} = ptrtoint ptr {} to i64", ptr, global));
+                self.emit(format!("call void @trc_jit_print_str(i64 {})", ptr));
+            }
+            Some(arg) => {
+                let (value, ty) = self.lower_expr(arg)?;
+                let helper = match ty {
+                    Ty::Int => "trc_jit_print_int",
+                    Ty::Bool => "trc_jit_print_bool",
+                    Ty::Double => "trc_jit_print_double",
+                    Ty::Str => "trc_jit_print_str",
+                };
+                self.emit(format!("call void @{}(i64 {})", helper, value));
+            }
+        }
+        Ok(("0".to_string(), Ty::Int))
+    }
+
+    fn lower_user_call(&mut self, name: &str, args: &[Expr]) -> Result<(String, Ty), String> {
+        let sig = self.module.signature(name)?;
+        if sig.params.len() != args.len() {
+            return Err(format!(
+                "function '{}' expects {} arguments, got {}",
+                name,
+                sig.params.len(),
+                args.len()
+            ));
+        }
+        let mut values = Vec::with_capacity(args.len());
+        for (arg, want) in args.iter().zip(&sig.params) {
+            let (value, ty) = self.lower_expr(arg)?;
+            values.push(self.coerce(value, ty, *want)?);
+        }
+        // Emit the callee's definition if this is its first call. Recursion is
+        // safe: a function already being lowered is only referenced, not
+        // re-lowered.
+        self.module.lower_function(name)?;
+        *self.module.call_counts.entry(name.to_string()).or_insert(0) += 1;
+        let tmp = self.fresh();
+        let arg_list = values
+            .iter()
+            .map(|value| format!("i64 {}", value))
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.emit(format!("{} = call i64 @{}({})", tmp, mangle(name), arg_list));
+        Ok((tmp, sig.ret))
+    }
+
+    fn lower_binary(
+        &mut self,
+        left: &Expr,
+        op: &Operator,
+        right: &Expr,
+    ) -> Result<(String, Ty), String> {
+        // Logical operators short-circuit, so the right operand is lowered
+        // inside its own block instead of eagerly.
+        if matches!(op, Operator::And | Operator::Or) {
+            return self.lower_logical(left, op, right);
+        }
         let (lhs, lhs_ty) = self.lower_expr(left)?;
         let (rhs, rhs_ty) = self.lower_expr(right)?;
+
         if lhs_ty == Ty::Str || rhs_ty == Ty::Str {
-            return Err("binary operators on strings are not supported".to_string());
+            return self.lower_string_binary(lhs, lhs_ty, op, rhs, rhs_ty);
         }
+        if lhs_ty == Ty::Double || rhs_ty == Ty::Double {
+            return self.lower_float_binary(lhs, lhs_ty, op, rhs, rhs_ty);
+        }
+        self.lower_integer_binary(lhs, op, rhs)
+    }
+
+    fn lower_string_binary(
+        &mut self,
+        lhs: String,
+        lhs_ty: Ty,
+        op: &Operator,
+        rhs: String,
+        rhs_ty: Ty,
+    ) -> Result<(String, Ty), String> {
+        if lhs_ty != Ty::Str || rhs_ty != Ty::Str {
+            return Err(
+                "mixing strings with other types in a binary expression is not supported"
+                    .to_string(),
+            );
+        }
+        match op {
+            Operator::Add => {
+                let tmp = self.fresh();
+                self.emit(format!(
+                    "{} = call i64 @trc_jit_str_concat(i64 {}, i64 {})",
+                    tmp, lhs, rhs
+                ));
+                Ok((tmp, Ty::Str))
+            }
+            Operator::Eq | Operator::Ne => {
+                let equal = self.fresh();
+                self.emit(format!(
+                    "{} = call i64 @trc_jit_str_eq(i64 {}, i64 {})",
+                    equal, lhs, rhs
+                ));
+                if matches!(op, Operator::Ne) {
+                    let tmp = self.fresh();
+                    self.emit(format!("{} = xor i64 {}, 1", tmp, equal));
+                    Ok((tmp, Ty::Bool))
+                } else {
+                    Ok((equal, Ty::Bool))
+                }
+            }
+            _ => Err("this operator is not supported on strings".to_string()),
+        }
+    }
+
+    fn lower_float_binary(
+        &mut self,
+        lhs: String,
+        lhs_ty: Ty,
+        op: &Operator,
+        rhs: String,
+        rhs_ty: Ty,
+    ) -> Result<(String, Ty), String> {
+        let a = self.coerce_to_double(lhs, lhs_ty)?;
+        let b = self.coerce_to_double(rhs, rhs_ty)?;
+        match op {
+            Operator::Add | Operator::Sub | Operator::Mul | Operator::Div | Operator::Mod => {
+                let opcode = match op {
+                    Operator::Add => "fadd",
+                    Operator::Sub => "fsub",
+                    Operator::Mul => "fmul",
+                    Operator::Div => "fdiv",
+                    _ => "frem",
+                };
+                let result = self.fresh();
+                self.emit(format!("{} = {} double {}, {}", result, opcode, a, b));
+                let bits = self.fresh();
+                self.emit(format!("{} = bitcast double {} to i64", bits, result));
+                Ok((bits, Ty::Double))
+            }
+            Operator::Eq | Operator::Ne | Operator::Lt | Operator::Gt | Operator::Le
+            | Operator::Ge => {
+                let predicate = match op {
+                    Operator::Eq => "oeq",
+                    // `une` is true for NaN, matching Rust's `!=`.
+                    Operator::Ne => "une",
+                    Operator::Lt => "olt",
+                    Operator::Gt => "ogt",
+                    Operator::Le => "ole",
+                    _ => "oge",
+                };
+                let cmp = self.fresh();
+                self.emit(format!("{} = fcmp {} double {}, {}", cmp, predicate, a, b));
+                let extended = self.fresh();
+                self.emit(format!("{} = zext i1 {} to i64", extended, cmp));
+                Ok((extended, Ty::Bool))
+            }
+            _ => Err("this operator is not supported on floating-point values".to_string()),
+        }
+    }
+
+    fn lower_integer_binary(
+        &mut self,
+        lhs: String,
+        op: &Operator,
+        rhs: String,
+    ) -> Result<(String, Ty), String> {
         let tmp = self.fresh();
         let (instruction, ty) = match op {
             Operator::Add => (format!("{} = add i64 {}, {}", tmp, lhs, rhs), Ty::Int),
@@ -477,32 +947,70 @@ impl Lowerer {
             Operator::BitShl => (format!("{} = shl i64 {}, {}", tmp, lhs, rhs), Ty::Int),
             Operator::BitShr => (format!("{} = ashr i64 {}, {}", tmp, lhs, rhs), Ty::Int),
             Operator::BitUshr => (format!("{} = lshr i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::And | Operator::Or => {
-                let a = self.as_condition(&lhs);
-                let b = self.as_condition(&rhs);
-                let opcode = if matches!(op, Operator::And) { "and" } else { "or" };
-                self.emit(format!("{} = {} i1 {}, {}", tmp, opcode, a, b));
-                return Ok((tmp, Ty::Bool));
-            }
-            Operator::Eq | Operator::Ne | Operator::Lt | Operator::Gt | Operator::Le | Operator::Ge => {
+            Operator::Eq | Operator::Ne | Operator::Lt | Operator::Gt | Operator::Le
+            | Operator::Ge => {
                 let predicate = match op {
                     Operator::Eq => "eq",
                     Operator::Ne => "ne",
                     Operator::Lt => "slt",
                     Operator::Gt => "sgt",
                     Operator::Le => "sle",
-                    Operator::Ge => "sge",
-                    _ => unreachable!(),
+                    _ => "sge",
                 };
                 let cmp = self.fresh();
                 self.emit(format!("{} = icmp {} i64 {}, {}", cmp, predicate, lhs, rhs));
-                let zero_extended = self.fresh();
-                self.emit(format!("{} = zext i1 {} to i64", zero_extended, cmp));
-                return Ok((zero_extended, Ty::Bool));
+                let extended = self.fresh();
+                self.emit(format!("{} = zext i1 {} to i64", extended, cmp));
+                return Ok((extended, Ty::Bool));
             }
+            Operator::And | Operator::Or => unreachable!("handled by lower_logical"),
         };
         self.emit(instruction);
         Ok((tmp, ty))
+    }
+
+    /// Short-circuiting `&&` / `||` without phi nodes: the taken branch stores
+    /// its value in a slot that the merge block loads.
+    fn lower_logical(
+        &mut self,
+        left: &Expr,
+        op: &Operator,
+        right: &Expr,
+    ) -> Result<(String, Ty), String> {
+        let (lhs, lhs_ty) = self.lower_expr(left)?;
+        let lhs_cond = self.as_condition(&lhs, lhs_ty)?;
+        let slot = self.alloc_slot();
+        let rhs_label = self.label();
+        let short_label = self.label();
+        let merge_label = self.label();
+        let is_and = matches!(op, Operator::And);
+        let (true_target, false_target) = if is_and {
+            (&rhs_label, &short_label)
+        } else {
+            (&short_label, &rhs_label)
+        };
+        self.emit(format!(
+            "br i1 {}, label %{}, label %{}",
+            lhs_cond, true_target, false_target
+        ));
+
+        self.label_line(&short_label);
+        let short_value = if is_and { "0" } else { "1" };
+        self.emit(format!("store i64 {}, ptr {}", short_value, slot));
+        self.emit(format!("br label %{}", merge_label));
+
+        self.label_line(&rhs_label);
+        let (rhs, rhs_ty) = self.lower_expr(right)?;
+        let rhs_cond = self.as_condition(&rhs, rhs_ty)?;
+        let rhs_value = self.fresh();
+        self.emit(format!("{} = zext i1 {} to i64", rhs_value, rhs_cond));
+        self.emit(format!("store i64 {}, ptr {}", rhs_value, slot));
+        self.emit(format!("br label %{}", merge_label));
+
+        self.label_line(&merge_label);
+        let result = self.fresh();
+        self.emit(format!("{} = load i64, ptr {}", result, slot));
+        Ok((result, Ty::Bool))
     }
 }
 
@@ -597,15 +1105,16 @@ mod tests {
         let tokens = lexer::tokenize(source).map_err(|e| e.to_string())?;
         let ast = parser::parse(tokens).map_err(|e| e.to_string())?;
         let typed = analyzer::analyze(&ast).map_err(|errs| errs.join("\n"))?;
-        let main = typed
-            .declarations
-            .iter()
-            .find_map(|d| match d {
-                crate::ast::Declaration::Function(f) if f.name == "main" => Some(f),
-                _ => None,
-            })
-            .ok_or_else(|| "no main".to_string())?;
-        lower_main(main)
+        lower_program(&typed)
+    }
+
+    fn call_counts(source: &str) -> HashMap<String, u64> {
+        let tokens = lexer::tokenize(source).expect("tokens");
+        let ast = parser::parse(tokens).expect("parse");
+        let typed = analyzer::analyze(&ast).expect("analyze");
+        let mut module = Module::new(&typed);
+        module.lower_function("main").expect("lower main");
+        module.call_counts
     }
 
     #[test]
@@ -619,6 +1128,7 @@ mod tests {
         )
         .expect("supported program should lower");
         assert!(ir.contains("define i64 @main_jit_entry()"));
+        assert!(ir.contains("define i64 @tfn_main()"));
         assert!(ir.contains("call void @trc_jit_print_str(i64"));
         assert!(ir.contains("call void @trc_jit_print_int(i64"));
         assert!(ir.contains("mul i64"));
@@ -643,20 +1153,94 @@ mod tests {
     }
 
     #[test]
+    fn lowers_calls_to_user_functions_including_recursion() {
+        let ir = lower(
+            "public fn fib(n: int): int {\n\
+             if (n < 2) { return n; }\n\
+             return fib(n - 1) + fib(n - 2);\n\
+             }\n\
+             public fn main(): void { io::println(fib(10)); }",
+        )
+        .expect("calls should lower");
+        assert_eq!(ir.matches("define i64 @tfn_fib(").count(), 1);
+        assert!(ir.contains("call i64 @tfn_fib(i64"));
+    }
+
+    #[test]
+    fn lowers_double_arithmetic_with_bitcast_storage() {
+        let ir = lower(
+            "public fn main(): void {\n\
+             let x = 1.5;\n\
+             io::println(x * 2.0);\n\
+             }",
+        )
+        .expect("doubles should lower");
+        assert!(ir.contains("fmul double"));
+        assert!(ir.contains("bitcast i64"));
+        assert!(ir.contains("bitcast double"));
+        assert!(ir.contains("call void @trc_jit_print_double(i64"));
+    }
+
+    #[test]
+    fn lowers_for_loops_over_ranges() {
+        let ir = lower(
+            "public fn main(): void {\n\
+             var total: int = 0;\n\
+             for (i in 0..5) { total = total + i; }\n\
+             io::println(total);\n\
+             }",
+        )
+        .expect("for range should lower");
+        assert!(ir.contains("icmp slt i64"));
+        assert!(ir.contains("add i64"));
+    }
+
+    #[test]
+    fn lowers_string_equality_and_concatenation() {
+        let ir = lower(
+            "public fn main(): void {\n\
+             let a = \"hello\";\n\
+             io::println(a + \" world\");\n\
+             io::println(a == \"hello\");\n\
+             }",
+        )
+        .expect("strings should lower");
+        assert!(ir.contains("call i64 @trc_jit_str_concat(i64"));
+        assert!(ir.contains("call i64 @trc_jit_str_eq(i64"));
+    }
+
+    #[test]
+    fn a_called_function_is_lowered_once_and_reused() {
+        let counts = call_counts(
+            "public fn twice(x: int): int { return x * 2; }\n\
+             public fn main(): void {\n\
+             io::println(twice(1));\n\
+             io::println(twice(2));\n\
+             io::println(twice(3));\n\
+             }",
+        );
+        assert_eq!(counts.get("twice"), Some(&3));
+    }
+
+    #[test]
     fn unsupported_constructs_are_rejected_with_a_reason() {
         let err = lower(
-            "public fn add(a: int, b: int): int { return a + b; }\n\
-             public fn main(): void { io::println(add(2, 3)); }",
+            "public fn main(): void {\n\
+             var i: int = 0;\n\
+             do { i = i + 1; } while (i < 3);\n\
+             }",
         )
-        .expect_err("calls to user functions are outside the subset");
-        assert!(err.contains("unsupported call"), "unexpected error: {}", err);
+        .expect_err("do-while is outside the subset");
+        assert!(err.contains("unsupported statement"), "unexpected error: {}", err);
     }
 
     #[test]
     fn escaped_strings_are_encoded_for_ir() {
-        let mut lowerer = Lowerer::new();
-        let name = lowerer.string_global("a\"b\\c\n");
+        let program = Program { imports: vec![], declarations: vec![] };
+        let mut module = Module::new(&program);
+        let name = module.string_global("a\"b\\c\n");
         assert_eq!(name, "@.str.0");
-        assert!(lowerer.strings.contains("c\"a\\22b\\5Cc\\0A\\00\""));
+        assert!(module.strings.contains("c\"a\\22b\\5Cc\\0A\\00\""));
     }
 }
+

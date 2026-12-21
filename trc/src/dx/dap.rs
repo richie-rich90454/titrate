@@ -17,26 +17,17 @@
 //! the thread) and runs it to completion. Output is forwarded as `output`
 //! events, followed by `terminated`/`exited`.
 //!
-//! ## VM hook needed for real stepping
+//! ## How execution is paused
 //!
-//! The VM cannot be paused or inspected from outside `bytecode::vm`: `Vm`'s
-//! frame stack, value stack and `step()` are `pub(super)`, and the step loop
-//! consults no debug state. To make the breakpoint and step logic here live,
-//! `trc/src/bytecode/vm` needs:
-//!
-//! * `pub fn set_debug_hook(&mut self, hook: Option<Box<dyn DebugHook>>)` on
-//!   `Vm` (plus a `debug_hook` field);
-//! * a call at the top of `Vm::step` (before `read_u8`), with the current
-//!   frame's function index, `ip`, source line (`chunk.source_lines[ip]`) and
-//!   frame depth;
-//! * `trait DebugHook { fn on_step(&mut self, view: &DebugView<'_>) -> DebugAction; }`
-//!   where `DebugView` exposes the frame list (function name, line, ip), the
-//!   value stack and the active frame's locals, and `on_step` may block until
-//!   the client resumes (it runs on the VM thread).
-//!
-//! Until then, breakpoints are mapped against the compiler's line table and
-//! stored in the shared [`DebugState`], and only the entry stop
-//! (`stopOnEntry`) can pause execution.
+//! `launch` maps breakpoints against the compiler's line table. The worker
+//! installs a [`DebugHook`] on the VM ([`bytecode::Vm::set_debug_hook`]); the
+//! VM calls it before each instruction with the current frame's function
+//! index, `ip`, source line and depth. The hook consults the shared
+//! [`DebugState`], and when it should stop it captures a [`StopSnapshot`] of
+//! the live frames and locals, emits `stopped`, and blocks on the command
+//! channel until the client sends `continue`, `next`, `stepIn` or `stepOut`.
+//! `stackTrace`, `scopes`, `variables` and `evaluate` are served from that
+//! snapshot while paused.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -47,6 +38,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::bytecode::frame::FunctionDef;
+use crate::bytecode::vm::{DebugAction, DebugHook, DebugView};
 use crate::bytecode::{self, CompiledProgram};
 use crate::dx::lsp::Json;
 
@@ -164,6 +156,30 @@ pub enum RunMode {
     StepOut,
 }
 
+/// One local slot captured at a stop.
+#[derive(Debug, Clone)]
+struct LocalSnapshot {
+    name: String,
+    type_name: String,
+    value: String,
+}
+
+/// One frame captured at a stop.
+#[derive(Debug, Clone)]
+struct FrameSnapshot {
+    name: String,
+    line: u32,
+    locals: Vec<LocalSnapshot>,
+}
+
+/// Frames and locals captured when the VM stopped, served to inspection
+/// requests while execution is paused.
+#[derive(Debug, Clone, Default)]
+struct StopSnapshot {
+    /// Innermost frame first.
+    frames: Vec<FrameSnapshot>,
+}
+
 /// Breakpoints and step target shared between the DAP front end and the
 /// worker running the VM.
 #[derive(Debug, Default)]
@@ -171,57 +187,68 @@ pub struct DebugState {
     mode: RunMode,
     /// Frame depth at the last stop, the anchor for step over/out.
     stop_depth: usize,
+    /// Source line of the last stop, so a step cannot stop on it again.
+    stop_line: u32,
     /// Set after a step request so the instruction that triggered it is not
-    /// mistaken for the step's destination.
+    /// mistaken for the step's destination (or breakpoint).
     armed: bool,
     breakpoints: BreakpointMap,
     terminated: bool,
+    snapshot: Option<StopSnapshot>,
 }
 
 impl DebugState {
-    /// Arm a step request from the current stop at `depth`.
-    pub fn begin_step(&mut self, mode: RunMode, depth: usize) {
+    /// Arm a step request from the current stop at `depth` on `line`.
+    pub fn begin_step(&mut self, mode: RunMode, depth: usize, line: u32) {
         self.mode = mode;
         self.stop_depth = depth;
-        self.armed = mode != RunMode::Continue;
+        self.stop_line = line;
+        self.armed = true;
     }
 
     /// Decide whether the VM should pause before executing `ip` in
     /// `function` (source `line`) at frame `depth`.
     ///
-    /// This is the predicate a `DebugHook::on_step` implementation would call
-    /// once per instruction. In `Continue` mode only stored breakpoints stop;
-    /// a step ignores the triggering instruction and then stops at the next
-    /// instruction (`StepIn`), at the same-or-shallower depth (`StepOver`) or
-    /// at a shallower depth (`StepOut`).
+    /// In `Continue` mode only stored breakpoints stop. A step ignores the
+    /// instruction that triggered it and then stops on the next source line
+    /// (`StepIn`), at the same-or-shallower depth (`StepOver`) or at a
+    /// shallower depth (`StepOut`).
     pub fn should_stop(&mut self, function: u16, ip: usize, line: u32, depth: usize) -> bool {
-        if self.mode == RunMode::Continue {
-            let location = Breakpoint { function, ip };
-            if self.breakpoints.offsets_for_line(line).contains(&location) {
-                self.mode = RunMode::Paused;
-                self.stop_depth = depth;
-                return true;
-            }
-            return false;
-        }
-        if self.mode == RunMode::Paused {
-            return false;
-        }
         if self.armed {
             self.armed = false;
             return false;
         }
-        let hit = match self.mode {
-            RunMode::StepIn => true,
-            RunMode::StepOver => depth <= self.stop_depth,
-            RunMode::StepOut => depth < self.stop_depth,
-            RunMode::Paused | RunMode::Continue => false,
-        };
-        if hit {
-            self.mode = RunMode::Paused;
-            self.stop_depth = depth;
+        match self.mode {
+            RunMode::Paused => false,
+            RunMode::Continue => {
+                let location = Breakpoint { function, ip };
+                if self.breakpoints.offsets_for_line(line).contains(&location) {
+                    self.mode = RunMode::Paused;
+                    self.stop_depth = depth;
+                    self.stop_line = line;
+                    return true;
+                }
+                false
+            }
+            mode => {
+                // A step advances to a different source line before it stops.
+                if line == self.stop_line {
+                    return false;
+                }
+                let hit = match mode {
+                    RunMode::StepIn => true,
+                    RunMode::StepOver => depth <= self.stop_depth,
+                    RunMode::StepOut => depth < self.stop_depth,
+                    RunMode::Paused | RunMode::Continue => false,
+                };
+                if hit {
+                    self.mode = RunMode::Paused;
+                    self.stop_depth = depth;
+                    self.stop_line = line;
+                }
+                hit
+            }
         }
-        hit
     }
 }
 
@@ -234,6 +261,9 @@ enum WorkerCommand {
     StepOut,
     Disconnect,
 }
+
+/// Shared output writer for events emitted from the worker thread.
+type Output = Arc<Mutex<Box<dyn Write + Send>>>;
 
 /// State shared by the front end and the worker.
 struct Shared {
@@ -259,39 +289,133 @@ impl Shared {
 }
 
 // ---------------------------------------------------------------------------
+// VM debug hook
+// ---------------------------------------------------------------------------
+
+/// Name of a local slot. The compiler does not keep local names in the
+/// bytecode, so slots are reported by position: `this` for a method receiver,
+/// `argN` for parameters and `localN` for other locals.
+fn local_name(function: Option<&FunctionDef>, slot: usize) -> String {
+    match function {
+        Some(def) if def.is_method && slot == 0 => "this".to_string(),
+        Some(def) if slot < def.arity => format!("arg{}", slot),
+        _ => format!("local{}", slot),
+    }
+}
+
+/// Debug hook installed on the VM by the worker thread.
+struct DapHook {
+    shared: Arc<Shared>,
+    out: Output,
+    commands: Receiver<WorkerCommand>,
+    /// Stop before the first instruction when `stopOnEntry` was requested.
+    entry_pending: bool,
+}
+
+impl DapHook {
+    fn snapshot(view: &DebugView<'_>) -> StopSnapshot {
+        let innermost = view.depth();
+        let frames = view
+            .frames()
+            .into_iter()
+            .map(|frame| {
+                let function = view.function(frame.function_index);
+                let locals = if frame.depth == innermost {
+                    view.locals()
+                        .into_iter()
+                        .map(|(slot, value)| LocalSnapshot {
+                            name: local_name(function, slot),
+                            type_name: value.type_name().to_string(),
+                            value: value.display_string(),
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                FrameSnapshot {
+                    name: frame.name.to_string(),
+                    line: frame.line,
+                    locals,
+                }
+            })
+            .collect();
+        StopSnapshot { frames }
+    }
+}
+
+impl DebugHook for DapHook {
+    fn on_step(&mut self, view: &DebugView<'_>) -> DebugAction {
+        let Some(current) = view.current() else {
+            return DebugAction::Continue;
+        };
+        let reason;
+        {
+            let mut state = self.shared.state();
+            if state.terminated {
+                return DebugAction::Abort;
+            }
+            if self.entry_pending {
+                self.entry_pending = false;
+                state.mode = RunMode::Paused;
+                state.stop_depth = current.depth;
+                state.stop_line = current.line;
+                reason = "entry";
+            } else {
+                let before = state.mode;
+                if !state.should_stop(
+                    current.function_index,
+                    current.ip,
+                    current.line,
+                    current.depth,
+                ) {
+                    return DebugAction::Continue;
+                }
+                reason = if before == RunMode::Continue {
+                    "breakpoint"
+                } else {
+                    "step"
+                };
+            }
+            state.snapshot = Some(DapHook::snapshot(view));
+        }
+        emit_event(
+            &self.shared,
+            &self.out,
+            "stopped",
+            jobj(vec![
+                ("reason", jstr(reason)),
+                ("threadId", jnum(1)),
+                ("allThreadsStopped", Json::Bool(true)),
+            ]),
+        );
+        let mode = match self.commands.recv() {
+            Ok(WorkerCommand::Continue) => RunMode::Continue,
+            Ok(WorkerCommand::StepIn) => RunMode::StepIn,
+            Ok(WorkerCommand::StepOver) => RunMode::StepOver,
+            Ok(WorkerCommand::StepOut) => RunMode::StepOut,
+            Ok(WorkerCommand::Disconnect) | Err(_) => return DebugAction::Abort,
+        };
+        self.shared
+            .state()
+            .begin_step(mode, current.depth, current.line);
+        DebugAction::Continue
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Program information for stack traces
 // ---------------------------------------------------------------------------
 
-struct FrameInfo {
-    name: String,
-    first_line: u32,
-}
-
-/// Line table summary kept by the front end after the compiled program has
-/// moved into the worker.
+/// Program path kept by the front end after the compiled program has moved
+/// into the worker.
 struct ProgramInfo {
     path: PathBuf,
-    frames: Vec<FrameInfo>,
 }
 
 impl ProgramInfo {
-    fn from_functions(path: &Path, functions: &[FunctionDef]) -> Self {
-        let frames = functions
-            .iter()
-            .map(|function| FrameInfo {
-                name: function.name.clone(),
-                first_line: function
-                    .chunk
-                    .source_lines
-                    .iter()
-                    .copied()
-                    .find(|&line| line != 0)
-                    .unwrap_or(1),
-            })
-            .collect();
+    fn new(path: &Path) -> Self {
         Self {
             path: path.to_path_buf(),
-            frames,
         }
     }
 
@@ -342,35 +466,21 @@ fn worker_main(
     compiled: CompiledProgram,
     stop_on_entry: bool,
     shared: Arc<Shared>,
-    out: Arc<Mutex<io::Stdout>>,
+    out: Output,
     commands: Receiver<WorkerCommand>,
 ) {
     let mut vm = bytecode::Vm::new();
     vm.load_program(compiled);
-
-    if stop_on_entry {
-        {
-            let mut state = shared.state();
-            state.mode = RunMode::Paused;
-            state.stop_depth = 0;
-        }
-        emit_event(
-            &shared,
-            &out,
-            "stopped",
-            jobj(vec![
-                ("reason", jstr("entry")),
-                ("threadId", jnum(1)),
-                ("allThreadsStopped", Json::Bool(true)),
-            ]),
-        );
-        // Block until the client resumes or disconnects.
-        match commands.recv() {
-            Ok(WorkerCommand::Disconnect) | Err(_) => return,
-            Ok(_) => {}
-        }
-        shared.state().mode = RunMode::Continue;
+    {
+        let mut state = shared.state();
+        state.mode = RunMode::Continue;
     }
+    vm.set_debug_hook(Some(Box::new(DapHook {
+        shared: Arc::clone(&shared),
+        out: Arc::clone(&out),
+        commands,
+        entry_pending: stop_on_entry,
+    })));
 
     let result = vm.run();
     for line in &vm.output {
@@ -404,7 +514,7 @@ fn worker_main(
     emit_event(&shared, &out, "exited", jobj(vec![("exitCode", jnum(exit_code))]));
 }
 
-fn emit_event(shared: &Shared, out: &Mutex<io::Stdout>, event: &str, body: Json) {
+fn emit_event(shared: &Shared, out: &Mutex<Box<dyn Write + Send>>, event: &str, body: Json) {
     let message = jobj(vec![
         ("seq", jnum(shared.next_seq())),
         ("type", jstr("event")),
@@ -412,7 +522,8 @@ fn emit_event(shared: &Shared, out: &Mutex<io::Stdout>, event: &str, body: Json)
         ("body", body),
     ]);
     if let Ok(mut out) = out.lock() {
-        let _ = write_message(&mut *out, &message.to_json());
+        let mut writer = &mut **out;
+        let _ = write_message(&mut writer, &message.to_json());
     }
 }
 
@@ -422,7 +533,7 @@ fn emit_event(shared: &Shared, out: &Mutex<io::Stdout>, event: &str, body: Json)
 
 struct Server {
     shared: Arc<Shared>,
-    out: Arc<Mutex<io::Stdout>>,
+    out: Output,
     /// Executable line table of the launched program.
     line_table: BreakpointMap,
     /// Breakpoint lines requested per source path.
@@ -437,7 +548,7 @@ impl Server {
     fn new() -> Self {
         Server {
             shared: Arc::new(Shared::new()),
-            out: Arc::new(Mutex::new(io::stdout())),
+            out: Arc::new(Mutex::new(Box::new(io::stdout()))),
             line_table: BreakpointMap::default(),
             requested: HashMap::new(),
             info: None,
@@ -560,10 +671,11 @@ impl Server {
                 self.respond(writer, &message, true, Some(body), None)?;
             }
             "scopes" => {
+                let frame_id = arguments.get("frameId").and_then(Json::as_i64).unwrap_or(0);
                 let scopes = if self.is_paused() {
                     vec![jobj(vec![
                         ("name", jstr("Locals")),
-                        ("variablesReference", jnum(1)),
+                        ("variablesReference", jnum(frame_id + 1)),
                         ("expensive", Json::Bool(false)),
                     ])]
                 } else {
@@ -572,13 +684,16 @@ impl Server {
                 self.respond(writer, &message, true, Some(jobj(vec![("scopes", Json::Array(scopes))])), None)?;
             }
             "variables" => {
-                // Reference 1 is the synthetic Locals scope. Without a VM step
-                // hook no frame locals can be read, so it is empty.
+                let reference = arguments
+                    .get("variablesReference")
+                    .and_then(Json::as_i64)
+                    .unwrap_or(0);
+                let variables = self.variables(reference);
                 self.respond(
                     writer,
                     &message,
                     true,
-                    Some(jobj(vec![("variables", Json::Array(vec![]))])),
+                    Some(jobj(vec![("variables", Json::Array(variables))])),
                     None,
                 )?;
             }
@@ -618,13 +733,7 @@ impl Server {
                 }
             }
             "pause" => {
-                self.respond(
-                    writer,
-                    &message,
-                    false,
-                    None,
-                    Some("pause is not supported: the VM has no step hook"),
-                )?;
+                self.respond(writer, &message, false, None, Some("pause is not supported"))?;
             }
             "disconnect" | "terminate" => {
                 self.shared.state().terminated = true;
@@ -650,7 +759,7 @@ impl Server {
         let path = PathBuf::from(program);
         let compiled = compile_program(&path)?;
         self.line_table = BreakpointMap::from_functions(&compiled.functions);
-        self.info = Some(ProgramInfo::from_functions(&path, &compiled.functions));
+        self.info = Some(ProgramInfo::new(&path));
         self.stop_on_entry = matches!(
             arguments.get("stopOnEntry"),
             Some(Json::Bool(true))
@@ -691,22 +800,13 @@ impl Server {
 
     fn resume(&mut self, command: WorkerCommand) -> Result<(), String> {
         {
-            let mut state = self.shared.state();
+            let state = self.shared.state();
             if state.terminated {
                 return Err("the program has terminated".to_string());
             }
             if state.mode != RunMode::Paused {
                 return Err("the program is not stopped".to_string());
             }
-            let depth = state.stop_depth;
-            let mode = match command {
-                WorkerCommand::Continue => RunMode::Continue,
-                WorkerCommand::StepIn => RunMode::StepIn,
-                WorkerCommand::StepOver => RunMode::StepOver,
-                WorkerCommand::StepOut => RunMode::StepOut,
-                WorkerCommand::Disconnect => RunMode::Paused,
-            };
-            state.begin_step(mode, depth);
         }
         let commands = self
             .commands
@@ -722,45 +822,81 @@ impl Server {
         state.mode == RunMode::Paused && !state.terminated
     }
 
+    /// The frames captured at the last stop, cloned out of the shared state.
+    fn snapshot(&self) -> Option<StopSnapshot> {
+        self.shared.state().snapshot.clone()
+    }
+
     fn stack_frames(&self) -> Vec<Json> {
         if !self.is_paused() {
             return Vec::new();
         }
-        match &self.info {
-            Some(info) => info
-                .frames
-                .iter()
-                .take(1)
-                .enumerate()
-                .map(|(id, frame)| {
-                    jobj(vec![
-                        ("id", jnum(id)),
-                        ("name", jstr(&frame.name)),
-                        ("line", jnum(frame.first_line)),
-                        ("column", jnum(1)),
-                        (
-                            "source",
-                            jobj(vec![
-                                ("name", jstr(&info.file_name())),
-                                ("path", jstr(&info.path.to_string_lossy())),
-                            ]),
-                        ),
-                    ])
-                })
-                .collect(),
-            None => Vec::new(),
+        let Some(snapshot) = self.snapshot() else {
+            return Vec::new();
+        };
+        let (name, path) = match &self.info {
+            Some(info) => (info.file_name(), info.path.to_string_lossy().to_string()),
+            None => (String::new(), String::new()),
+        };
+        snapshot
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(id, frame)| {
+                jobj(vec![
+                    ("id", jnum(id)),
+                    ("name", jstr(&frame.name)),
+                    ("line", jnum(frame.line)),
+                    ("column", jnum(1)),
+                    (
+                        "source",
+                        jobj(vec![("name", jstr(&name)), ("path", jstr(&path))]),
+                    ),
+                ])
+            })
+            .collect()
+    }
+
+    /// Variables of the frame behind a `variablesReference` (`0` is the
+    /// frame id, so reference `n + 1` is frame `n`).
+    fn variables(&self, reference: i64) -> Vec<Json> {
+        if !self.is_paused() || reference < 1 {
+            return Vec::new();
         }
+        let Some(snapshot) = self.snapshot() else {
+            return Vec::new();
+        };
+        let Some(frame) = snapshot.frames.get((reference - 1) as usize) else {
+            return Vec::new();
+        };
+        frame
+            .locals
+            .iter()
+            .map(|local| {
+                jobj(vec![
+                    ("name", jstr(&local.name)),
+                    ("value", jstr(&local.value)),
+                    ("type", jstr(&local.type_name)),
+                    ("variablesReference", jnum(0)),
+                ])
+            })
+            .collect()
     }
 
     fn evaluate(&self, expression: &str) -> Result<String, String> {
         if !self.is_paused() {
             return Err("cannot evaluate: the program is not stopped".to_string());
         }
+        let name = expression.trim();
+        if let Some(snapshot) = self.snapshot() {
+            if let Some(frame) = snapshot.frames.first() {
+                if let Some(local) = frame.locals.iter().find(|local| local.name == name) {
+                    return Ok(local.value.clone());
+                }
+            }
+        }
         parse_literal(expression).ok_or_else(|| {
-            format!(
-                "cannot evaluate '{}': only literals are available without a VM step hook",
-                expression
-            )
+            format!("cannot evaluate '{}': no local with that name", expression)
         })
     }
 }
@@ -789,7 +925,7 @@ pub fn run() -> io::Result<()> {
     while let Some(body) = read_message(&mut reader)? {
         let out = Arc::clone(&server.out);
         let mut writer = out.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !server.handle(&body, &mut *writer)? {
+        if !server.handle(&body, &mut &mut **writer)? {
             break;
         }
     }
@@ -804,7 +940,9 @@ pub fn run() -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::bytecode::Chunk;
+    use std::cell::RefCell;
     use std::io::Cursor;
+    use std::rc::Rc;
 
     /// A compiled function whose line table is `lines` (one entry per byte).
     fn function(name: &str, lines: &[u32]) -> FunctionDef {
@@ -913,19 +1051,19 @@ mod tests {
     }
 
     #[test]
-    fn step_in_stops_at_the_next_instruction() {
+    fn step_in_stops_at_the_next_line() {
         let mut state = DebugState::default();
-        state.begin_step(RunMode::StepIn, 2);
+        state.begin_step(RunMode::StepIn, 2, 1);
         // The instruction that triggered the step is skipped.
         assert!(!state.should_stop(0, 5, 1, 2));
         // The next instruction stops, even inside a callee.
-        assert!(state.should_stop(1, 0, 1, 3));
+        assert!(state.should_stop(1, 0, 2, 3));
     }
 
     #[test]
     fn step_over_waits_for_the_caller_depth() {
         let mut state = DebugState::default();
-        state.begin_step(RunMode::StepOver, 2);
+        state.begin_step(RunMode::StepOver, 2, 1);
         assert!(!state.should_stop(0, 10, 1, 2));
         assert!(!state.should_stop(1, 0, 1, 3));
         assert!(state.should_stop(0, 11, 2, 2));
@@ -934,7 +1072,7 @@ mod tests {
     #[test]
     fn step_out_waits_for_a_shallower_frame() {
         let mut state = DebugState::default();
-        state.begin_step(RunMode::StepOut, 3);
+        state.begin_step(RunMode::StepOut, 3, 1);
         assert!(!state.should_stop(2, 0, 1, 3));
         assert!(!state.should_stop(2, 1, 2, 3));
         assert!(state.should_stop(1, 4, 5, 2));
@@ -992,6 +1130,160 @@ mod tests {
         server.handle(request, &mut output).unwrap();
         let text = String::from_utf8(output).unwrap();
         assert!(text.contains("\"success\":false"));
-        assert!(text.contains("no step hook"));
+        assert!(text.contains("pause is not supported"));
+    }
+
+    // -- Live VM hook -------------------------------------------------------
+
+    fn compile_source(source: &str) -> CompiledProgram {
+        let tokens = crate::lexer::tokenize(source).expect("tokenize");
+        let program = crate::parser::parse(tokens).expect("parse");
+        let typed = crate::analyzer::analyze(&program).expect("analyze");
+        bytecode::Compiler::new().compile(&typed).expect("compile")
+    }
+
+    /// Hook that records stops and optionally steps once after the first one.
+    struct RecordingHook {
+        state: DebugState,
+        stops: Rc<RefCell<Vec<(u32, usize)>>>,
+        limit: usize,
+        step: Option<RunMode>,
+    }
+
+    impl DebugHook for RecordingHook {
+        fn on_step(&mut self, view: &DebugView<'_>) -> DebugAction {
+            let Some(current) = view.current() else {
+                return DebugAction::Continue;
+            };
+            if !self
+                .state
+                .should_stop(current.function_index, current.ip, current.line, current.depth)
+            {
+                return DebugAction::Continue;
+            }
+            let count = {
+                let mut stops = self.stops.borrow_mut();
+                stops.push((current.line, current.depth));
+                stops.len()
+            };
+            if count >= self.limit {
+                return DebugAction::Abort;
+            }
+            let mode = if count == 1 {
+                self.step.unwrap_or(RunMode::Continue)
+            } else {
+                RunMode::Continue
+            };
+            self.state.begin_step(mode, current.depth, current.line);
+            DebugAction::Continue
+        }
+    }
+
+    fn line_table(compiled: &CompiledProgram, line: u32) -> BreakpointMap {
+        BreakpointMap::from_functions(&compiled.functions).filter_lines(&[line])
+    }
+
+    #[test]
+    fn breakpoint_in_a_loop_stops_each_iteration() {
+        let compiled = compile_source(
+            "public fn main(): void {\n    var i: int = 0;\n    while (i < 3) {\n        i = i + 1;\n    }\n}\n",
+        );
+        let stops = Rc::new(RefCell::new(Vec::new()));
+        let hook = RecordingHook {
+            state: DebugState {
+                mode: RunMode::Continue,
+                breakpoints: line_table(&compiled, 4),
+                ..DebugState::default()
+            },
+            stops: Rc::clone(&stops),
+            limit: 3,
+            step: None,
+        };
+        let mut vm = bytecode::Vm::new();
+        vm.load_program(compiled);
+        vm.set_debug_hook(Some(Box::new(hook)));
+        let _ = vm.run(); // aborts after the third stop
+
+        let stops = stops.borrow();
+        assert_eq!(stops.len(), 3, "one stop per loop iteration: {:?}", stops);
+        assert!(stops.iter().all(|(line, _)| *line == 4));
+    }
+
+    #[test]
+    fn step_over_moves_to_the_next_line() {
+        let compiled = compile_source(
+            "public fn main(): void {\n    var a: int = 1;\n    var b: int = a + 1;\n    var c: int = b + 1;\n}\n",
+        );
+        let stops = Rc::new(RefCell::new(Vec::new()));
+        let hook = RecordingHook {
+            state: DebugState {
+                mode: RunMode::Continue,
+                breakpoints: line_table(&compiled, 2),
+                ..DebugState::default()
+            },
+            stops: Rc::clone(&stops),
+            limit: 2,
+            step: Some(RunMode::StepOver),
+        };
+        let mut vm = bytecode::Vm::new();
+        vm.load_program(compiled);
+        vm.set_debug_hook(Some(Box::new(hook)));
+        let _ = vm.run();
+
+        let stops = stops.borrow();
+        assert_eq!(stops.len(), 2, "{:?}", stops);
+        assert_eq!(stops[0].0, 2);
+        assert_eq!(stops[1].0, 3, "step over advances to the next line");
+    }
+
+    #[test]
+    fn paused_frame_locals_are_served_as_variables() {
+        let compiled = compile_source(
+            "public fn main(): void {\n    var x: int = 42;\n    x = x + 1;\n}\n",
+        );
+        let shared = Arc::new(Shared::new());
+        {
+            let mut state = shared.state();
+            state.mode = RunMode::Continue;
+            state.breakpoints = line_table(&compiled, 3);
+        }
+        let out: Output = Arc::new(Mutex::new(Box::new(io::sink())));
+        let (sender, receiver) = mpsc::channel();
+        let worker_shared = Arc::clone(&shared);
+        let worker = thread::spawn(move || {
+            let mut vm = bytecode::Vm::new();
+            vm.load_program(compiled);
+            vm.set_debug_hook(Some(Box::new(DapHook {
+                shared: worker_shared,
+                out,
+                commands: receiver,
+                entry_pending: false,
+            })));
+            let _ = vm.run(); // disconnect aborts the run
+        });
+        // The hook stops at line 3; disconnect resumes it into an abort.
+        sender.send(WorkerCommand::Disconnect).unwrap();
+        worker.join().unwrap();
+
+        let snapshot = shared.state().snapshot.clone().expect("stopped at line 3");
+        assert_eq!(snapshot.frames[0].line, 3);
+        assert!(
+            snapshot.frames[0]
+                .locals
+                .iter()
+                .any(|local| local.name == "local0" && local.value == "42"),
+            "{:?}",
+            snapshot.frames[0].locals
+        );
+
+        // The front end serves those locals through `variables`.
+        let mut server = Server::new();
+        server.shared = Arc::clone(&shared);
+        let mut output = Vec::new();
+        let request = r#"{"seq":5,"type":"request","command":"variables","arguments":{"variablesReference":1}}"#;
+        server.handle(request, &mut output).unwrap();
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("\"name\":\"local0\""), "{}", text);
+        assert!(text.contains("\"value\":\"42\""), "{}", text);
     }
 }

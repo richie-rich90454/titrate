@@ -220,7 +220,7 @@ E "java.util.TreeMap" "descendingMap()" "TreeMap.descendingMap" "partial" "retur
 E "java.util.Iterator" "hasNext()"               "Iterator.hasNext"         "implemented" "interface member"
 E "java.util.Iterator" "next()"                  "Iterator.next"            "implemented" "interface member"
 E "java.util.Iterator" "forEachRemaining(Consumer)" "Iterator.forEachRemaining" "implemented" "interface default body"
-E "java.util.Iterator" "remove()"                ""                         "missing"     "no iterator removal; Java's default throws UnsupportedOperationException"
+E "java.util.Iterator" "remove()"                "Iterator.remove"         "partial"     "interface default throws UnsupportedOperationException; no concrete iterator supports removal"
 
 # --- java.lang.String ------------------------------------------------------
 E "java.lang.String" "length()"                  "String.length"            "implemented" "character count"
@@ -258,13 +258,13 @@ E "java.lang.String" "equalsIgnoreCase(String)" "String.equalsIgnoreCase" "imple
 E "java.lang.String" "hashCode()" "String.hashCode" "implemented" "Java 31-multiplier hash"
 E "java.lang.String" "matches(String)" "String.matches" "implemented" "whole-string regex via Regex_match"
 E "java.lang.String" "replaceAll(String,String)" "String.replaceAll" "implemented" "regex replacement via Regex_replace"
-E "java.lang.String" "replaceFirst(String,String)" ""                       "missing"     "regex replacement lives in tt::regex"
+E "java.lang.String" "replaceFirst(String,String)" "String.replaceFirst"    "implemented" "replaces the first regex match via Regex_find"
 E "java.lang.String" "valueOf(Object)" "String.valueOf" "implemented" "string form; null becomes null"
 E "java.lang.String" "chars()"                   "String.toCharArray"       "partial"     "returns ArrayList<string>, not an IntStream"
 E "java.lang.String" "codePointAt(int)" "String.codePointAt" "implemented" "code unit at index"
-E "java.lang.String" "getBytes()"                ""                         "missing"     "encoding module handles bytes"
+E "java.lang.String" "getBytes()"                "String.getBytes"          "partial"     "returns ArrayList<int> of UTF-8 bytes, not a byte[]"
 E "java.lang.String" "compareToIgnoreCase(String)" "String.compareToIgnoreCase" "implemented" "lower-cased lexicographic order"
-E "java.lang.String" "intern()"                  ""                         "missing"     "no intern pool"
+E "java.lang.String" "intern()"                  "String.intern"            "implemented" "module-level pool; Titrate strings already compare by value"
 
 # --- java.lang.StringBuilder ----------------------------------------------
 E "java.lang.StringBuilder" "append(String)"     "StringBuilder.append"     "implemented" "append a string"
@@ -280,10 +280,10 @@ E "java.lang.StringBuilder" "length()"           "StringBuilder.length"     "imp
 E "java.lang.StringBuilder" "charAt(int)"        "StringBuilder.charAt"     "partial"     "declared char but returns a one-character string"
 E "java.lang.StringBuilder" "substring(int,int)" "StringBuilder.substring"  "implemented" "range copy"
 E "java.lang.StringBuilder" "toString()"         "StringBuilder.toString"   "implemented" "materializes the buffer"
-E "java.lang.StringBuilder" "indexOf(String)"    ""                         "missing"     "no member"
-E "java.lang.StringBuilder" "setCharAt(int,char)" ""                        "missing"     "no member"
-E "java.lang.StringBuilder" "capacity()"         ""                         "missing"     "no member"
-E "java.lang.StringBuilder" "setLength(int)"     ""                         "missing"     "no member"
+E "java.lang.StringBuilder" "indexOf(String)"    "StringBuilder.indexOf"    "implemented" "searches the materialized buffer"
+E "java.lang.StringBuilder" "setCharAt(int,char)" "StringBuilder.setCharAt"  "implemented" "replaces one character"
+E "java.lang.StringBuilder" "capacity()"         "StringBuilder.capacity"   "partial"     "reports current length; the ArrayList-backed store exposes no capacity"
+E "java.lang.StringBuilder" "setLength(int)"     "StringBuilder.setLength"  "implemented" "truncates or pads with NUL characters"
 
 # --- java.lang.Optional ----------------------------------------------------
 E "java.lang.Optional" "empty()"                 "Optional.empty"           "implemented" "empty factory"
@@ -308,7 +308,7 @@ E "java.lang.Optional" "hashCode()" "Optional.hashCode" "partial" "hash of the v
 
 # --- java.lang.Integer -----------------------------------------------------
 E "java.lang.Integer" "parseInt(String)"         "Integer.parseInt"         "implemented" "decimal parse"
-E "java.lang.Integer" "parseInt(String,int)"     ""                         "missing"     "no radix overload"
+E "java.lang.Integer" "parseInt(String,int)"     "Integer.parseInt"         "implemented" "manual radix 2..36 parse"
 E "java.lang.Integer" "toString(int)"            "Integer.toString"         "implemented" "decimal render"
 E "java.lang.Integer" "MAX_VALUE"                "Integer.MAX_VALUE"        "implemented" "constant"
 E "java.lang.Integer" "MIN_VALUE"                "Integer.MIN_VALUE"        "implemented" "constant"
@@ -327,8 +327,8 @@ E "java.lang.Integer" "signum(int)"              "Integer.signum"           "imp
 E "java.lang.Integer" "reverse(int)"             "Integer.reverse"          "implemented" "bit reversal"
 E "java.lang.Integer" "rotateLeft(int,int)"      "Integer.rotateLeft"       "implemented" "left rotation"
 E "java.lang.Integer" "rotateRight(int,int)"     "Integer.rotateRight"      "implemented" "right rotation"
-E "java.lang.Integer" "sum(int,int)"             ""                         "missing"     "no member"
-E "java.lang.Integer" "valueOf(int)"             ""                         "missing"     "no member"
+E "java.lang.Integer" "sum(int,int)"             "Integer.sum"              "implemented" "a + b"
+E "java.lang.Integer" "valueOf(int)"             "Integer.valueOf"          "implemented" "identity for primitive int; the String overload parses"
 
 # --- java.lang.Character ---------------------------------------------------
 E "java.lang.Character" "toString(char)"         "Character.toString"       "implemented" "single-character string"
@@ -342,9 +342,9 @@ E "java.lang.Character" "toLowerCase(char)"      "Character.toLowerCase"    "imp
 E "java.lang.Character" "getNumericValue(char)"  "Character.getNumericValue" "implemented" "digit value"
 E "java.lang.Character" "isAlphabetic(char)"     "Character.isAlphabetic"   "implemented" "alphabetic test"
 E "java.lang.Character" "isISOControl(char)"     "Character.isISOControl"   "implemented" "control test"
-E "java.lang.Character" "compare(char,char)"     ""                         "missing"     "no member"
-E "java.lang.Character" "isJavaIdentifierStart(char)" ""                    "missing"     "no member"
-E "java.lang.Character" "codePointAt(char[],int)" ""                        "missing"     "no member"
+E "java.lang.Character" "compare(char,char)"     "Character.compare"        "implemented" "orders by code point"
+E "java.lang.Character" "isJavaIdentifierStart(char)" "Character.isJavaIdentifierStart" "implemented" "letter, underscore, or dollar"
+E "java.lang.Character" "codePointAt(char[],int)" "Character.codePointAt"    "partial"     "takes ArrayList<int> of code units, not char[]"
 
 # --- java.io.File ----------------------------------------------------------
 E "java.io.File" "getPath()"                     "File.getPath"             "implemented" "stored path"
@@ -364,9 +364,9 @@ E "java.io.File" "getAbsolutePath()" "File.getAbsolutePath" "implemented" "absol
 E "java.io.File" "createNewFile()" "File.createNewFile" "implemented" "creates an empty file when absent"
 E "java.io.File" "canRead()" "File.canRead" "partial" "existence check only; no permission native"
 E "java.io.File" "canWrite()" "File.canWrite" "partial" "existence check only; no permission native"
-E "java.io.File" "canExecute()"                  ""                         "missing"     "no member"
+E "java.io.File" "canExecute()"                  "File.canExecute"          "partial"     "existence check only; no permission native"
 E "java.io.File" "isHidden()" "File.isHidden" "partial" "dot-file check only; no Windows hidden attribute"
-E "java.io.File" "toPath()"                      ""                         "missing"     "no member"
+E "java.io.File" "toPath()"                      "File.toPath"              "partial"     "returns the path string, not a Path object"
 E "java.io.File" "toURI()"                       ""                         "missing"     "no member"
 E "java.io.File" "deleteOnExit()"                ""                         "missing"     "no member"
 E "java.io.File" "setLastModified(long)"         ""                         "missing"     "no member"
@@ -387,18 +387,18 @@ E "java.nio.file.Path" "readAllBytes()"          "Path.readText"            "par
 E "java.nio.file.Path" "write(byte[],OpenOption...)" "Path.writeText"       "partial"     "writes text, not bytes"
 E "java.nio.file.Path" "isSymbolicLink()"        "Path.isSymlink"           "implemented" "symlink test"
 E "java.nio.file.Path" "size()"                  "Path.fileSize"            "implemented" "byte size"
-E "java.nio.file.Path" "resolveSibling(Path)"    ""                         "missing"     "no member"
+E "java.nio.file.Path" "resolveSibling(Path)"    "Path.resolveSibling"      "implemented" "joins against the parent path"
 E "java.nio.file.Path" "getRoot()" "Path.getRoot" "implemented" "root element or null"
 E "java.nio.file.Path" "startsWith(Path)" "Path.startsWith" "implemented" "name-element prefix test"
 E "java.nio.file.Path" "endsWith(Path)" "Path.endsWith" "implemented" "name-element suffix test"
 E "java.nio.file.Path" "getNameCount()" "Path.getNameCount" "implemented" "number of name elements"
 E "java.nio.file.Path" "subpath(int,int)" "Path.subpath" "implemented" "relative slice of name elements"
 E "java.nio.file.Path" "toFile()" "Path.toFile" "implemented" "wraps the path in a File"
-E "java.nio.file.Path" "toUri()"                 ""                         "missing"     "no member"
-E "java.nio.file.Path" "iterator()"              ""                         "missing"     "no member"
+E "java.nio.file.Path" "toUri()"                 "Path.toUri"               "implemented" "file:// URI from the absolute path"
+E "java.nio.file.Path" "iterator()"              "Path.iterator"            "partial"     "iterates name elements as strings, not Path objects"
 E "java.nio.file.Path" "register(...)"           ""                         "missing"     "no member"
-E "java.nio.file.Path" "createDirectories()"     ""                         "missing"     "no member"
-E "java.nio.file.Path" "delete()"                ""                         "missing"     "File.delete covers deletion"
+E "java.nio.file.Path" "createDirectories()"     "Path.createDirectories"   "implemented" "creates parents via Dir_create"
+E "java.nio.file.Path" "delete()"                "Path.delete"              "implemented" "removes a file or empty directory"
 
 # --- java.io.BufferedReader ------------------------------------------------
 E "java.io.BufferedReader" "read()"              "BufferedReader.read"      "partial"     "returns a string chunk, not an int code unit"
@@ -409,7 +409,7 @@ E "java.io.BufferedReader" "skip(long)"          "BufferedReader.skip"      "imp
 E "java.io.BufferedReader" "mark(int)"           "BufferedReader.mark"      "implemented" "records a position"
 E "java.io.BufferedReader" "reset()"             "BufferedReader.reset"     "implemented" "returns to the mark"
 E "java.io.BufferedReader" "ready()"             "BufferedReader.ready"     "implemented" "true while open"
-E "java.io.BufferedReader" "read(char[])"        ""                         "missing"     "read() returns a string chunk instead"
+E "java.io.BufferedReader" "read(char[])"        "BufferedReader.readChars" "partial"     "returns ArrayList<string> of characters, not a count filling a char[]"
 E "java.io.BufferedReader" "markSupported()" "BufferedReader.markSupported" "implemented" "mark/reset are supported"
 
 # ---------------------------------------------------------------------------

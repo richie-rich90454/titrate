@@ -125,7 +125,9 @@ Supported requests and notifications:
 - features: `textDocument/publishDiagnostics` (pushed after every document
   change), `textDocument/formatting`, `textDocument/hover`,
   `textDocument/completion`, `textDocument/definition`,
-  `textDocument/documentSymbol`, `textDocument/references`
+  `textDocument/documentSymbol`, `textDocument/references`,
+  `textDocument/prepareRename`, `textDocument/rename`,
+  `textDocument/codeAction`, `textDocument/inlayHint`
 
 Diagnostics are the same lexer, parser and analyzer errors the compiler
 produces, with positions translated from the compiler's 1-based line/column to
@@ -140,14 +142,29 @@ the declaration of an identifier (local, parameter, field, or top-level
 function/class/interface/enum). Document symbols return a hierarchical outline,
 and references return every occurrence of the identifier under the cursor.
 
+Rename is offered for locals, parameters and top-level declarations:
+`prepareRename` returns the identifier range (or null when the position is not
+renameable), and `rename` returns a `WorkspaceEdit` rewriting every occurrence
+found by the references logic, rejecting new names that are not a single valid
+identifier. Code actions offer one quick fix today: when a parser diagnostic
+reads `Expected ;, ...`, an action inserts the missing semicolon after the last
+non-whitespace character before the reported position. Inlay hints annotate
+`let`/`var` declarations without a type annotation when the initializer has an
+obvious type: an int, double, string, char or bool literal, or a
+`new Type(...)` constructor.
+
 Known limits: scope is approximated from declaration order (the innermost
 declaration that starts at or before the cursor), so shadowing and nested scopes
-are not modeled and references do not distinguish shadowed names. Stdlib member
-completion reads the module file from the workspace `lib/tt` directory; it
-prefers the path named by an import and otherwise searches for a file whose stem
-matches the receiver case-insensitively, and returns nothing when no file is
-found. The server reads documents from memory (never writes files); the only
-disk reads are stdlib module sources for member completion.
+are not modeled and references/rename do not distinguish shadowed names. Rename
+therefore rewrites every occurrence of the same spelling in the document, and
+field declarations are not offered as rename targets. Code actions are limited
+to what the diagnostic text alone makes computable; there is no unused-import
+fix because unused imports are a `trc lint` warning, not an LSP diagnostic.
+Stdlib member completion reads the module file from the workspace `lib/tt`
+directory; it prefers the path named by an import and otherwise searches for a
+file whose stem matches the receiver case-insensitively, and returns nothing
+when no file is found. The server reads documents from memory (never writes
+files); the only disk reads are stdlib module sources for member completion.
 
 ## Debug adapter (`trc dap`)
 
@@ -168,14 +185,21 @@ compiles the program with the normal pipeline (lexer, parser, analyzer,
 bytecode compiler). `configurationDone` starts the program in a worker thread.
 `setBreakpoints` maps each requested source line to the first bytecode offset
 that executes it, using the compiler's per-chunk `source_lines` line table; a
-line with no compiled code is reported `verified: false`.
+line with no compiled code is reported `verified: false`. Breakpoints can be
+changed while the program runs.
 
-Limits: the VM has no step hook yet, so once execution starts it cannot be
-paused, and breakpoints are mapped and stored but only checked at the entry
-stop. While stopped at entry (`stopOnEntry`) the adapter answers `stackTrace`
-with the `main` frame, `scopes` with an empty `Locals` scope and `evaluate`
-only for literals; a step request then runs the program to completion. Program
-output is forwarded as `output` events, followed by `terminated`/`exited`.
-Real breakpoint hits and frame inspection need a debug hook in the VM step
-loop (documented in `trc/src/dx/dap.rs`).
+The worker installs a debug hook on the VM that runs before every instruction.
+The hook checks the active breakpoints and the pending step request; when it
+stops it captures the live call frames and the active frame's locals, emits a
+`stopped` event and blocks until the client sends `continue`, `next`, `stepIn`
+or `stepOut`. While paused, `stackTrace` reports every live frame, `scopes`
+offers a `Locals` scope per frame, `variables` returns the captured locals and
+`evaluate` resolves a local's name (falling back to scalar literals). A step
+advances to the next source line: `next` stays in the current frame,
+`stepIn` may enter a callee and `stepOut` returns to a shallower frame.
+
+Local names come from the slot layout, since the compiler does not keep local
+names in the bytecode: `this` for a method receiver, `argN` for parameters and
+`localN` for other slots. Program output is forwarded as `output` events,
+followed by `terminated`/`exited`.
 

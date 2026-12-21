@@ -38,6 +38,36 @@ fn jit_backend_available() -> bool {
         && !cfg!(target_arch = "wasm32")
 }
 
+/// Run `source` through the VM and through `--jit` and require the same
+/// stdout. A supported program must not fall back when the backend is present.
+fn assert_jit_matches_vm(name: &str, source: &str, supported: bool) {
+    let path = write_program(name, source);
+    let path = path.to_str().expect("utf-8 path");
+
+    let vm = run(&[path]);
+    let jit = run(&["--jit", path]);
+
+    assert!(vm.status.success(), "vm failed: {}", stderr(&vm));
+    assert!(jit.status.success(), "jit run failed: {}", stderr(&jit));
+    assert!(!stdout(&vm).is_empty(), "the test program should print something");
+    assert_eq!(stdout(&jit), stdout(&vm), "jit output differs from the vm for {}", name);
+
+    if supported && jit_backend_available() {
+        assert!(
+            !stderr(&jit).contains("falling back"),
+            "supported program should run natively, not fall back: {}",
+            stderr(&jit)
+        );
+    }
+    if !supported {
+        assert!(
+            stderr(&jit).contains("falling back to the VM"),
+            "fallback must be explicit, got stderr: {}",
+            stderr(&jit)
+        );
+    }
+}
+
 const SUPPORTED: &str = r#"
 public fn main(): void {
     io::println("hello from jit");
@@ -51,51 +81,102 @@ public fn main(): void {
 }
 "#;
 
-const UNSUPPORTED: &str = r#"
-public fn add(a: int, b: int): int {
-    return a + b;
+const FUNCTIONS_AND_RECURSION: &str = r#"
+public fn fib(n: int): int {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+public fn greet(name: string, times: int): string {
+    var out: string = "";
+    var i: int = 0;
+    while (i < times) {
+        out = out + name;
+        i = i + 1;
+    }
+    return out;
 }
 
 public fn main(): void {
-    io::println(add(2, 3));
+    io::println(fib(10));
+    io::println(greet("ab", 3));
+}
+"#;
+
+const DOUBLES: &str = r#"
+public fn scale(x: double, factor: double): double {
+    return x * factor;
+}
+
+public fn main(): void {
+    let x = 1.5;
+    let y = 2.25;
+    io::println(x + y);
+    io::println(scale(x, 4.0));
+    io::println(x < y);
+    io::println(x / 2.0);
+}
+"#;
+
+const FOR_RANGES: &str = r#"
+public fn main(): void {
+    var total: int = 0;
+    for (i in 0..5) {
+        total = total + i;
+    }
+    io::println(total);
+    for (j in 1..=3) {
+        io::println(j);
+    }
+}
+"#;
+
+const STRINGS: &str = r#"
+public fn main(): void {
+    let a = "hello";
+    let b = "world";
+    io::println(a + ", " + b);
+    io::println(a == "hello");
+    io::println(a != b);
+}
+"#;
+
+const UNSUPPORTED: &str = r#"
+public fn main(): void {
+    var i: int = 0;
+    do {
+        io::println(i);
+        i = i + 1;
+    } while (i < 3);
 }
 "#;
 
 #[test]
 fn jit_produces_the_same_output_as_the_vm() {
-    let path = write_program("supported.tr", SUPPORTED);
-    let path = path.to_str().expect("utf-8 path");
+    assert_jit_matches_vm("supported.tr", SUPPORTED, true);
+}
 
-    let vm = run(&[path]);
-    let jit = run(&["--jit", path]);
+#[test]
+fn jit_runs_user_function_calls_and_recursion() {
+    assert_jit_matches_vm("functions.tr", FUNCTIONS_AND_RECURSION, true);
+}
 
-    assert!(vm.status.success(), "vm failed: {}", stderr(&vm));
-    assert!(jit.status.success(), "jit run failed: {}", stderr(&jit));
-    assert!(!stdout(&vm).is_empty(), "the test program should print something");
-    assert_eq!(stdout(&jit), stdout(&vm));
+#[test]
+fn jit_runs_double_arithmetic() {
+    assert_jit_matches_vm("doubles.tr", DOUBLES, true);
+}
 
-    if jit_backend_available() {
-        assert!(
-            !stderr(&jit).contains("falling back"),
-            "supported program should run natively, not fall back: {}",
-            stderr(&jit)
-        );
-    }
+#[test]
+fn jit_runs_for_loops_over_ranges() {
+    assert_jit_matches_vm("for_ranges.tr", FOR_RANGES, true);
+}
+
+#[test]
+fn jit_runs_string_equality_and_concatenation() {
+    assert_jit_matches_vm("strings.tr", STRINGS, true);
 }
 
 #[test]
 fn unsupported_constructs_fall_back_explicitly() {
-    let path = write_program("unsupported.tr", UNSUPPORTED);
-    let path = path.to_str().expect("utf-8 path");
-
-    let vm = run(&[path]);
-    let jit = run(&["--jit", path]);
-
-    assert!(jit.status.success(), "jit run failed: {}", stderr(&jit));
-    assert_eq!(stdout(&jit), stdout(&vm));
-    assert!(
-        stderr(&jit).contains("falling back to the VM"),
-        "fallback must be explicit, got stderr: {}",
-        stderr(&jit)
-    );
+    assert_jit_matches_vm("unsupported.tr", UNSUPPORTED, false);
 }

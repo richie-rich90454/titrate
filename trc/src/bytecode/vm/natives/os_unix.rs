@@ -499,6 +499,98 @@ pub(crate) fn native_os_fork(args: &[Value]) -> Result<Value, String> {
 // the OS primitives now dispatch here. Keep them referenced on Unix so the
 // crate stays warning-free there as well as on Windows (where the functions
 // above delegate to them directly).
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn array_elements(v: Value) -> Vec<Value> {
+        match v {
+            Value::Array { elements } => elements,
+            _ => panic!("expected Value::Array (TV_ARRAY) from an int-list native"),
+        }
+    }
+
+    // The int-list natives are declared `ArrayList<int>` / `array`, which the
+    // native marshaller expects as Value::Array (TV_ARRAY). On Windows these
+    // run through the platform.rs fallback, which must return the same shape.
+    #[test]
+    fn resource_getrlimit_returns_int_array() {
+        let elems = array_elements(native_resource_getrlimit(&[Value::Int(0)]).expect("getrlimit"));
+        // Unix assertion: [soft, hard] from getrlimit(2), with -1 standing in
+        // for RLIM_INFINITY. Windows fallback: [-1, -1].
+        assert_eq!(elems.len(), 2);
+        assert!(elems.iter().all(|e| matches!(e, Value::Long(_))));
+    }
+
+    #[test]
+    fn resource_getrusage_returns_16_field_array() {
+        let elems = array_elements(native_resource_getrusage(&[Value::Int(0)]).expect("getrusage"));
+        // Unix assertion: utime/stime as Doubles followed by 14 Long counters.
+        // Windows fallback: the same 16 fields, all zero.
+        assert_eq!(elems.len(), 16);
+        assert!(matches!(elems[0], Value::Double(_)));
+        assert!(matches!(elems[1], Value::Double(_)));
+        assert!(elems[2..].iter().all(|e| matches!(e, Value::Long(_))));
+    }
+
+    #[test]
+    fn termios_tcgetattr_returns_23_word_array() {
+        let elems = array_elements(native_termios_tcgetattr(&[Value::Int(0)]).expect("tcgetattr"));
+        // Unix assertion: iflag, oflag, cflag, lflag, ispeed, ospeed + 17 cc
+        // entries (zeroed when fd is not a tty). Windows fallback: 23 zeros.
+        assert_eq!(elems.len(), 23);
+        assert!(elems.iter().all(|e| matches!(e, Value::Int(_))));
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn pty_openpty_fallback_is_failure_array() {
+        // Unix assertion: [masterFd, slaveFd] real descriptors, or [-1, -1]
+        // when the pty layer fails. Guarded off Unix so this test does not
+        // open (and leak) a real pty.
+        let elems = array_elements(native_pty_openpty(&[]).expect("openpty"));
+        assert_eq!(elems.len(), 2);
+        assert!(matches!(elems[0], Value::Long(-1)));
+        assert!(matches!(elems[1], Value::Long(-1)));
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn setrlimit_fallback_is_minus_one() {
+        // Unix assertion: 0 on success or -1 on error, after a real
+        // setrlimit(2). Guarded off Unix so the test never changes limits.
+        let out = native_resource_setrlimit(&[Value::Int(0), Value::Long(-1), Value::Long(-1)])
+            .expect("setrlimit");
+        assert!(matches!(out, Value::Int(-1)));
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn tcgetpgrp_and_tcsetpgrp_fallback_are_minus_one() {
+        // Unix assertion: tcgetpgrp returns the foreground pgid and tcsetpgrp
+        // returns 0 or -1. Guarded off Unix because tcsetpgrp mutates the tty.
+        assert!(matches!(
+            native_termios_tcgetpgrp(&[Value::Int(0)]).unwrap(),
+            Value::Int(-1)
+        ));
+        assert!(matches!(
+            native_termios_tcsetpgrp(&[Value::Int(0), Value::Int(0)]).unwrap(),
+            Value::Int(-1)
+        ));
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn pty_close_fallback_is_zero() {
+        // Unix assertion: closes the fd and returns 0 or -1. Guarded off Unix
+        // so the test does not close a real descriptor.
+        assert!(matches!(
+            native_pty_close(&[Value::Int(0)]).unwrap(),
+            Value::Int(0)
+        ));
+    }
+}
+
 #[cfg(unix)]
 #[allow(dead_code)]
 fn reference_platform_stubs() {

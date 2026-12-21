@@ -24,7 +24,10 @@ pub fn build_with_profile(project_dir: &Path, profile: BuildProfile) -> Result<P
     let cfg = project::load_config(project_dir)?;
 
     // Check that all dependencies are available
-    resolve_dependencies(&cfg)?;
+    resolve_dependencies(project_dir, &cfg)?;
+
+    // Warn (never fail) when the lockfile no longer matches the manifest.
+    crate::lockfile::warn_if_stale(project_dir, &cfg);
 
     // Read the entry point source
     let entry_path = project_dir.join(&cfg.package.entry);
@@ -91,7 +94,8 @@ pub fn build_native(project_dir: &Path) -> Result<PathBuf, String> {
     let cfg = project::load_config(project_dir)?;
 
     // Ensure declared dependencies are available before compiling.
-    resolve_dependencies(&cfg)?;
+    resolve_dependencies(project_dir, &cfg)?;
+    crate::lockfile::warn_if_stale(project_dir, &cfg);
 
     let entry = &cfg.package.entry;
 

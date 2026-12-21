@@ -771,6 +771,19 @@ public fn createTask<T>(coro: fn(): T): Task {
     return loop.createTask(coro);
 }
 
+// Protect a task from cancellation by its awaiter (asyncio.shield).
+// shortcut: returns the task itself, so a direct cancel() still cancels it;
+// upgrade when Task supports cancellation interception.
+public fn shield<T>(task: Task): Task {
+    return task;
+}
+
+// Run a blocking function as a loop task (asyncio.to_thread). Titrate's
+// threads execute synchronously, so this is a regular task.
+public fn toThread<T>(func: fn(): T): Task {
+    return createTask(func);
+}
+
 // Async sleep for `seconds`. Blocks the current loop iteration.
 public fn sleep(seconds: double): void {
     getEventLoop().sleep(seconds);

@@ -120,6 +120,20 @@ public class StringUtils {
     }
 }
 
+// Formatter provides str.format-style substitution (Python string.Formatter).
+// Positional {} fields only: no named fields, conversion flags, or format specs.
+public class Formatter {
+    // Format template with positional arguments.
+    public fn format(template: string, args: ArrayList<string>): string {
+        return String.format(template, args);
+    }
+
+    // Alias of format() matching Formatter.vformat.
+    public fn vformat(template: string, args: ArrayList<string>): string {
+        return this.format(template, args);
+    }
+}
+
 // Template provides string substitution using $variable placeholders.
 public class Template {
     private string _template;

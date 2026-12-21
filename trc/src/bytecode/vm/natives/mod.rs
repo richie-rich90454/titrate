@@ -95,6 +95,7 @@ pub fn checked_len(n: i64, what: &str) -> Result<usize, String> {
 /// Read at most `MAX_IO_BYTES` from `reader`, failing instead of growing
 /// without bound when the input is larger.
 pub(crate) fn read_bounded<R: Read>(reader: R, what: &str) -> Result<Vec<u8>, String> {
+    check_wall_deadline(what)?;
     let limit = effective_io_limit();
     let mut bytes = Vec::new();
     let mut limited = reader.take(limit as u64 + 1);
@@ -128,6 +129,7 @@ pub(crate) fn read_bounded_ctx<R: Read>(
     reader: R,
     what: &str,
 ) -> Result<Vec<u8>, String> {
+    check_wall_deadline(what)?;
     let limit = ctx_io_limit(ctx);
     let mut bytes = Vec::new();
     let mut limited = reader.take(limit as u64 + 1);
@@ -201,6 +203,18 @@ pub fn set_wall_deadline(deadline: Option<std::time::Instant>) {
 /// Wall-clock deadline of the running VM, if any.
 pub fn wall_deadline() -> Option<std::time::Instant> {
     WALL_DEADLINE.with(|d| *d.borrow())
+}
+
+/// Fail before blocking when the run's wall-clock deadline is already spent.
+/// A blocking native (a read from a pipe or stdin) cannot be interrupted once
+/// it starts, so this is checked before each blocking call instead.
+pub(crate) fn check_wall_deadline(what: &str) -> Result<(), String> {
+    if let Some(deadline) = wall_deadline() {
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("{}: wall-clock limit exceeded", what));
+        }
+    }
+    Ok(())
 }
 
 /// Record the runtime kind of a container (1 = list, 2 = map) under `word`.
@@ -603,7 +617,7 @@ pub fn resolve_path(path: &str) -> std::path::PathBuf {
         })
     };
     SANDBOX_ROOT.with(|sr| match sr.borrow().as_ref() {
-        Some(root) => confine_to_root(resolved, root),
+        Some(root) => confine_request(resolved, root, p.has_root()),
         None => resolved,
     })
 }
@@ -621,8 +635,49 @@ pub fn resolve_path_ctx(ctx: &NativeContext, path: &str) -> std::path::PathBuf {
         })
     };
     match ctx.sandbox_root.as_ref() {
-        Some(root) => confine_to_root(resolved, root),
+        Some(root) => confine_request(resolved, root, p.has_root()),
         None => resolved,
+    }
+}
+
+/// Apply sandbox confinement to a request that has already been resolved
+/// against the working directory.
+///
+/// Rooted requests are re-rooted lexically, matching the path checker's
+/// historical behavior. Relative requests are canonicalized inside the root
+/// with [`crate::security::path::confine_resolved`], so the path actually
+/// opened is the same one a canonical check approved: a link swapped in after
+/// the check cannot redirect the open outside the sandbox. If the root itself
+/// cannot be canonicalized, the lexical confinement is kept (it still cannot
+/// escape the root prefix); any other resolution failure fails closed.
+fn confine_request(
+    path: std::path::PathBuf,
+    root: &std::path::Path,
+    rooted: bool,
+) -> std::path::PathBuf {
+    let lexical = confine_to_root(path, root);
+    if rooted {
+        return lexical;
+    }
+    match crate::security::path::confine_resolved(root, &lexical) {
+        Ok(canonical) => canonical,
+        Err(crate::security::path::PathEscape::InvalidRoot) => lexical,
+        Err(_) => denied_path(root),
+    }
+}
+
+/// A path that no filesystem call can succeed on, used to fail closed when a
+/// request resolves outside the sandbox.
+fn denied_path(root: &std::path::Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        // Angle brackets are invalid in every Windows file name.
+        root.join("<>")
+    }
+    #[cfg(not(windows))]
+    {
+        // A NUL byte makes every Unix filesystem call fail with EINVAL.
+        root.join("\u{0}")
     }
 }
 

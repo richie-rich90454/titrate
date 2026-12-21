@@ -6,12 +6,18 @@ use crate::project;
 /// Check that all dependencies listed in the config are available.
 /// For version dependencies, validates the version format.
 /// For git dependencies, checks that the URL is non-empty.
-pub fn resolve_dependencies(cfg: &config::Config) -> Result<(), String> {
+/// For path dependencies, checks that the directory exists.
+pub fn resolve_dependencies(project_dir: &Path, cfg: &config::Config) -> Result<(), String> {
     if cfg.dependencies.is_empty() {
         return Ok(());
     }
 
-    for (name, dep) in &cfg.dependencies {
+    // Sort for deterministic error messages.
+    let mut names: Vec<&String> = cfg.dependencies.keys().collect();
+    names.sort();
+
+    for name in names {
+        let dep = &cfg.dependencies[name];
         match dep {
             config::Dependency::Version(v) => {
                 if v.is_empty() {
@@ -28,11 +34,27 @@ pub fn resolve_dependencies(cfg: &config::Config) -> Result<(), String> {
                     ));
                 }
             }
-            config::Dependency::Git { url } => {
+            config::Dependency::Git { url, .. } => {
                 if url.is_empty() {
                     return Err(format!(
                         "Dependency '{}' has an empty git URL",
                         name
+                    ));
+                }
+            }
+            config::Dependency::Path { path } => {
+                if path.is_empty() {
+                    return Err(format!(
+                        "Dependency '{}' has an empty path",
+                        name
+                    ));
+                }
+                let dep_dir = project_dir.join(path);
+                if !dep_dir.is_dir() {
+                    return Err(format!(
+                        "Dependency '{}' points to '{}', which is not a directory",
+                        name,
+                        dep_dir.display()
                     ));
                 }
             }
@@ -66,13 +88,19 @@ pub fn outdated(project_dir: &Path) -> Result<(), String> {
     println!("{:<20} {:<15} {:<15}", "Dependency", "Current", "Latest");
     println!("{}", "-".repeat(50));
 
-    for (name, dep) in &cfg.dependencies {
+    let mut names: Vec<&String> = cfg.dependencies.keys().collect();
+    names.sort();
+    for name in names {
+        let dep = &cfg.dependencies[name];
         match dep {
             config::Dependency::Version(v) => {
                 println!("{:<20} {:<15} {:<15}", name, v, "(unavailable)");
             }
-            config::Dependency::Git { url: _ } => {
+            config::Dependency::Git { .. } => {
                 println!("{:<20} {:<15} {:<15}", name, "git", "(unavailable)");
+            }
+            config::Dependency::Path { path } => {
+                println!("{:<20} {:<15} {:<15}", name, path, "-");
             }
         }
     }
@@ -108,9 +136,16 @@ pub fn tree(project_dir: &Path) -> Result<(), String> {
             config::Dependency::Version(v) => {
                 println!("{}{} v{}", prefix, name, v);
             }
-            config::Dependency::Git { url } => {
+            config::Dependency::Git { url, reference } => {
                 println!("{}{} (git)", prefix, name);
                 println!("{}└── {}", child_prefix, url);
+                if let Some(r) = reference {
+                    println!("{}└── ref {}", child_prefix, r);
+                }
+            }
+            config::Dependency::Path { path } => {
+                println!("{}{} (path)", prefix, name);
+                println!("{}└── {}", child_prefix, path);
             }
         }
     }

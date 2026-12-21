@@ -128,3 +128,22 @@ cargo test --test stdlib_test      # native-level stdlib integration tests
 ```
 
 Use `AGENTS.md` for the current canonical test commands.
+
+## Fuzz and property harnesses
+
+`trc/tests/fuzz_*.rs` are deterministic fuzz harnesses and `trc/tests/property_*.rs` are property tests. Both drive fixed-seed generators (a small LCG, standard library only), so a failure is reproducible from the iteration number alone. They run in a worker thread with a timeout: a structured `Err` from the code under test is acceptable, a panic or a hang is a failure.
+
+| Target | What it checks |
+|--------|----------------|
+| `fuzz_analyzer` | The analyzer never panics or hangs on token-mutated programs. |
+| `fuzz_differential` | The bytecode VM, WebAssembly host and interpreter agree on generated programs. |
+| `fuzz_expressions` | Random expression ASTs compile and run without panicking. |
+| `fuzz_lsp_json` | The LSP JSON parser/writer and `Content-Length` framing reject malformed input without panicking. |
+| `fuzz_modules` | Generated import graphs (cyclic and missing included) compile or fail with structured errors. |
+| `fuzz_natives` | Native calls with wrong-typed arguments return structured results or errors. |
+| `fuzz_tir_lowering` | TIR lowering never panics or hangs. |
+| `property_bytecode_vm` | A program the bytecode compiler accepts runs or returns a VM error, never panics. |
+| `property_tir_lowering` | Any successful `tir::lower` output passes `TirProgram::validate`. |
+| `property_lsp_position` | LSP UTF-16 positions round-trip through the public `references`/`document_symbols` surface, including non-BMP characters. |
+
+`scripts/verify-fuzz.ps1` is the gate. It discovers every `trc/tests/fuzz_*.rs` file automatically, runs each with `cargo test -p trc --test <name>`, then runs the `trc-fuzz` binary cases, and writes `target/verification/fuzz-summary.json`. Adding a new `fuzz_*.rs` harness is enough for it to be gated; the script needs no edit. It takes `-Iterations` and `-Seed` for the `trc-fuzz` cases, and `-OutFile` to relocate the summary.

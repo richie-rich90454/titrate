@@ -4,6 +4,17 @@ import tt::util::HashMap;
 
 var lastExitCode: int = 0;
 
+// Stream sentinels matching CPython's subprocess.PIPE and subprocess.DEVNULL.
+// shortcut: run()/Popen do not accept stream redirection yet, so these are
+// constants only; upgrade when the native launcher supports stdio wiring.
+public fn PIPE(): int {
+    return -1;
+}
+
+public fn DEVNULL(): int {
+    return -3;
+}
+
 // Result of a subprocess execution containing stdout, stderr, and exit code.
 public class SubprocessResult {
     public string stdout;

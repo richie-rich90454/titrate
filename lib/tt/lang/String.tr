@@ -1,4 +1,7 @@
 import tt::util::ArrayList;
+import tt::util::HashMap;
+
+var _internPool: HashMap<string, string> = new HashMap<string, string>();
 
 // Convert a Unicode code point to a single-character string.
 public fn fromCharCode(code: int): string {
@@ -338,6 +341,42 @@ public fn codePointAt(s: string, index: int): int {
     return String_charAt(s, index) as int;
 }
 
+// UTF-8 bytes of s as integer values (java.lang.String.getBytes).
+// Returns ArrayList<int> because Titrate has no byte[] type.
+public fn getBytes(s: string): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let cp: int = String_charAt(s, i) as int;
+        if (cp < 0x80) {
+            out.add(cp);
+        } else if (cp < 0x800) {
+            out.add(0xC0 | (cp >> 6));
+            out.add(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out.add(0xE0 | (cp >> 12));
+            out.add(0x80 | ((cp >> 6) & 0x3F));
+            out.add(0x80 | (cp & 0x3F));
+        } else {
+            out.add(0xF0 | (cp >> 18));
+            out.add(0x80 | ((cp >> 12) & 0x3F));
+            out.add(0x80 | ((cp >> 6) & 0x3F));
+            out.add(0x80 | (cp & 0x3F));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// Canonicalizes s through a module-level pool (java.lang.String.intern).
+// Titrate strings compare by value, so the pool is a bookkeeping structure.
+public fn intern(s: string): string {
+    if (!_internPool.containsKey(s)) {
+        _internPool.put(s, s);
+    }
+    return _internPool.get(s);
+}
+
 // Whole-string regex match (java.lang.String.matches).
 public fn matches(s: string, pattern: string): bool {
     return Regex_match("^(?:" + pattern + ")$", s);
@@ -346,6 +385,19 @@ public fn matches(s: string, pattern: string): bool {
 // Regex replacement of every match (java.lang.String.replaceAll).
 public fn replaceAll(s: string, pattern: string, replacement: string): string {
     return Regex_replace(pattern, s, replacement);
+}
+
+// Regex replacement of the first match only (java.lang.String.replaceFirst).
+public fn replaceFirst(s: string, pattern: string, replacement: string): string {
+    let raw: string = Regex_find(pattern, s);
+    if (String_length(raw) == 0) { return s; }
+    let firstComma: int = String.indexOf(raw, ",");
+    let tail: string = String.substring(raw, firstComma + 1, String_length(raw));
+    let secondComma: int = String.indexOf(tail, ",");
+    if (secondComma >= 0) { secondComma = secondComma + firstComma + 1; }
+    let start: int = Integer_parseInt(String.substring(raw, 0, firstComma));
+    let end: int = Integer_parseInt(String.substring(raw, firstComma + 1, secondComma));
+    return String.substring(s, 0, start) + replacement + String.substring(s, end, String_length(s));
 }
 
 // String form of any value (java.lang.String.valueOf).

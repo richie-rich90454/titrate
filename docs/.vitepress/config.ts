@@ -87,6 +87,14 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Tutorials',
+          collapsed: true,
+          items: [
+            { text: 'Scripting Tutorial', link: '/guide/tutorial-scripting.tr' },
+            { text: 'Systems Tutorial', link: '/guide/tutorial-systems.tr' },
+          ],
+        },
+        {
           text: 'Basics',
           collapsed: false,
           items: [
@@ -105,6 +113,7 @@ export default defineConfig({
             { text: 'Enums', link: '/guide/enums' },
             { text: 'Tuples', link: '/guide/tuples' },
             { text: 'Generics', link: '/guide/generics' },
+            { text: 'Choosing a Collection', link: '/guide/collections-guide' },
           ],
         },
         {
@@ -118,6 +127,8 @@ export default defineConfig({
             { text: 'Iterators', link: '/guide/iterators' },
             { text: 'Ranges', link: '/guide/ranges' },
             { text: 'Ownership', link: '/guide/ownership' },
+            { text: 'Advanced Cookbook', link: '/guide/cookbook-advanced' },
+            { text: 'Subprocesses', link: '/guide/subprocess-guide' },
           ],
         },
         {
@@ -143,6 +154,9 @@ export default defineConfig({
             { text: 'Syntax Sugar', link: '/guide/syntax-sugar' },
             { text: 'Standard Library', link: '/guide/stdlib' },
             { text: 'Build Tool', link: '/guide/build-tool' },
+            { text: 'Pipette', link: '/guide/pipette' },
+            { text: 'Benchmarking', link: '/guide/benchmarking' },
+            { text: 'Benchmark Results', link: '/guide/benchmarks' },
             { text: 'Cookbook', link: '/guide/cookbook' },
             { text: 'Demo Programs', link: '/guide/demos' },
           ],
@@ -160,10 +174,27 @@ export default defineConfig({
           collapsed: true,
           items: [
             { text: 'Compiler Architecture', link: '/guide/architecture' },
+            { text: 'Module System', link: '/guide/module-system' },
             { text: 'WASM Backend', link: '/guide/wasm-backend' },
+            { text: 'Freestanding Substrate', link: '/guide/freestanding' },
             { text: 'Code Coverage', link: '/guide/coverage' },
             { text: 'Coverage Exceptions', link: '/guide/coverage-exceptions' },
+            { text: 'Testing the Stdlib', link: '/guide/testing-guide' },
+            { text: 'Stdlib Organization', link: '/guide/stdlib-organization' },
+            { text: 'Stdlib Coverage', link: '/guide/stdlib-coverage' },
+            { text: 'Stdlib (legacy page)', link: '/guide/stdlib_original' },
+            { text: 'Gallery Assets', link: '/guide/gallery-assets' },
             { text: 'Contributing', link: '/guide/contributing' },
+          ],
+        },
+        {
+          text: 'Project',
+          collapsed: true,
+          items: [
+            { text: 'Stability & Versioning', link: '/guide/stability' },
+            { text: 'Security Model', link: '/guide/security-model' },
+            { text: 'Diagnostics', link: '/guide/diagnostics' },
+            { text: 'Release Profiles', link: '/guide/release-profiles' },
           ],
         },
         {

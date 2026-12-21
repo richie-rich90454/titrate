@@ -5,9 +5,9 @@
   "summary": {
     "classes": 14,
     "compared": 288,
-    "implemented": 227,
-    "partial": 28,
-    "missing": 33
+    "implemented": 241,
+    "partial": 36,
+    "missing": 11
   },
   "classes": [
     {
@@ -49,22 +49,22 @@
       "name": "java.util.Iterator",
       "compared": 4,
       "implemented": 3,
-      "partial": 0,
-      "missing": 1
+      "partial": 1,
+      "missing": 0
     },
     {
       "name": "java.lang.String",
       "compared": 42,
-      "implemented": 37,
-      "partial": 2,
-      "missing": 3
+      "implemented": 39,
+      "partial": 3,
+      "missing": 0
     },
     {
       "name": "java.lang.StringBuilder",
       "compared": 17,
-      "implemented": 12,
-      "partial": 1,
-      "missing": 4
+      "implemented": 15,
+      "partial": 2,
+      "missing": 0
     },
     {
       "name": "java.lang.Optional",
@@ -76,37 +76,37 @@
     {
       "name": "java.lang.Integer",
       "compared": 22,
-      "implemented": 19,
+      "implemented": 22,
       "partial": 0,
-      "missing": 3
+      "missing": 0
     },
     {
       "name": "java.lang.Character",
       "compared": 14,
-      "implemented": 11,
-      "partial": 0,
-      "missing": 3
+      "implemented": 13,
+      "partial": 1,
+      "missing": 0
     },
     {
       "name": "java.io.File",
       "compared": 23,
       "implemented": 14,
-      "partial": 4,
-      "missing": 5
+      "partial": 6,
+      "missing": 3
     },
     {
       "name": "java.nio.file.Path",
       "compared": 27,
-      "implemented": 19,
-      "partial": 2,
-      "missing": 6
+      "implemented": 23,
+      "partial": 3,
+      "missing": 1
     },
     {
       "name": "java.io.BufferedReader",
       "compared": 10,
       "implemented": 8,
-      "partial": 1,
-      "missing": 1
+      "partial": 2,
+      "missing": 0
     }
   ],
   "entries": [
@@ -1017,10 +1017,10 @@
     {
       "class": "java.util.Iterator",
       "name": "remove()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no iterator removal; Java's default throws UnsupportedOperationException"
+      "status": "partial",
+      "target": "Iterator.remove",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "interface default throws UnsupportedOperationException; no concrete iterator supports removal"
     },
     {
       "class": "java.lang.String",
@@ -1305,10 +1305,10 @@
     {
       "class": "java.lang.String",
       "name": "replaceFirst(String,String)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "regex replacement lives in tt::regex"
+      "status": "implemented",
+      "target": "String.replaceFirst",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "replaces the first regex match via Regex_find"
     },
     {
       "class": "java.lang.String",
@@ -1337,10 +1337,10 @@
     {
       "class": "java.lang.String",
       "name": "getBytes()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "encoding module handles bytes"
+      "status": "partial",
+      "target": "String.getBytes",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "returns ArrayList<int> of UTF-8 bytes, not a byte[]"
     },
     {
       "class": "java.lang.String",
@@ -1353,10 +1353,10 @@
     {
       "class": "java.lang.String",
       "name": "intern()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no intern pool"
+      "status": "implemented",
+      "target": "String.intern",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "module-level pool; Titrate strings already compare by value"
     },
     {
       "class": "java.lang.StringBuilder",
@@ -1465,34 +1465,34 @@
     {
       "class": "java.lang.StringBuilder",
       "name": "indexOf(String)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "StringBuilder.indexOf",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "searches the materialized buffer"
     },
     {
       "class": "java.lang.StringBuilder",
       "name": "setCharAt(int,char)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "StringBuilder.setCharAt",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "replaces one character"
     },
     {
       "class": "java.lang.StringBuilder",
       "name": "capacity()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "StringBuilder.capacity",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "reports current length; the ArrayList-backed store exposes no capacity"
     },
     {
       "class": "java.lang.StringBuilder",
       "name": "setLength(int)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "StringBuilder.setLength",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "truncates or pads with NUL characters"
     },
     {
       "class": "java.lang.Optional",
@@ -1657,10 +1657,10 @@
     {
       "class": "java.lang.Integer",
       "name": "parseInt(String,int)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no radix overload"
+      "status": "implemented",
+      "target": "Integer.parseInt",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "manual radix 2..36 parse"
     },
     {
       "class": "java.lang.Integer",
@@ -1809,18 +1809,18 @@
     {
       "class": "java.lang.Integer",
       "name": "sum(int,int)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Integer.sum",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "a + b"
     },
     {
       "class": "java.lang.Integer",
       "name": "valueOf(int)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Integer.valueOf",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "identity for primitive int; the String overload parses"
     },
     {
       "class": "java.lang.Character",
@@ -1913,26 +1913,26 @@
     {
       "class": "java.lang.Character",
       "name": "compare(char,char)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Character.compare",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "orders by code point"
     },
     {
       "class": "java.lang.Character",
       "name": "isJavaIdentifierStart(char)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Character.isJavaIdentifierStart",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "letter, underscore, or dollar"
     },
     {
       "class": "java.lang.Character",
       "name": "codePointAt(char[],int)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "Character.codePointAt",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "takes ArrayList<int> of code units, not char[]"
     },
     {
       "class": "java.io.File",
@@ -2073,10 +2073,10 @@
     {
       "class": "java.io.File",
       "name": "canExecute()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "File.canExecute",
+      "file": "lib/tt/io/File.tr",
+      "reason": "existence check only; no permission native"
     },
     {
       "class": "java.io.File",
@@ -2089,10 +2089,10 @@
     {
       "class": "java.io.File",
       "name": "toPath()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "File.toPath",
+      "file": "lib/tt/io/File.tr",
+      "reason": "returns the path string, not a Path object"
     },
     {
       "class": "java.io.File",
@@ -2241,10 +2241,10 @@
     {
       "class": "java.nio.file.Path",
       "name": "resolveSibling(Path)",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Path.resolveSibling",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "joins against the parent path"
     },
     {
       "class": "java.nio.file.Path",
@@ -2297,18 +2297,18 @@
     {
       "class": "java.nio.file.Path",
       "name": "toUri()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Path.toUri",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "file:// URI from the absolute path"
     },
     {
       "class": "java.nio.file.Path",
       "name": "iterator()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "partial",
+      "target": "Path.iterator",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "iterates name elements as strings, not Path objects"
     },
     {
       "class": "java.nio.file.Path",
@@ -2321,18 +2321,18 @@
     {
       "class": "java.nio.file.Path",
       "name": "createDirectories()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "no member"
+      "status": "implemented",
+      "target": "Path.createDirectories",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "creates parents via Dir_create"
     },
     {
       "class": "java.nio.file.Path",
       "name": "delete()",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "File.delete covers deletion"
+      "status": "implemented",
+      "target": "Path.delete",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "removes a file or empty directory"
     },
     {
       "class": "java.io.BufferedReader",
@@ -2401,10 +2401,10 @@
     {
       "class": "java.io.BufferedReader",
       "name": "read(char[])",
-      "status": "missing",
-      "target": "",
-      "file": "",
-      "reason": "read() returns a string chunk instead"
+      "status": "partial",
+      "target": "BufferedReader.readChars",
+      "file": "lib/tt/io/BufferedReader.tr",
+      "reason": "returns ArrayList<string> of characters, not a count filling a char[]"
     },
     {
       "class": "java.io.BufferedReader",

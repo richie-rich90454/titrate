@@ -147,6 +147,21 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
 ```
 
+## Software Bill of Materials
+
+Release artifacts should ship an SBOM of the packaged dependencies. With a
+project that has a `Titrate.lock`:
+
+```bash
+pipette lock --check                    # fail if the lockfile is stale
+pipette sbom -o dist/sbom.cdx.json       # CycloneDX-lite JSON
+```
+
+The SBOM lists every locked dependency with its version, source and SHA-256
+hash. `Titrate.lock` and the generated SBOM should be attached to the release
+alongside the package archive. See the [Pipette guide](./pipette.md) for the
+lockfile format.
+
 ## Distribution Checklist
 
 Before distributing a Titrate package, verify:
@@ -159,6 +174,7 @@ Before distributing a Titrate package, verify:
 - [ ] `trc --native --release hello.tr` runs successfully — native compilation (if LLVM available)
 - [ ] Standard library imports resolve correctly
 - [ ] `pipette` commands work (if included)
+- [ ] `pipette lock --check` passes and the SBOM is generated for projects with a lockfile
 
 ## Versioning
 

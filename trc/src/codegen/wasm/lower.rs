@@ -1659,6 +1659,85 @@ impl<'a> WasmBackend<'a> {
                 self.call_host("parse_double")?;
                 Ok(WTy::F64)
             }
+            ("Integer" | "Int", "max" | "min") => {
+                use wasm_encoder::Instruction::*;
+                let a = self.compile_expr(&args[0])?;
+                self.coerce(a, WTy::I64)?;
+                let al = self.add_local(WTy::I64);
+                self.push(LocalSet(al));
+                let b = self.compile_expr(&args[1])?;
+                self.coerce(b, WTy::I64)?;
+                let bl = self.add_local(WTy::I64);
+                self.push(LocalSet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(if method == "max" { I64GtS } else { I64LtS });
+                self.push(Select);
+                // The VM returns Value::Int, truncating to 32 bits.
+                self.push(I32WrapI64);
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
+            ("Integer" | "Int", "compare") => {
+                use wasm_encoder::Instruction::*;
+                let a = self.compile_expr(&args[0])?;
+                self.coerce(a, WTy::I64)?;
+                let al = self.add_local(WTy::I64);
+                self.push(LocalSet(al));
+                let b = self.compile_expr(&args[1])?;
+                self.coerce(b, WTy::I64)?;
+                let bl = self.add_local(WTy::I64);
+                self.push(LocalSet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(I64GtS);
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(I64LtS);
+                self.push(I32Sub);
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
+            ("Double" | "Float", "max" | "min") => {
+                use wasm_encoder::Instruction::*;
+                let a = self.compile_expr(&args[0])?;
+                self.coerce(a, WTy::F64)?;
+                let al = self.add_local(WTy::F64);
+                self.push(LocalSet(al));
+                let b = self.compile_expr(&args[1])?;
+                self.coerce(b, WTy::F64)?;
+                let bl = self.add_local(WTy::F64);
+                self.push(LocalSet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(if method == "max" { F64Gt } else { F64Lt });
+                self.push(Select);
+                Ok(WTy::F64)
+            }
+            ("Double" | "Float", "compare") => {
+                use wasm_encoder::Instruction::*;
+                let a = self.compile_expr(&args[0])?;
+                self.coerce(a, WTy::F64)?;
+                let al = self.add_local(WTy::F64);
+                self.push(LocalSet(al));
+                let b = self.compile_expr(&args[1])?;
+                self.coerce(b, WTy::F64)?;
+                let bl = self.add_local(WTy::F64);
+                self.push(LocalSet(bl));
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(F64Gt);
+                self.push(LocalGet(al));
+                self.push(LocalGet(bl));
+                self.push(F64Lt);
+                self.push(I32Sub);
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
             ("String", m) => self.compile_string_call(m, args),
             ("Math" | "MathAdvanced" | "MathTrig", m) => {
                 self.compile_math_call(m, args)
@@ -2004,11 +2083,32 @@ impl<'a> WasmBackend<'a> {
                 })?;
                 Ok(WTy::Str)
             }
-            "indexOf" | "lastIndexOf" => {
+            "indexOf" => {
                 self.compile_expr(&args[0])?;
-                self.compile_expr(&args[1])?;
-                self.call_host("str_index_of")?;
-                self.push(I64ExtendI32U);
+                let t = self.compile_expr(&args[1])?;
+                if t != WTy::Str {
+                    self.coerce_to_str(t)?;
+                }
+                if args.len() > 2 {
+                    let st = self.compile_expr(&args[2])?;
+                    self.coerce(st, WTy::I64)?;
+                    self.push(I32WrapI64);
+                    self.call_host("str_index_of_from")?;
+                } else {
+                    self.call_host("str_index_of")?;
+                }
+                // -1 for "not found" must stay negative, so sign-extend.
+                self.push(I64ExtendI32S);
+                Ok(WTy::I64)
+            }
+            "lastIndexOf" => {
+                self.compile_expr(&args[0])?;
+                let t = self.compile_expr(&args[1])?;
+                if t != WTy::Str {
+                    self.coerce_to_str(t)?;
+                }
+                self.call_host("str_last_index_of")?;
+                self.push(I64ExtendI32S);
                 Ok(WTy::I64)
             }
             "toUpperCase" | "toLowerCase" | "trim" | "trimStart" | "trimEnd" => {
@@ -2016,9 +2116,26 @@ impl<'a> WasmBackend<'a> {
                 let host = match method {
                     "toUpperCase" => "str_upper",
                     "toLowerCase" => "str_lower",
+                    "trimStart" => "str_trim_start",
+                    "trimEnd" => "str_trim_end",
                     _ => "str_trim",
                 };
                 self.call_host(host)?;
+                Ok(WTy::Str)
+            }
+            "padLeft" | "padRight" => {
+                self.compile_expr(&args[0])?;
+                let w = self.compile_expr(&args[1])?;
+                self.coerce(w, WTy::I64)?;
+                let t = self.compile_expr(&args[2])?;
+                if t != WTy::Str {
+                    self.coerce_to_str(t)?;
+                }
+                self.call_host(if method == "padLeft" {
+                    "str_pad_left"
+                } else {
+                    "str_pad_right"
+                })?;
                 Ok(WTy::Str)
             }
             "startsWith" | "endsWith" => {

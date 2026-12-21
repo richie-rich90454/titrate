@@ -1,0 +1,21 @@
+// Tests for the CPython asyncio-parity helpers in tt::concurrent::Asyncio.
+import tt::concurrent::Asyncio;
+
+public fn test_asyncio_shield_and_to_thread(): void {
+    let loop: EventLoop = getEventLoop();
+    let task: Task = toThread(fn(): int { return 7; });
+    loop.runForever();
+    let result: int = task.getResult() as int;
+    let shielded: Task = shield(task);
+    let shieldedResult: int = shielded.getResult() as int;
+    if (result == 7 && shieldedResult == 7) {
+        io::println("PASS: asyncio shield/to_thread");
+    } else {
+        io::println("FAIL: asyncio shield/to_thread result=" + (result as string));
+    }
+}
+
+public fn run_all_cpython_asyncio_tests(): void {
+    io::println("=== CPython asyncio parity tests ===");
+    test_asyncio_shield_and_to_thread();
+}

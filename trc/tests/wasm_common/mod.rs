@@ -456,6 +456,27 @@ pub fn register_host(linker: &mut Linker<Host>) {
             None => -1,
         }
     });
+    reg!("str_index_of_from", |c: Caller<'_, Host>, a: i32, b: i32, start: i32| -> i32 {
+        let hay = read_str(&c, a);
+        let needle = read_str(&c, b);
+        let char_start = if start < 0 { 0 } else { start as usize };
+        let byte_start = hay
+            .char_indices()
+            .nth(char_start)
+            .map(|(byte, _)| byte)
+            .unwrap_or(hay.len());
+        match hay[byte_start..].find(&needle) {
+            Some(pos) => hay[..byte_start + pos].chars().count() as i32,
+            None => -1,
+        }
+    });
+    reg!("str_last_index_of", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
+        let hay = read_str(&c, a);
+        match hay.rfind(&read_str(&c, b)) {
+            Some(byte) => hay[..byte].chars().count() as i32,
+            None => -1,
+        }
+    });
     reg!("str_upper", |mut c: Caller<'_, Host>, a: i32| -> i32 {
         let s = read_str(&c, a).to_uppercase();
         alloc_str(&mut c, &s)
@@ -468,6 +489,33 @@ pub fn register_host(linker: &mut Linker<Host>) {
         let s = read_str(&c, a).trim().to_string();
         alloc_str(&mut c, &s)
     });
+    reg!("str_trim_start", |mut c: Caller<'_, Host>, a: i32| -> i32 {
+        let s = read_str(&c, a).trim_start().to_string();
+        alloc_str(&mut c, &s)
+    });
+    reg!("str_trim_end", |mut c: Caller<'_, Host>, a: i32| -> i32 {
+        let s = read_str(&c, a).trim_end().to_string();
+        alloc_str(&mut c, &s)
+    });
+    macro_rules! str_pad {
+        ($name:expr, $left:expr) => {
+            reg!($name, |mut c: Caller<'_, Host>, a: i32, width: i64, p: i32| -> i32 {
+                let s = read_str(&c, a);
+                let pad = read_str(&c, p);
+                let ch = pad.chars().next().unwrap_or(' ');
+                let count = (width.max(0) as usize).saturating_sub(s.chars().count());
+                let padding: String = std::iter::repeat_n(ch, count).collect();
+                let out = if $left {
+                    format!("{}{}", padding, s)
+                } else {
+                    format!("{}{}", s, padding)
+                };
+                alloc_str(&mut c, &out)
+            });
+        };
+    }
+    str_pad!("str_pad_left", true);
+    str_pad!("str_pad_right", false);
     reg!("str_starts_with", |c: Caller<'_, Host>, a: i32, b: i32| -> i32 {
         read_str(&c, a).starts_with(&read_str(&c, b)) as i32
     });

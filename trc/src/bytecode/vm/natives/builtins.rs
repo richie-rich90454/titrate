@@ -19,6 +19,9 @@ pub(crate) fn native_println(args: &[Value]) -> Result<Value, String> {
 
 pub(crate) fn native_io_read_line(_args: &[Value]) -> Result<Value, String> {
     use std::io::{BufRead, Read};
+    // A read from stdin can block indefinitely; refuse once the run's
+    // wall-clock deadline is already spent.
+    super::check_wall_deadline("IO_readLine")?;
     let mut bytes = Vec::new();
     let mut limited = std::io::BufReader::new(std::io::stdin()).take(super::MAX_IO_BYTES as u64);
     match limited.read_until(b'\n', &mut bytes) {
@@ -37,6 +40,7 @@ pub(crate) fn native_io_read_line(_args: &[Value]) -> Result<Value, String> {
 
 pub(crate) fn native_io_read_all(_args: &[Value]) -> Result<Value, String> {
     use std::io::Read;
+    super::check_wall_deadline("IO_readAll")?;
     let mut bytes = Vec::new();
     let mut limited = std::io::BufReader::new(std::io::stdin()).take(super::MAX_IO_BYTES as u64 + 1);
     match limited.read_to_end(&mut bytes) {

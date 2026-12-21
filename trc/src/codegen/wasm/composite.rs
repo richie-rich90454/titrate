@@ -827,6 +827,46 @@ impl<'a> WasmBackend<'a> {
                 self.call_host(&format!("map_get_or_default_{}_{}", ks, val.suffix()))?;
                 Ok(val.wty())
             }
+            "putIfAbsent" => {
+                self.compile_expr(obj)?;
+                let h = self.add_local(WTy::Handle);
+                self.push(LocalSet(h));
+                self.compile_map_key(&args[0], key)?;
+                let kt = match key {
+                    DType::I64 => WTy::I64,
+                    DType::F64 => WTy::F64,
+                    DType::Bool => WTy::Bool,
+                    _ => WTy::Str,
+                };
+                let kl = self.add_local(kt);
+                self.push(LocalSet(kl));
+                let vt = val.wty();
+                let t = self.compile_expr(&args[1])?;
+                self.coerce(t, vt)?;
+                let vl = self.add_local(vt);
+                self.push(LocalSet(vl));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_contains_{}", ks))?;
+                let bt = vt
+                    .val_type()
+                    .map(BlockType::Result)
+                    .unwrap_or(BlockType::Empty);
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(bt));
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.call_host(&format!("map_get_{}_{}", ks, val.suffix()))?;
+                self.push(Else);
+                self.push(LocalGet(h));
+                self.push(LocalGet(kl));
+                self.emit_boxed_parts(vl, val);
+                self.call_host(&format!("map_put_{}", ks))?;
+                self.push(LocalGet(vl));
+                self.push(End);
+                self.labels.pop();
+                Ok(vt)
+            }
             "remove" => {
                 self.compile_expr(obj)?;
                 let h = self.add_local(WTy::Handle);

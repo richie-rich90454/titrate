@@ -6,9 +6,14 @@ param(
     [string]$OutFile = ""
 )
 
-# CI gate for the deterministic fuzz harnesses. Every harness prints one
-# TRC_FUZZ_JSON line; this script only assembles pass/fail status into a JSON
-# file. No counts, timings, or other measured numbers are published.
+# CI gate for the deterministic fuzz harnesses. Two groups run:
+#
+#   * every `trc/tests/fuzz_*.rs` integration target, discovered from the file
+#     system so a new harness is gated without editing this script;
+#   * every case of the `trc-fuzz` binary, which prints one TRC_FUZZ_JSON line.
+#
+# The script only assembles pass/fail status into a JSON file. No counts,
+# timings, or other measured numbers are published.
 $ErrorActionPreference = "Stop"
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
@@ -29,11 +34,42 @@ if (-not (Test-Path -LiteralPath $destination)) {
 # trc and titrate_native artifacts instead of rebuilding them from scratch.
 $env:CARGO_TARGET_DIR = Join-Path $root "target"
 
-$names = @("native_args", "expressions", "module_graphs", "differential")
-$harnesses = @{}
+$harnesses = [ordered]@{}
 $failed = $false
 
-foreach ($name in $names) {
+# --- Cargo fuzz test targets ------------------------------------------------
+# Discovery keeps the list honest: a harness that exists as a test target is
+# gated, and a deleted one silently drops out.
+$testsDir = Join-Path $root "trc/tests"
+$testNames = @(
+    Get-ChildItem -LiteralPath $testsDir -Filter "fuzz_*.rs" -File |
+        Sort-Object Name |
+        ForEach-Object { $_.BaseName }
+)
+if ($testNames.Count -eq 0) {
+    throw "no fuzz_* test targets found under $testsDir"
+}
+
+foreach ($name in $testNames) {
+    $lines = & cargo test -p trc --test $name --manifest-path (Join-Path $root "Cargo.toml") 2>&1
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        $failed = $true
+        $tail = (@($lines) | Select-Object -Last 20) -join "`n"
+        $harnesses[$name] = [ordered]@{
+            status = "fail"
+            error  = "cargo test exited with code $code`n$tail"
+        }
+    } else {
+        $harnesses[$name] = [ordered]@{ status = "pass" }
+    }
+}
+
+# --- trc-fuzz binary cases --------------------------------------------------
+# Each case prints one machine-readable line; $Iterations and $Seed select how
+# much of its fixed-seed input space to explore.
+$cases = @("native_args", "expressions", "module_graphs", "differential")
+foreach ($name in $cases) {
     $lines = & cargo run --quiet --manifest-path $manifest --bin trc-fuzz -- --case $name --iterations $Iterations --seed $Seed 2>&1
     $code = $LASTEXITCODE
 

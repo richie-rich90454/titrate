@@ -120,6 +120,24 @@ public class BufferedReader implements Reader {
         return ch;
     }
 
+    // Read up to count characters (java.io.BufferedReader.read(char[])).
+    // Returns the characters as ArrayList<string> instead of filling a char[].
+    public fn readChars(count: int): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        if (!this.charLoaded) {
+            this.charData = File_readChunk(this.file.getPath(), 0, this.file.length());
+            this.charLoaded = true;
+        }
+        var i: int = 0;
+        while (i < count && this.charIndex < String.length(this.charData)) {
+            let ch: string = "" + String.charAt(this.charData, this.charIndex);
+            result.add(ch);
+            this.charIndex = this.charIndex + 1;
+            i = i + 1;
+        }
+        return result;
+    }
+
     // Mark the current position for later reset.
     public fn mark(): void {
         this.markPos = this.bufferPos;

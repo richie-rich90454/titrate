@@ -16,6 +16,9 @@ pub mod deps;
 pub mod watch;
 pub mod serialize;
 pub mod coverage;
+pub mod hash;
+pub mod lockfile;
+pub mod sbom;
 
 // Re-export public API so that main.rs can use `pipette::build`, etc.
 pub use build::{build, build_native, build_with_profile};
@@ -29,6 +32,8 @@ pub use bench::{bench, bench_compare_native, bench_native_vs_bytecode, bench_nat
 pub use deps::{outdated, tree};
 pub use watch::watch;
 pub use coverage::coverage;
+pub use lockfile::lock;
+pub use sbom::sbom;
 
 // ---------------------------------------------------------------------------
 // Build Profile

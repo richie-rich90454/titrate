@@ -59,6 +59,19 @@ public class File {
         return Fs_exists(this.path);
     }
 
+    // Whether this path is executable. shortcut: no permission native, so this
+    // reports existence only; upgrade when an access-check native exists.
+    public fn canExecute(): bool {
+        return Fs_exists(this.path);
+    }
+
+    // The path as a string. shortcut: io/File cannot depend on file/Path
+    // without an import cycle, so this is not a Path object; upgrade if the
+    // module graph allows the cycle.
+    public fn toPath(): string {
+        return this.path;
+    }
+
     // Whether this path exists (java.io.File.exists already uses Fs_exists).
     public fn isHidden(): bool {
         let name: string = this.getName();

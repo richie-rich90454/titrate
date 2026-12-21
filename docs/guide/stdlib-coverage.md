@@ -138,9 +138,13 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 227 `implemented`, 28 `partial`, 33 `missing`. Per-class counts live in
+entries: 241 `implemented`, 36 `partial`, 11 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
-regenerate the file rather than editing it by hand.
+regenerate the file rather than editing it by hand. The 11 `missing` entries are
+the ones the runtime cannot reach: `ArrayList.remove(Object)`,
+`ArrayList.toArray()`, `ArrayList.equals(Object)`, `HashMap.computeIfPresent`,
+`HashMap.compute`, `HashMap.replaceAll`, `HashMap.equals`, `File.toURI`,
+`File.deleteOnExit`, `File.setLastModified`, and `Path.register`.
 
 ## NumPy top-level coverage (Phase E)
 
@@ -209,8 +213,9 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 difference.
 
 At the time of writing it covers 16 modules and 179 compared APIs: 135
-`implemented`, 36 `partial`, 8 `missing`. The counts are a snapshot; regenerate
-the file rather than editing it by hand.
+`implemented`, 43 `partial`, 1 `missing` (`time.process_time`, which has no
+CPU-time source in the runtime). The counts are a snapshot; regenerate the file
+rather than editing it by hand.
 
 The dataset is generated, never hand-edited, by the same command:
 

@@ -41,6 +41,10 @@ public class ThreadId {
     }
 }
 
+// Live stdlib threads plus the main thread (threading.active_count).
+// Counts only Thread instances created through this module.
+var _activeThreads: int = 1;
+
 public class Thread {
     private int handle;
     private fn(): void task;
@@ -60,6 +64,7 @@ public class Thread {
             // Rc<> is not Send-safe) and returns a handle to a no-op thread.
             this.handle = Thread_spawn(this.task);
             this.started = true;
+            _activeThreads = _activeThreads + 1;
         }
     }
 
@@ -75,6 +80,7 @@ public class Thread {
         if (this.started && !this.joined) {
             Thread_join(this.handle);
             this.joined = true;
+            _activeThreads = _activeThreads - 1;
         }
     }
 
@@ -82,6 +88,7 @@ public class Thread {
         if (this.started && !this.joined) {
             Thread_detach(this.handle);
             this.joined = true;
+            _activeThreads = _activeThreads - 1;
         }
     }
 
@@ -226,6 +233,12 @@ public fn yield(): void {
 
 public fn currentId(): int {
     return Thread_currentId();
+}
+
+// Number of live threads: the main thread plus started stdlib Threads
+// (threading.active_count).
+public fn activeCount(): int {
+    return _activeThreads;
 }
 
 // Returns the ThreadId of the calling thread (std::this_thread::get_id parity).

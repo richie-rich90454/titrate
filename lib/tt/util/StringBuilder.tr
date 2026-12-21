@@ -99,6 +99,40 @@ public class StringBuilder {
         let current: string = this.build();
         return current.substring(index, index + 1);
     }
+
+    // Index of the first occurrence of s, or -1 (java.lang.StringBuilder.indexOf).
+    public fn indexOf(s: string): int {
+        return String.indexOf(this.build(), s);
+    }
+
+    // Replaces the character at index (java.lang.StringBuilder.setCharAt).
+    public fn setCharAt(index: int, c: char): void {
+        this.replace(index, index + 1, toString(c));
+    }
+
+    // Current capacity. shortcut: the ArrayList-backed store does not expose
+    // spare capacity, so this reports the current length; upgrade if the
+    // backing store ever tracks capacity.
+    public fn capacity(): int {
+        return this.length();
+    }
+
+    // Truncates to n characters, or pads with NUL characters when n is larger
+    // (java.lang.StringBuilder.setLength).
+    public fn setLength(n: int): void {
+        if (n < 0) { throw "StringIndexOutOfBoundsException: " + toString(n); }
+        let current: string = this.build();
+        this.parts = new ArrayList<string>();
+        if (n <= String.length(current)) {
+            this.parts.add(String.substring(current, 0, n));
+        } else {
+            var padded: string = current;
+            while (String.length(padded) < n) {
+                padded = padded + String.fromCharCode(0);
+            }
+            this.parts.add(padded);
+        }
+    }
 }
 
 // ==================== tests ====================

@@ -90,6 +90,118 @@ pub struct Vm {
     pub(super) native_context: Rc<RefCell<natives::NativeContext>>,
     /// Context-aware implementations for natives that touch paths or allocate.
     pub(super) native_ctx_fns: HashMap<u16, natives::ContextNativeFn>,
+    /// Optional debugger hook, consulted before each instruction.
+    debug_hook: Option<Box<dyn DebugHook>>,
+}
+
+// ---------------------------------------------------------------------------
+// Debug hook
+// ---------------------------------------------------------------------------
+
+/// What the VM should do after a [`DebugHook`] returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugAction {
+    /// Keep executing.
+    Continue,
+    /// Stop the VM (the debugger disconnected).
+    Abort,
+}
+
+/// One call frame as seen by a [`DebugHook`].
+#[derive(Debug, Clone, Copy)]
+pub struct DebugFrame<'a> {
+    pub function_index: u16,
+    pub name: &'a str,
+    pub ip: usize,
+    pub line: u32,
+    /// Frame stack position, 1 for the outermost frame.
+    pub depth: usize,
+}
+
+/// Read-only view of the VM passed to a [`DebugHook`] before each instruction.
+pub struct DebugView<'a> {
+    vm: &'a Vm,
+}
+
+impl<'a> DebugView<'a> {
+    fn line_of(&self, function_index: u16, ip: usize) -> u32 {
+        self.vm
+            .functions
+            .get(function_index as usize)
+            .and_then(|f| f.chunk.source_lines.get(ip).copied())
+            .unwrap_or(0)
+    }
+
+    fn frame_at(&self, index: usize) -> DebugFrame<'_> {
+        let frame = &self.vm.frames[index];
+        DebugFrame {
+            function_index: frame.function_index,
+            name: self
+                .vm
+                .functions
+                .get(frame.function_index as usize)
+                .map(|f| f.name.as_str())
+                .unwrap_or(""),
+            ip: frame.ip,
+            line: self.line_of(frame.function_index, frame.ip),
+            depth: index + 1,
+        }
+    }
+
+    /// Number of frames currently on the call stack.
+    pub fn depth(&self) -> usize {
+        self.vm.frames.len()
+    }
+
+    /// The frame that is about to execute an instruction.
+    pub fn current(&self) -> Option<DebugFrame<'_>> {
+        self.vm
+            .frames
+            .len()
+            .checked_sub(1)
+            .map(|index| self.frame_at(index))
+    }
+
+    /// All frames, innermost first (the order a stack trace wants).
+    pub fn frames(&self) -> Vec<DebugFrame<'_>> {
+        (0..self.vm.frames.len())
+            .rev()
+            .map(|index| self.frame_at(index))
+            .collect()
+    }
+
+    /// Function metadata for `index`, if it exists.
+    pub fn function(&self, index: u16) -> Option<&FunctionDef> {
+        self.vm.functions.get(index as usize)
+    }
+
+    /// The active frame's local slots as `(slot, value)`.
+    pub fn locals(&self) -> Vec<(usize, &Value)> {
+        let Some(frame) = self.vm.frames.last() else {
+            return Vec::new();
+        };
+        let Some(def) = self.vm.functions.get(frame.function_index as usize) else {
+            return Vec::new();
+        };
+        let end = frame
+            .base
+            .saturating_add(def.local_count)
+            .min(self.vm.stack.len());
+        (frame.base..end)
+            .map(|abs| (abs - frame.base, &self.vm.stack[abs]))
+            .collect()
+    }
+
+    /// The value stack.
+    pub fn stack(&self) -> &[Value] {
+        &self.vm.stack
+    }
+}
+
+/// Called by the VM before each instruction. Implementations may block until
+/// a debugger client resumes execution.
+pub trait DebugHook {
+    fn on_step(&mut self, view: &DebugView<'_>) -> DebugAction;
 }
 
 const DEFAULT_MAX_STEPS: u64 = 10_000_000;
@@ -190,6 +302,7 @@ impl Vm {
             policy: RuntimePolicy::trusted(),
             native_context: Rc::new(RefCell::new(natives::NativeContext::trusted())),
             native_ctx_fns: HashMap::new(),
+            debug_hook: None,
         };
 
         // Register built-in native functions
@@ -748,6 +861,11 @@ impl Vm {
     /// Set the maximum number of steps per run (0 = unlimited).
     pub fn set_max_steps(&mut self, max_steps: u64) {
         self.max_steps = max_steps;
+    }
+
+    /// Install (or remove) a debugger hook consulted before each instruction.
+    pub fn set_debug_hook(&mut self, hook: Option<Box<dyn DebugHook>>) {
+        self.debug_hook = hook;
     }
 
     /// Append a line to captured output, enforcing the output byte budget.

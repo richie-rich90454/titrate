@@ -1,5 +1,6 @@
 // Path operations backed by VM built-ins.
 import tt::io::File;
+import tt::util::ArrayListIterator;
 
 public class Path {
     private string path;
@@ -64,6 +65,19 @@ public class Path {
         return _normalize(Path_join(this.path, other));
     }
 
+    // Resolves other against this path's parent (java.nio.file.Path.resolveSibling).
+    public fn resolveSibling(other: string): string {
+        if (String.length(other) > 0) {
+            let first: string = String.substring(other, 0, 1);
+            if (first == "/" || first == "\\" || (String.length(other) > 1 && String.substring(other, 1, 2) == ":")) {
+                return _normalize(other);
+            }
+        }
+        let parent: string = Path_dirname(this.path);
+        if (String.length(parent) == 0) { return other; }
+        return _normalize(Path_join(parent, other));
+    }
+
     public fn relativize(other: string): string {
         // Simple relativize: strip common prefix
         let base: string = _normalize(this.absolutePath());
@@ -118,6 +132,12 @@ public class Path {
         return _segments(this.path).size();
     }
 
+    // Iterator over the name elements (java.nio.file.Path.iterator).
+    // Returns strings rather than Path objects.
+    public fn iterator(): ArrayListIterator<string> {
+        return new ArrayListIterator<string>(_segments(this.path));
+    }
+
     // Name element at index, or null when out of range (java.nio.file.Path.getName).
     public fn getName(index: int): string {
         let parts: ArrayList<string> = _segments(this.path);
@@ -154,6 +174,14 @@ public class Path {
     // A java.io.File for this path (java.nio.file.Path.toFile).
     public fn toFile(): File {
         return new File(this.path);
+    }
+
+    // This path as a file URI (java.nio.file.Path.toUri).
+    public fn toUri(): string {
+        let abs: string = this.absolutePath();
+        var p: string = String.replace(abs, "\\", "/");
+        if (String.length(p) == 0 || String.charAt(p, 0) != "/") { p = "/" + p; }
+        return "file://" + p;
     }
 
     public fn toString(): string {
@@ -211,6 +239,19 @@ public class Path {
     // Create directory at this path.
     public fn mkdir(): void {
         Dir_create(this.toString());
+    }
+
+    // Create this directory and any missing parents (java.nio.file.Path.createDirectories).
+    public fn createDirectories(): bool {
+        Dir_create(this.toString());
+        return Fs_isDir(this.toString());
+    }
+
+    // Delete this path, file or empty directory (java.nio.file.Path.delete).
+    public fn delete(): bool {
+        if (!Fs_exists(this.toString())) { return false; }
+        Dir_remove(this.toString());
+        return !Fs_exists(this.toString());
     }
 
     // Rename this path.
@@ -287,6 +328,19 @@ public class Path {
             return Path_join(dir, newName);
         }
         return newName;
+    }
+
+    // Entries directly under this directory as full paths
+    // (pathlib.Path.iterdir). Returns an eager list rather than a generator.
+    public fn iterdir(): ArrayList<Path> {
+        let result: ArrayList<Path> = new ArrayList<Path>();
+        let entries: ArrayList<string> = Dir_list(this.toString());
+        var i: int = 0;
+        while (i < entries.size()) {
+            result.add(new Path(Path_join(this.toString(), entries.get(i))));
+            i = i + 1;
+        }
+        return result;
     }
 
     // Remove the file at this path (pathlib.Path.unlink). Returns false when

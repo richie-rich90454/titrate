@@ -448,7 +448,7 @@ $cpythonEntries = @(
     @{ Module = "string"; Name = "ascii_letters";            Target = "StringUtils.asciiLetters";    Status = "implemented"; Reason = "same constant" },
     @{ Module = "string"; Name = "digits";                   Target = "StringUtils.digits";          Status = "implemented"; Reason = "same constant" },
     @{ Module = "string"; Name = "punctuation";              Target = "StringUtils.punctuation";     Status = "implemented"; Reason = "same constant" },
-    @{ Module = "string"; Name = "Formatter";                Target = "";                           Status = "missing";     Reason = "no Titrate counterpart" },
+    @{ Module = "string"; Name = "Formatter";                Target = "StringUtils.Formatter";       Status = "partial";     Reason = "positional {} fields only; no named fields, conversions, or format specs" },
     @{ Module = "collections"; Name = "Counter";             Target = "Counter.Counter";            Status = "implemented"; Reason = "same container" },
     @{ Module = "collections"; Name = "Counter.most_common"; Target = "Counter.mostCommon";         Status = "implemented"; Reason = "same operation" },
     @{ Module = "collections"; Name = "Counter.elements";    Target = "Counter.elements";           Status = "implemented"; Reason = "same operation" },
@@ -522,7 +522,7 @@ $cpythonEntries = @(
     @{ Module = "pathlib"; Name = "Path.rename";             Target = "Path.renameTo";             Status = "partial";     Reason = "returns bool instead of a new Path" },
     @{ Module = "pathlib"; Name = "Path.resolve";            Target = "Path.resolve";              Status = "partial";     Reason = "takes an explicit other path; no strict mode" },
     @{ Module = "pathlib"; Name = "Path.glob";               Target = "Glob.glob";                  Status = "partial";     Reason = "module-level pattern matching, not bound to this Path" },
-    @{ Module = "pathlib"; Name = "Path.iterdir";            Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" },
+    @{ Module = "pathlib"; Name = "Path.iterdir";            Target = "Path.iterdir";              Status = "partial";     Reason = "returns an eager ArrayList<Path>, not a generator" },
     @{ Module = "pathlib"; Name = "Path.unlink";             Target = "Path.unlink";               Status = "implemented"; Reason = "same operation" },
     @{ Module = "time"; Name = "time";                       Target = "Time.epochSeconds";         Status = "implemented"; Reason = "float seconds since the epoch" },
     @{ Module = "time"; Name = "sleep";                      Target = "Time.sleep";                Status = "partial";     Reason = "takes milliseconds, not seconds" },
@@ -556,8 +556,8 @@ $cpythonEntries = @(
     @{ Module = "subprocess"; Name = "check_output";         Target = "Subprocess.checkOutput";    Status = "implemented"; Reason = "same operation" },
     @{ Module = "subprocess"; Name = "check_call";           Target = "Subprocess.checkCall";      Status = "implemented"; Reason = "same operation" },
     @{ Module = "subprocess"; Name = "Popen";                Target = "Subprocess.Popen";          Status = "partial";     Reason = "no live process: wait() runs the command to completion" },
-    @{ Module = "subprocess"; Name = "PIPE";                 Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" },
-    @{ Module = "subprocess"; Name = "DEVNULL";              Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" },
+    @{ Module = "subprocess"; Name = "PIPE";                 Target = "Subprocess.PIPE";           Status = "partial";     Reason = "sentinel constant only; run()/Popen do not wire stdio" },
+    @{ Module = "subprocess"; Name = "DEVNULL";              Target = "Subprocess.DEVNULL";        Status = "partial";     Reason = "sentinel constant only; run()/Popen do not wire stdio" },
     @{ Module = "threading"; Name = "Thread";                Target = "Thread.Thread";             Status = "partial";     Reason = "start() runs the task synchronously on the calling thread" },
     @{ Module = "threading"; Name = "current_thread";        Target = "Thread.currentThreadId";    Status = "partial";     Reason = "returns a ThreadId, not a Thread object" },
     @{ Module = "threading"; Name = "get_ident";             Target = "Thread.currentId";          Status = "implemented"; Reason = "same operation" },
@@ -566,7 +566,7 @@ $cpythonEntries = @(
     @{ Module = "threading"; Name = "Event.wait";            Target = "Event.wait";                Status = "implemented"; Reason = "same operation" },
     @{ Module = "threading"; Name = "Event.set";             Target = "Event.set";                 Status = "implemented"; Reason = "same operation" },
     @{ Module = "threading"; Name = "local";                 Target = "ThreadLocal.ThreadLocal";   Status = "implemented"; Reason = "thread-local storage" },
-    @{ Module = "threading"; Name = "active_count";          Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" },
+    @{ Module = "threading"; Name = "active_count";          Target = "Thread.activeCount";         Status = "partial";     Reason = "counts the main thread plus stdlib Thread instances only" },
     @{ Module = "asyncio"; Name = "run";                     Target = "Asyncio.run";               Status = "implemented"; Reason = "same operation" },
     @{ Module = "asyncio"; Name = "sleep";                   Target = "Asyncio.sleep";             Status = "implemented"; Reason = "same operation" },
     @{ Module = "asyncio"; Name = "gather";                  Target = "Asyncio.gather";            Status = "implemented"; Reason = "same operation" },
@@ -580,8 +580,8 @@ $cpythonEntries = @(
     @{ Module = "asyncio"; Name = "start_server";            Target = "Asyncio.startTcpServer";    Status = "implemented"; Reason = "TCP-only counterpart" },
     @{ Module = "asyncio"; Name = "get_event_loop";          Target = "Asyncio.getEventLoop";      Status = "implemented"; Reason = "same operation" },
     @{ Module = "asyncio"; Name = "new_event_loop";          Target = "Asyncio.newEventLoop";      Status = "implemented"; Reason = "same operation" },
-    @{ Module = "asyncio"; Name = "shield";                  Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" },
-    @{ Module = "asyncio"; Name = "to_thread";               Target = "";                          Status = "missing";     Reason = "no Titrate counterpart" }
+    @{ Module = "asyncio"; Name = "shield";                  Target = "Asyncio.shield";           Status = "partial";     Reason = "returns the task unchanged; cancellation is not intercepted" },
+    @{ Module = "asyncio"; Name = "to_thread";               Target = "Asyncio.toThread";         Status = "partial";     Reason = "runs as a loop task; VM threads execute synchronously" }
 )
 
 $cpythonModuleOrder = [System.Collections.Generic.List[string]]::new()

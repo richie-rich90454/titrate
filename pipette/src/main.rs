@@ -202,6 +202,43 @@ fn main() {
                 process::exit(1);
             }
         }
+        "lock" => {
+            let project_dir = match pipette::project::find_project() {
+                Some(dir) => dir,
+                None => {
+                    eprintln!("Error: No Titrate.toml found in current or parent directories");
+                    process::exit(1);
+                }
+            };
+            let check = args.iter().any(|a| a == "--check");
+            if let Err(e) = pipette::lock(&project_dir, check) {
+                eprintln!("Lock failed: {}", e);
+                process::exit(1);
+            }
+        }
+        "sbom" => {
+            let project_dir = match pipette::project::find_project() {
+                Some(dir) => dir,
+                None => {
+                    eprintln!("Error: No Titrate.toml found in current or parent directories");
+                    process::exit(1);
+                }
+            };
+            let output = match args.iter().position(|a| a == "-o" || a == "--output") {
+                Some(i) => match args.get(i + 1) {
+                    Some(path) => Some(std::path::PathBuf::from(path)),
+                    None => {
+                        eprintln!("Error: --output requires a path");
+                        process::exit(1);
+                    }
+                },
+                None => None,
+            };
+            if let Err(e) = pipette::sbom(&project_dir, output.as_deref()) {
+                eprintln!("SBOM generation failed: {}", e);
+                process::exit(1);
+            }
+        }
         "tree" => {
             let project_dir = match pipette::project::find_project() {
                 Some(dir) => dir,
@@ -277,6 +314,8 @@ fn print_usage() {
     eprintln!("  fmt            Format .tr source files");
     eprintln!("  outdated       Check for newer versions of dependencies");
     eprintln!("  tree           Show the dependency tree");
+    eprintln!("  lock           Write/update Titrate.lock [--check to verify without writing]");
+    eprintln!("  sbom           Emit a CycloneDX SBOM from Titrate.lock [-o <file>]");
 }
 
 /// Walk up from the current directory looking for a `Cargo.toml` that

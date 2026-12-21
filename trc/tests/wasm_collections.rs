@@ -104,6 +104,24 @@ public fn main(): void {
 }
 
 #[test]
+fn hashmap_put_if_absent_keys_values() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let m = new HashMap<string, int>();
+    m.put("a", 1);
+    io::println(Integer.toString(m.putIfAbsent("a", 9)));
+    io::println(Integer.toString(m.putIfAbsent("b", 7)));
+    io::println(Integer.toString(m.get("b")));
+    io::println(m.keys().toString());
+    io::println(m.values().toString());
+    io::println(Integer.toString(m.size()));
+}
+"#,
+    );
+}
+
+#[test]
 fn hashmap_basic() {
     assert_parity(
         r#"
@@ -189,6 +207,58 @@ public fn main(): void {
     io::println(Boolean.toString("".isEmpty()));
 }
 "#,
+    );
+}
+
+#[test]
+fn string_index_of_and_substring_forms() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let s = "a,b,c,b";
+    io::println(Integer.toString(String.indexOf(s, "b")));
+    io::println(Integer.toString(String.indexOf(s, "b", 3)));
+    io::println(Integer.toString(String.indexOf(s, "z")));
+    io::println(Integer.toString(String.indexOf(s, "b", 99)));
+    io::println(Integer.toString(String.lastIndexOf(s, "b")));
+    io::println(Integer.toString(String.lastIndexOf(s, "z")));
+    io::println(String.substring("hello", 1, 3));
+    io::println(String.substring("hello", 2));
+}
+"#,
+    );
+}
+
+#[test]
+fn string_trim_start_end_and_padding() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    io::println("[" + String.trimStart("  hi  ") + "]");
+    io::println("[" + String.trimEnd("  hi  ") + "]");
+    io::println(String.padLeft("7", 3, "0"));
+    io::println(String.padRight("7", 3, "0"));
+    io::println(String.padLeft("abcd", 2, "0"));
+}
+"#,
+    );
+}
+
+#[test]
+fn integer_and_double_module_helpers() {
+    assert_parity_with_root(
+        r#"
+import tt::lang::Integer;
+import tt::lang::Double;
+public fn main(): void {
+    io::println(Integer.toString(Integer.max(3, 7)));
+    io::println(Integer.toString(Integer.min(3, 7)));
+    io::println(Integer.toString(Integer.compare(3, 7)));
+    io::println(Double.toString(Double.max(2.5, 1.5)));
+    io::println(Double.toString(Double.min(2.5, 1.5)));
+}
+"#,
+        "..",
     );
 }
 
