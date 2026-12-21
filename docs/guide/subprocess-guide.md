@@ -1,92 +1,142 @@
 # Subprocesses with Popen
 
-`tt::lang::Subprocess` wraps process control in two classes: `Popen` for a live child you can inspect and signal, and `SubprocessResult` for captured output. The implementation in `lib/tt/lang/Subprocess.tr` is handle-based: the child is owned by a native registry and addressed by an opaque `long` handle, not by its process id.
+Two modules provide process control:
+
+- `tt::subprocess::Subprocess` (in `lib/tt/subprocess/Subprocess.tr`) is the
+  high-level surface: `run`, `exec`, `checkOutput`, `checkCall`, and a `Popen`
+  you can inspect, signal, feed, and read.
+- `tt::lang::Subprocess` (in `lib/tt/lang/Subprocess.tr`) is a thinner `Popen`
+  that captures output by shell redirection into temp files.
+
+This guide covers `tt::subprocess::Subprocess`, whose `Popen` is backed by a
+native handle registry.
 
 ## The handle is the authority
 
-`Popen` exposes `command`, `args`, `pid`, `stdout`, `stderr`, `exitCode`, and `running`, plus a private `long handle`. The constructor joins `command` and each argument with spaces, spawns the child through the platform shell, and stores the returned handle:
+The native launcher (`trc/src/bytecode/vm/natives/subprocess.rs`) owns each live
+child in a registry keyed by a monotonically increasing `long` handle.
+`Popen.pid()` is only a reportable id; every signal, wait, and stdin write goes
+through the handle, so a recycled pid or pid 0 can never be targeted.
+
+Spawning is lazy. The constructor stores the command, `cwd`, and `env`; the child
+starts on the first operation (`pid`, `pollOptional`, `wait`, `writeStdin`,
+`readStdout`, ...). That lets you choose the stream modes first:
 
 ```titrate
-this.handle = Subprocess_popenSpawn(fullCmd);
-this.pid = Subprocess_popenPid(this.handle);
-this.running = this.handle > 0;
+import tt::subprocess::Subprocess;
+import tt::util::HashMap;
+
+let env: HashMap<string, string> = new HashMap<string, string>();
+let p: Popen = new Popen("echo hi", "", env);
+p.setStdoutMode(DEVNULL());
+p.setStderrMode(PIPE());
+let code: int = p.wait();
 ```
 
-The source comment is explicit about the split: `pid` is only a reportable id, never a signal target. On the native side (`trc/src/bytecode/vm/natives/subprocess.rs`), `Subprocess_popenSpawn` keeps the live `Child` in a registry keyed by a monotonically increasing handle and returns that handle. Because every later operation looks the handle up in the registry, a recycled pid or pid 0 can never be reached by accident.
+The command line always goes through the platform shell (`cmd /C` on Windows,
+`sh -c` elsewhere), so builtins and shell syntax work. Quote arguments yourself.
 
-One detail: the constructor concatenates the command and arguments with spaces and hands the string to the shell (`cmd /C` on Windows, `sh -c` elsewhere). Arguments that need quoting must be quoted by the caller.
+## Selecting streams
 
-## Starting and waiting
+`PIPE()`, `DEVNULL()`, and `INHERIT()` are the stream sentinels:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `PIPE()` | `-1` | Capture the stream (default for stdin/stdout/stderr) |
+| `DEVNULL()` | `-3` | Discard the stream |
+| `INHERIT()` | `-4` | Pass the parent's stream through |
+
+Use `setStdoutMode`, `setStderrMode`, and `setStdinMode` before the child starts.
+Piped stdout/stderr are drained by reader threads, so a chatty child cannot block
+on a full pipe, and are mirrored to temp files that the `PopenReader` objects
+read while the child runs. `DEVNULL` and `INHERIT` produce no captured output.
+
+## Working directory and environment
+
+The constructor takes `cwd` and `env`:
 
 ```titrate
-import tt::lang::Subprocess;
-import tt::util::ArrayList;
-import tt::util::Pair;
-
-let args: ArrayList<string> = new ArrayList<string>();
-args.add("-c");
-args.add("sleep 10");
-let child: Popen = new Popen("sh", args);
-
-let pid: int = child.getPid();     // reportable only
-let alive: bool = child.isRunning();
-let code: int = child.wait(2000);  // -1 on timeout, child killed
+let env: HashMap<string, string> = new HashMap<string, string>();
+env.put("GREETING", "hello");
+let p: Popen = new Popen("echo $GREETING", "/tmp", env);
+p.wait();
 ```
 
-`wait(timeoutMs)` calls `Subprocess_popenWait`, which removes the handle from the registry and reaps the child. A negative timeout waits forever. On timeout the native kills and reaps the child, then returns `-1`; an unknown handle also returns `-1`. `wait` sets `running` to false and stores the result in `exitCode`.
+- A non-empty `cwd` becomes the child's working directory.
+- `env` entries are merged into the inherited environment. CPython's `env`
+  replaces the environment instead; an empty map here is a no-op.
+- `TEMP` (or `/tmp`) is where captured-output files are written.
 
-`isRunning()` consults `Subprocess_popenRunning`, which calls `try_wait` on the registered child and returns false once it has exited.
+## Exit status
 
-## Signalling a live handle only
-
-```titrate
-child.terminate();   // sendSignal(15), running = false, exitCode = -15
-child.kill();        // sendSignal(9),  running = false, exitCode = -9
-```
-
-Both methods first check `running`, then go through `sendSignal(signal)`, which calls `Subprocess_popenSignal(this.handle, signal)`. The native side re-checks the registry:
-
-- unknown handle: returns `-1`, nothing is signalled;
-- child already exited (`try_wait` reports it): returns `-1`, nothing is signalled;
-- otherwise on Unix it calls `libc::kill(child.id(), sig)` (signal `0` is an existence probe that delivers nothing);
-- on non-Unix platforms it calls `child.kill()`, so the numeric signal is only meaningful on Unix.
-
-The native returns `0` on success and `-1` on failure, but the `Popen` methods ignore that return value and update `running`/`exitCode` themselves.
-
-## Captured output
-
-`SubprocessResult` carries `stdout`, `stderr`, `returnCode`, and `pid`:
+`wait()` returns the exit code as an `int`. `waitStatus(timeoutMs)` (and
+`getStatus()` afterwards) returns an `ExitStatus` object following CPython's
+`Popen.returncode` convention:
 
 ```titrate
-public class SubprocessResult {
-    public string stdout;
-    public string stderr;
-    public int returnCode;
-    public int pid;
-    // ...
+let st: ExitStatus = p.waitStatus(-1);
+if (st.isSignaled()) {
+    io::println("killed by signal " + st.signal());
+} else {
+    io::println("exited with " + st.exitedCode());
 }
 ```
 
-`Popen.communicate(input, timeoutMs)` waits with the timeout and returns a `Pair<string, string>` of `(stdout, stderr)`:
+| Helper | Meaning |
+|---|---|
+| `returncode` | CPython return code (`long`) |
+| `isExited()` / `exited` | Normal exit, a code is available |
+| `isSignaled()` / `signaled` | Killed by a signal (Unix) |
+| `signal()` | Terminating signal, or 0 |
+| `exitedCode()` | Normal exit code, or 0 when signaled |
+
+Platform semantics:
+
+- **Unix:** a normal exit reports its code; a signal death reports the negative
+  signal (`SIGKILL` → `-9`, `SIGTERM` → `-15`).
+- **Windows:** there are no signals, so the OS exit code is reported as an
+  unsigned 32-bit value (`0xC000013A` → `3221225786`), matching CPython. A
+  `TerminateProcess` (from `kill`) reports code `1`.
+
+`kill()` and `terminate()` still set `returnCode` to `-9` and `-15` for
+compatibility; the real platform status is available through `statusValue`.
+
+A timeout kills the child and reports `-1`. An unknown handle also reports `-1`.
+
+## stdin, output, and cleanup
 
 ```titrate
-let result: Pair<string, string> = child.communicate("", 5000);
-let out: string = result.first;
-let err: string = result.second;
+p.writeStdin("data\n");   // bytes written, or -1 when stdin is closed
+p.closeStdin();
+let map: HashMap<string, string> = p.communicate(); // waits, returns stdout/stderr
 ```
 
-Two current limits are recorded in the source itself:
+`communicateInput(input, timeoutMs)` writes input, closes stdin, waits, and
+returns the same map. `readStdout()` / `readStdoutLine()` / `stdoutAvailable()`
+(and the stderr equivalents) read captured output incrementally while the child
+runs. `close()` waits for the child if needed and deletes the temp files.
 
-- `Popen` never assigns captured output to its `stdout`/`stderr` fields, so `communicate` currently returns those empty fields.
-- The `input` argument is not delivered to an already-spawned child, because the spawn native pipes stdout/stderr only. The source marks this with a `shortcut:` comment to upgrade if stdin is exposed.
+## Module helpers
 
-The module-level helpers `runFull`, `runWithInput`, and `runWithTimeout` currently return a neutral `SubprocessResult("", "", -1, 0)`. A `shortcut:` comment explains why: the native bridge has no return-type entry for the `Subprocess_*` natives, so a native build would decode their class result as an `i32` and fault on the first field read. The native implementations exist, but the stdlib wrappers stay neutral until the bridge declares `SubprocessResult`.
+```titrate
+let code: int = Subprocess.run("echo hi");        // exit code
+let out: string = Subprocess.exec("echo hi");     // stdout
+let result: SubprocessResult = Subprocess.runResult("echo hi");
+Subprocess.checkCall("echo hi");                  // throws on non-zero
+let text: string = Subprocess.checkOutput("echo hi");
+let last: int = Subprocess.exitCode();
+```
+
+Shell syntax in command strings follows the platform shell (`cmd /C` or `sh -c`).
+
+`SubprocessResult` carries `stdout`, `stderr`, and `returnCode`.
 
 ## Summary
 
 | Operation | Goes through | Target |
 |---|---|---|
-| `getPid()` | cached `pid` field | report only |
-| `isRunning()` | `Subprocess_popenRunning(handle)` | registry entry |
-| `sendSignal(s)` / `terminate()` / `kill()` | `Subprocess_popenSignal(handle, s)` | live handle only |
-| `wait(timeoutMs)` | `Subprocess_popenWait(handle, timeoutMs)` | registry entry, then reap |
+| `pid()` | `Subprocess_popenPid(handle)` | report only |
+| `pollOptional()` | `Subprocess_popenRunning(handle)` | registry entry |
+| `kill()` / `terminate()` | `Subprocess_popenSignal(handle, s)` | live handle only |
+| `writeStdin()` / `closeStdin()` | `Subprocess_popenSignal(handle, -1/-2)` | live handle stdin |
+| `wait()` / `waitStatus()` | `Subprocess_popenWait(handle, timeout, [status])` | registry entry, then reap |

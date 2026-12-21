@@ -51,24 +51,32 @@ public class Thread {
     private fn(): void task;
     private bool started;
     private bool joined;
+    // Name/daemon set before start() are applied to the registry entry when the
+    // thread is registered; afterwards they are read and written through it.
+    private string pendingName;
+    private bool daemonFlag;
 
     public fn init(task: fn(): void) {
         this.task = task;
         this.handle = -1;
         this.started = false;
         this.joined = false;
+        this.pendingName = "";
+        this.daemonFlag = false;
     }
 
     public fn start(): void {
         if (!this.started) {
             // Prefer real concurrency: a non-capturing task runs on a new OS
             // thread (returns a handle). A capturing task returns -1 and falls
-            // back to Thread_spawn, which the VM runs synchronously.
-            let isolated: int = Thread_spawnRunnable(this.task);
+            // back to Thread_spawn, which the VM runs synchronously. The name
+            // and daemon flag are passed along so the worker observes them from
+            // its first instruction, with no post-start race.
+            let isolated: int = Thread_spawnRunnable(this.task, this.pendingName, this.daemonFlag);
             if (isolated >= 0) {
                 this.handle = isolated;
             } else {
-                this.handle = Thread_spawn(this.task);
+                this.handle = Thread_spawn(this.task, this.pendingName, this.daemonFlag);
             }
             this.started = true;
             _activeThreads = _activeThreads + 1;
@@ -107,13 +115,61 @@ public class Thread {
         return -1;
     }
 
+    // OS thread identity from the registry (CPython Thread.ident); -1 before start.
+    public fn getIdent(): int {
+        if (this.started) {
+            return Thread_identOf(this.handle);
+        }
+        return -1;
+    }
+
     // Returns the ThreadId for this thread (std::thread::get_id parity).
     public fn getThreadId(): ThreadId {
         return new ThreadId(this.getId());
     }
 
+    // CPython Thread.name: settable before or after start.
+    public fn getName(): string {
+        if (this.started) {
+            return Thread_nameOf(this.handle);
+        }
+        if (this.pendingName != "") {
+            return this.pendingName;
+        }
+        return "Thread";
+    }
+
+    public fn setName(name: string): void {
+        if (this.started) {
+            Thread_setNameOf(this.handle, name);
+        } else {
+            this.pendingName = name;
+        }
+    }
+
+    // CPython Thread.daemon. The flag is registry metadata: it is reported to
+    // the thread itself and to other threads, but the VM already shuts down
+    // with running threads, so it does not change process-exit behavior.
+    public fn isDaemon(): bool {
+        if (this.started) {
+            return Thread_isDaemonOf(this.handle);
+        }
+        return this.daemonFlag;
+    }
+
+    public fn setDaemon(daemon: bool): void {
+        if (this.started) {
+            Thread_setDaemonOf(this.handle, daemon);
+        } else {
+            this.daemonFlag = daemon;
+        }
+    }
+
     public fn isAlive(): bool {
-        return this.started && !this.joined;
+        if (!this.started || this.joined) {
+            return false;
+        }
+        return Thread_isAliveOf(this.handle);
     }
 }
 
@@ -254,16 +310,32 @@ public fn currentThreadId(): ThreadId {
     return new ThreadId(Thread_currentId());
 }
 
-// Handle for the calling thread (CPython threading.current_thread()). It
-// carries the thread ident and name; it is not the same object as a Thread
-// created through this module, because no thread registry is kept.
+// Handle for the calling thread (CPython threading.current_thread()).
+//
+// The registry maps OS ident -> thread handle -> a shared record with the
+// name, ident and daemon flag. A started Thread object wraps the same handle,
+// but the object itself cannot cross into the isolated VM a task runs in, so
+// current_thread() returns this record instead: equals() compares ident, name
+// and daemon, which are exactly the identity of the started Thread.
 public class CurrentThread {
+    public int handle;
     public int ident;
     public string name;
+    public bool daemon;
 
-    public fn init(ident: int, name: string) {
+    public fn init(handle: int, ident: int, name: string, daemon: bool) {
+        this.handle = handle;
         this.ident = ident;
         this.name = name;
+        this.daemon = daemon;
+    }
+
+    public fn getId(): int {
+        return this.handle;
+    }
+
+    public fn getIdent(): int {
+        return this.ident;
     }
 
     public fn getName(): string {
@@ -272,22 +344,44 @@ public class CurrentThread {
 
     public fn setName(name: string): void {
         this.name = name;
+        Thread_setNameOf(this.handle, name);
     }
 
     public fn isAlive(): bool {
-        return true;
+        return Thread_isAliveOf(this.handle);
     }
 
     public fn isDaemon(): bool {
-        return false;
+        return this.daemon;
+    }
+
+    public fn setDaemon(daemon: bool): void {
+        this.daemon = daemon;
+        Thread_setDaemonOf(this.handle, daemon);
+    }
+
+    // Same thread: ident, name and daemon agree.
+    public fn equals(other: CurrentThread): bool {
+        if (other == null) {
+            return false;
+        }
+        return this.ident == other.ident && this.name == other.name && this.daemon == other.daemon;
+    }
+
+    // Same thread as a started Thread object (its handle is the registry key).
+    public fn equalsThread(other: Thread): bool {
+        if (other == null) {
+            return false;
+        }
+        return this.handle == other.getId() && this.name == other.getName() && this.daemon == other.isDaemon();
     }
 }
 
-// Return a handle for the calling thread. The ident is the native thread
-// identity; the name is "MainThread" because no .tr binding exposes the
-// registry's per-thread name yet (the native registry tracks it).
+// Return the record of the calling thread: "MainThread" on the VM main
+// thread, and the started thread's registry entry inside a task.
 public fn currentThread(): CurrentThread {
-    return new CurrentThread(Thread_currentId(), "MainThread");
+    let handle: int = Thread_currentHandle();
+    return new CurrentThread(handle, Thread_identOf(handle), Thread_nameOf(handle), Thread_isDaemonOf(handle));
 }
 
 public fn hardwareConcurrency(): int {

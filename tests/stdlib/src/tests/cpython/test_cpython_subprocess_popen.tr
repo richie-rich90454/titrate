@@ -1,9 +1,12 @@
 // CPython subprocess.Popen parity: the child is a live handle with a pid,
-// non-blocking polling, wait, signals, stdin, and readable stdout/stderr.
+// non-blocking polling, wait, signals, stdin, selectable stdio, cwd/env, and a
+// CPython-style exit status.
 import tt::subprocess::Subprocess;
 import tt::util::HashMap;
 import tt::lang::String;
+import tt::lang::Integer;
 import tt::sys::Sys;
+import tt::sys::Os;
 
 fn check(name: string, ok: bool): void {
     if (ok) {
@@ -23,6 +26,14 @@ fn longSleepCommand(): string {
     return (Sys.platform() == "windows")
         ? "ping -n 4 127.0.0.1 >NUL"
         : "sleep 3";
+}
+
+fn tempDir(): string {
+    let t: string = Sys.env("TEMP");
+    if (t == null || String.length(t) == 0) {
+        return "/tmp";
+    }
+    return t;
 }
 
 public fn test_popen_pid_poll_and_output(): void {
@@ -45,6 +56,57 @@ public fn test_popen_kill_reports_non_zero(): void {
     check("killed Popen is not alive", !p.isAlive());
 }
 
+public fn test_popen_kill_reports_signal(): void {
+    if (Sys.platform() == "windows") {
+        // Windows has no signals: CPython reports the TerminateProcess exit
+        // code (1) as a plain returncode instead of a negative signal.
+        io::println("SKIP: Popen signal status is POSIX-only");
+        return;
+    }
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let p: Popen = new Popen(longSleepCommand(), "", env);
+    p.kill();
+    let st: ExitStatus = p.getStatus();
+    check("killed Popen status isSignaled", st.isSignaled());
+    check("killed Popen signal is SIGKILL", st.signal() == 9);
+    check("killed Popen returncode is -9", st.returncode == -9);
+}
+
+public fn test_popen_devnull_discards_output(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let p: Popen = new Popen("echo hidden", "", env);
+    p.setStdoutMode(DEVNULL());
+    p.setStderrMode(DEVNULL());
+    let code: int = p.wait();
+    check("Popen DEVNULL still reports the exit code", code == 0);
+    check("Popen DEVNULL discards stdout", String.length(p.stdout) == 0);
+    check("Popen DEVNULL discards stderr", String.length(p.stderr) == 0);
+}
+
+public fn test_popen_cwd_affects_child(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let base: string = tempDir();
+    let unique: string = "titrate_popen_cwd_" + Integer.toString(Time_millis());
+    let dir: string = base + Os.separator() + unique;
+    Os.makedirs(dir);
+    let command: string = (Sys.platform() == "windows") ? "cd" : "pwd";
+    let p: Popen = new Popen(command, dir, env);
+    p.wait();
+    check("Popen cwd affects the child", String.indexOf(p.stdout, unique) >= 0);
+    Os.rmdir(dir);
+}
+
+public fn test_popen_env_visible_in_child(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    env.put("TITRATE_POPEN_VAR", "env-value");
+    let command: string = (Sys.platform() == "windows")
+        ? "echo %TITRATE_POPEN_VAR%"
+        : "echo $TITRATE_POPEN_VAR";
+    let p: Popen = new Popen(command, "", env);
+    p.wait();
+    check("Popen env is visible in the child", String.indexOf(p.stdout, "env-value") >= 0);
+}
+
 public fn test_popen_stdin_delivery(): void {
     let env: HashMap<string, string> = new HashMap<string, string>();
     let command: string = (Sys.platform() == "windows") ? "sort" : "cat";
@@ -60,5 +122,9 @@ public fn run_all_cpython_subprocess_popen_tests(): void {
     io::println("=== CPython subprocess.Popen ===");
     test_popen_pid_poll_and_output();
     test_popen_kill_reports_non_zero();
+    test_popen_kill_reports_signal();
+    test_popen_devnull_discards_output();
+    test_popen_cwd_affects_child();
+    test_popen_env_visible_in_child();
     test_popen_stdin_delivery();
 }

@@ -4,8 +4,8 @@
   "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full module-surface audit.",
   "summary": {
     "modules": 16,
-    "compared": 179,
-    "implemented": 174,
+    "compared": 183,
+    "implemented": 178,
     "partial": 5,
     "missing": 0
   },
@@ -104,15 +104,15 @@
     {
       "name": "subprocess",
       "compared": 7,
-      "implemented": 6,
-      "partial": 1,
+      "implemented": 7,
+      "partial": 0,
       "missing": 0
     },
     {
       "name": "threading",
-      "compared": 9,
-      "implemented": 7,
-      "partial": 2,
+      "compared": 13,
+      "implemented": 10,
+      "partial": 3,
       "missing": 0
     },
     {
@@ -1343,10 +1343,10 @@
     {
       "module": "subprocess",
       "name": "Popen",
-      "status": "partial",
+      "status": "implemented",
       "target": "Subprocess.Popen",
-      "file": "lib/tt/lang/Subprocess.tr",
-      "reason": "tt::subprocess::Subprocess.Popen is a live handle: spawned once, with pid, poll/pollOptional, wait, kill/terminate, stdin writes, and stdout/stderr readers; remaining gaps: cwd/env constructor arguments are not applied to the child, PIPE/DEVNULL redirection is not selectable, and kill/terminate report the POSIX -9/-15 codes instead of the platform status (the resolved tt::lang::Subprocess.Popen still captures output through shell redirection and cannot deliver stdin after spawn)"
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "tt::subprocess::Subprocess.Popen is a live handle: pid, poll/pollOptional, wait/waitStatus, kill/terminate, stdin writes, stdout/stderr readers, selectable PIPE/DEVNULL/INHERIT stdio, cwd, and env entries merged into the inherited environment; the ExitStatus object follows CPython's returncode convention (negative signal on Unix, unsigned 32-bit Windows code) while kill/terminate keep the documented -9/-15 returnCode"
     },
     {
       "module": "subprocess",
@@ -1354,7 +1354,7 @@
       "status": "implemented",
       "target": "Subprocess.PIPE",
       "file": "lib/tt/subprocess/Subprocess.tr",
-      "reason": "constant matches CPython's -1 sentinel; run()/Popen do not yet consume it (see their entries)"
+      "reason": "constant matches CPython's -1 sentinel; Popen uses it as the default (capture) mode for stdin/stdout/stderr"
     },
     {
       "module": "subprocess",
@@ -1362,7 +1362,7 @@
       "status": "implemented",
       "target": "Subprocess.DEVNULL",
       "file": "lib/tt/subprocess/Subprocess.tr",
-      "reason": "constant matches CPython's -3 sentinel; run()/Popen do not yet consume it (see their entries)"
+      "reason": "constant matches CPython's -3 sentinel; Popen.setStdoutMode/setStderrMode/setStdinMode discard that stream"
     },
     {
       "module": "threading",
@@ -1374,11 +1374,43 @@
     },
     {
       "module": "threading",
+      "name": "Thread.name",
+      "status": "implemented",
+      "target": "Thread.getName",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "get/set through the native thread registry; a name set before start is applied when the thread is registered"
+    },
+    {
+      "module": "threading",
+      "name": "Thread.daemon",
+      "status": "partial",
+      "target": "Thread.isDaemon",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "get/set through the registry and visible to the thread itself, but it is metadata only: the VM does not keep the process alive for non-daemon threads or kill daemon threads at exit"
+    },
+    {
+      "module": "threading",
+      "name": "Thread.is_alive",
+      "status": "implemented",
+      "target": "Thread.isAlive",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "registry-backed: true from start until the task finishes, false once joined or detached"
+    },
+    {
+      "module": "threading",
+      "name": "Thread.ident",
+      "status": "implemented",
+      "target": "Thread.getIdent",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "OS thread identity from the registry (0 until the worker has started)"
+    },
+    {
+      "module": "threading",
       "name": "current_thread",
       "status": "partial",
       "target": "Thread.currentThread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "returns a CurrentThread handle (ident and name) for the calling thread; the native registry maps a running thread to its handle, but a started Thread instance is not the same object"
+      "reason": "returns a CurrentThread record resolved from the registry (ident, name, daemon) that equals the started Thread; the Thread instance itself cannot cross into the isolated VM, so it is not the same object"
     },
     {
       "module": "threading",

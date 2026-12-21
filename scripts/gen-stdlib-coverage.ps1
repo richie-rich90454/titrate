@@ -130,6 +130,10 @@ $numpyDeclarations = @{}
 # same-named declarations that differ only in case (Functools.totalOrdering vs
 # Functools.TotalOrdering) and attribute them to the wrong file.
 $allDeclarations = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+# Same declarations keyed "<relative-path>.<name>", so a CPython entry can pin
+# the exact module when two files share a stem (lang/Subprocess.tr and
+# subprocess/Subprocess.tr both declare Popen).
+$pathDeclarations = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($sourceRoot.Length + 1).Replace("\", "/")
@@ -152,6 +156,10 @@ foreach ($file in $files) {
         $declKey = "$numpyModule.$($match.Groups["name"].Value)"
         if (-not $allDeclarations.ContainsKey($declKey)) {
             $allDeclarations[$declKey] = "lib/tt/$relative"
+        }
+        $pathKey = "$relative.$($match.Groups["name"].Value)"
+        if (-not $pathDeclarations.ContainsKey($pathKey)) {
+            $pathDeclarations[$pathKey] = "lib/tt/$relative"
         }
         if ($isNumpySource) {
             if (-not $numpyDeclarations.ContainsKey($declKey)) {
@@ -558,11 +566,15 @@ $cpythonEntries = @(
     @{ Module = "subprocess"; Name = "call";                 Target = "Subprocess.run";            Status = "implemented"; Reason = "same exit-code return" },
     @{ Module = "subprocess"; Name = "check_output";         Target = "Subprocess.checkOutput";    Status = "implemented"; Reason = "same operation" },
     @{ Module = "subprocess"; Name = "check_call";           Target = "Subprocess.checkCall";      Status = "implemented"; Reason = "same operation" },
-    @{ Module = "subprocess"; Name = "Popen";                Target = "Subprocess.Popen";          Status = "partial";     Reason = "tt::subprocess::Subprocess.Popen is a live handle: spawned once, with pid, poll/pollOptional, wait, kill/terminate, stdin writes, and stdout/stderr readers; remaining gaps: cwd/env constructor arguments are not applied to the child, PIPE/DEVNULL redirection is not selectable, and kill/terminate report the POSIX -9/-15 codes instead of the platform status (the resolved tt::lang::Subprocess.Popen still captures output through shell redirection and cannot deliver stdin after spawn)" },
-    @{ Module = "subprocess"; Name = "PIPE";                 Target = "Subprocess.PIPE";           Status = "implemented"; Reason = "constant matches CPython's -1 sentinel; run()/Popen do not yet consume it (see their entries)" },
-    @{ Module = "subprocess"; Name = "DEVNULL";              Target = "Subprocess.DEVNULL";        Status = "implemented"; Reason = "constant matches CPython's -3 sentinel; run()/Popen do not yet consume it (see their entries)" },
+    @{ Module = "subprocess"; Name = "Popen";                Target = "Subprocess.Popen";          Status = "implemented"; File = "subprocess/Subprocess.tr"; Reason = "tt::subprocess::Subprocess.Popen is a live handle: pid, poll/pollOptional, wait/waitStatus, kill/terminate, stdin writes, stdout/stderr readers, selectable PIPE/DEVNULL/INHERIT stdio, cwd, and env entries merged into the inherited environment; the ExitStatus object follows CPython's returncode convention (negative signal on Unix, unsigned 32-bit Windows code) while kill/terminate keep the documented -9/-15 returnCode" },
+    @{ Module = "subprocess"; Name = "PIPE";                 Target = "Subprocess.PIPE";           Status = "implemented"; Reason = "constant matches CPython's -1 sentinel; Popen uses it as the default (capture) mode for stdin/stdout/stderr" },
+    @{ Module = "subprocess"; Name = "DEVNULL";              Target = "Subprocess.DEVNULL";        Status = "implemented"; Reason = "constant matches CPython's -3 sentinel; Popen.setStdoutMode/setStderrMode/setStdinMode discard that stream" },
     @{ Module = "threading"; Name = "Thread";                Target = "Thread.Thread";             Status = "partial";     Reason = "start() runs a non-capturing task on its own OS thread in an isolated VM (the Task model); a capturing closure runs synchronously on the calling thread because its shared cells are not Send-safe" },
-    @{ Module = "threading"; Name = "current_thread";        Target = "Thread.currentThread";      Status = "partial";     Reason = "returns a CurrentThread handle (ident and name) for the calling thread; the native registry maps a running thread to its handle, but a started Thread instance is not the same object" },
+    @{ Module = "threading"; Name = "Thread.name";           Target = "Thread.getName";           Status = "implemented"; Reason = "get/set through the native thread registry; a name set before start is applied when the thread is registered" },
+    @{ Module = "threading"; Name = "Thread.daemon";         Target = "Thread.isDaemon";          Status = "partial";     Reason = "get/set through the registry and visible to the thread itself, but it is metadata only: the VM does not keep the process alive for non-daemon threads or kill daemon threads at exit" },
+    @{ Module = "threading"; Name = "Thread.is_alive";       Target = "Thread.isAlive";           Status = "implemented"; Reason = "registry-backed: true from start until the task finishes, false once joined or detached" },
+    @{ Module = "threading"; Name = "Thread.ident";          Target = "Thread.getIdent";          Status = "implemented"; Reason = "OS thread identity from the registry (0 until the worker has started)" },
+    @{ Module = "threading"; Name = "current_thread";        Target = "Thread.currentThread";      Status = "partial";     Reason = "returns a CurrentThread record resolved from the registry (ident, name, daemon) that equals the started Thread; the Thread instance itself cannot cross into the isolated VM, so it is not the same object" },
     @{ Module = "threading"; Name = "get_ident";             Target = "Thread.currentId";          Status = "implemented"; Reason = "same operation" },
     @{ Module = "threading"; Name = "Lock";                  Target = "Mutex.Mutex";               Status = "implemented"; Reason = "mutual-exclusion lock" },
     @{ Module = "threading"; Name = "Event";                 Target = "Event.Event";               Status = "implemented"; Reason = "same type" },
@@ -596,7 +608,17 @@ foreach ($entry in $cpythonEntries) {
     $status = $entry.Status
     $file = ""
     $reason = $entry.Reason
-    if ([string]::IsNullOrEmpty($entry.Target)) {
+    $pinned = ""
+    if ($entry.ContainsKey("File") -and $entry.File) {
+        $declName = $entry.Target.Substring($entry.Target.LastIndexOf('.') + 1)
+        $pathKey = "$($entry.File).$declName"
+        if ($pathDeclarations.ContainsKey($pathKey)) {
+            $pinned = $pathDeclarations[$pathKey]
+        }
+    }
+    if (-not [string]::IsNullOrEmpty($pinned)) {
+        $file = $pinned
+    } elseif ([string]::IsNullOrEmpty($entry.Target)) {
         $status = "missing"
         $reason = "no Titrate counterpart located"
     } elseif ($allDeclarations.ContainsKey($entry.Target)) {

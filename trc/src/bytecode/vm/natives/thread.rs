@@ -5,21 +5,26 @@ use super::super::super::value::Value;
 use super::task;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex as StdMutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-/// Send-only snapshot of a live thread (the CPython `Thread` fields that can be
-/// observed from any thread). `ident` is the OS thread identity hash shared with
-/// `Thread_currentId`; `target` is the function index the thread runs.
+/// Send-only snapshot of a live thread: the shared record behind both the
+/// `tt::concurrent::Thread` object (which wraps a handle) and the
+/// `CurrentThread` value returned by `current_thread()`. `ident` is the OS
+/// thread identity hash shared with `Thread_currentId`; `target` is the
+/// function index the thread runs; `alive` is cleared when the task finishes.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // name/daemon/target are read by the registry tests and future .tr bindings
 pub(crate) struct ThreadInfo {
     pub ident: i64,
     pub name: String,
     pub daemon: bool,
+    /// Read by the registry tests; kept as part of the thread snapshot.
+    #[allow(dead_code)]
     pub target: i64,
+    pub alive: bool,
 }
 
 struct ThreadSlot {
@@ -34,6 +39,17 @@ static THREADS: LazyLock<StdMutex<HashMap<i64, ThreadSlot>>> =
 /// thread without any VM state. Filled in by the worker when it starts.
 static IDENT_TO_HANDLE: LazyLock<StdMutex<HashMap<i64, i64>>> =
     LazyLock::new(|| StdMutex::new(HashMap::new()));
+/// Registry record for the main thread (handle 0). It lives outside `THREADS`
+/// so `active_thread_count` can keep counting the main thread separately.
+static MAIN_INFO: LazyLock<StdMutex<ThreadInfo>> = LazyLock::new(|| {
+    StdMutex::new(ThreadInfo {
+        ident: 0,
+        name: "MainThread".to_string(),
+        daemon: false,
+        target: 0,
+        alive: true,
+    })
+});
 static THREAD_NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
 /// Live VM-spawned threads. Os_fork reads this and refuses to fork while any
@@ -59,10 +75,57 @@ pub(crate) fn current_thread_ident() -> i64 {
         .fold(0i64, |acc, c| acc.wrapping_mul(31).wrapping_add(c as i64))
 }
 
+/// Snapshot of the main thread's record, with its ident filled in lazily (the
+/// ident is only meaningful on the OS thread that runs the VM).
+fn main_thread_info() -> ThreadInfo {
+    let mut info = match MAIN_INFO.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if info.ident == 0 && CURRENT_HANDLE.with(Cell::get) == 0 {
+        info.ident = current_thread_ident();
+    }
+    info.clone()
+}
+
+/// Shared record for a thread handle: the main thread for handle 0, otherwise
+/// the registry entry. `None` once the thread has been joined or detached.
+fn handle_info(handle: i64) -> Option<ThreadInfo> {
+    if handle == 0 {
+        return Some(main_thread_info());
+    }
+    THREADS.lock().ok()?.get(&handle).map(|slot| slot.info.clone())
+}
+
+/// Mutate a thread's shared record. Returns false for an unknown handle.
+fn update_info(handle: i64, update: impl FnOnce(&mut ThreadInfo)) -> bool {
+    if handle == 0 {
+        let mut info = match MAIN_INFO.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if info.ident == 0 && CURRENT_HANDLE.with(Cell::get) == 0 {
+            info.ident = current_thread_ident();
+        }
+        update(&mut info);
+        return true;
+    }
+    match THREADS.lock() {
+        Ok(mut registry) => match registry.get_mut(&handle) {
+            Some(slot) => {
+                update(&mut slot.info);
+                true
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
 /// Snapshot of the calling thread. On the main VM thread, or any thread the
 /// registry does not track, this is a synthetic `MainThread` entry carrying the
 /// real ident; inside a started thread it is the registry entry.
-#[allow(dead_code)] // registry query, exercised by tests; no .tr binding exists yet
+#[allow(dead_code)] // registry query, exercised by tests
 pub(crate) fn current_thread_info() -> ThreadInfo {
     let handle = CURRENT_HANDLE.with(Cell::get);
     if handle != 0 {
@@ -81,12 +144,7 @@ pub(crate) fn current_thread_info() -> ThreadInfo {
             }
         }
     }
-    ThreadInfo {
-        ident: current_thread_ident(),
-        name: "MainThread".to_string(),
-        daemon: false,
-        target: 0,
-    }
+    main_thread_info()
 }
 
 /// Number of live threads: the main VM thread plus every started thread that
@@ -99,15 +157,9 @@ pub(crate) fn active_thread_count() -> i64 {
 
 /// Snapshot of every live thread, main thread first
 /// (CPython `threading.enumerate`).
-#[allow(dead_code)] // registry query, exercised by tests; no .tr binding exists yet
+#[allow(dead_code)] // registry query, exercised by tests
 pub(crate) fn enumerate_threads() -> Vec<ThreadInfo> {
-    let main = ThreadInfo {
-        ident: current_thread_ident(),
-        name: "MainThread".to_string(),
-        daemon: false,
-        target: 0,
-    };
-    let mut threads = vec![main];
+    let mut threads = vec![main_thread_info()];
     if let Ok(registry) = THREADS.lock() {
         for slot in registry.values() {
             threads.push(slot.info.clone());
@@ -169,10 +221,16 @@ fn run_closure_sync(closure: Option<&Value>) {
 }
 
 /// Run a non-capturing bytecode closure on its own OS thread in a fresh VM,
-/// reusing the isolated task model. Returns `Ok(Some(handle))` when the work
-/// was handed to a new thread, or `Ok(None)` when the caller must run it
-/// synchronously (no shared program, native closure, or index out of range).
-fn spawn_isolated(func_idx: usize) -> Result<Option<i64>, String> {
+/// reusing the isolated task model. `requested_name` overrides the default
+/// `Thread-<handle>` name and `daemon` is stored in the registry record.
+/// Returns `Ok(Some(handle))` when the work was handed to a new thread, or
+/// `Ok(None)` when the caller must run it synchronously (no shared program,
+/// native closure, or index out of range).
+fn spawn_isolated(
+    func_idx: usize,
+    requested_name: Option<String>,
+    daemon: bool,
+) -> Result<Option<i64>, String> {
     let Some(program) = task::current_program() else {
         log_reason("no program code is installed for this VM");
         return Ok(None);
@@ -183,7 +241,7 @@ fn spawn_isolated(func_idx: usize) -> Result<Option<i64>, String> {
     }
     let policy = task::PolicySnapshot::capture();
     let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
-    let name = format!("Thread-{}", handle);
+    let name = requested_name.unwrap_or_else(|| format!("Thread-{}", handle));
 
     // Register before spawning so active_count observes the thread synchronously,
     // exactly like the CPython Thread object being alive right after start().
@@ -196,8 +254,9 @@ fn spawn_isolated(func_idx: usize) -> Result<Option<i64>, String> {
                 info: ThreadInfo {
                     ident: 0,
                     name: name.clone(),
-                    daemon: false,
+                    daemon,
                     target: func_idx as i64,
+                    alive: true,
                 },
             },
         );
@@ -221,8 +280,14 @@ fn spawn_isolated(func_idx: usize) -> Result<Option<i64>, String> {
         if let Err(err) = task::run_function(&mut vm, func_idx, &[]) {
             log_reason(&format!("thread {} task failed: {}", handle, err));
         }
-        // Drop the ident mapping now that the thread is done; the THREADS entry
-        // stays until join/detach so active_count keeps CPython's lifetime.
+        // The task has finished: clear the liveness flag, then drop the ident
+        // mapping. The THREADS entry stays until join/detach so active_count
+        // keeps CPython's lifetime.
+        if let Ok(mut registry) = THREADS.lock() {
+            if let Some(slot) = registry.get_mut(&handle) {
+                slot.info.alive = false;
+            }
+        }
         if let Ok(mut idents) = IDENT_TO_HANDLE.lock() {
             idents.remove(&ident);
         }
@@ -247,6 +312,32 @@ fn spawn_isolated(func_idx: usize) -> Result<Option<i64>, String> {
     }
 }
 
+fn handle_arg(args: &[Value], index: usize, what: &str) -> Result<i64, String> {
+    match args.get(index) {
+        Some(Value::Long(h)) => Ok(*h),
+        Some(Value::Int(h)) => Ok(*h as i64),
+        _ => Err(format!("{}: expected an Int/Long handle", what)),
+    }
+}
+
+/// Optional name passed by `Thread.start` as the second argument. An empty
+/// string means "use the default Thread-<handle> name".
+fn requested_name(args: &[Value]) -> Option<String> {
+    match args.get(1) {
+        Some(Value::String(name)) if !name.is_empty() => Some(name.to_string()),
+        _ => None,
+    }
+}
+
+/// Daemon flag passed by `Thread.start` as the third argument.
+fn requested_daemon(args: &[Value]) -> bool {
+    matches!(args.get(2), Some(Value::Bool(true)))
+}
+
+fn string_value(text: String) -> Value {
+    Value::String(Rc::new(text))
+}
+
 pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
     // In the bytecode VM the closure argument (args[0]) is executed by
     // call_native_fn in call.rs because Value contains Rc<> which is not
@@ -260,6 +351,8 @@ pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
         // No-op: the task already ran synchronously (run_closure_sync here, or
         // call.rs in the bytecode VM).
     });
+    let name = requested_name(args).unwrap_or_else(|| format!("Thread-{}", handle));
+    let daemon = requested_daemon(args);
     let mut registry = super::lock_registry(&THREADS)?;
     registry.insert(
         handle,
@@ -267,9 +360,10 @@ pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
             join: Some(join_handle),
             info: ThreadInfo {
                 ident: 0,
-                name: format!("Thread-{}", handle),
-                daemon: false,
+                name,
+                daemon,
                 target: 0,
+                alive: true,
             },
         },
     );
@@ -286,6 +380,8 @@ pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
 /// * an Int/Long runnable handle: legacy path that spawns a no-op thread and
 ///   returns its handle (reserved for future runnable support).
 pub(crate) fn native_thread_spawn_runnable(args: &[Value]) -> Result<Value, String> {
+    let name = requested_name(args);
+    let daemon = requested_daemon(args);
     match args.first() {
         Some(Value::Closure { func_idx, upvalues }) => {
             if !upvalues.is_empty() {
@@ -296,12 +392,12 @@ pub(crate) fn native_thread_spawn_runnable(args: &[Value]) -> Result<Value, Stri
                 log_reason("native closure is not bytecode; run it synchronously");
                 return Ok(Value::Long(-1));
             }
-            match spawn_isolated(*func_idx)? {
+            match spawn_isolated(*func_idx, name, daemon)? {
                 Some(handle) => Ok(Value::Long(handle)),
                 None => Ok(Value::Long(-1)),
             }
         }
-        Some(Value::Function(idx)) => match spawn_isolated(*idx as usize)? {
+        Some(Value::Function(idx)) => match spawn_isolated(*idx as usize, name, daemon)? {
             Some(handle) => Ok(Value::Long(handle)),
             None => Ok(Value::Long(-1)),
         },
@@ -319,9 +415,10 @@ pub(crate) fn native_thread_spawn_runnable(args: &[Value]) -> Result<Value, Stri
                     join: Some(join_handle),
                     info: ThreadInfo {
                         ident: 0,
-                        name: format!("Thread-{}", handle),
-                        daemon: false,
+                        name: name.unwrap_or_else(|| format!("Thread-{}", handle)),
+                        daemon,
                         target: 0,
+                        alive: true,
                     },
                 },
             );
@@ -404,6 +501,73 @@ pub(crate) fn native_thread_detach(args: &[Value]) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+// ---------------------------------------------------------------------------
+// Registry-backed Thread record accessors
+//
+// `Thread_currentHandle` returns the registry handle of the calling thread (0
+// for the main thread). The remaining natives read and write the shared
+// `ThreadInfo` record behind a handle, so the `tt::concurrent::Thread` object
+// and the `CurrentThread` value returned by `current_thread()` observe the same
+// name/ident/daemon/liveness. The `.tr` object itself cannot cross into the
+// isolated VM a task runs in, so `CurrentThread` is a record that compares
+// equal to the started `Thread` by ident, name and daemon.
+// ---------------------------------------------------------------------------
+
+pub(crate) fn native_thread_current_handle(args: &[Value]) -> Result<Value, String> {
+    let _ = args;
+    Ok(Value::Long(CURRENT_HANDLE.with(Cell::get)))
+}
+
+pub(crate) fn native_thread_ident_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_identOf")?;
+    Ok(Value::Long(handle_info(handle).map(|info| info.ident).unwrap_or(0)))
+}
+
+pub(crate) fn native_thread_name_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_nameOf")?;
+    Ok(string_value(
+        handle_info(handle).map(|info| info.name).unwrap_or_default(),
+    ))
+}
+
+pub(crate) fn native_thread_set_name_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_setNameOf")?;
+    let name = match args.get(1) {
+        Some(Value::String(name)) => name.to_string(),
+        _ => return Err("Thread_setNameOf: expected a string name".to_string()),
+    };
+    if !update_info(handle, |info| info.name = name) {
+        return Err(format!("Thread_setNameOf: unknown handle {}", handle));
+    }
+    Ok(Value::Null)
+}
+
+pub(crate) fn native_thread_daemon_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_isDaemonOf")?;
+    Ok(Value::Bool(
+        handle_info(handle).map(|info| info.daemon).unwrap_or(false),
+    ))
+}
+
+pub(crate) fn native_thread_set_daemon_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_setDaemonOf")?;
+    let daemon = match args.get(1) {
+        Some(Value::Bool(daemon)) => *daemon,
+        _ => return Err("Thread_setDaemonOf: expected a bool".to_string()),
+    };
+    if !update_info(handle, |info| info.daemon = daemon) {
+        return Err(format!("Thread_setDaemonOf: unknown handle {}", handle));
+    }
+    Ok(Value::Null)
+}
+
+pub(crate) fn native_thread_is_alive_of(args: &[Value]) -> Result<Value, String> {
+    let handle = handle_arg(args, 0, "Thread_isAliveOf")?;
+    Ok(Value::Bool(
+        handle_info(handle).map(|info| info.alive).unwrap_or(false),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,6 +579,10 @@ mod tests {
     thread_local! {
         static CALLS: Cell<i64> = const { Cell::new(0) };
     }
+
+    // The thread registry is process-global, so tests that add or remove
+    // entries take this lock instead of observing each other's threads.
+    static REGISTRY_TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
     fn calls() -> i64 {
         CALLS.with(Cell::get)
@@ -485,6 +653,7 @@ public fn main(): void {
     fn isolated_threads_run_concurrently_and_register() {
         // Each thread sleeps 300ms. Sequential execution needs >=600ms;
         // concurrent execution finishes in roughly 300ms.
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
         let nap = load_nap_program();
         let closure = Value::Closure {
             func_idx: nap,
@@ -549,5 +718,94 @@ public fn main(): void {
         };
         let result = native_thread_spawn_runnable(&[capturing]).expect("spawn");
         assert_eq!(result, Value::Long(-1), "capturing closure must fall back");
+    }
+
+    #[test]
+    fn current_handle_is_zero_on_main() {
+        assert_eq!(native_thread_current_handle(&[]).unwrap(), Value::Long(0));
+        let main = handle_info(0).expect("main record");
+        assert_eq!(main.name, "MainThread");
+        assert_ne!(main.ident, 0);
+        assert!(main.alive);
+    }
+
+    #[test]
+    fn registry_backs_name_daemon_and_liveness() {
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
+        let nap = load_nap_program();
+        let closure = Value::Closure {
+            func_idx: nap,
+            upvalues: Vec::new(),
+        };
+        let handle = match native_thread_spawn_runnable(&[
+            closure,
+            string_value("worker".to_string()),
+            Value::Bool(true),
+        ])
+        .expect("spawn")
+        {
+            Value::Long(h) => h,
+            other => panic!("expected a handle, got {:?}", other),
+        };
+
+        assert_eq!(
+            native_thread_name_of(&[Value::Long(handle)]).unwrap(),
+            string_value("worker".to_string())
+        );
+        assert_eq!(
+            native_thread_daemon_of(&[Value::Long(handle)]).unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            native_thread_is_alive_of(&[Value::Long(handle)]).unwrap(),
+            Value::Bool(true)
+        );
+
+        native_thread_set_name_of(&[Value::Long(handle), string_value("renamed".to_string())])
+            .expect("rename");
+        assert_eq!(
+            native_thread_name_of(&[Value::Long(handle)]).unwrap(),
+            string_value("renamed".to_string())
+        );
+
+        native_thread_join(&[Value::Long(handle)]).expect("join");
+        assert_eq!(
+            native_thread_is_alive_of(&[Value::Long(handle)]).unwrap(),
+            Value::Bool(false),
+            "a joined thread must disappear from the registry"
+        );
+    }
+
+    #[test]
+    fn current_thread_info_inside_worker_reads_registry() {
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
+        let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut registry = THREADS.lock().unwrap();
+            registry.insert(
+                handle,
+                ThreadSlot {
+                    join: None,
+                    info: ThreadInfo {
+                        ident: 1234,
+                        name: "synthetic".to_string(),
+                        daemon: true,
+                        target: 0,
+                        alive: true,
+                    },
+                },
+            );
+        }
+        std::thread::spawn(move || {
+            CURRENT_HANDLE.with(|c| c.set(handle));
+            let info = current_thread_info();
+            assert_eq!(info.name, "synthetic");
+            assert_eq!(info.ident, 1234);
+            assert!(info.daemon);
+            CURRENT_HANDLE.with(|c| c.set(0));
+        })
+        .join()
+        .expect("worker");
+        unregister(handle);
     }
 }

@@ -6,15 +6,18 @@ import tt::util::HashMap;
 var lastExitCode: int = 0;
 var _popenSeq: int = 0;
 
-// Stream sentinels matching CPython's subprocess.PIPE and subprocess.DEVNULL.
-// shortcut: run()/Popen do not accept stream redirection yet, so these are
-// constants only; upgrade when the native launcher supports stdio wiring.
+// Stream sentinels matching CPython's subprocess.PIPE and subprocess.DEVNULL,
+// plus INHERIT for passing the parent's stream through. PIPE is the default.
 public fn PIPE(): int {
     return -1;
 }
 
 public fn DEVNULL(): int {
     return -3;
+}
+
+public fn INHERIT(): int {
+    return -4;
 }
 
 // Result of a subprocess execution containing stdout, stderr, and exit code.
@@ -97,17 +100,69 @@ public class PopenReader {
     }
 }
 
+// Exit status of a finished child, following CPython's Popen.returncode
+// convention: a normal exit is its code, a Unix signal death is the negative
+// signal, and a Windows exit code is the code as an unsigned 32-bit value.
+public class ExitStatus {
+    public long returncode;
+    public bool exited;
+    public bool signaled;
+    public int signalValue;
+    public int exitCodeValue;
+
+    public fn init(returncode: long, exited: bool, signaled: bool, signalValue: int, exitCodeValue: int) {
+        this.returncode = returncode;
+        this.exited = exited;
+        this.signaled = signaled;
+        this.signalValue = signalValue;
+        this.exitCodeValue = exitCodeValue;
+    }
+
+    // True when the process exited normally (a code is available).
+    public fn isExited(): bool {
+        return this.exited;
+    }
+
+    // True when the process was killed by a signal (Unix only).
+    public fn isSignaled(): bool {
+        return this.signaled;
+    }
+
+    // The terminating signal, or 0 when the process exited normally.
+    public fn signal(): int {
+        return this.signalValue;
+    }
+
+    // The normal exit code, or 0 when the process was signaled.
+    public fn exitedCode(): int {
+        return this.exitCodeValue;
+    }
+
+    public fn toString(): string {
+        return "ExitStatus{returncode=" + this.returncode + ", signaled=" + this.signaled + "}";
+    }
+}
+
 // Full process control similar to Python's subprocess.Popen. The child is
-// spawned once and owned by the native handle registry; this class keeps the
-// handle and exposes pid, polling, waiting, signals, stdin, and output readers.
+// owned by the native handle registry; this class keeps the handle and exposes
+// pid, polling, waiting, signals, stdin, output readers, and the exit status.
+// Spawning is lazy so the stream modes can be chosen after construction.
 public class Popen {
     public string stdout;
     public string stderr;
     public int returnCode;
+    public ExitStatus statusValue;
     private long handle;
     private int pidValue;
+    private bool spawned;
     private bool completed;
     private bool stdinOpen;
+    private string commandValue;
+    private string cwdValue;
+    private HashMap<string, string> envValue;
+    private int stdoutMode;
+    private int stderrMode;
+    private int stdinMode;
     private string outPath;
     private string errPath;
     private PopenReader stdoutReader;
@@ -117,7 +172,38 @@ public class Popen {
         this.stdout = "";
         this.stderr = "";
         this.returnCode = -1;
+        this.statusValue = null;
+        this.spawned = false;
         this.completed = false;
+        this.stdinOpen = false;
+        this.commandValue = command;
+        this.cwdValue = cwd;
+        this.envValue = env;
+        this.stdoutMode = PIPE();
+        this.stderrMode = PIPE();
+        this.stdinMode = PIPE();
+    }
+
+    // Select how a stream is wired: PIPE (capture), DEVNULL (discard) or
+    // INHERIT (pass the parent's stream). Must be called before the child
+    // starts, i.e. before any operation below.
+    public fn setStdoutMode(mode: int): void {
+        if (!this.spawned) { this.stdoutMode = mode; }
+    }
+
+    public fn setStderrMode(mode: int): void {
+        if (!this.spawned) { this.stderrMode = mode; }
+    }
+
+    public fn setStdinMode(mode: int): void {
+        if (!this.spawned) { this.stdinMode = mode; }
+    }
+
+    private fn _ensureSpawned(): void {
+        if (this.spawned) {
+            return;
+        }
+        this.spawned = true;
         _popenSeq = _popenSeq + 1;
         let tmpDir: string = Sys_env("TEMP");
         if (tmpDir == null || String.length(tmpDir) == 0) {
@@ -127,17 +213,36 @@ public class Popen {
         let unique: string = (Time_millis() as string) + "_" + (_popenSeq as string);
         this.outPath = tmpDir + sep + "titrate_popen_" + unique + ".out";
         this.errPath = tmpDir + sep + "titrate_popen_" + unique + ".err";
-        // stdout/stderr are piped and mirrored into the reader files; stdin is
-        // piped and kept open for writeStdin. The shell handles builtins and
-        // quoting. A spawn failure throws out of the native call.
-        this.handle = Subprocess_popenSpawn(command, this.outPath, this.errPath, "", 1);
+        let keep: int = (this.stdinMode == PIPE()) ? 1 : 0;
+        // The shell handles builtins and quoting. A spawn failure throws out of
+        // the native call. cwd "" means inherit; env entries are merged.
+        this.handle = Subprocess_popenSpawn(
+            this.commandValue, this.outPath, this.errPath, "", keep,
+            this.cwdValue, this.envValue,
+            this.stdoutMode, this.stderrMode, this.stdinMode);
         this.pidValue = Subprocess_popenPid(this.handle);
-        this.stdinOpen = true;
+        this.stdinOpen = this.stdinMode == PIPE();
         this.stdoutReader = new PopenReader(this.outPath);
         this.stderrReader = new PopenReader(this.errPath);
     }
 
+    // Wait for this child, record the platform status, and return it.
+    private fn _finish(timeoutMs: long): ExitStatus {
+        let raw = Subprocess_popenWait(this.handle, timeoutMs, 1);
+        let status: ExitStatus = new ExitStatus(
+            raw.returncode, raw.exited, raw.signaled, raw.signal, raw.exitedCode);
+        this.statusValue = status;
+        this.returnCode = raw.returncode as int;
+        this.completed = true;
+        this.stdinOpen = false;
+        this.stdout = this.stdoutReader.read();
+        this.stderr = this.stderrReader.read();
+        lastExitCode = this.returnCode;
+        return status;
+    }
+
     public fn pid(): int {
+        this._ensureSpawned();
         return this.pidValue;
     }
 
@@ -155,6 +260,7 @@ public class Popen {
         if (this.completed) {
             return Optional<int>::of(this.returnCode);
         }
+        this._ensureSpawned();
         if (Subprocess_popenRunning(this.handle)) {
             return Optional<int>::empty();
         }
@@ -163,43 +269,55 @@ public class Popen {
 
     public fn wait(): int {
         if (!this.completed) {
-            this.returnCode = Subprocess_popenWait(this.handle, -1);
-            this.completed = true;
-            this.stdinOpen = false;
-            this.stdout = this.stdoutReader.read();
-            this.stderr = this.stderrReader.read();
-            lastExitCode = this.returnCode;
+            this._ensureSpawned();
+            this._finish(-1);
         }
         return this.returnCode;
     }
 
+    // Wait with a timeout and return the full platform status.
+    public fn waitStatus(timeoutMs: long): ExitStatus {
+        if (this.completed) {
+            return this.statusValue;
+        }
+        this._ensureSpawned();
+        return this._finish(timeoutMs);
+    }
+
+    public fn getStatus(): ExitStatus {
+        return this.statusValue;
+    }
+
     // Ask the child to stop (SIGTERM; Windows terminates it) and reap it.
+    // returnCode keeps the documented -15 even though statusValue holds the
+    // real platform status.
     public fn terminate(): void {
         if (!this.completed) {
+            this._ensureSpawned();
             Subprocess_popenSignal(this.handle, 15);
-            Subprocess_popenWait(this.handle, 5000);
-            this.completed = true;
-            this.stdinOpen = false;
+            this._finish(5000);
             this.returnCode = -15;
-            lastExitCode = this.returnCode;
+            lastExitCode = -15;
         }
     }
 
     // Force the child to stop (SIGKILL; Windows terminates it) and reap it.
+    // returnCode keeps the documented -9 even though statusValue holds the
+    // real platform status.
     public fn kill(): void {
         if (!this.completed) {
+            this._ensureSpawned();
             Subprocess_popenSignal(this.handle, 9);
-            Subprocess_popenWait(this.handle, 5000);
-            this.completed = true;
-            this.stdinOpen = false;
+            this._finish(5000);
             this.returnCode = -9;
-            lastExitCode = this.returnCode;
+            lastExitCode = -9;
         }
     }
 
     // Write to the child's stdin. Returns the bytes written, or -1 when stdin
     // is already closed.
     public fn writeStdin(data: string): int {
+        this._ensureSpawned();
         if (!this.stdinOpen || this.completed) {
             return -1;
         }
@@ -225,15 +343,12 @@ public class Popen {
     // captured stdout/stderr under those two keys.
     public fn communicateInput(input: string, timeoutMs: long): HashMap<string, string> {
         if (!this.completed) {
+            this._ensureSpawned();
             if (input != null) {
                 this.writeStdin(input);
             }
             this.closeStdin();
-            this.returnCode = Subprocess_popenWait(this.handle, timeoutMs);
-            this.completed = true;
-            this.stdout = this.stdoutReader.read();
-            this.stderr = this.stderrReader.read();
-            lastExitCode = this.returnCode;
+            this._finish(timeoutMs);
         }
         let result: HashMap<string, string> = new HashMap<string, string>();
         result.put("stdout", this.stdout);
@@ -246,31 +361,37 @@ public class Popen {
     }
 
     public fn readStdout(): string {
+        this._ensureSpawned();
         return this.stdoutReader.read();
     }
 
     public fn readStderr(): string {
+        this._ensureSpawned();
         return this.stderrReader.read();
     }
 
     public fn readStdoutLine(): string {
+        this._ensureSpawned();
         return this.stdoutReader.readLine();
     }
 
     public fn readStderrLine(): string {
+        this._ensureSpawned();
         return this.stderrReader.readLine();
     }
 
     public fn stdoutAvailable(): bool {
+        this._ensureSpawned();
         return this.stdoutReader.available();
     }
 
     public fn stderrAvailable(): bool {
+        this._ensureSpawned();
         return this.stderrReader.available();
     }
 
     public fn getPid(): int {
-        return this.pidValue;
+        return this.pid();
     }
 
     public fn getExitCode(): int {

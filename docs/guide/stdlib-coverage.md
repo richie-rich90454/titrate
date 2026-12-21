@@ -246,7 +246,7 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 179 compared APIs: 173
+At the time of writing it covers 16 modules and 183 compared APIs: 177
 `implemented`, 6 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
@@ -270,6 +270,9 @@ ctime is the creation time),
 `subprocess.run` via `Subprocess.runResult` (a `SubprocessResult` with stdout
 and the exit code; stderr is empty because no native captures it), the
 `subprocess.PIPE`/`DEVNULL` constants, `threading.active_count`,
+`threading.Thread.name`/`ident`/`is_alive` (registry-backed get/set: the name
+set before `start` is applied at registration, the ident is the OS identity,
+and liveness clears when the task finishes),
 `json.loads`/`json.dumps` (`Json.loadsNative`/`Json.dumpsNative` convert between
 JSON and native values: object <-> `HashMap<string, Variant>`, array <->
 `ArrayList<Variant>`, number -> `int` when integral else `double`; the
@@ -294,19 +297,20 @@ limits:
 - `string.Formatter` handles positional, numbered and named fields,
   conversions and most specs, but not attribute/index field access or nested
   fields inside a spec.
-- `functools.total_ordering` cannot inject methods into a class vtable at
-  runtime. The generic `TotalOrdering<T>` helper wraps a value around one
-  `compareTo` and exposes `lt`/`le`/`gt`/`ge`/`eq`/`ne`, but callers must use it
-  explicitly instead of the decorator adding operators.
 - `subprocess.Popen` is a live handle (pid, signals, wait) whose stdout/stderr
   are captured through shell redirection after exit; stdin cannot be sent to
   the child.
 - `threading.Thread` runs a non-capturing task on its own OS thread in an
   isolated VM (the `Task` model); a capturing closure still runs synchronously
   because its shared cells are not Send-safe.
-- `threading.current_thread` returns a `CurrentThread` handle (ident and name)
-  for the calling thread. The native registry maps a running thread to its
-  handle, but a started `Thread` instance is not the same object.
+- `threading.Thread.daemon` is registry metadata: `Thread.isDaemon`/`setDaemon`
+  read and write the flag, and the thread itself sees it through
+  `current_thread().isDaemon()`. It does not change process-exit behavior, so
+  it is not full CPython daemon semantics.
+- `threading.current_thread` returns a `CurrentThread` record resolved from the
+  native registry (ident, name, daemon). `equals` compares exactly those three
+  fields, so the record equals the started `Thread`, but it is not the same
+  object: the `.tr` instance cannot cross into the isolated VM a task runs in.
 - `asyncio.to_thread` runs the function on an isolated OS thread only for a
   non-capturing closure with a Send-safe result, and the loop blocks while
   joining it.

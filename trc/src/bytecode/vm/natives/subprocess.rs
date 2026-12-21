@@ -3,10 +3,75 @@
 
 use super::super::super::value::Value;
 use std::collections::HashMap;
-use std::process::Child;
+use std::process::{Child, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
+
+// Stream sentinels shared with lib/tt/subprocess/Subprocess.tr.
+const STDIO_PIPE: i64 = -1;
+const STDIO_DEVNULL: i64 = -3;
+const STDIO_INHERIT: i64 = -4;
+
+// ---------------------------------------------------------------------------
+// Platform exit status
+// ---------------------------------------------------------------------------
+
+/// A process exit status following CPython's `Popen.returncode` convention:
+/// a normal exit is its code, and a signal death on Unix is the negative
+/// signal number. On Windows the OS exit code is reported as an unsigned
+/// 32-bit value, exactly as CPython does.
+#[derive(Clone, Copy)]
+struct ExitInfo {
+    returncode: i64,
+    exited: bool,
+    signaled: bool,
+    signal: i32,
+    code: i32,
+}
+
+impl ExitInfo {
+    fn timeout() -> Self {
+        ExitInfo { returncode: -1, exited: false, signaled: false, signal: 0, code: -1 }
+    }
+}
+
+fn exit_info(status: ExitStatus) -> ExitInfo {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return ExitInfo {
+                returncode: -(signal as i64),
+                exited: false,
+                signaled: true,
+                signal,
+                code: 0,
+            };
+        }
+    }
+    let code = status.code().unwrap_or(-1);
+    #[cfg(windows)]
+    let returncode = (code as u32) as i64;
+    #[cfg(not(windows))]
+    let returncode = code as i64;
+    ExitInfo { returncode, exited: true, signaled: false, signal: 0, code }
+}
+
+/// The status object returned by `Subprocess_popenWait(handle, timeout, 1)`.
+fn exit_info_value(info: ExitInfo) -> Value {
+    let mut fields = HashMap::new();
+    fields.insert("returncode".to_string(), Value::Long(info.returncode));
+    fields.insert("exited".to_string(), Value::Bool(info.exited));
+    fields.insert("signaled".to_string(), Value::Bool(info.signaled));
+    fields.insert("signal".to_string(), Value::Int(info.signal));
+    fields.insert("exitedCode".to_string(), Value::Int(info.code));
+    Value::ClassInstance {
+        class_name: "ProcessStatus".to_string(),
+        fields: Rc::new(std::cell::RefCell::new(fields)),
+        vtable: HashMap::new(),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Live process registry for Popen-style control (spawn without waiting)
@@ -21,7 +86,7 @@ struct PopenHandle {
     stdin: Option<std::process::ChildStdin>,
     stdout_thread: Option<std::thread::JoinHandle<()>>,
     stderr_thread: Option<std::thread::JoinHandle<()>>,
-    exit: Option<i32>,
+    exit: Option<ExitInfo>,
 }
 
 static POPEN_REGISTRY: LazyLock<StdMutex<HashMap<i64, PopenHandle>>> =
@@ -78,15 +143,20 @@ fn pump_popen_pipe<R: std::io::Read>(
 
 /// Subprocess_popenSpawn(commandLine: String,
 ///     [stdoutPath: String], [stderrPath: String],
-///     [initialInput: String], [keepStdinOpen: Int]) -> Long handle
+///     [initialInput: String], [keepStdinOpen: Int],
+///     [cwd: String], [env: HashMap],
+///     [stdoutMode: Int], [stderrMode: Int], [stdinMode: Int]) -> Long handle
 ///
 /// Starts the command through the platform shell and keeps the child alive in
-/// a registry so later natives can inspect, signal, or reap it. stdout/stderr
-/// are always piped and drained. When stdoutPath/stderrPath are given the
-/// drained bytes are also mirrored to those files (the .tr reader object reads
-/// them). stdin is piped when a path or input is given, `initialInput` is
-/// written immediately and stdin stays open only when `keepStdinOpen` is
-/// non-zero.
+/// a registry so later natives can inspect, signal, or reap it.
+///
+/// Each stream mode is one of PIPE (-1, the default), DEVNULL (-3, discard) or
+/// INHERIT (-4). Piped stdout/stderr are drained by reader threads; when a
+/// path is also given the drained bytes are mirrored to that file so the .tr
+/// reader object can read output while the child runs. `initialInput` is
+/// written to a piped stdin, and stdin stays open only when `keepStdinOpen` is
+/// non-zero. `cwd` (non-empty) sets the child's working directory and `env`
+/// entries are merged into the inherited environment.
 pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, String> {
     let program = match args.first() {
         Some(Value::String(s)) => s.as_str().to_string(),
@@ -110,31 +180,54 @@ pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, Str
         Some(Value::Bool(b)) => *b,
         _ => false,
     };
+    let cwd = match args.get(5) {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.as_str().to_string()),
+        _ => None,
+    };
+    let env = match args.get(6) {
+        Some(value) if !matches!(value, Value::Null | Value::Void) => Some(env_pairs(value)?),
+        _ => None,
+    };
+    let stdout_mode = args.get(7).and_then(|v| v.to_i64()).unwrap_or(STDIO_PIPE);
+    let stderr_mode = args.get(8).and_then(|v| v.to_i64()).unwrap_or(STDIO_PIPE);
     let want_stdin = out_path.is_some() || initial_input.is_some();
+    let stdin_mode = args
+        .get(9)
+        .and_then(|v| v.to_i64())
+        .unwrap_or(if want_stdin { STDIO_PIPE } else { STDIO_INHERIT });
 
     let mut cmd = shell_command(&program);
-    cmd.stdin(if want_stdin {
-        std::process::Stdio::piped()
-    } else {
-        std::process::Stdio::inherit()
-    });
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
+    cmd.stdin(stdio_mode(stdin_mode));
+    cmd.stdout(stdio_mode(stdout_mode));
+    cmd.stderr(stdio_mode(stderr_mode));
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    if let Some(pairs) = env {
+        // Entries are merged into the inherited environment; CPython replaces it.
+        for (key, value) in pairs {
+            cmd.env(key, value);
+        }
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Subprocess_popenSpawn: failed to spawn '{}': {}", program, e))?;
     let pid = child.id() as i64;
 
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
+    let stdout_pipe = if is_pipe(stdout_mode) { child.stdout.take() } else { None };
+    let stderr_pipe = if is_pipe(stderr_mode) { child.stderr.take() } else { None };
     let stdout = Arc::new(StdMutex::new(Vec::new()));
     let stderr = Arc::new(StdMutex::new(Vec::new()));
-    let stdout_file = out_path
-        .as_deref()
-        .and_then(|path| std::fs::File::create(path).ok());
-    let stderr_file = err_path
-        .as_deref()
-        .and_then(|path| std::fs::File::create(path).ok());
+    let stdout_file = if is_pipe(stdout_mode) {
+        out_path.as_deref().and_then(|path| std::fs::File::create(path).ok())
+    } else {
+        None
+    };
+    let stderr_file = if is_pipe(stderr_mode) {
+        err_path.as_deref().and_then(|path| std::fs::File::create(path).ok())
+    } else {
+        None
+    };
     let stdout_thread = stdout_pipe.map(|pipe| {
         let sink = Arc::clone(&stdout);
         std::thread::spawn(move || pump_popen_pipe(pipe, sink, stdout_file))
@@ -152,7 +245,7 @@ pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, Str
             let _ = stdin.flush();
         }
     }
-    if !keep_stdin {
+    if !keep_stdin || !is_pipe(stdin_mode) {
         stdin = None;
     }
 
@@ -170,6 +263,68 @@ pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, Str
         },
     );
     Ok(Value::Long(handle))
+}
+
+fn is_pipe(mode: i64) -> bool {
+    mode != STDIO_DEVNULL && mode != STDIO_INHERIT
+}
+
+fn stdio_mode(mode: i64) -> Stdio {
+    match mode {
+        STDIO_DEVNULL => Stdio::null(),
+        STDIO_INHERIT => Stdio::inherit(),
+        _ => Stdio::piped(),
+    }
+}
+
+fn value_as_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(s) => Some(s.as_str().to_string()),
+        Value::Null => None,
+        other => Some(other.display_string()),
+    }
+}
+
+/// Read a Titrate HashMap as (key, value) string pairs. The bytecode VM stores
+/// maps as a ClassInstance with `_keys`/`_values` arrays, sometimes wrapped in a
+/// stdlib HashMap's `map` field; the LLVM bridge marshals them as pair arrays.
+fn env_pairs(value: &Value) -> Result<Vec<(String, String)>, String> {
+    match value {
+        Value::ClassInstance { fields, .. } => {
+            let fields = fields.borrow();
+            if let (Some(Value::Array { elements: keys }), Some(Value::Array { elements: values })) =
+                (fields.get("_keys"), fields.get("_values"))
+            {
+                let mut pairs = Vec::with_capacity(keys.len());
+                for (key, val) in keys.iter().zip(values.iter()) {
+                    let key = value_as_string(key)
+                        .ok_or_else(|| "Subprocess_popenSpawn: env key is null".to_string())?;
+                    let val = value_as_string(val).unwrap_or_default();
+                    pairs.push((key, val));
+                }
+                return Ok(pairs);
+            }
+            if let Some(inner) = fields.get("map").cloned() {
+                drop(fields);
+                return env_pairs(&inner);
+            }
+            Err("Subprocess_popenSpawn: env map has no _keys/_values fields".to_string())
+        }
+        Value::Array { elements } => {
+            let mut pairs = Vec::with_capacity(elements.len());
+            for pair in elements {
+                if let Value::Array { elements } = pair {
+                    if elements.len() == 2 {
+                        if let Some(key) = value_as_string(&elements[0]) {
+                            pairs.push((key, value_as_string(&elements[1]).unwrap_or_default()));
+                        }
+                    }
+                }
+            }
+            Ok(pairs)
+        }
+        other => Err(format!("Subprocess_popenSpawn: expected a HashMap env, got {:?}", other)),
+    }
 }
 
 /// Subprocess_popenPid(handle: Long) -> Int
@@ -199,7 +354,7 @@ pub(crate) fn native_subprocess_popen_running(args: &[Value]) -> Result<Value, S
     }
     match entry.child.try_wait() {
         Ok(Some(status)) => {
-            entry.exit = Some(status.code().unwrap_or(-1));
+            entry.exit = Some(exit_info(status));
             Ok(Value::Bool(false))
         }
         Ok(None) => Ok(Value::Bool(true)),
@@ -257,33 +412,45 @@ pub(crate) fn native_subprocess_popen_signal(args: &[Value]) -> Result<Value, St
     Ok(Value::Int(if ok { 0 } else { -1 }))
 }
 
-/// Subprocess_popenWait(handle: Long, timeoutMs: Long) -> Int exit code
+/// Subprocess_popenWait(handle: Long, timeoutMs: Long, [wantStatus: Int])
+/// -> Int exit code, or a ProcessStatus object when wantStatus is non-zero
 ///
 /// Closes stdin, reaps the child, and joins the output readers. After the
 /// timeout the child is killed (a timeout returns -1). An unknown handle also
 /// returns -1.
+///
+/// The exit code follows CPython's `Popen.returncode`: a normal exit is its
+/// code, a Unix signal death is the negative signal, and a Windows exit code
+/// is reported as an unsigned 32-bit value. The status object carries that
+/// `returncode` (Long) plus `exited`, `signaled`, `signal`, and `exitedCode`.
 pub(crate) fn native_subprocess_popen_wait(args: &[Value]) -> Result<Value, String> {
     if args.len() < 2 {
         return Err("Subprocess_popenWait: expected (handle, timeoutMs)".to_string());
     }
     let handle = popen_handle(args, "Subprocess_popenWait")?;
     let timeout_ms = args[1].to_i64().unwrap_or(-1);
+    let want_status = args.get(2).map(|v| v.is_truthy()).unwrap_or(false);
     let mut entry = {
         let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
         match registry.remove(&handle) {
             Some(entry) => entry,
-            None => return Ok(Value::Int(-1)),
+            None => return Ok(if want_status { exit_info_value(ExitInfo::timeout()) } else { Value::Int(-1) }),
         }
     };
     entry.stdin = None;
     let result = wait_popen(&mut entry, timeout_ms, "Subprocess_popenWait");
     join_popen_readers(&mut entry);
-    Ok(Value::Int(result?))
+    let info = result?;
+    Ok(if want_status {
+        exit_info_value(info)
+    } else {
+        Value::Int(info.returncode as i32)
+    })
 }
 
-fn wait_popen(entry: &mut PopenHandle, timeout_ms: i64, what: &str) -> Result<i32, String> {
-    if let Some(code) = entry.exit {
-        return Ok(code);
+fn wait_popen(entry: &mut PopenHandle, timeout_ms: i64, what: &str) -> Result<ExitInfo, String> {
+    if let Some(info) = entry.exit {
+        return Ok(info);
     }
     let deadline = if timeout_ms < 0 {
         None
@@ -293,16 +460,17 @@ fn wait_popen(entry: &mut PopenHandle, timeout_ms: i64, what: &str) -> Result<i3
     loop {
         match entry.child.try_wait() {
             Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
-                entry.exit = Some(code);
-                return Ok(code);
+                let info = exit_info(status);
+                entry.exit = Some(info);
+                return Ok(info);
             }
             Ok(None) => {
                 if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
                     let _ = entry.child.kill();
                     let _ = entry.child.wait();
-                    entry.exit = Some(-1);
-                    return Ok(-1);
+                    let info = ExitInfo::timeout();
+                    entry.exit = Some(info);
+                    return Ok(info);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
@@ -687,6 +855,62 @@ mod tests {
 
     fn read(path: &str) -> String {
         std::fs::read_to_string(path).unwrap_or_default()
+    }
+
+    #[test]
+    fn exit_info_reports_normal_exit() {
+        let status = if cfg!(windows) {
+            std::process::Command::new("cmd").args(["/C", "exit 3"]).status()
+        } else {
+            std::process::Command::new("sh").args(["-c", "exit 3"]).status()
+        }
+        .expect("child should run");
+        let info = exit_info(status);
+        assert!(info.exited);
+        assert!(!info.signaled);
+        assert_eq!(info.signal, 0);
+        assert_eq!(info.code, 3);
+        assert_eq!(info.returncode, 3);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exit_info_reports_signal_as_negative() {
+        use std::os::unix::process::ExitStatusExt;
+        let info = exit_info(ExitStatus::from_raw(9));
+        assert!(info.signaled);
+        assert!(!info.exited);
+        assert_eq!(info.signal, 9);
+        assert_eq!(info.returncode, -9);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn exit_info_reports_windows_code_as_unsigned() {
+        use std::os::windows::process::ExitStatusExt;
+        let info = exit_info(ExitStatus::from_raw(0xC000_013A));
+        assert!(info.exited);
+        assert!(!info.signaled);
+        assert_eq!(info.returncode, 0xC000_013A_u32 as i64);
+    }
+
+    #[test]
+    fn env_pairs_reads_class_backed_map() {
+        let mut fields = HashMap::new();
+        fields.insert(
+            "_keys".to_string(),
+            Value::Array { elements: vec![Value::String(Rc::new("A".to_string()))] },
+        );
+        fields.insert(
+            "_values".to_string(),
+            Value::Array { elements: vec![Value::String(Rc::new("1".to_string()))] },
+        );
+        let map = Value::ClassInstance {
+            class_name: "HashMap".to_string(),
+            fields: Rc::new(std::cell::RefCell::new(fields)),
+            vtable: HashMap::new(),
+        };
+        assert_eq!(env_pairs(&map).unwrap(), vec![("A".to_string(), "1".to_string())]);
     }
 
     #[test]

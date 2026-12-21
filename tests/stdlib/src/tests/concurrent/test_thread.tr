@@ -1,8 +1,9 @@
 // Test file for concurrent/Thread.tr
 // Exercises the public API: Thread.init, start, join, detach, getId, isAlive,
-// and the module-level sleep, yield_, currentId, hardwareConcurrency.
-// NOTE: per Thread.tr, the VM runs Thread tasks synchronously on the calling
-// thread (Rc<> is not Send-safe), so start() completes the task before return.
+// name/daemon, current_thread, and the module-level sleep, yield_, currentId,
+// hardwareConcurrency.
+// A non-capturing task runs on its own OS thread in an isolated VM; a capturing
+// task runs synchronously on the calling thread (Rc<> is not Send-safe).
 import tt::concurrent::Thread;
 import tt::lang::Integer;
 import tt::time::Time;
@@ -106,10 +107,11 @@ public fn test_thread_detach(): void {
 }
 
 public fn test_thread_is_alive_after_start_before_join(): void {
-    let t: Thread = new Thread(fn() { /* no-op */ });
+    // is_alive is registry-backed and follows CPython: true once started,
+    // false after the task finishes or the thread is joined. Sleep so the
+    // worker is still running when the flag is read.
+    let t: Thread = new Thread(fn(): void { Thread.sleep(100); });
     t.start();
-    // The synchronous VM completes the task before start() returns, but
-    // isAlive is true until join/detach is called.
     let alive: bool = t.isAlive();
     t.join();
     if (!alive) {
@@ -194,14 +196,92 @@ public fn test_thread_capturing_falls_back(): void {
     }
 }
 
-// current_thread reports the calling thread: MainThread on the VM main thread.
+// current_thread reports the calling thread: MainThread on the VM main thread,
+// with the same ident as currentId.
 public fn test_thread_current_thread_main(): void {
     let current: Thread.CurrentThread = Thread.currentThread();
-    if (current.getName() == "MainThread") {
+    if (current.getName() == "MainThread" && current.ident == Thread.currentId() && !current.isDaemon()) {
         io::println("PASS: currentThread names the main thread");
     } else {
         io::println("FAIL: currentThread name = " + current.getName());
     }
+}
+
+// Inside a spawned non-capturing task, current_thread resolves through the
+// registry to that thread's record: same name, ident and daemon flag as the
+// started Thread object.
+public fn test_thread_current_thread_in_task(): void {
+    let t: Thread = new Thread(fn(): void {
+        let current: Thread.CurrentThread = Thread.currentThread();
+        if (current.getName() == "MainThread") {
+            io::println("FAIL: currentThread inside task named MainThread");
+        } else {
+            io::println("PASS: currentThread inside task names its thread");
+        }
+        if (current.ident == Thread.currentId()) {
+            io::println("PASS: currentThread inside task ident matches currentId");
+        } else {
+            io::println("FAIL: currentThread ident " + Integer.toString(current.ident) + " != currentId " + Integer.toString(Thread.currentId()));
+        }
+        if (current.getName() == "Thread-" + Integer.toString(current.handle)) {
+            io::println("PASS: currentThread name matches its registry handle");
+        } else {
+            io::println("FAIL: currentThread name " + current.getName());
+        }
+        if (!current.isDaemon()) {
+            io::println("PASS: currentThread daemon defaults false");
+        } else {
+            io::println("FAIL: currentThread daemon should default false");
+        }
+    });
+    t.start();
+    t.join();
+}
+
+// active_count counts a started Thread until it is joined.
+public fn test_thread_active_count_tracks_start_and_join(): void {
+    let before: int = Thread.activeCount();
+    let t: Thread = new Thread(fn(): void { Thread.sleep(50); });
+    t.start();
+    let during: int = Thread.activeCount();
+    t.join();
+    let after: int = Thread.activeCount();
+    if (during == before + 1) {
+        io::println("PASS: activeCount sees a started thread");
+    } else {
+        io::println("FAIL: activeCount during = " + Integer.toString(during) + " before = " + Integer.toString(before));
+    }
+    if (after == before) {
+        io::println("PASS: activeCount drops a joined thread");
+    } else {
+        io::println("FAIL: activeCount after = " + Integer.toString(after) + " before = " + Integer.toString(before));
+    }
+}
+
+// name and daemon set before start are applied to the registry entry, so both
+// the Thread object and the task itself observe them.
+public fn test_thread_name_and_daemon(): void {
+    let t: Thread = new Thread(fn(): void {
+        if (Thread.currentThread().isDaemon()) {
+            io::println("PASS: task sees its daemon flag");
+        } else {
+            io::println("FAIL: task daemon flag was not registered");
+        }
+    });
+    t.setName("worker");
+    t.setDaemon(true);
+    t.start();
+    if (t.getName() == "worker") {
+        io::println("PASS: Thread.getName reads the registry");
+    } else {
+        io::println("FAIL: Thread.getName = " + t.getName());
+    }
+    if (t.isDaemon()) {
+        io::println("PASS: Thread.isDaemon reads the registry");
+    } else {
+        io::println("FAIL: Thread.isDaemon should be true");
+    }
+    t.join();
 }
 
 public fn run_all_thread_tests(): void {
@@ -224,4 +304,7 @@ public fn run_all_thread_tests(): void {
     test_thread_runs_concurrently();
     test_thread_capturing_falls_back();
     test_thread_current_thread_main();
+    test_thread_current_thread_in_task();
+    test_thread_active_count_tracks_start_and_join();
+    test_thread_name_and_daemon();
 }

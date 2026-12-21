@@ -303,6 +303,13 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Thread_getId" => Some(thread::native_thread_get_id),
         "Thread_currentId" => Some(thread::native_thread_current_id),
         "Thread_detach" => Some(thread::native_thread_detach),
+        "Thread_currentHandle" => Some(thread::native_thread_current_handle),
+        "Thread_identOf" => Some(thread::native_thread_ident_of),
+        "Thread_nameOf" => Some(thread::native_thread_name_of),
+        "Thread_setNameOf" => Some(thread::native_thread_set_name_of),
+        "Thread_isDaemonOf" => Some(thread::native_thread_daemon_of),
+        "Thread_setDaemonOf" => Some(thread::native_thread_set_daemon_of),
+        "Thread_isAliveOf" => Some(thread::native_thread_is_alive_of),
 
         // Isolated task and channel natives
         "Task_spawn" => Some(task::native_task_spawn),
