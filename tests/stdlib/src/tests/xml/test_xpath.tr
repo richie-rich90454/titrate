@@ -5,7 +5,6 @@ import tt::xml::XPathFunctions;
 import tt::xml::XmlNode;
 import tt::xml::Xml;
 import tt::util::ArrayList;
-import tt::lang::Integer;
 
 public fn test_xpathstep_init(): void {
     let step: XPathStep = new XPathStep("child", "root");
@@ -157,7 +156,7 @@ public fn test_xpath_count(): void {
     let node: XmlNode = Xml.parse("<root><a>1</a><a>2</a><a>3</a></root>");
     let c: int = count(node, "/root/a");
     if (c != 3) {
-        io::println("FAIL: count=" + Integer.toString(c));
+        io::println("FAIL: count=" + c.toString());
     } else {
         io::println("PASS: count works");
     }
@@ -202,7 +201,7 @@ public fn test_xpath_startsWith(): void {
 public fn test_xpath_stringLength(): void {
     let len: int = stringLength("hello");
     if (len != 5) {
-        io::println("FAIL: stringLength=" + Integer.toString(len));
+        io::println("FAIL: stringLength=" + len.toString());
     } else {
         io::println("PASS: stringLength works");
     }
@@ -250,7 +249,7 @@ public fn test_xpath_selectNodes_empty(): void {
     let node: XmlNode = Xml.parse("<root>text</root>");
     let results: ArrayList<XmlNode> = selectNodes(node, "/root/missing");
     if (results.size() != 0) {
-        io::println("FAIL: selectNodes empty size=" + Integer.toString(results.size()));
+        io::println("FAIL: selectNodes empty size=" + results.size().toString());
     } else {
         io::println("PASS: selectNodes empty works");
     }
