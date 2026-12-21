@@ -357,6 +357,11 @@ fn jobj(entries: Vec<(&str, Json)>) -> Json {
 // Framing
 // ---------------------------------------------------------------------------
 
+/// Upper bound on a single framed message body. The client controls
+/// `Content-Length`, so an unbounded value would let one header allocate
+/// gigabytes before any body arrives.
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Read one framed message body. Returns `Ok(None)` at end of input.
 pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
     let mut content_length: Option<usize> = None;
@@ -379,6 +384,15 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
         Some(length) => length,
         None => return Ok(None),
     };
+    if length > MAX_MESSAGE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "Content-Length {} exceeds the {} byte limit",
+                length, MAX_MESSAGE_BYTES
+            ),
+        ));
+    }
     let mut body = vec![0u8; length];
     reader.read_exact(&mut body)?;
     Ok(Some(String::from_utf8_lossy(&body).into_owned()))
@@ -1950,6 +1964,16 @@ mod tests {
         );
         let mut reader = io::BufReader::new(Cursor::new(buffer));
         assert_eq!(read_message(&mut reader).unwrap(), Some(body.to_string()));
+    }
+
+    #[test]
+    fn framing_rejects_oversized_content_length() {
+        // No body is provided: rejection must come from the header alone, before
+        // any allocation proportional to Content-Length.
+        let header = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE_BYTES + 1);
+        let mut reader = io::BufReader::new(Cursor::new(header.into_bytes()));
+        let err = read_message(&mut reader).expect_err("oversized message must be rejected");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

@@ -3,11 +3,11 @@
   "source": "CPython 3.12 standard library",
   "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full module-surface audit.",
   "summary": {
-    "modules": 5,
-    "compared": 38,
-    "implemented": 34,
-    "partial": 4,
-    "missing": 0
+    "modules": 16,
+    "compared": 179,
+    "implemented": 135,
+    "partial": 36,
+    "missing": 8
   },
   "modules": [
     {
@@ -44,6 +44,83 @@
       "implemented": 4,
       "partial": 0,
       "missing": 0
+    },
+    {
+      "name": "string",
+      "compared": 8,
+      "implemented": 6,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "name": "collections",
+      "compared": 17,
+      "implemented": 16,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "name": "itertools",
+      "compared": 18,
+      "implemented": 10,
+      "partial": 8,
+      "missing": 0
+    },
+    {
+      "name": "functools",
+      "compared": 9,
+      "implemented": 5,
+      "partial": 4,
+      "missing": 0
+    },
+    {
+      "name": "re",
+      "compared": 12,
+      "implemented": 10,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "name": "pathlib",
+      "compared": 19,
+      "implemented": 11,
+      "partial": 7,
+      "missing": 1
+    },
+    {
+      "name": "time",
+      "compared": 7,
+      "implemented": 4,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "name": "random",
+      "compared": 20,
+      "implemented": 17,
+      "partial": 3,
+      "missing": 0
+    },
+    {
+      "name": "subprocess",
+      "compared": 7,
+      "implemented": 3,
+      "partial": 2,
+      "missing": 2
+    },
+    {
+      "name": "threading",
+      "compared": 9,
+      "implemented": 6,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "name": "asyncio",
+      "compared": 15,
+      "implemented": 13,
+      "partial": 0,
+      "missing": 2
     }
   ],
   "entries": [
@@ -350,6 +427,1134 @@
       "target": "DateTime.strptime",
       "file": "lib/tt/time/DateTime.tr",
       "reason": "parse with a pattern"
+    },
+    {
+      "module": "string",
+      "name": "capwords",
+      "status": "implemented",
+      "target": "StringUtils.capwords",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "string",
+      "name": "Template",
+      "status": "implemented",
+      "target": "StringUtils.Template",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "template substitution class"
+    },
+    {
+      "module": "string",
+      "name": "Template.substitute",
+      "status": "partial",
+      "target": "StringUtils.substitute",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "missing keys are reported inline instead of raising"
+    },
+    {
+      "module": "string",
+      "name": "Template.safe_substitute",
+      "status": "implemented",
+      "target": "StringUtils.safeSubstitute",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "leaves missing placeholders unchanged"
+    },
+    {
+      "module": "string",
+      "name": "ascii_letters",
+      "status": "implemented",
+      "target": "StringUtils.asciiLetters",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "same constant"
+    },
+    {
+      "module": "string",
+      "name": "digits",
+      "status": "implemented",
+      "target": "StringUtils.digits",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "same constant"
+    },
+    {
+      "module": "string",
+      "name": "punctuation",
+      "status": "implemented",
+      "target": "StringUtils.punctuation",
+      "file": "lib/tt/string/StringUtils.tr",
+      "reason": "same constant"
+    },
+    {
+      "module": "string",
+      "name": "Formatter",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "collections",
+      "name": "Counter",
+      "status": "implemented",
+      "target": "Counter.Counter",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "Counter.most_common",
+      "status": "implemented",
+      "target": "Counter.mostCommon",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "Counter.elements",
+      "status": "implemented",
+      "target": "Counter.elements",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "Counter.subtract",
+      "status": "implemented",
+      "target": "Counter.subtract",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "Counter.total",
+      "status": "implemented",
+      "target": "Counter.total",
+      "file": "lib/tt/util/Counter.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "defaultdict",
+      "status": "implemented",
+      "target": "defaultdict.defaultdict",
+      "file": "lib/tt/util/defaultdict.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "defaultdict.get",
+      "status": "partial",
+      "target": "defaultdict.get",
+      "file": "lib/tt/util/defaultdict.tr",
+      "reason": "inserts the factory default like __getitem__, unlike dict.get"
+    },
+    {
+      "module": "collections",
+      "name": "OrderedDict",
+      "status": "implemented",
+      "target": "OrderedDict.OrderedDict",
+      "file": "lib/tt/util/OrderedDict.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "OrderedDict.move_to_end",
+      "status": "implemented",
+      "target": "OrderedDict.moveToEnd",
+      "file": "lib/tt/util/OrderedDict.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "OrderedDict.popitem",
+      "status": "implemented",
+      "target": "OrderedDict.popItem",
+      "file": "lib/tt/util/OrderedDict.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "deque",
+      "status": "implemented",
+      "target": "Deque.Deque",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "deque.appendleft",
+      "status": "implemented",
+      "target": "Deque.pushLeft",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": "same operation, named pushLeft"
+    },
+    {
+      "module": "collections",
+      "name": "deque.popleft",
+      "status": "implemented",
+      "target": "Deque.popLeft",
+      "file": "lib/tt/util/Deque.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "collections",
+      "name": "namedtuple",
+      "status": "implemented",
+      "target": "namedTuple.namedTuple",
+      "file": "lib/tt/util/namedTuple.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "namedtuple._replace",
+      "status": "implemented",
+      "target": "namedTuple.replace",
+      "file": "lib/tt/util/namedTuple.tr",
+      "reason": "same operation, named replace"
+    },
+    {
+      "module": "collections",
+      "name": "ChainMap",
+      "status": "implemented",
+      "target": "ChainMap.ChainMap",
+      "file": "lib/tt/util/ChainMap.tr",
+      "reason": "same container"
+    },
+    {
+      "module": "collections",
+      "name": "ChainMap.new_child",
+      "status": "implemented",
+      "target": "ChainMap.newChild",
+      "file": "lib/tt/util/ChainMap.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "chain",
+      "status": "partial",
+      "target": "ItertoolsSeq.chain",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "takes one list of iterables instead of varargs"
+    },
+    {
+      "module": "itertools",
+      "name": "accumulate",
+      "status": "partial",
+      "target": "ItertoolsSeq.accumulate",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "combining function is required; Python defaults to addition"
+    },
+    {
+      "module": "itertools",
+      "name": "combinations",
+      "status": "implemented",
+      "target": "Itertools.combinations",
+      "file": "lib/tt/itertools/Itertools.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "combinations_with_replacement",
+      "status": "implemented",
+      "target": "Itertools.combinationsWithReplacement",
+      "file": "lib/tt/itertools/Itertools.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "permutations",
+      "status": "partial",
+      "target": "Itertools.permutations",
+      "file": "lib/tt/itertools/Itertools.tr",
+      "reason": "r is required; Python defaults to the full length"
+    },
+    {
+      "module": "itertools",
+      "name": "product",
+      "status": "partial",
+      "target": "Itertools.product",
+      "file": "lib/tt/itertools/Itertools.tr",
+      "reason": "two iterables only; no repeat argument"
+    },
+    {
+      "module": "itertools",
+      "name": "islice",
+      "status": "implemented",
+      "target": "ItertoolsSeq.islice",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation with explicit step"
+    },
+    {
+      "module": "itertools",
+      "name": "repeat",
+      "status": "partial",
+      "target": "ItertoolsSeq.repeat",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "count is required; Python's is optional"
+    },
+    {
+      "module": "itertools",
+      "name": "cycle",
+      "status": "partial",
+      "target": "ItertoolsSeq.cycle",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "bounded by an explicit count instead of infinite"
+    },
+    {
+      "module": "itertools",
+      "name": "zip_longest",
+      "status": "implemented",
+      "target": "ItertoolsSeq.zipLongest",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "starmap",
+      "status": "implemented",
+      "target": "ItertoolsSeq.starmap",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "compress",
+      "status": "implemented",
+      "target": "ItertoolsSeq.compress",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "filterfalse",
+      "status": "implemented",
+      "target": "ItertoolsSeq.filterFalse",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "dropwhile",
+      "status": "implemented",
+      "target": "ItertoolsSeq.dropWhile",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "takewhile",
+      "status": "implemented",
+      "target": "ItertoolsSeq.takeWhile",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "groupby",
+      "status": "partial",
+      "target": "ItertoolsSeq.groupby",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "returns grouped lists, not (key, iterator) pairs"
+    },
+    {
+      "module": "itertools",
+      "name": "pairwise",
+      "status": "implemented",
+      "target": "ItertoolsSeq.pairwise",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "itertools",
+      "name": "tee",
+      "status": "partial",
+      "target": "ItertoolsSeq.tee",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "returns materialized lists, not independent iterators"
+    },
+    {
+      "module": "functools",
+      "name": "reduce",
+      "status": "partial",
+      "target": "Functools.reduce",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "initial value is required and comes last"
+    },
+    {
+      "module": "functools",
+      "name": "partial",
+      "status": "implemented",
+      "target": "Functools.partial",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "functools",
+      "name": "cache",
+      "status": "implemented",
+      "target": "Functools.cache",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "unbounded memoization"
+    },
+    {
+      "module": "functools",
+      "name": "lru_cache",
+      "status": "implemented",
+      "target": "Functools.lruCache",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "capacity-bounded memoization"
+    },
+    {
+      "module": "functools",
+      "name": "cmp_to_key",
+      "status": "partial",
+      "target": "Functools.cmpToKey",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "returns a CmpKey with a null placeholder value"
+    },
+    {
+      "module": "functools",
+      "name": "total_ordering",
+      "status": "partial",
+      "target": "Functools.totalOrdering",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "no-op: methods cannot be added to a class"
+    },
+    {
+      "module": "functools",
+      "name": "wraps",
+      "status": "partial",
+      "target": "Functools.wraps",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "returns WrapperInfo instead of copying metadata onto the wrapper"
+    },
+    {
+      "module": "functools",
+      "name": "singledispatch",
+      "status": "implemented",
+      "target": "Functools.singledispatch",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "type-name dispatch registry"
+    },
+    {
+      "module": "functools",
+      "name": "cached_property",
+      "status": "implemented",
+      "target": "Functools.cachedProperty",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "computes once and caches"
+    },
+    {
+      "module": "re",
+      "name": "compile",
+      "status": "implemented",
+      "target": "Regex.Regex",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "new Regex(pattern) constructs a pattern object"
+    },
+    {
+      "module": "re",
+      "name": "match",
+      "status": "partial",
+      "target": "Regex.match",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "returns bool, not a Match"
+    },
+    {
+      "module": "re",
+      "name": "search",
+      "status": "implemented",
+      "target": "Regex.find",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "finds the first match anywhere"
+    },
+    {
+      "module": "re",
+      "name": "fullmatch",
+      "status": "implemented",
+      "target": "Regex.fullmatch",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "re",
+      "name": "findall",
+      "status": "partial",
+      "target": "Regex.findAll",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "returns Match objects, not strings"
+    },
+    {
+      "module": "re",
+      "name": "finditer",
+      "status": "implemented",
+      "target": "Regex.finditer",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "re",
+      "name": "sub",
+      "status": "implemented",
+      "target": "Regex.replaceAll",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "same operation, named replaceAll"
+    },
+    {
+      "module": "re",
+      "name": "subn",
+      "status": "implemented",
+      "target": "Regex.subn",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "returns Pair<string,int>"
+    },
+    {
+      "module": "re",
+      "name": "split",
+      "status": "implemented",
+      "target": "Regex.split",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "re",
+      "name": "escape",
+      "status": "implemented",
+      "target": "Regex.escape",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "re",
+      "name": "Match.group",
+      "status": "implemented",
+      "target": "Match.group",
+      "file": "lib/tt/regex/Match.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "re",
+      "name": "Match.span",
+      "status": "implemented",
+      "target": "Match.span",
+      "file": "lib/tt/regex/Match.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path",
+      "status": "implemented",
+      "target": "Path.Path",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same type"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.exists",
+      "status": "implemented",
+      "target": "Path.exists",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.is_file",
+      "status": "implemented",
+      "target": "Path.isFile",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.is_dir",
+      "status": "implemented",
+      "target": "Path.isDir",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.name",
+      "status": "implemented",
+      "target": "Path.fileName",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation, named fileName"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.parent",
+      "status": "partial",
+      "target": "Path.parent",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns a string, not a Path"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.parents",
+      "status": "partial",
+      "target": "Path.parents",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns an ArrayList<string>, not a sequence of Path"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.stem",
+      "status": "implemented",
+      "target": "Path.stem",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.suffix",
+      "status": "partial",
+      "target": "Path.extension",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns the extension without the leading dot"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.suffixes",
+      "status": "implemented",
+      "target": "Path.suffixes",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.with_suffix",
+      "status": "implemented",
+      "target": "Path.withSuffix",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.read_text",
+      "status": "implemented",
+      "target": "Path.readText",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.write_text",
+      "status": "implemented",
+      "target": "Path.writeText",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.mkdir",
+      "status": "partial",
+      "target": "Path.mkdir",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "no parents or exist_ok options"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.rename",
+      "status": "partial",
+      "target": "Path.renameTo",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "returns bool instead of a new Path"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.resolve",
+      "status": "partial",
+      "target": "Path.resolve",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "takes an explicit other path; no strict mode"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.glob",
+      "status": "partial",
+      "target": "Glob.glob",
+      "file": "lib/tt/file/Glob.tr",
+      "reason": "module-level pattern matching, not bound to this Path"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.iterdir",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "pathlib",
+      "name": "Path.unlink",
+      "status": "implemented",
+      "target": "Path.unlink",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "time",
+      "name": "time",
+      "status": "implemented",
+      "target": "Time.epochSeconds",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "float seconds since the epoch"
+    },
+    {
+      "module": "time",
+      "name": "sleep",
+      "status": "partial",
+      "target": "Time.sleep",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "takes milliseconds, not seconds"
+    },
+    {
+      "module": "time",
+      "name": "monotonic",
+      "status": "implemented",
+      "target": "Time.monotonic",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "time",
+      "name": "perf_counter",
+      "status": "implemented",
+      "target": "Time.perfCounter",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "time",
+      "name": "process_time",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "time",
+      "name": "strftime",
+      "status": "implemented",
+      "target": "DateTime.strftime",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "format with a pattern"
+    },
+    {
+      "module": "time",
+      "name": "localtime",
+      "status": "partial",
+      "target": "DateTime.fromTimestamp",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "returns a DateTime instead of a struct_time"
+    },
+    {
+      "module": "random",
+      "name": "random",
+      "status": "implemented",
+      "target": "Random.random",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "seed",
+      "status": "implemented",
+      "target": "Random.seed",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "reseed the module-level RNG"
+    },
+    {
+      "module": "random",
+      "name": "uniform",
+      "status": "implemented",
+      "target": "Random.uniform",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "randint",
+      "status": "implemented",
+      "target": "Random.randint",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "choice",
+      "status": "implemented",
+      "target": "Random.choice",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "shuffle",
+      "status": "partial",
+      "target": "Random.shuffle",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "module-level form accepts only ArrayList<double>"
+    },
+    {
+      "module": "random",
+      "name": "sample",
+      "status": "partial",
+      "target": "Random.sample",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "module-level form accepts only ArrayList<double>"
+    },
+    {
+      "module": "random",
+      "name": "choices",
+      "status": "partial",
+      "target": "Random.choices",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "module-level form accepts only ArrayList<double> data"
+    },
+    {
+      "module": "random",
+      "name": "gauss",
+      "status": "implemented",
+      "target": "Random.normalvariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same normal distribution"
+    },
+    {
+      "module": "random",
+      "name": "getstate",
+      "status": "implemented",
+      "target": "Random.getstate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "setstate",
+      "status": "implemented",
+      "target": "Random.setstate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "triangular",
+      "status": "implemented",
+      "target": "Random.triangular",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "betavariate",
+      "status": "implemented",
+      "target": "Random.betavariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "expovariate",
+      "status": "implemented",
+      "target": "Random.expovariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "gammavariate",
+      "status": "implemented",
+      "target": "Random.gammavariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "lognormvariate",
+      "status": "implemented",
+      "target": "Random.lognormvariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "normalvariate",
+      "status": "implemented",
+      "target": "Random.normalvariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "vonmisesvariate",
+      "status": "implemented",
+      "target": "Random.vonmisesvariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "paretovariate",
+      "status": "implemented",
+      "target": "Random.paretovariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "random",
+      "name": "weibullvariate",
+      "status": "implemented",
+      "target": "Random.weibullvariate",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "subprocess",
+      "name": "run",
+      "status": "partial",
+      "target": "Subprocess.run",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "returns only an exit code, not a CompletedProcess"
+    },
+    {
+      "module": "subprocess",
+      "name": "call",
+      "status": "implemented",
+      "target": "Subprocess.run",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "same exit-code return"
+    },
+    {
+      "module": "subprocess",
+      "name": "check_output",
+      "status": "implemented",
+      "target": "Subprocess.checkOutput",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "subprocess",
+      "name": "check_call",
+      "status": "implemented",
+      "target": "Subprocess.checkCall",
+      "file": "lib/tt/subprocess/Subprocess.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "subprocess",
+      "name": "Popen",
+      "status": "partial",
+      "target": "Subprocess.Popen",
+      "file": "lib/tt/lang/Subprocess.tr",
+      "reason": "no live process: wait() runs the command to completion"
+    },
+    {
+      "module": "subprocess",
+      "name": "PIPE",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "subprocess",
+      "name": "DEVNULL",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "threading",
+      "name": "Thread",
+      "status": "partial",
+      "target": "Thread.Thread",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "start() runs the task synchronously on the calling thread"
+    },
+    {
+      "module": "threading",
+      "name": "current_thread",
+      "status": "partial",
+      "target": "Thread.currentThreadId",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "returns a ThreadId, not a Thread object"
+    },
+    {
+      "module": "threading",
+      "name": "get_ident",
+      "status": "implemented",
+      "target": "Thread.currentId",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "threading",
+      "name": "Lock",
+      "status": "implemented",
+      "target": "Mutex.Mutex",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "mutual-exclusion lock"
+    },
+    {
+      "module": "threading",
+      "name": "Event",
+      "status": "implemented",
+      "target": "Event.Event",
+      "file": "lib/tt/concurrent/Event.tr",
+      "reason": "same type"
+    },
+    {
+      "module": "threading",
+      "name": "Event.wait",
+      "status": "implemented",
+      "target": "Event.wait",
+      "file": "lib/tt/concurrent/Event.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "threading",
+      "name": "Event.set",
+      "status": "implemented",
+      "target": "Event.set",
+      "file": "lib/tt/concurrent/Event.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "threading",
+      "name": "local",
+      "status": "implemented",
+      "target": "ThreadLocal.ThreadLocal",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "thread-local storage"
+    },
+    {
+      "module": "threading",
+      "name": "active_count",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "asyncio",
+      "name": "run",
+      "status": "implemented",
+      "target": "Asyncio.run",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "sleep",
+      "status": "implemented",
+      "target": "Asyncio.sleep",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "gather",
+      "status": "implemented",
+      "target": "Asyncio.gather",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "wait",
+      "status": "implemented",
+      "target": "Asyncio.wait",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "wait_for",
+      "status": "implemented",
+      "target": "Asyncio.waitFor",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "create_task",
+      "status": "implemented",
+      "target": "Asyncio.createTask",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "Queue",
+      "status": "implemented",
+      "target": "Asyncio.Queue",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same type"
+    },
+    {
+      "module": "asyncio",
+      "name": "Lock",
+      "status": "implemented",
+      "target": "Asyncio.Lock",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same type"
+    },
+    {
+      "module": "asyncio",
+      "name": "Semaphore",
+      "status": "implemented",
+      "target": "Asyncio.Semaphore",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same type"
+    },
+    {
+      "module": "asyncio",
+      "name": "open_connection",
+      "status": "implemented",
+      "target": "Asyncio.openTcpConnection",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "TCP-only counterpart"
+    },
+    {
+      "module": "asyncio",
+      "name": "start_server",
+      "status": "implemented",
+      "target": "Asyncio.startTcpServer",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "TCP-only counterpart"
+    },
+    {
+      "module": "asyncio",
+      "name": "get_event_loop",
+      "status": "implemented",
+      "target": "Asyncio.getEventLoop",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "new_event_loop",
+      "status": "implemented",
+      "target": "Asyncio.newEventLoop",
+      "file": "lib/tt/concurrent/Asyncio.tr",
+      "reason": "same operation"
+    },
+    {
+      "module": "asyncio",
+      "name": "shield",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
+    },
+    {
+      "module": "asyncio",
+      "name": "to_thread",
+      "status": "missing",
+      "target": "",
+      "file": "",
+      "reason": "no Titrate counterpart located"
     }
   ]
 }

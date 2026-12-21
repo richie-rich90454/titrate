@@ -8,14 +8,17 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use crate::bytecode::chunk::Chunk;
 use crate::bytecode::frame::{ClassDef, EnumDef, FieldDef, FunctionDef, VariantDef};
 use crate::bytecode::value::Value;
+use crate::runtime_policy::RuntimePolicy;
 
 use super::super::Vm;
 
@@ -376,6 +379,56 @@ fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Result<Value, S
 }
 
 // ---------------------------------------------------------------------------
+// Caller policy snapshot
+// ---------------------------------------------------------------------------
+
+/// Send-only view of the spawning VM's runtime policy, captured on the spawning
+/// thread and rebuilt into a full `RuntimePolicy` inside the task's VM.
+///
+/// The native ABI only exposes the policy state that `Vm::set_policy` publishes
+/// to the natives module (sandbox root, allocation budget, wall deadline), so
+/// these are what crosses the thread boundary. A `Some` sandbox root means the
+/// caller is untrusted: `RuntimePolicy` has no other way to produce one.
+/// shortcut: step/output/call-depth budgets fall back to the untrusted defaults,
+//  so a caller-tightened budget is not inherited exactly; upgrade by passing the
+//  whole policy through the native context (see vm/mod.rs `set_policy`).
+#[derive(Clone)]
+struct PolicySnapshot {
+    sandbox_root: Option<PathBuf>,
+    allocation_budget: usize,
+    wall_deadline: Option<Instant>,
+}
+
+impl PolicySnapshot {
+    fn capture() -> Self {
+        Self {
+            sandbox_root: super::SANDBOX_ROOT.with(|root| root.borrow().clone()),
+            allocation_budget: super::ALLOCATION_BUDGET.with(|budget| *budget.borrow()),
+            wall_deadline: super::wall_deadline(),
+        }
+    }
+
+    /// Rebuild the caller's policy in the task's VM. Trusted callers stay
+    /// trusted; untrusted callers keep their sandbox root and the budgets that
+    /// are observable, tightened rather than loosened.
+    fn to_policy(&self) -> RuntimePolicy {
+        let Some(root) = &self.sandbox_root else {
+            return RuntimePolicy::trusted();
+        };
+        let mut budgets = RuntimePolicy::untrusted(root.clone()).budgets().clone();
+        budgets.max_allocation = self.allocation_budget.min(budgets.max_allocation);
+        if let Some(deadline) = self.wall_deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            budgets.max_wall_time = Some(match budgets.max_wall_time {
+                Some(cap) => remaining.min(cap),
+                None => remaining,
+            });
+        }
+        RuntimePolicy::untrusted(root.clone()).with_budgets(budgets)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Task handle registry
 // ---------------------------------------------------------------------------
 
@@ -429,6 +482,10 @@ pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
         .iter()
         .map(to_send_value)
         .collect::<Result<_, _>>()?;
+    // A task starts a fresh VM, which defaults to a trusted policy. Carry the
+    // spawner's restriction across the boundary so a sandboxed program cannot
+    // regain capabilities by spawning.
+    let policy = PolicySnapshot::capture();
 
     let handle = TASK_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     let join_handle = thread::Builder::new()
@@ -436,6 +493,7 @@ pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
         .spawn(move || -> TaskResult {
             install_program(program.clone());
             let mut vm = build_vm(&program);
+            vm.set_policy(policy.to_policy());
             let vm_args: Vec<Value> = task_args.iter().map(from_send_value).collect();
             let result = run_function(&mut vm, func_idx, &vm_args)?;
             to_send_value(&result)
@@ -519,5 +577,46 @@ mod tests {
             upvalues: Vec::new(),
         };
         assert_eq!(task_function_index(Some(&closure)).unwrap(), 42);
+    }
+
+    #[test]
+    fn untrusted_policy_is_inherited_by_spawned_task() {
+        let root = std::env::temp_dir().join(format!("titrate_task_policy_{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("create sandbox root");
+
+        // Sys_sleep is not in the untrusted allowlist, so the task must see the
+        // same denial the spawning VM would.
+        let source = r#"
+public fn attempt(): void {
+    Sys_sleep(0);
+}
+
+public fn main(): void {
+}
+"#;
+        let tokens = crate::lexer::tokenize(source).expect("tokens");
+        let ast = crate::parser::parse(tokens).expect("ast");
+        let mut compiler = crate::bytecode::Compiler::new();
+        let compiled = compiler.compile(&ast).expect("compile");
+
+        let mut vm = Vm::new();
+        vm.load_program(compiled);
+        vm.set_policy(RuntimePolicy::untrusted(root.clone()));
+        let attempt = vm
+            .functions
+            .iter()
+            .position(|f| f.name == "attempt")
+            .expect("attempt function");
+
+        // Call the native directly: this test is about the task's policy, not
+        // about whether the spawning VM may reach Task_spawn itself.
+        let handle = native_task_spawn(&[Value::Function(attempt as u16)]).expect("spawn task");
+        let err = native_task_join(&[handle]).expect_err("the task must inherit the sandbox");
+
+        assert!(err.contains("E5001"), "unexpected error: {}", err);
+
+        // Restore trusted thread-local state in case tests share a thread.
+        vm.set_policy(RuntimePolicy::trusted());
+        std::fs::remove_dir_all(&root).ok();
     }
 }

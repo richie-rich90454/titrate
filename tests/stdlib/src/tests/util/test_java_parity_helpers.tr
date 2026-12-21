@@ -1,12 +1,15 @@
 // Tests for the Java-facing stdlib helpers tracked in docs/java-coverage.json.
 import tt::util::HashSet;
 import tt::util::StringBuilder;
+import tt::util::ArrayList;
 import tt::util::ArrayListIterator;
 import tt::util::LinkedList;
 import tt::util::TreeMap;
+import tt::util::Pair;
 import tt::lang::Optional;
 import tt::io::BufferedReader;
 import tt::io::File;
+import tt::file::Path;
 
 public fn test_java_parity_hashset_iterator(): void {
     let s: HashSet<int> = new HashSet<int>();
@@ -100,6 +103,146 @@ public fn test_java_parity_bufferedreader_ready(): void {
     }
 }
 
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public fn test_java_parity_string(): void {
+    check("String.equals true", String.equals("abc", "abc"));
+    check("String.equals false", !String.equals("abc", "abd"));
+    check("String.equals non-string", !String.equals("abc", 5));
+    check("String.equalsIgnoreCase", String.equalsIgnoreCase("AbC", "aBc"));
+    check("String.equalsIgnoreCase false", !String.equalsIgnoreCase("abc", "abd"));
+    check("String.matches full", String.matches("12345", r"\d+"));
+    check("String.matches rejects prefix", !String.matches("12a", r"\d+"));
+    check("String.matches dot", String.matches("abc", "a.c"));
+    check("String.replaceAll", String.replaceAll("a1b22c", r"\d+", "#") == "a#b#c");
+    check("String.valueOf int", String.valueOf(42) == "42");
+    check("String.valueOf bool", String.valueOf(true) == "true");
+    check("String.valueOf null", String.valueOf(null) == "null");
+    check("String.hashCode", String.hashCode("hello") == 99162322);
+    check("String.codePointAt", String.codePointAt("A", 0) == 65);
+    check("String.compareToIgnoreCase", String.compareToIgnoreCase("ABC", "abd") < 0);
+}
+
+public fn test_java_parity_path(): void {
+    let p: Path = new Path("a/b/c");
+    check("Path.startsWith", p.startsWith("a/b"));
+    check("Path.startsWith false", !p.startsWith("a/x"));
+    check("Path.endsWith", p.endsWith("b/c"));
+    check("Path.endsWith one", p.endsWith("c"));
+    check("Path.endsWith false", !p.endsWith("a"));
+    check("Path.getNameCount", p.getNameCount() == 3);
+    check("Path.subpath", p.subpath(1, 3) == "b/c");
+    check("Path.getName", p.getName(1) == "b");
+    check("Path.toFile", p.toFile().getPath() == "a/b/c");
+    check("Path.getRoot", new Path("/a/b").getRoot() == "/");
+    check("Path.getRoot relative", new Path("a/b").getRoot() == null);
+}
+
+public fn test_java_parity_file(): void {
+    let dir: File = new File("java_parity_probe_dir");
+    if (dir.exists()) { dir.delete(); }
+    check("File.mkdir", dir.mkdir());
+    check("File.mkdir again", !dir.mkdir());
+    let f: File = new File("java_parity_probe_dir/child.txt");
+    check("File.createNewFile", f.createNewFile());
+    check("File.createNewFile again", !f.createNewFile());
+    check("File.getName", f.getName() == "child.txt");
+    check("File.getParent", f.getParent() == "java_parity_probe_dir");
+    check("File.canRead", f.canRead());
+    check("File.canWrite", f.canWrite());
+    check("File.getAbsolutePath", String.endsWith(f.getAbsolutePath(), "child.txt"));
+    f.delete();
+    dir.delete();
+}
+
+public fn test_java_parity_optional(): void {
+    let present: Optional<int> = Optional<int>::of(5);
+    let empty: Optional<int> = Optional<int>::empty();
+    let s: ArrayList<int> = present.stream();
+    check("Optional.stream present", s.size() == 1 && s.get(0) == 5);
+    check("Optional.stream empty", empty.stream().size() == 0);
+    check("Optional.hashCode empty", empty.hashCode() == 0);
+    check("Optional.hashCode stable", present.hashCode() == Optional<int>::of(5).hashCode());
+    check("Optional.hashCode differs", present.hashCode() != Optional<int>::of(6).hashCode());
+}
+
+public fn test_java_parity_treemap(): void {
+    let map: TreeMap<int, string> = new TreeMap<int, string>();
+    map.put(10, "a");
+    map.put(20, "b");
+    map.put(30, "c");
+    check("TreeMap.lowerKey", map.lowerKey(20) == 10);
+    check("TreeMap.lowerKey between", map.lowerKey(25) == 20);
+    check("TreeMap.lowerKey none", map.lowerKey(10) == null);
+    check("TreeMap.headMap", map.headMap(20).size() == 1 && map.headMap(20).get(10) == "a");
+    check("TreeMap.tailMap", map.tailMap(20).size() == 2);
+    check("TreeMap.subMap", map.subMap(15, 30).size() == 1 && map.subMap(15, 30).get(20) == "b");
+    check("TreeMap.comparator", map.comparator() != null && map.comparator()(1, 2) < 0);
+    let desc: TreeMap<int, string> = map.descendingMap();
+    check("TreeMap.descendingMap", desc.size() == 3 && desc.firstKey() == 30 && desc.lastKey() == 10);
+    let first: Pair<int, string> = map.pollFirstEntry();
+    check("TreeMap.pollFirstEntry", first.first == 10 && map.size() == 2);
+    let last: Pair<int, string> = map.pollLastEntry();
+    check("TreeMap.pollLastEntry", last.first == 30 && map.size() == 1);
+}
+
+public fn test_java_parity_hashset_bulk(): void {
+    let a: HashSet<int> = new HashSet<int>();
+    a.add(1);
+    a.add(2);
+    let b: HashSet<int> = new HashSet<int>();
+    b.add(2);
+    b.add(3);
+    check("HashSet.addAll", a.addAll(b) && a.size() == 3 && a.contains(3));
+    check("HashSet.addAll again", !a.addAll(b));
+    let c: HashSet<int> = new HashSet<int>();
+    c.add(1);
+    c.add(2);
+    check("HashSet.containsAll", a.containsAll(c));
+    check("HashSet.removeAll", a.removeAll(b) && a.size() == 1 && a.contains(1));
+    let d: HashSet<int> = new HashSet<int>();
+    d.add(1);
+    a.add(9);
+    check("HashSet.retainAll", a.retainAll(d) && a.size() == 1 && a.contains(1));
+}
+
+public fn test_java_parity_linkedlist_deque(): void {
+    let list: LinkedList<int> = new LinkedList<int>();
+    list.addLast(2);
+    list.push(1);
+    check("LinkedList.push", list.getFirst() == 1 && list.size() == 2);
+    check("LinkedList.pop", list.pop() == 1);
+    check("LinkedList.poll", list.poll() == 2);
+    check("LinkedList.poll empty", list.poll() == null);
+    check("LinkedList.offer", list.offer(3) && list.getLast() == 3);
+    list.addLast(4);
+    list.addLast(5);
+    let it: ArrayListIterator<int> = list.descendingIterator();
+    let got: string = "";
+    while (it.hasNext()) {
+        got = got + Integer.toString(it.next());
+    }
+    check("LinkedList.descendingIterator", got == "543");
+}
+
+public fn test_java_parity_bufferedreader_mark_supported(): void {
+    let path: string = "java_parity_mark_supported.txt";
+    let f: File = new File(path);
+    f.write("line");
+    f.close();
+    let reader: BufferedReader = new BufferedReader(path);
+    check("BufferedReader.markSupported", reader.markSupported());
+    reader.close();
+    let cleanup: File = new File(path);
+    cleanup.delete();
+}
+
 public fn run_all_java_parity_helpers_tests(): void {
     io::println("=== Java parity helpers Tests ===");
     test_java_parity_hashset_iterator();
@@ -108,4 +251,12 @@ public fn run_all_java_parity_helpers_tests(): void {
     test_java_parity_treemap_higher_key();
     test_java_parity_linkedlist_peek();
     test_java_parity_bufferedreader_ready();
+    test_java_parity_string();
+    test_java_parity_path();
+    test_java_parity_file();
+    test_java_parity_optional();
+    test_java_parity_treemap();
+    test_java_parity_hashset_bulk();
+    test_java_parity_linkedlist_deque();
+    test_java_parity_bufferedreader_mark_supported();
 }

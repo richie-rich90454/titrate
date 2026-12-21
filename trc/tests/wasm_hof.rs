@@ -204,3 +204,111 @@ public fn main(): void {
 "#,
     );
 }
+
+#[test]
+fn iterator_take_skip() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(10); xs.add(20); xs.add(30); xs.add(40);
+    let it = xs.iterator();
+    io::println(it.take(2).collect().toString());
+    io::println(it.skip(2).collect().toString());
+    io::println(it.take(0).collect().toString());
+    it.next();
+    io::println(it.take(2).collect().toString());
+    io::println(it.skip(1).collect().toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn iterator_chain() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let a = new ArrayList<int>();
+    a.add(1); a.add(2); a.add(3);
+    let b = new ArrayList<int>();
+    b.add(4); b.add(5);
+    let ia = a.iterator();
+    ia.next();
+    let ib = b.iterator();
+    ib.next();
+    io::println(ia.chain(ib).collect().toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn iterator_find_position() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(10); xs.add(20); xs.add(30); xs.add(40);
+    let it = xs.iterator();
+    io::println(it.find(fn(x: int): bool => x > 15));
+    io::println(Integer.toString(it.position(fn(x: int): bool => x == 30)));
+    io::println(it.find(fn(x: int): bool => x > 100));
+    io::println(Json.stringify(it.find(fn(x: int): bool => x > 100)));
+}
+"#,
+    );
+}
+
+#[test]
+fn iterator_aggregates() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    xs.add(3); xs.add(1); xs.add(4); xs.add(2);
+    let it = xs.iterator();
+    io::println(Integer.toString(it.count()));
+    io::println(Double.toString(it.sum()));
+    io::println(Double.toString(it.product()));
+    io::println(Integer.toString(it.max()));
+    io::println(Integer.toString(it.min()));
+    io::println(Integer.toString(it.nth(1)));
+    io::println(Integer.toString(it.count()));
+    io::println(Integer.toString(it.last()));
+    io::println(it.collect().toString());
+}
+"#,
+    );
+}
+
+#[test]
+fn iterator_sum_product_doubles() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<double>();
+    xs.add(1.5); xs.add(2.0); xs.add(4.0);
+    let it = xs.iterator();
+    io::println(Double.toString(it.sum()));
+    io::println(Double.toString(it.product()));
+}
+"#,
+    );
+}
+
+#[test]
+fn iterator_empty_aggregates() {
+    assert_parity(
+        r#"
+public fn main(): void {
+    let xs = new ArrayList<int>();
+    let it = xs.iterator();
+    io::println(Double.toString(it.sum()));
+    io::println(Double.toString(it.product()));
+    io::println(it.take(3).collect().toString());
+    io::println(it.skip(3).collect().toString());
+}
+"#,
+    );
+}

@@ -283,6 +283,10 @@ imports! {
     ("regex_sub_n", [I32, I32, I32, I64], Some(I32)),
     ("regex_full_match", [I32, I32], Some(I32)),
     ("regex_split", [I32, I32], Some(I32)),
+    ("regex_find_with_flags", [I32, I32, I32], Some(I32)),
+    ("regex_match_with_flags", [I32, I32, I32], Some(I32)),
+    ("regex_find_named_capture", [I32, I32, I32], Some(I32)),
+    ("regex_find_all_named_captures", [I32, I32], Some(I32)),
 
     // --- OS / environment ----------------------------------------------------
     ("os_name", [], Some(I32)),
@@ -328,6 +332,8 @@ imports! {
     ("iterator_new", [I32], Some(I32)),
     ("iterator_from_list", [I32], Some(I32)),
     ("iterator_collect", [I32], Some(I32)),
+    ("iterator_sum", [I32], Some(F64)),
+    ("iterator_product", [I32], Some(F64)),
 }
 
 /// Number of host imports; defined functions start at this index.

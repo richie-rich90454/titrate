@@ -1342,7 +1342,9 @@ impl<'a> WasmBackend<'a> {
                     "parseInt" => self.compile_named_call("Integer", "parseInt", args),
                     "parseDouble" => self.compile_named_call("Double", "parseDouble", args),
                     "Regex_match" | "Regex_find" | "Regex_replace" | "Regex_groupCount"
-                    | "Regex_findGroups" | "Regex_subN" | "Regex_fullMatch" | "Regex_split" => {
+                    | "Regex_findGroups" | "Regex_subN" | "Regex_fullMatch" | "Regex_split"
+                    | "Regex_findWithFlags" | "Regex_matchWithFlags" | "Regex_findNamedCapture"
+                    | "Regex_findAllNamedCaptures" => {
                         self.compile_regex_native(name, args)
                     }
                     "Os_getcwd" | "Os_getenv" | "Os_userName" | "Os_hostName"
@@ -1703,7 +1705,9 @@ impl<'a> WasmBackend<'a> {
                     _ => WTy::Void,
                 })
             }
-            ("Regex", m @ ("match" | "find" | "replace" | "findGroups" | "groupCount" | "subN" | "split")) => {
+            ("Regex", m @ ("match" | "find" | "replace" | "findGroups" | "groupCount" | "subN" | "split"
+                | "findWithFlags" | "matchWithFlags" | "findNamedCapture" | "findAllNamedCaptures"
+                | "fullMatch")) => {
                 let native = match m {
                     "match" => "Regex_match",
                     "find" => "Regex_find",
@@ -1711,6 +1715,11 @@ impl<'a> WasmBackend<'a> {
                     "findGroups" => "Regex_findGroups",
                     "groupCount" => "Regex_groupCount",
                     "subN" => "Regex_subN",
+                    "findWithFlags" => "Regex_findWithFlags",
+                    "matchWithFlags" => "Regex_matchWithFlags",
+                    "findNamedCapture" => "Regex_findNamedCapture",
+                    "findAllNamedCaptures" => "Regex_findAllNamedCaptures",
+                    "fullMatch" => "Regex_fullMatch",
                     _ => "Regex_split",
                 };
                 self.compile_regex_native(native, args)
@@ -1815,6 +1824,10 @@ impl<'a> WasmBackend<'a> {
             "Regex_subN" => ("regex_sub_n", 4, WTy::Str),
             "Regex_fullMatch" => ("regex_full_match", 2, WTy::Bool),
             "Regex_split" => ("regex_split", 2, WTy::Handle),
+            "Regex_findWithFlags" => ("regex_find_with_flags", 3, WTy::Str),
+            "Regex_matchWithFlags" => ("regex_match_with_flags", 3, WTy::Bool),
+            "Regex_findNamedCapture" => ("regex_find_named_capture", 3, WTy::Str),
+            "Regex_findAllNamedCaptures" => ("regex_find_all_named_captures", 2, WTy::Str),
             _ => return Err(format!("wasm: unsupported regex native '{}'", name)),
         };
         if args.len() < n {

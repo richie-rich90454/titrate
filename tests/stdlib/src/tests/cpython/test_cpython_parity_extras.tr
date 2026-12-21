@@ -1,0 +1,110 @@
+// Tests for the CPython-parity additions in lib/tt: random module-level
+// helpers (seed/random/uniform/randint/choice) and Path
+// (suffixes/withSuffix/unlink).
+import tt::random::Random;
+import tt::file::Path;
+import tt::util::ArrayList;
+
+public fn test_random_seed_reproducible(): void {
+    seed(12345L);
+    let a: double = random();
+    seed(12345L);
+    let b: double = random();
+    if (a == b) {
+        io::println("PASS: random seed reproduces a sequence");
+    } else {
+        io::println("FAIL: random seed reproduces a sequence");
+    }
+}
+
+public fn test_random_random_range(): void {
+    let v: double = random();
+    if (v >= 0.0 && v < 1.0) {
+        io::println("PASS: random random in [0,1)");
+    } else {
+        io::println("FAIL: random random out of range");
+    }
+}
+
+public fn test_random_uniform_range(): void {
+    let v: double = uniform(10.0, 20.0);
+    if (v >= 10.0 && v < 20.0) {
+        io::println("PASS: random uniform in [a,b)");
+    } else {
+        io::println("FAIL: random uniform out of range");
+    }
+}
+
+public fn test_random_randint_bounds(): void {
+    seed(11L);
+    var ok: bool = true;
+    var i: int = 0;
+    while (i < 100) {
+        let v: int = randint(5, 9);
+        if (v < 5 || v > 9) { ok = false; }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: random randint stays in [a,b]");
+    } else {
+        io::println("FAIL: random randint out of range");
+    }
+}
+
+public fn test_random_choice_membership(): void {
+    let data: ArrayList<double> = new ArrayList<double>();
+    data.add(1.0);
+    data.add(2.0);
+    data.add(3.0);
+    let v: double = choice(data);
+    if (v == 1.0 || v == 2.0 || v == 3.0) {
+        io::println("PASS: random choice returns a member");
+    } else {
+        io::println("FAIL: random choice returned a non-member");
+    }
+}
+
+public fn test_path_suffixes(): void {
+    let p: Path = new Path("archive.tar.gz");
+    let s: ArrayList<string> = p.suffixes();
+    if (s.size() == 2 && s.get(0) == ".tar" && s.get(1) == ".gz") {
+        io::println("PASS: Path suffixes");
+    } else {
+        io::println("FAIL: Path suffixes size=" + (s.size() as string));
+    }
+}
+
+public fn test_path_withSuffix(): void {
+    let p: Path = new Path("dir/report.tar.gz");
+    let replaced: string = p.withSuffix(".txt");
+    let dropped: string = p.withSuffix("");
+    if (replaced == "dir/report.tar.txt" && dropped == "dir/report.tar") {
+        io::println("PASS: Path withSuffix");
+    } else {
+        io::println("FAIL: Path withSuffix replaced='" + replaced + "' dropped='" + dropped + "'");
+    }
+}
+
+public fn test_path_unlink(): void {
+    let p: Path = new Path("cpython_parity_unlink_probe.txt");
+    p.writeText("probe");
+    let existed: bool = p.exists();
+    let removed: bool = p.unlink();
+    if (existed && removed && !p.exists()) {
+        io::println("PASS: Path unlink removes a file");
+    } else {
+        io::println("FAIL: Path unlink existed=" + (existed as string) + " removed=" + (removed as string));
+    }
+}
+
+public fn run_all_cpython_parity_extra_tests(): void {
+    io::println("=== CPython parity extra tests ===");
+    test_random_seed_reproducible();
+    test_random_random_range();
+    test_random_uniform_range();
+    test_random_randint_bounds();
+    test_random_choice_membership();
+    test_path_suffixes();
+    test_path_withSuffix();
+    test_path_unlink();
+}

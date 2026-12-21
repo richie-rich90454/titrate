@@ -343,6 +343,31 @@ public class Random {
 // ---------------------------------------------------------------------------
 let _rng: Random = new Random();
 
+// Reseed the module-level RNG (random.seed).
+public fn seed(value: long): void {
+    _rng.initWithSeed(value);
+}
+
+// Uniform float in [0.0, 1.0) (random.random).
+public fn random(): double {
+    return _rng.nextDouble();
+}
+
+// Uniform float in [a, b) (random.uniform).
+public fn uniform(a: double, b: double): double {
+    return _rng.nextUniform(a, b);
+}
+
+// Integer in [a, b], both ends inclusive (random.randint).
+public fn randint(a: int, b: int): int {
+    return _rng.nextIntInclusive(a, b);
+}
+
+// One random element (random.choice).
+public fn choice(data: ArrayList<double>): double {
+    return _rng.sample(data);
+}
+
 // Save RNG state as [state0, state1, hasSpareGaussian, spareGaussian]
 public fn getstate(): ArrayList<double> {
     let state: ArrayList<double> = new ArrayList<double>();

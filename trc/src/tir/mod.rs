@@ -1,8 +1,9 @@
 //! Shared typed intermediate representation for the Titrate compiler.
 //!
 //! The WASM backend now consumes TIR directly through
-//! [`crate::codegen::wasm::compile_tir_to_wasm`]; the bytecode VM and LLVM
-//! backends still lower independently from the AST.
+//! [`crate::codegen::wasm::compile_tir_to_wasm`], and the LLVM backend has a
+//! first TIR-consuming slice in [`crate::codegen::llvm::tir_lower`]; the
+//! bytecode VM still lowers independently from the AST.
 //!
 //! Scope: lowering is a single-program pass. The [`lower`] entry point sees
 //! one [`crate::ast::Program`] and has no module tables, so module-qualified
@@ -79,8 +80,15 @@
 //!
 //! ## LLVM backend
 //!
-//! 1. **Types** (low risk): [`TirType`] already carries named/prelude types,
-//!    references and tuples; map primitives through [`Primitive`] sizes.
+//! The first slice in [`crate::codegen::llvm::tir_lower`] proves items 1 and
+//! the straight-line subset of the statement/expression mapping: scalar type
+//! mapping, local slots, integer/boolean operators, assignment and `if`/`else`
+//! with `return`. It rejects everything else explicitly and never falls back
+//! to the AST path.
+//!
+//! 1. **Types** (low risk, proven for scalars): [`TirType`] already carries
+//!    named/prelude types, references and tuples; map primitives through
+//!    [`Primitive`] sizes.
 //! 2. **Class layouts and vtables** (medium risk): [`ClassLayout`] gives field
 //!    slots/offsets and [`VTable`] gives method targets; emit vtable globals and
 //!    lower `CallTarget::Virtual` to indirect calls.

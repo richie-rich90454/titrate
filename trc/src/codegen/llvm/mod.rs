@@ -27,6 +27,7 @@ pub mod native_bridge;
 pub mod ownership;
 pub mod target_wrappers;
 pub mod tuple_codegen;
+pub mod tir_lower;
 pub mod types;
 pub mod vtable;
 

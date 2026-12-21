@@ -1,5 +1,6 @@
 // Optional<T> represents a value that may or may not be present.
 import tt::lang::String;
+import tt::util::ArrayList;
 
 public class Optional<T> {
     private T _value;
@@ -119,6 +120,29 @@ public class Optional<T> {
             return "Optional(" + this._value + ")";
         }
         return "Optional.empty";
+    }
+
+    // Single-element list when present, empty list otherwise (java.util.Optional.stream
+    // has no Stream type here, so it returns the eager equivalent).
+    public fn stream(): ArrayList<T> {
+        let result: ArrayList<T> = new ArrayList<T>();
+        if (this._present) { result.add(this._value); }
+        return result;
+    }
+
+    // Hash of the value's string form, 0 when empty (java.util.Optional.hashCode).
+    // shortcut: T has no hashCode of its own, so equal values must stringify
+    // equally for this to be a valid hash; upgrade when a universal hash exists.
+    public fn hashCode(): int {
+        if (!this._present) { return 0; }
+        let s: string = "" + this._value;
+        var h: int = 0;
+        var i: int = 0;
+        while (i < String.length(s)) {
+            h = h * 31 + (String.charAt(s, i) as int);
+            i = i + 1;
+        }
+        return h;
     }
 }
 

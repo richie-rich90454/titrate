@@ -197,4 +197,48 @@ public class HashSet<E> implements Iterable<E> {
         }
         return result;
     }
+
+    // Adds every element of other; true when the set changed (java.util.Set.addAll).
+    public fn addAll(other: HashSet<E>): bool {
+        let changed: bool = false;
+        let keys: ArrayList<E> = other._map.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            if (this.add(keys.get(i))) { changed = true; }
+            i = i + 1;
+        }
+        return changed;
+    }
+
+    // Removes every element of other; true when the set changed (java.util.Set.removeAll).
+    public fn removeAll(other: HashSet<E>): bool {
+        let changed: bool = false;
+        let keys: ArrayList<E> = other._map.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            if (this.remove(keys.get(i))) { changed = true; }
+            i = i + 1;
+        }
+        return changed;
+    }
+
+    // Keeps only elements of other; true when the set changed (java.util.Set.retainAll).
+    public fn retainAll(other: HashSet<E>): bool {
+        let changed: bool = false;
+        let keys: ArrayList<E> = this._map.keys();
+        let i: int = 0;
+        while (i < keys.size()) {
+            if (!other.contains(keys.get(i))) {
+                this.remove(keys.get(i));
+                changed = true;
+            }
+            i = i + 1;
+        }
+        return changed;
+    }
+
+    // True when every element of other is in this set (java.util.Set.containsAll).
+    public fn containsAll(other: HashSet<E>): bool {
+        return other.isSubsetOf(this);
+    }
 }

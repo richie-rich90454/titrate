@@ -83,6 +83,11 @@ public fn main(): void {
     io::println(Integer.toString(Regex.groupCount("(a)(b)(c)")));
     io::println(Regex.subN("a", "X", "banana", 2));
     io::println(Regex.split(",", "a,b,c").toString());
+    io::println(Regex.findWithFlags("a.c", "xxABCyy", "i"));
+    io::println(Regex.matchWithFlags("a.c", "ABC", "i") ? "match" : "no-match");
+    io::println(Regex.fullMatch("a+", "aaa") ? "full" : "partial");
+    io::println(Regex.findNamedCapture("(?<year>\\d{4})-(?<month>\\d{2})", "2026-12", "month"));
+    io::println(Regex.findAllNamedCaptures("(?<year>\\d{4})-(?<month>\\d{2})", "2026-12"));
 }
 "#,
         "../lib",
@@ -145,6 +150,7 @@ public fn main(): void {
     io::println(Os.getcwd());
     io::println(Os.getenv("HOME"));
     io::println(Integer.toString(String.length(Os.urandom(4))));
+    io::println(Integer.toString(Os.getpid() > 0 ? 1 : 0));
 }
 "#,
         "../lib",

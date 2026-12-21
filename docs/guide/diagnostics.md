@@ -149,3 +149,33 @@ matches the receiver case-insensitively, and returns nothing when no file is
 found. The server reads documents from memory (never writes files); the only
 disk reads are stdlib module sources for member completion.
 
+## Debug adapter (`trc dap`)
+
+`trc dap` runs a minimal Debug Adapter Protocol server over stdio, using the
+same `Content-Length` framing as the language server, for debugger integration
+in editors.
+
+Supported requests:
+
+- lifecycle: `initialize`, `launch`, `configurationDone`, `disconnect`,
+  `terminate`
+- execution: `continue`, `next`, `stepIn`, `stepOut` (`pause` is rejected)
+- inspection: `threads`, `stackTrace`, `scopes`, `variables`, `evaluate`
+- breakpoints: `setBreakpoints`, `setExceptionBreakpoints`
+
+`launch` takes `{ "program": "<path.tr>", "stopOnEntry": true|false }` and
+compiles the program with the normal pipeline (lexer, parser, analyzer,
+bytecode compiler). `configurationDone` starts the program in a worker thread.
+`setBreakpoints` maps each requested source line to the first bytecode offset
+that executes it, using the compiler's per-chunk `source_lines` line table; a
+line with no compiled code is reported `verified: false`.
+
+Limits: the VM has no step hook yet, so once execution starts it cannot be
+paused, and breakpoints are mapped and stored but only checked at the entry
+stop. While stopped at entry (`stopOnEntry`) the adapter answers `stackTrace`
+with the `main` frame, `scopes` with an empty `Locals` scope and `evaluate`
+only for literals; a step request then runs the program to completion. Program
+output is forwarded as `output` events, followed by `terminated`/`exited`.
+Real breakpoint hits and frame inspection need a debug hook in the VM step
+loop (documented in `trc/src/dx/dap.rs`).
+

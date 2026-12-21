@@ -305,6 +305,55 @@ public fn compareTo(a: string, b: string): int {
     return 0;
 }
 
+// Equality against another value (java.lang.String.equals).
+public fn equals(s: string, other: Variant): bool {
+    if (other == null) { return false; }
+    if (!(other is string)) { return false; }
+    return s == (other as string);
+}
+
+// Case-insensitive equality (java.lang.String.equalsIgnoreCase).
+public fn equalsIgnoreCase(a: string, b: string): bool {
+    return String_toLowerCase(a) == String_toLowerCase(b);
+}
+
+// Lexicographic comparison ignoring case (java.lang.String.compareToIgnoreCase).
+public fn compareToIgnoreCase(a: string, b: string): int {
+    return String.compareTo(String_toLowerCase(a), String_toLowerCase(b));
+}
+
+// Java-compatible string hash: h = h * 31 + code unit.
+public fn hashCode(s: string): int {
+    var h: int = 0;
+    var i: int = 0;
+    while (i < String_length(s)) {
+        h = h * 31 + (String_charAt(s, i) as int);
+        i = i + 1;
+    }
+    return h;
+}
+
+// Code point of the character at index (java.lang.String.codePointAt).
+public fn codePointAt(s: string, index: int): int {
+    return String_charAt(s, index) as int;
+}
+
+// Whole-string regex match (java.lang.String.matches).
+public fn matches(s: string, pattern: string): bool {
+    return Regex_match("^(?:" + pattern + ")$", s);
+}
+
+// Regex replacement of every match (java.lang.String.replaceAll).
+public fn replaceAll(s: string, pattern: string, replacement: string): string {
+    return Regex_replace(pattern, s, replacement);
+}
+
+// String form of any value (java.lang.String.valueOf).
+public fn valueOf(value: Variant): string {
+    if (value == null) { return "null"; }
+    return "" + value;
+}
+
 // Find the first character in s that is also in chars. Returns index or -1.
 public fn findFirstOf(s: string, chars: string): int {
     var i: int = 0;

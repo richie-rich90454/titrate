@@ -1356,6 +1356,66 @@ pub fn register_host(linker: &mut Linker<Host>) {
         c.data_mut().objects.push(HObj::List(parts));
         h as i32
     });
+    reg!("regex_find_with_flags", |mut c: Caller<'_, Host>, pp: i32, ip: i32, fp: i32| -> i32 {
+        let pattern = read_str(&c, pp);
+        let input = read_str(&c, ip);
+        let flags = read_str(&c, fp);
+        let full = if flags.is_empty() { pattern } else { format!("(?{}){}", flags, pattern) };
+        let re = regex::Regex::new(&full).expect("invalid regex pattern");
+        let s = match re.find(&input) {
+            Some(m) => format!(
+                "{},{},{}",
+                input[..m.start()].chars().count(),
+                input[..m.end()].chars().count(),
+                m.as_str()
+            ),
+            None => String::new(),
+        };
+        alloc_str(&mut c, &s)
+    });
+    reg!("regex_match_with_flags", |c: Caller<'_, Host>, pp: i32, ip: i32, fp: i32| -> i32 {
+        let pattern = read_str(&c, pp);
+        let input = read_str(&c, ip);
+        let flags = read_str(&c, fp);
+        let full = if flags.is_empty() { pattern } else { format!("(?{}){}", flags, pattern) };
+        regex::Regex::new(&full)
+            .expect("invalid regex pattern")
+            .is_match(&input) as i32
+    });
+    reg!("regex_find_named_capture", |mut c: Caller<'_, Host>, pp: i32, ip: i32, gp: i32| -> i32 {
+        let pattern = read_str(&c, pp);
+        let input = read_str(&c, ip);
+        let group = read_str(&c, gp);
+        let re = regex::Regex::new(&pattern).expect("invalid regex pattern");
+        let s = re
+            .captures(&input)
+            .and_then(|caps| caps.name(&group).map(|m| m.as_str().to_string()))
+            .unwrap_or_default();
+        alloc_str(&mut c, &s)
+    });
+    reg!("regex_find_all_named_captures", |mut c: Caller<'_, Host>, pp: i32, ip: i32| -> i32 {
+        let pattern = read_str(&c, pp);
+        let input = read_str(&c, ip);
+        let re = regex::Regex::new(&pattern).expect("invalid regex pattern");
+        let s = match re.captures(&input) {
+            Some(caps) => {
+                let mut parts: Vec<String> = Vec::new();
+                for (idx, opt_name) in re.capture_names().enumerate() {
+                    if idx == 0 {
+                        continue;
+                    }
+                    if let Some(name) = opt_name {
+                        if let Some(m) = caps.get(idx) {
+                            parts.push(format!("{}={}", name, m.as_str()));
+                        }
+                    }
+                }
+                parts.join(";")
+            }
+            None => String::new(),
+        };
+        alloc_str(&mut c, &s)
+    });
 
     // --- OS read-only queries ------------------------------------------------
     reg!("os_name", |mut c: Caller<'_, Host>| -> i32 {
@@ -1578,6 +1638,32 @@ pub fn register_host(linker: &mut Linker<Host>) {
         c.data_mut().objects.push(HObj::List(remaining));
         nh as i32
     });
+    reg!("iterator_sum", |c: Caller<'_, Host>, h: i32| -> f64 {
+        let mut total = 0.0;
+        for v in iterator_remaining(c.data(), h) {
+            total += hv_num(&v);
+        }
+        total
+    });
+    reg!("iterator_product", |c: Caller<'_, Host>, h: i32| -> f64 {
+        let mut result = 1.0;
+        for v in iterator_remaining(c.data(), h) {
+            result *= hv_num(&v);
+        }
+        result
+    });
+}
+
+/// Elements left in an iterator (from `_index` to the end of `_elements`).
+fn iterator_remaining(host: &Host, h: i32) -> Vec<HV> {
+    let idx = match class_field(host, h, "_index") { HV::Int(v) => v as usize, _ => 0 };
+    match class_field(host, h, "_elements") {
+        HV::Obj(o) => match host.objects.get(o) {
+            Some(HObj::List(xs)) => xs.iter().skip(idx).cloned().collect(),
+            _ => vec![],
+        },
+        _ => vec![],
+    }
 }
 
 fn display_named_obj(obj: &HObj, name: &str, host: &Host) -> String {

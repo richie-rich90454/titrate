@@ -10,6 +10,61 @@ public class File {
         return this.path;
     }
 
+    // Final name component (java.io.File.getName).
+    public fn getName(): string {
+        return Path_basename(this.path);
+    }
+
+    // Parent path, or null for a bare name (java.io.File.getParent).
+    public fn getParent(): string {
+        let parent: string = Path_dirname(this.path);
+        if (parent == this.path) { return null; }
+        return parent;
+    }
+
+    // Absolute form of this path (java.io.File.getAbsolutePath).
+    public fn getAbsolutePath(): string {
+        let p: string = this.path;
+        if (String.length(p) > 0) {
+            let first: string = String.charAt(p, 0);
+            if (first == "/" || first == "\\") { return p; }
+            if (String.length(p) > 1 && String.charAt(p, 1) == ":") { return p; }
+        }
+        return Path_join(Sys_workingDir(), p);
+    }
+
+    // Creates an empty file when absent; true when it was created (java.io.File.createNewFile).
+    public fn createNewFile(): bool {
+        if (Fs_exists(this.path)) { return false; }
+        File_writeFile(this.path, "");
+        return Fs_exists(this.path);
+    }
+
+    // Creates the directory named by this path (java.io.File.mkdir).
+    public fn mkdir(): bool {
+        if (Fs_exists(this.path)) { return false; }
+        Dir_create(this.path);
+        return Fs_isDir(this.path);
+    }
+
+    // Whether this path is readable. shortcut: no permission native, so this
+    // reports existence only; upgrade when an access-check native exists.
+    public fn canRead(): bool {
+        return Fs_exists(this.path);
+    }
+
+    // Whether this path is writable. shortcut: no permission native, so this
+    // reports existence only; upgrade when an access-check native exists.
+    public fn canWrite(): bool {
+        return Fs_exists(this.path);
+    }
+
+    // Whether this path exists (java.io.File.exists already uses Fs_exists).
+    public fn isHidden(): bool {
+        let name: string = this.getName();
+        return String.length(name) > 0 && String.charAt(name, 0) == ".";
+    }
+
     public fn readLine(): string {
         return File_readLine(this.path);
     }

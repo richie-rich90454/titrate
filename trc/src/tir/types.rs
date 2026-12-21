@@ -1,9 +1,10 @@
 //! Data types for the shared Titrate intermediate representation (TIR).
 //!
 //! The WASM backend consumes these types through
-//! [`crate::codegen::wasm::compile_tir_to_wasm`]; the bytecode VM and LLVM
-//! backends still lower from the AST. See [`crate::tir`] for current coverage
-//! and the migration plan.
+//! [`crate::codegen::wasm::compile_tir_to_wasm`], and the first LLVM slice
+//! consumes them in [`crate::codegen::llvm::tir_lower`]; the bytecode VM still
+//! lowers from the AST. See [`crate::tir`] for current coverage and the
+//! migration plan.
 
 use std::collections::{HashMap, HashSet};
 

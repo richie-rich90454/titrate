@@ -12,7 +12,7 @@ public class TreeMap<K, V> {
     private ArrayList<V> values;
     private int nodeCount;
     private int freeHead;
-    private fn(a: K, b: K): int comparator;
+    private fn(a: K, b: K): int _cmp;
 
     public fn init() {
         this.keys = new ArrayList<K>();
@@ -24,7 +24,7 @@ public class TreeMap<K, V> {
         this.root = -1;
         this.nodeCount = 0;
         this.freeHead = -1;
-        this.comparator = fn(a: K, b: K): int {
+        this._cmp = fn(a: K, b: K): int {
             if (a < b) { return -1; }
             if (a > b) { return 1; }
             return 0;
@@ -41,7 +41,7 @@ public class TreeMap<K, V> {
         this.root = -1;
         this.nodeCount = 0;
         this.freeHead = -1;
-        this.comparator = comparator;
+        this._cmp = comparator;
     }
 
     public fn size(): int {
@@ -76,7 +76,7 @@ public class TreeMap<K, V> {
         var parent: int = this.root;
         var cmp: int = 0;
         while (true) {
-            cmp = this.comparator(this.keys.get(parent), key);
+            cmp = this._cmp(this.keys.get(parent), key);
             if (cmp > 0) {
                 if (this.left.get(parent) == -1) {
                     this.left.set(parent, newNode);
@@ -200,7 +200,7 @@ public class TreeMap<K, V> {
         var result: int = -1;
         var current: int = this.root;
         while (current >= 0) {
-            let cmp: int = this.comparator(this.keys.get(current), key);
+            let cmp: int = this._cmp(this.keys.get(current), key);
             if (cmp > 0) {
                 result = current;
                 current = this.left.get(current);
@@ -218,6 +218,101 @@ public class TreeMap<K, V> {
         let idx: int = this.findNode(key);
         if (idx >= 0) {
             result.add(this.keys.get(idx));
+        }
+        return result;
+    }
+
+    // Greatest key strictly less than key (java.util.TreeMap.lowerKey).
+    public fn lowerKey(key: K): K {
+        let idx: int = this.floorNode(key);
+        if (idx < 0) { return null; }
+        if (this._cmp(this.keys.get(idx), key) < 0) {
+            return this.keys.get(idx);
+        }
+        let ks: ArrayList<K> = this.keys();
+        var i: int = 0;
+        var best: K = null;
+        while (i < ks.size()) {
+            if (this._cmp(ks.get(i), key) < 0) { best = ks.get(i); } else { break; }
+            i = i + 1;
+        }
+        return best;
+    }
+
+    // Copy of the entries with keys strictly less than key (java.util.TreeMap.headMap
+    // returns a live view; this returns an independent map).
+    public fn headMap(key: K): TreeMap<K, V> {
+        let result: TreeMap<K, V> = new TreeMap<K, V>();
+        let entries: ArrayList<Pair<K, V>> = this.entries();
+        var i: int = 0;
+        while (i < entries.size()) {
+            let e: Pair<K, V> = entries.get(i);
+            if (this._cmp(e.first, key) >= 0) { break; }
+            result.put(e.first, e.second);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Copy of the entries with keys >= key (java.util.TreeMap.tailMap returns a live view).
+    public fn tailMap(key: K): TreeMap<K, V> {
+        let result: TreeMap<K, V> = new TreeMap<K, V>();
+        let entries: ArrayList<Pair<K, V>> = this.entries();
+        var i: int = 0;
+        while (i < entries.size()) {
+            let e: Pair<K, V> = entries.get(i);
+            if (this._cmp(e.first, key) >= 0) {
+                result.put(e.first, e.second);
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Copy of the entries with fromKey <= key < toKey (java.util.TreeMap.subMap returns a live view).
+    public fn subMap(fromKey: K, toKey: K): TreeMap<K, V> {
+        let result: TreeMap<K, V> = new TreeMap<K, V>();
+        let entries: ArrayList<Pair<K, V>> = this.entries();
+        var i: int = 0;
+        while (i < entries.size()) {
+            let e: Pair<K, V> = entries.get(i);
+            if (this._cmp(e.first, fromKey) >= 0 && this._cmp(e.first, toKey) < 0) {
+                result.put(e.first, e.second);
+            }
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Removes and returns the lowest entry, or null (java.util.TreeMap.pollFirstEntry).
+    public fn pollFirstEntry(): Pair<K, V> {
+        let e: Pair<K, V> = this.firstEntry();
+        if (e != null) { this.remove(e.first); }
+        return e;
+    }
+
+    // Removes and returns the highest entry, or null (java.util.TreeMap.pollLastEntry).
+    public fn pollLastEntry(): Pair<K, V> {
+        let e: Pair<K, V> = this.lastEntry();
+        if (e != null) { this.remove(e.first); }
+        return e;
+    }
+
+    // The comparator used for ordering (java.util.TreeMap.comparator).
+    public fn comparator(): fn(K, K): int {
+        return this._cmp;
+    }
+
+    // Reversed-order copy of this map (java.util.TreeMap.descendingMap returns a live view).
+    public fn descendingMap(): TreeMap<K, V> {
+        let result: TreeMap<K, V> = new TreeMap<K, V>();
+        result.initWithComparator(fn(a: K, b: K): int => this._cmp(b, a));
+        let entries: ArrayList<Pair<K, V>> = this.entries();
+        var i: int = 0;
+        while (i < entries.size()) {
+            let e: Pair<K, V> = entries.get(i);
+            result.put(e.first, e.second);
+            i = i + 1;
         }
         return result;
     }
@@ -243,7 +338,7 @@ public class TreeMap<K, V> {
     private fn findNode(key: K): int {
         var current: int = this.root;
         while (current >= 0) {
-            let cmp: int = this.comparator(this.keys.get(current), key);
+            let cmp: int = this._cmp(this.keys.get(current), key);
             if (cmp == 0) { return current; }
             if (cmp > 0) {
                 current = this.left.get(current);
@@ -272,7 +367,7 @@ public class TreeMap<K, V> {
         var result: int = -1;
         var current: int = this.root;
         while (current >= 0) {
-            let cmp: int = this.comparator(this.keys.get(current), key);
+            let cmp: int = this._cmp(this.keys.get(current), key);
             if (cmp == 0) { return current; }
             if (cmp > 0) {
                 result = current;
@@ -288,7 +383,7 @@ public class TreeMap<K, V> {
         var result: int = -1;
         var current: int = this.root;
         while (current >= 0) {
-            let cmp: int = this.comparator(this.keys.get(current), key);
+            let cmp: int = this._cmp(this.keys.get(current), key);
             if (cmp == 0) { return current; }
             if (cmp < 0) {
                 result = current;

@@ -1,5 +1,6 @@
 // Doubly-linked list implementation.
 import tt::util::ArrayList;
+import tt::util::ArrayListIterator;
 
 public class Node<E> {
     public E value;
@@ -91,6 +92,40 @@ public class LinkedList<E> {
     // (java.util.LinkedList.peek).
     public fn peek(): E {
         return this.getFirst();
+    }
+
+    // Pushes an element onto the front (java.util.LinkedList.push / Deque.addFirst).
+    public fn push(element: E): void {
+        this.addFirst(element);
+    }
+
+    // Removes and returns the front element, null when empty
+    // (java.util.LinkedList.pop throws on empty; removeFirst here returns null).
+    public fn pop(): E {
+        return this.removeFirst();
+    }
+
+    // Removes and returns the front element, null when empty (java.util.LinkedList.poll).
+    public fn poll(): E {
+        return this.removeFirst();
+    }
+
+    // Appends an element (java.util.LinkedList.offer).
+    public fn offer(element: E): bool {
+        this.addLast(element);
+        return true;
+    }
+
+    // Iterator over the elements from last to first
+    // (java.util.LinkedList.descendingIterator). Returns a snapshot iterator.
+    public fn descendingIterator(): ArrayListIterator<E> {
+        let reversed: ArrayList<E> = new ArrayList<E>();
+        var i: int = this._size - 1;
+        while (i >= 0) {
+            reversed.add(this.get(i));
+            i = i - 1;
+        }
+        return reversed.iterator();
     }
 
     public fn getLast(): E {

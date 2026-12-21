@@ -377,6 +377,36 @@ pub unsafe extern "C" fn titrate_Thread_detach(args: *const TitrateValue, arg_co
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn titrate_Task_spawn(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Task_spawn", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Task_join(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Task_join", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Channel_new(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Channel_new", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Channel_send(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Channel_send", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Channel_receive(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Channel_receive", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Channel_close(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Channel_close", args, arg_count) }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Mutex_new(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Mutex_new", args, arg_count) }
 }

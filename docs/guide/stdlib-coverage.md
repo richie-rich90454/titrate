@@ -138,7 +138,7 @@ availability on every backend. A target that no longer resolves is downgraded
 to `missing` instead of being silently kept.
 
 At the time of writing the curated table covers 14 Java classes and 288 API
-entries: 195 `implemented`, 19 `partial`, 74 `missing`. Per-class counts live in
+entries: 227 `implemented`, 28 `partial`, 33 `missing`. Per-class counts live in
 the JSON `summary` and `classes` fields; treat those numbers as a snapshot and
 regenerate the file rather than editing it by hand.
 
@@ -198,13 +198,19 @@ all: it counts declarations without comparing them to anything.
 
 ## CPython stdlib reference coverage
 
-`docs/reference/cpython-coverage.json` is a minimal dataset for CPython 3.12
-modules that already have Titrate counterparts: `os`, `sys`, `math`, `json`,
-and `datetime`. It is deliberately a **curated subset** - only APIs that were
-actually compared are listed - and it makes no claim of full Python module
-parity. Each entry records the CPython API, the resolved Titrate target, the
-declaring file, and a status (`implemented`, `partial`, or `missing`) with a
-reason naming any semantic difference.
+`docs/reference/cpython-coverage.json` is a curated dataset for CPython 3.12
+modules that already have Titrate counterparts: `math`, `json`, `os`, `sys`,
+`datetime`, `string`, `collections`, `itertools`, `functools`, `re`,
+`pathlib`, `time`, `random`, `subprocess`, `threading`, and `asyncio`. It is
+deliberately a **curated subset** - only APIs that were actually compared are
+listed - and it makes no claim of full Python module parity. Each entry records
+the CPython API, the resolved Titrate target, the declaring file, and a status
+(`implemented`, `partial`, or `missing`) with a reason naming any semantic
+difference.
+
+At the time of writing it covers 16 modules and 179 compared APIs: 135
+`implemented`, 36 `partial`, 8 `missing`. The counts are a snapshot; regenerate
+the file rather than editing it by hand.
 
 The dataset is generated, never hand-edited, by the same command:
 

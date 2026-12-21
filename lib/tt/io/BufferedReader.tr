@@ -132,6 +132,11 @@ public class BufferedReader implements Reader {
         }
     }
 
+    // mark/reset are supported, so this is always true (java.io.BufferedReader.markSupported).
+    public fn markSupported(): bool {
+        return true;
+    }
+
     // Returns true when the stream is open and can be read.
     public fn ready(): bool {
         return !this.closed;

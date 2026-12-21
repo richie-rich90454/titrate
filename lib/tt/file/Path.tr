@@ -1,4 +1,6 @@
 // Path operations backed by VM built-ins.
+import tt::io::File;
+
 public class Path {
     private string path;
 
@@ -84,6 +86,76 @@ public class Path {
         return Path_basename(this.path);
     }
 
+    // True when this path begins with the name elements of other (java.nio.file.Path.startsWith).
+    public fn startsWith(other: string): bool {
+        let a: ArrayList<string> = _segments(this.path);
+        let b: ArrayList<string> = _segments(other);
+        if (b.size() > a.size()) { return false; }
+        var i: int = 0;
+        while (i < b.size()) {
+            if (a.get(i) != b.get(i)) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    // True when this path ends with the name elements of other (java.nio.file.Path.endsWith).
+    public fn endsWith(other: string): bool {
+        let a: ArrayList<string> = _segments(this.path);
+        let b: ArrayList<string> = _segments(other);
+        if (b.size() > a.size()) { return false; }
+        let offset: int = a.size() - b.size();
+        var i: int = 0;
+        while (i < b.size()) {
+            if (a.get(offset + i) != b.get(i)) { return false; }
+            i = i + 1;
+        }
+        return true;
+    }
+
+    // Number of name elements, excluding the root (java.nio.file.Path.getNameCount).
+    public fn getNameCount(): int {
+        return _segments(this.path).size();
+    }
+
+    // Name element at index, or null when out of range (java.nio.file.Path.getName).
+    public fn getName(index: int): string {
+        let parts: ArrayList<string> = _segments(this.path);
+        if (index < 0 || index >= parts.size()) { return null; }
+        return parts.get(index);
+    }
+
+    // Relative sub-path of name elements [begin, end) (java.nio.file.Path.subpath).
+    public fn subpath(begin: int, end: int): string {
+        let parts: ArrayList<string> = _segments(this.path);
+        var result: string = "";
+        var i: int = begin;
+        while (i < end && i < parts.size()) {
+            if (i > begin) { result = result + "/"; }
+            result = result + parts.get(i);
+            i = i + 1;
+        }
+        return result;
+    }
+
+    // Root element of an absolute path, or null (java.nio.file.Path.getRoot).
+    public fn getRoot(): string {
+        if (!this.isAbsolute()) { return null; }
+        let p: string = this.toString();
+        if (String.charAt(p, 0) == "/" || String.charAt(p, 0) == "\\") {
+            return String.charAt(p, 0);
+        }
+        if (String.length(p) >= 3 && String.charAt(p, 1) == ":") {
+            return String.substring(p, 0, 3);
+        }
+        return null;
+    }
+
+    // A java.io.File for this path (java.nio.file.Path.toFile).
+    public fn toFile(): File {
+        return new File(this.path);
+    }
+
     public fn toString(): string {
         return this.path;
     }
@@ -166,6 +238,62 @@ public class Path {
             return Path_join(dir, result);
         }
         return result;
+    }
+
+    // All suffixes of the file name (pathlib.Path.suffixes).
+    public fn suffixes(): ArrayList<string> {
+        let result: ArrayList<string> = new ArrayList<string>();
+        let name: string = this.basename();
+        let len: int = String.length(name);
+        var pos: int = 0;
+        while (pos < len && String.charAt(name, pos) == ".") { pos = pos + 1; }
+        var rel: int = String.indexOf(String.substring(name, pos, len), ".");
+        while (rel >= 0) {
+            let dot: int = pos + rel;
+            let rest: int = dot + 1;
+            let nextRel: int = String.indexOf(String.substring(name, rest, len), ".");
+            if (nextRel < 0) {
+                if (rest < len) { result.add(String.substring(name, dot, len)); }
+                break;
+            }
+            let end: int = rest + nextRel;
+            result.add(String.substring(name, dot, end));
+            pos = end;
+            rel = String.indexOf(String.substring(name, pos, len), ".");
+        }
+        return result;
+    }
+
+    // Replace the final suffix, or drop it when suffix is empty
+    // (pathlib.Path.with_suffix). A suffix without a leading dot gets one.
+    public fn withSuffix(suffix: string): string {
+        let name: string = this.basename();
+        let ext: string = this.extension();
+        var base: string = name;
+        if (String.length(ext) > 0) {
+            base = String.substring(name, 0, String.length(name) - String.length(ext) - 1);
+        }
+        if (String.length(base) == 0) { base = name; }
+        var newName: string = base;
+        if (String.length(suffix) > 0) {
+            if (String.charAt(suffix, 0) == ".") {
+                newName = base + suffix;
+            } else {
+                newName = base + "." + suffix;
+            }
+        }
+        let dir: string = this.dirname();
+        if (String.length(dir) > 0) {
+            return Path_join(dir, newName);
+        }
+        return newName;
+    }
+
+    // Remove the file at this path (pathlib.Path.unlink). Returns false when
+    // the path is a directory or cannot be removed.
+    public fn unlink(): bool {
+        if (Fs_isDir(this.toString())) { return false; }
+        return Dir_remove(this.toString());
     }
 
     // Get the path with a different file name.
@@ -420,6 +548,21 @@ public class Path {
         }
         return this.path;
     }
+}
+
+// Internal: split a path into name elements, treating / and \ as separators.
+fn _segments(p: string): ArrayList<string> {
+    let parts: ArrayList<string> = String.split(String.replace(p, "\\", "/"), "/");
+    let result: ArrayList<string> = new ArrayList<string>();
+    var i: int = 0;
+    while (i < parts.size()) {
+        let seg: string = parts.get(i);
+        if (String.length(seg) > 0 && seg != ".") {
+            result.add(seg);
+        }
+        i = i + 1;
+    }
+    return result;
 }
 
 // Internal: normalize a path by resolving . and .. segments

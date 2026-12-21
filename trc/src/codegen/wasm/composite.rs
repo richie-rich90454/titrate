@@ -336,6 +336,18 @@ impl<'a> WasmBackend<'a> {
             self.i32c((method == "all") as i32);
             self.push(LocalSet(o));
             Some(o)
+        } else if method == "find" {
+            Some(self.add_local(elem.wty()))
+        } else if method == "position" {
+            Some(self.add_local(WTy::I64))
+        } else {
+            None
+        };
+        let found = if method == "find" {
+            let f = self.add_local(WTy::Bool);
+            self.i32c(0);
+            self.push(LocalSet(f));
+            Some(f)
         } else {
             None
         };
@@ -412,6 +424,25 @@ impl<'a> WasmBackend<'a> {
             "reduce" => {
                 self.push(LocalSet(acc.unwrap()));
             }
+            "find" | "position" => {
+                self.coerce(ret.wty(), WTy::Bool)?;
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Empty));
+                if method == "find" {
+                    let (el, _) = *self.local_map.get("__hof_elem").unwrap();
+                    self.push(LocalGet(el));
+                    self.push(LocalSet(out.unwrap()));
+                    self.i32c(1);
+                    self.push(LocalSet(found.unwrap()));
+                } else {
+                    self.push(LocalGet(i));
+                    self.push(LocalSet(out.unwrap()));
+                }
+                let d = self.label_depth(exit);
+                self.push(Br(d));
+                self.push(End);
+                self.labels.pop();
+            }
             _ => unreachable!(),
         }
 
@@ -459,6 +490,25 @@ impl<'a> WasmBackend<'a> {
                 self.labels.pop();
                 Ok(WTy::Handle)
             }
+            "find" => {
+                // Box the found element (or a dynamic null) so it prints and
+                // stringifies exactly like the VM value.
+                self.push(LocalGet(found.unwrap()));
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Result(wasm_encoder::ValType::I32)));
+                self.push(LocalGet(out.unwrap()));
+                self.emit_boxed_from_top(elem);
+                self.call_host("box_value")?;
+                self.push(Else);
+                self.call_host("null_new")?;
+                self.push(End);
+                self.labels.pop();
+                Ok(WTy::Handle)
+            }
+            "position" => {
+                self.push(LocalGet(out.unwrap()));
+                Ok(WTy::I64)
+            }
             _ => unreachable!(),
         }
     }
@@ -489,6 +539,19 @@ impl<'a> WasmBackend<'a> {
         self.compile_expr(obj)?;
         self.call_host("iterator_new")?;
         Ok(WTy::Handle)
+    }
+
+    /// Build a list handle holding the iterator's remaining elements
+    /// (`_elements[_index..]`) and return its local.
+    fn emit_iterator_remaining(&mut self, elems: u32, idx: u32) -> Result<u32, String> {
+        self.push(LocalGet(elems));
+        self.push(LocalGet(idx));
+        self.push(LocalGet(elems));
+        self.call_host("list_size")?;
+        self.call_host("list_sub_list")?;
+        let rem = self.add_local(WTy::Handle);
+        self.push(LocalSet(rem));
+        Ok(rem)
     }
 
     /// Lower the common Iterator protocol methods against the host iterator
@@ -592,6 +655,143 @@ impl<'a> WasmBackend<'a> {
                     self.call_host("iterator_from_list")?;
                 }
                 Ok(result)
+            }
+            "find" | "position" => {
+                let cl_idx = hof_closure_index(args, method, &|a| self.dtype_of(a));
+                self.compile_expr(&args[cl_idx])?;
+                let cl = self.add_local(WTy::Handle);
+                self.push(LocalSet(cl));
+                let rem = self.emit_iterator_remaining(elems, idx)?;
+                self.compile_list_hof_at(rem, &elem, method, cl, args, None)
+            }
+            "take" | "skip" => {
+                self.compile_expr(&args[0])?;
+                let n = self.add_local(WTy::I64);
+                self.push(LocalSet(n));
+                self.push(LocalGet(elems));
+                if method == "take" {
+                    self.push(LocalGet(idx));
+                    self.push(LocalGet(idx));
+                    self.push(LocalGet(n));
+                    self.push(I64Add);
+                } else {
+                    self.push(LocalGet(idx));
+                    self.push(LocalGet(n));
+                    self.push(I64Add);
+                    self.push(LocalGet(elems));
+                    self.call_host("list_size")?;
+                }
+                self.call_host("list_sub_list")?;
+                self.call_host("iterator_from_list")?;
+                Ok(WTy::Handle)
+            }
+            "chain" => {
+                self.compile_expr(&args[0])?;
+                let other = self.add_local(WTy::Handle);
+                self.push(LocalSet(other));
+                self.call_host("list_new")?;
+                let merged = self.add_local(WTy::Handle);
+                self.push(LocalSet(merged));
+                // This iterator's remaining elements.
+                self.push(LocalGet(merged));
+                self.push(LocalGet(elems));
+                self.push(LocalGet(idx));
+                self.push(LocalGet(elems));
+                self.call_host("list_size")?;
+                self.call_host("list_sub_list")?;
+                self.call_host("list_add_all")?;
+                // The other iterator's remaining elements.
+                let oelems = self.add_local(WTy::Handle);
+                self.push(LocalGet(other));
+                self.i32c(elems_off);
+                self.call_host("field_get_obj")?;
+                self.push(LocalSet(oelems));
+                let oidx = self.add_local(WTy::I64);
+                self.push(LocalGet(other));
+                self.i32c(idx_off);
+                self.call_host("field_get_i64")?;
+                self.push(LocalSet(oidx));
+                self.push(LocalGet(merged));
+                self.push(LocalGet(oelems));
+                self.push(LocalGet(oidx));
+                self.push(LocalGet(oelems));
+                self.call_host("list_size")?;
+                self.call_host("list_sub_list")?;
+                self.call_host("list_add_all")?;
+                self.push(LocalGet(merged));
+                self.call_host("iterator_from_list")?;
+                Ok(WTy::Handle)
+            }
+            "max" | "min" => {
+                let rem = self.emit_iterator_remaining(elems, idx)?;
+                let host = match elem {
+                    DType::I64 => format!("list_{}_i64", method),
+                    DType::F64 => format!("list_{}_f64", method),
+                    _ => {
+                        return Err(format!(
+                            "wasm: Iterator.{} requires a numeric element type",
+                            method
+                        ))
+                    }
+                };
+                self.push(LocalGet(rem));
+                self.call_host(&host)?;
+                Ok(elem.wty())
+            }
+            "sum" | "product" => {
+                self.push(LocalGet(it));
+                self.call_host(if method == "sum" {
+                    "iterator_sum"
+                } else {
+                    "iterator_product"
+                })?;
+                Ok(WTy::F64)
+            }
+            "nth" => {
+                self.compile_expr(&args[0])?;
+                let n = self.add_local(WTy::I64);
+                self.push(LocalSet(n));
+                self.push(LocalGet(idx));
+                self.push(LocalGet(n));
+                self.push(I64Add);
+                let target = self.add_local(WTy::I64);
+                self.push(LocalSet(target));
+                self.push(LocalGet(elems));
+                self.push(LocalGet(target));
+                self.call_host(&format!("list_get_{}", elem.suffix()))?;
+                let size = self.add_local(WTy::I64);
+                self.push(LocalGet(elems));
+                self.call_host("list_size")?;
+                self.push(LocalSet(size));
+                self.push(LocalGet(target));
+                self.push(LocalGet(size));
+                self.push(I64LtS);
+                self.labels.push(CtrlLabel::Block);
+                self.push(If(BlockType::Empty));
+                self.push(LocalGet(it));
+                self.i32c(idx_off);
+                self.push(LocalGet(target));
+                self.i64c(1);
+                self.push(I64Add);
+                self.call_host("field_set_i64")?;
+                self.push(Else);
+                self.push(LocalGet(it));
+                self.i32c(idx_off);
+                self.push(LocalGet(size));
+                self.call_host("field_set_i64")?;
+                self.push(End);
+                self.labels.pop();
+                Ok(elem.wty())
+            }
+            "last" => {
+                let rem = self.emit_iterator_remaining(elems, idx)?;
+                self.push(LocalGet(rem));
+                self.push(LocalGet(rem));
+                self.call_host("list_size")?;
+                self.i64c(1);
+                self.push(I64Sub);
+                self.call_host(&format!("list_get_{}", elem.suffix()))?;
+                Ok(elem.wty())
             }
             _ => Err(format!("wasm: unsupported Iterator method '{}'", method)),
         }

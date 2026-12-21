@@ -23,6 +23,7 @@ enum Command {
     Fmt,
     Lint,
     Lsp,
+    Dap,
 }
 
 /// Parsed command-line arguments.
@@ -124,6 +125,7 @@ fn parse_args(args: &[String]) -> Args {
                         "fmt" => parsed.command = Some(Command::Fmt),
                         "lint" => parsed.command = Some(Command::Lint),
                         "lsp" => parsed.command = Some(Command::Lsp),
+                        "dap" => parsed.command = Some(Command::Dap),
                         _ => parsed.file = Some(s.to_string()),
                     }
                 } else if parsed.file.is_none() {
@@ -596,9 +598,13 @@ fn emit_semantic_errors(errs: &[String], file: &str, source: &str, format: Diagn
 /// `--write` is given. `lint` prints diagnostics and exits with status 1 when
 /// any warning was produced.
 fn run_dx(command: Command, parsed: &Args) {
-    if command == Command::Lsp {
-        if let Err(e) = trc::dx::lsp::run() {
-            eprintln!("LSP error: {}", e);
+    if matches!(command, Command::Lsp | Command::Dap) {
+        let result = match command {
+            Command::Lsp => trc::dx::lsp::run(),
+            _ => trc::dx::dap::run(),
+        };
+        if let Err(e) = result {
+            eprintln!("{} error: {}", command_name(command), e);
             process::exit(1);
         }
         return;
@@ -639,6 +645,7 @@ fn run_dx(command: Command, parsed: &Args) {
             }
         }
         Command::Lsp => unreachable!("lsp is handled before reading a file"),
+        Command::Dap => unreachable!("dap is handled before reading a file"),
     }
 }
 
@@ -647,6 +654,7 @@ fn command_name(command: Command) -> &'static str {
         Command::Fmt => "fmt",
         Command::Lint => "lint",
         Command::Lsp => "lsp",
+        Command::Dap => "dap",
     }
 }
 
@@ -676,6 +684,7 @@ fn print_usage() {
     eprintln!("    fmt <file>    Print formatted source (or rewrite it with --write)");
     eprintln!("    lint <file>   Print lint warnings; exits 1 when any are found");
     eprintln!("    lsp           Run the language server on stdio (LSP)");
+    eprintln!("    dap           Run the debug adapter on stdio (DAP)");
     eprintln!();
     eprintln!("MODES:");
     eprintln!("    Default        Run the file using the bytecode VM");

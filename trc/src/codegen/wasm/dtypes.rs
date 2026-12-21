@@ -204,7 +204,7 @@ impl<'a> WasmBackend<'a> {
                         return (**ret).clone();
                     }
                     let native = match n.as_str() {
-                        "Regex_match" | "Regex_fullMatch" => Some(DType::Bool),
+                        "Regex_match" | "Regex_fullMatch" | "Regex_matchWithFlags" => Some(DType::Bool),
                         "Regex_groupCount" | "Os_getpid" => Some(DType::I64),
                         "Socket_new" | "UdpSocket_new" | "Socket_send" | "Net_connect"
                         | "Net_send" => Some(DType::I64),
@@ -216,6 +216,8 @@ impl<'a> WasmBackend<'a> {
                         | "UdpSocket_setTimeout" | "Http_setTimeout"
                         | "Http_setFollowRedirects" => Some(DType::Void),
                         "Regex_find" | "Regex_replace" | "Regex_findGroups" | "Regex_subN"
+                        | "Regex_findWithFlags" | "Regex_findNamedCapture"
+                        | "Regex_findAllNamedCaptures"
                         | "Os_getcwd" | "Os_getenv" | "Os_userName" | "Os_hostName"
                         | "Os_urandom" => Some(DType::Str),
                         "Regex_split" | "Os_chmod" => Some(DType::Obj("__Dyn".to_string())),
@@ -278,13 +280,14 @@ impl<'a> WasmBackend<'a> {
                                     "collect" => DType::List(Box::new(elem)),
                                     "hasNext" => DType::Bool,
                                     "any" | "all" => DType::Bool,
-                                    "count" => DType::I64,
+                                    "count" | "position" => DType::I64,
+                                    "sum" | "product" => DType::F64,
+                                    "max" | "min" | "nth" | "last" => elem,
                                     "reset" | "forEach" | "forEachRemaining" => DType::Void,
-                                    "map" | "filter" => DType::Obj(format!(
-                                        "Iterator__{}",
-                                        self.display_name_of(&elem)
-                                    )),
-                                    "reduce" => DType::Obj("__Dyn".to_string()),
+                                    "map" | "filter" | "take" | "skip" | "chain" => DType::Obj(
+                                        format!("Iterator__{}", self.display_name_of(&elem)),
+                                    ),
+                                    "reduce" | "find" => DType::Obj("__Dyn".to_string()),
                                     _ => DType::Unknown,
                                 };
                             }
@@ -425,8 +428,9 @@ impl<'a> WasmBackend<'a> {
             ("File", _) => DType::Void,
             ("Json", "stringify") => DType::Str,
             ("Json", "parse") => DType::Unknown,
-            ("Regex", "match" | "fullMatch") => DType::Bool,
-            ("Regex", "find" | "replace" | "findGroups" | "subN") => DType::Str,
+            ("Regex", "match" | "fullMatch" | "matchWithFlags") => DType::Bool,
+            ("Regex", "find" | "replace" | "findGroups" | "subN" | "findWithFlags"
+            | "findNamedCapture" | "findAllNamedCaptures") => DType::Str,
             ("Regex", "groupCount") => DType::I64,
             ("Regex", "split") => DType::List(Box::new(DType::Str)),
             ("Os", "name" | "arch" | "family" | "getcwd" | "getenv" | "urandom") => DType::Str,
