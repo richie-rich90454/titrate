@@ -1,0 +1,86 @@
+// Test file for BinaryHeap.tr
+// Exercises comparator-driven ordering, duplicates, and empty behavior.
+import tt::datastruct::BinaryHeap;
+
+public fn test_binaryheap_empty(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let h: BinaryHeap<int> = new BinaryHeap<int>(cmp);
+    if (h.size() == 0 && h.peek() == null && h.pop() == null) {
+        io::println("PASS: binaryheap empty");
+    } else {
+        io::println("FAIL: binaryheap empty");
+    }
+}
+
+public fn test_binaryheap_min_order(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let h: BinaryHeap<int> = new BinaryHeap<int>(cmp);
+    h.push(5);
+    h.push(3);
+    h.push(8);
+    h.push(1);
+    h.push(9);
+    if (h.size() == 5 && h.peek() == 1 && h.pop() == 1 && h.pop() == 3
+            && h.pop() == 5 && h.pop() == 8 && h.pop() == 9 && h.size() == 0) {
+        io::println("PASS: binaryheap min order");
+    } else {
+        io::println("FAIL: binaryheap min order");
+    }
+}
+
+public fn test_binaryheap_max_order(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a > b) { return -1; }
+        if (a < b) { return 1; }
+        return 0;
+    };
+    let h: BinaryHeap<int> = new BinaryHeap<int>(cmp);
+    h.push(4);
+    h.push(10);
+    h.push(2);
+    h.push(7);
+    if (h.peek() == 10 && h.pop() == 10 && h.pop() == 7
+            && h.pop() == 4 && h.pop() == 2) {
+        io::println("PASS: binaryheap max order");
+    } else {
+        io::println("FAIL: binaryheap max order");
+    }
+}
+
+public fn test_binaryheap_duplicates_single(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int {
+        if (a < b) { return -1; }
+        if (a > b) { return 1; }
+        return 0;
+    };
+    let one: BinaryHeap<int> = new BinaryHeap<int>(cmp);
+    one.push(7);
+    let singleOk: bool = one.size() == 1 && one.peek() == 7
+            && one.pop() == 7 && one.size() == 0;
+    let dup: BinaryHeap<int> = new BinaryHeap<int>(cmp);
+    dup.push(2);
+    dup.push(2);
+    dup.push(1);
+    let dupOk: bool = dup.pop() == 1 && dup.pop() == 2 && dup.pop() == 2;
+    if (singleOk && dupOk) {
+        io::println("PASS: binaryheap duplicates/single");
+    } else {
+        io::println("FAIL: binaryheap duplicates/single");
+    }
+}
+
+public fn run_all_binary_heap_tests(): void {
+    io::println("=== datastruct/BinaryHeap.tr Tests ===");
+    test_binaryheap_empty();
+    test_binaryheap_min_order();
+    test_binaryheap_max_order();
+    test_binaryheap_duplicates_single();
+}

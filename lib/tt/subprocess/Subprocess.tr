@@ -1,8 +1,10 @@
 // Subprocess provides system command execution, mirroring Python's subprocess module.
 import tt::lang::String;
+import tt::lang::Optional;
 import tt::util::HashMap;
 
 var lastExitCode: int = 0;
+var _popenSeq: int = 0;
 
 // Stream sentinels matching CPython's subprocess.PIPE and subprocess.DEVNULL.
 // shortcut: run()/Popen do not accept stream redirection yet, so these are
@@ -32,42 +34,183 @@ public class SubprocessResult {
     }
 }
 
-// Full process control similar to Python's subprocess.Popen.
+// A reader over one of a Popen's captured output streams. The native launcher
+// drains the child's piped output into a file, so the reader can return data
+// while the child is still running.
+public class PopenReader {
+    private string path;
+    private int position;
+
+    public fn init(path: string) {
+        this.path = path;
+        this.position = 0;
+    }
+
+    // Return everything written since the last read ("" when nothing new).
+    // shortcut: each read re-reads the whole file; upgrade to a streaming file
+    // handle if large output makes that quadratic cost matter.
+    public fn read(): string {
+        let all: string = File_readFile(this.path);
+        if (all == null) {
+            return "";
+        }
+        let len: int = String.length(all);
+        if (this.position >= len) {
+            return "";
+        }
+        let chunk: string = String.substring(all, this.position, len);
+        this.position = len;
+        return chunk;
+    }
+
+    // Return the next line (null when nothing new is available). A trailing
+    // partial line is returned as-is because there is no EOF check here.
+    public fn readLine(): string {
+        let all: string = File_readFile(this.path);
+        if (all == null) {
+            return null;
+        }
+        let len: int = String.length(all);
+        if (this.position >= len) {
+            return null;
+        }
+        let newline: int = String.indexOf(all, "\n", this.position);
+        if (newline < 0) {
+            let line: string = String.substring(all, this.position, len);
+            this.position = len;
+            return String.trim(line);
+        }
+        let line: string = String.substring(all, this.position, newline);
+        this.position = newline + 1;
+        return String.trim(line);
+    }
+
+    public fn available(): bool {
+        let all: string = File_readFile(this.path);
+        if (all == null) {
+            return false;
+        }
+        return String.length(all) > this.position;
+    }
+
+    public fn close(): void {
+    }
+}
+
+// Full process control similar to Python's subprocess.Popen. The child is
+// spawned once and owned by the native handle registry; this class keeps the
+// handle and exposes pid, polling, waiting, signals, stdin, and output readers.
 public class Popen {
     public string stdout;
     public string stderr;
     public int returnCode;
-    private string command;
-    private string cwd;
-    private HashMap<string, string> env;
+    private long handle;
+    private int pidValue;
     private bool completed;
+    private bool stdinOpen;
+    private string outPath;
+    private string errPath;
+    private PopenReader stdoutReader;
+    private PopenReader stderrReader;
 
     public fn init(command: string, cwd: string, env: HashMap<string, string>) {
-        this.command = command;
-        this.cwd = cwd;
-        this.env = env;
         this.stdout = "";
         this.stderr = "";
         this.returnCode = -1;
         this.completed = false;
-    }
-
-    public fn wait(): int {
-        if (!this.completed) {
-            this.stdout = Subprocess_exec(this.command);
-            this.stderr = "";
-            this.returnCode = Subprocess_run(this.command);
-            this.completed = true;
-            lastExitCode = this.returnCode;
+        _popenSeq = _popenSeq + 1;
+        let tmpDir: string = Sys_env("TEMP");
+        if (tmpDir == null || String.length(tmpDir) == 0) {
+            tmpDir = "/tmp";
         }
-        return this.returnCode;
+        let sep: string = (Os_name() == "windows") ? "\\" : "/";
+        let unique: string = (Time_millis() as string) + "_" + (_popenSeq as string);
+        this.outPath = tmpDir + sep + "titrate_popen_" + unique + ".out";
+        this.errPath = tmpDir + sep + "titrate_popen_" + unique + ".err";
+        // stdout/stderr are piped and mirrored into the reader files; stdin is
+        // piped and kept open for writeStdin. The shell handles builtins and
+        // quoting. A spawn failure throws out of the native call.
+        this.handle = Subprocess_popenSpawn(command, this.outPath, this.errPath, "", 1);
+        this.pidValue = Subprocess_popenPid(this.handle);
+        this.stdinOpen = true;
+        this.stdoutReader = new PopenReader(this.outPath);
+        this.stderrReader = new PopenReader(this.errPath);
     }
 
+    public fn pid(): int {
+        return this.pidValue;
+    }
+
+    // CPython poll() returns None while running; an int cannot carry None here,
+    // so -1 is the sentinel. pollOptional() keeps the null form.
     public fn poll(): int {
         if (this.completed) {
             return this.returnCode;
         }
         return -1;
+    }
+
+    // Non-blocking poll: empty while running, the exit code once finished.
+    public fn pollOptional(): Optional<int> {
+        if (this.completed) {
+            return Optional<int>::of(this.returnCode);
+        }
+        if (Subprocess_popenRunning(this.handle)) {
+            return Optional<int>::empty();
+        }
+        return Optional<int>::of(this.wait());
+    }
+
+    public fn wait(): int {
+        if (!this.completed) {
+            this.returnCode = Subprocess_popenWait(this.handle, -1);
+            this.completed = true;
+            this.stdinOpen = false;
+            this.stdout = this.stdoutReader.read();
+            this.stderr = this.stderrReader.read();
+            lastExitCode = this.returnCode;
+        }
+        return this.returnCode;
+    }
+
+    // Ask the child to stop (SIGTERM; Windows terminates it) and reap it.
+    public fn terminate(): void {
+        if (!this.completed) {
+            Subprocess_popenSignal(this.handle, 15);
+            Subprocess_popenWait(this.handle, 5000);
+            this.completed = true;
+            this.stdinOpen = false;
+            this.returnCode = -15;
+            lastExitCode = this.returnCode;
+        }
+    }
+
+    // Force the child to stop (SIGKILL; Windows terminates it) and reap it.
+    public fn kill(): void {
+        if (!this.completed) {
+            Subprocess_popenSignal(this.handle, 9);
+            Subprocess_popenWait(this.handle, 5000);
+            this.completed = true;
+            this.stdinOpen = false;
+            this.returnCode = -9;
+            lastExitCode = this.returnCode;
+        }
+    }
+
+    // Write to the child's stdin. Returns the bytes written, or -1 when stdin
+    // is already closed.
+    public fn writeStdin(data: string): int {
+        if (!this.stdinOpen || this.completed) {
+            return -1;
+        }
+        return Subprocess_popenSignal(this.handle, -1, data);
+    }
+
+    public fn closeStdin(): void {
+        if (this.stdinOpen) {
+            Subprocess_popenSignal(this.handle, -2);
+            this.stdinOpen = false;
+        }
     }
 
     public fn communicate(): HashMap<string, string> {
@@ -78,15 +221,73 @@ public class Popen {
         return result;
     }
 
-    public fn kill(): void {
+    // Send input to stdin, close it, wait up to timeoutMs, and return the
+    // captured stdout/stderr under those two keys.
+    public fn communicateInput(input: string, timeoutMs: long): HashMap<string, string> {
         if (!this.completed) {
-            this.returnCode = -9;
+            if (input != null) {
+                this.writeStdin(input);
+            }
+            this.closeStdin();
+            this.returnCode = Subprocess_popenWait(this.handle, timeoutMs);
             this.completed = true;
+            this.stdout = this.stdoutReader.read();
+            this.stderr = this.stderrReader.read();
+            lastExitCode = this.returnCode;
         }
+        let result: HashMap<string, string> = new HashMap<string, string>();
+        result.put("stdout", this.stdout);
+        result.put("stderr", this.stderr);
+        return result;
     }
 
     public fn isAlive(): bool {
         return !this.completed;
+    }
+
+    public fn readStdout(): string {
+        return this.stdoutReader.read();
+    }
+
+    public fn readStderr(): string {
+        return this.stderrReader.read();
+    }
+
+    public fn readStdoutLine(): string {
+        return this.stdoutReader.readLine();
+    }
+
+    public fn readStderrLine(): string {
+        return this.stderrReader.readLine();
+    }
+
+    public fn stdoutAvailable(): bool {
+        return this.stdoutReader.available();
+    }
+
+    public fn stderrAvailable(): bool {
+        return this.stderrReader.available();
+    }
+
+    public fn getPid(): int {
+        return this.pidValue;
+    }
+
+    public fn getExitCode(): int {
+        return this.returnCode;
+    }
+
+    // Finish the child if needed and delete the captured-output files.
+    public fn close(): void {
+        if (!this.completed) {
+            this.wait();
+        }
+        if (File_exists(this.outPath)) {
+            File_delete(this.outPath);
+        }
+        if (File_exists(this.errPath)) {
+            File_delete(this.errPath);
+        }
     }
 }
 

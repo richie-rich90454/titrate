@@ -1,0 +1,88 @@
+// Test file for ArrayDeque.tr
+// Exercises empty state, double-ended access, wraparound, and growth.
+import tt::datastruct::ArrayDeque;
+
+public fn test_arraydeque_empty(): void {
+    let d: ArrayDeque<int> = new ArrayDeque<int>();
+    if (d.isEmpty() && d.size() == 0 && d.capacity() == 8
+            && d.peekFirst() == null && d.peekLast() == null) {
+        io::println("PASS: arraydeque empty");
+    } else {
+        io::println("FAIL: arraydeque empty");
+    }
+}
+
+public fn test_arraydeque_ends(): void {
+    let d: ArrayDeque<int> = new ArrayDeque<int>();
+    d.addLast(1);
+    d.addLast(2);
+    d.addLast(3);
+    d.addFirst(0);
+    let peekOk: bool = d.size() == 4 && d.peekFirst() == 0 && d.peekLast() == 3
+            && !d.isEmpty();
+    let first: int = d.removeFirst();
+    let last: int = d.removeLast();
+    if (peekOk && first == 0 && last == 3 && d.size() == 2
+            && d.peekFirst() == 1 && d.peekLast() == 2) {
+        io::println("PASS: arraydeque ends");
+    } else {
+        io::println("FAIL: arraydeque ends");
+    }
+}
+
+public fn test_arraydeque_wraparound(): void {
+    let d: ArrayDeque<int> = new ArrayDeque<int>();
+    var i: int = 1;
+    while (i <= 6) {
+        d.addLast(i);
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 4) {
+        d.removeFirst();
+        i = i + 1;
+    }
+    i = 7;
+    while (i <= 10) {
+        d.addLast(i);
+        i = i + 1;
+    }
+    var sum: int = 0;
+    i = 0;
+    while (i < 6) {
+        sum = sum + d.removeFirst();
+        i = i + 1;
+    }
+    if (d.isEmpty() && sum == 45) {
+        io::println("PASS: arraydeque wraparound");
+    } else {
+        io::println("FAIL: arraydeque wraparound");
+    }
+}
+
+public fn test_arraydeque_growth(): void {
+    let d: ArrayDeque<int> = new ArrayDeque<int>();
+    var i: int = 0;
+    while (i < 8) {
+        d.addFirst(i);
+        i = i + 1;
+    }
+    let fullOk: bool = d.size() == 8 && d.capacity() == 8
+            && d.peekFirst() == 7 && d.peekLast() == 0;
+    d.addFirst(8);
+    let grownOk: bool = d.size() == 9 && d.capacity() == 16
+            && d.peekFirst() == 8 && d.peekLast() == 0;
+    if (fullOk && grownOk) {
+        io::println("PASS: arraydeque growth");
+    } else {
+        io::println("FAIL: arraydeque growth");
+    }
+}
+
+public fn run_all_array_deque_tests(): void {
+    io::println("=== datastruct/ArrayDeque.tr Tests ===");
+    test_arraydeque_empty();
+    test_arraydeque_ends();
+    test_arraydeque_wraparound();
+    test_arraydeque_growth();
+}

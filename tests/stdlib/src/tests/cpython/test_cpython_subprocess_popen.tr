@@ -1,0 +1,64 @@
+// CPython subprocess.Popen parity: the child is a live handle with a pid,
+// non-blocking polling, wait, signals, stdin, and readable stdout/stderr.
+import tt::subprocess::Subprocess;
+import tt::util::HashMap;
+import tt::lang::String;
+import tt::sys::Sys;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+fn sleepingEchoCommand(): string {
+    return (Sys.platform() == "windows")
+        ? "ping -n 2 127.0.0.1 >NUL & echo done"
+        : "sleep 0.6; echo done";
+}
+
+fn longSleepCommand(): string {
+    return (Sys.platform() == "windows")
+        ? "ping -n 4 127.0.0.1 >NUL"
+        : "sleep 3";
+}
+
+public fn test_popen_pid_poll_and_output(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let p: Popen = new Popen(sleepingEchoCommand(), "", env);
+    check("Popen.pid is positive", p.pid() > 0);
+    check("Popen.poll is null while running", !p.pollOptional().isPresent());
+    let code: int = p.wait();
+    check("Popen.wait returns the exit code", code == 0);
+    check("Popen.poll returns the exit code after wait", p.poll() == 0);
+    check("Popen stdout is readable after wait", String.indexOf(p.stdout, "done") >= 0);
+}
+
+public fn test_popen_kill_reports_non_zero(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let p: Popen = new Popen(longSleepCommand(), "", env);
+    check("killed Popen has a positive pid", p.pid() > 0);
+    p.kill();
+    check("killed Popen reports a non-zero exit", p.getExitCode() != 0);
+    check("killed Popen is not alive", !p.isAlive());
+}
+
+public fn test_popen_stdin_delivery(): void {
+    let env: HashMap<string, string> = new HashMap<string, string>();
+    let command: string = (Sys.platform() == "windows") ? "sort" : "cat";
+    let p: Popen = new Popen(command, "", env);
+    let written: int = p.writeStdin("hello-stdin\n");
+    p.closeStdin();
+    p.wait();
+    check("Popen.writeStdin reports bytes", written > 0);
+    check("Popen stdin reached the child", String.indexOf(p.stdout, "hello-stdin") >= 0);
+}
+
+public fn run_all_cpython_subprocess_popen_tests(): void {
+    io::println("=== CPython subprocess.Popen ===");
+    test_popen_pid_poll_and_output();
+    test_popen_kill_reports_non_zero();
+    test_popen_stdin_delivery();
+}

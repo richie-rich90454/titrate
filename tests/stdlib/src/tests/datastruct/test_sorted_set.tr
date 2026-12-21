@@ -1,0 +1,63 @@
+// Test file for SortedSet.tr
+// Exercises comparator ordering, membership, duplicates, and removal.
+import tt::datastruct::SortedSet;
+import tt::util::ArrayList;
+
+public fn intCmp(a: int, b: int): int {
+    if (a < b) { return -1; }
+    if (a > b) { return 1; }
+    return 0;
+}
+
+public fn test_sortedset_empty(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int => intCmp(a, b);
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    if (s.isEmpty() && s.size() == 0 && s.first() == null && s.last() == null
+            && !s.contains(1) && s.toArray().size() == 0 && !s.remove(1)) {
+        io::println("PASS: sortedset empty");
+    } else {
+        io::println("FAIL: sortedset empty");
+    }
+}
+
+public fn test_sortedset_order(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int => intCmp(a, b);
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    s.add(3);
+    s.add(1);
+    s.add(2);
+    let dup: bool = s.add(2);
+    s.add(5);
+    s.add(4);
+    let items: ArrayList<int> = s.toArray();
+    if (!dup && s.size() == 5 && s.first() == 1 && s.last() == 5
+            && items.get(0) == 1 && items.get(1) == 2 && items.get(2) == 3
+            && items.get(3) == 4 && items.get(4) == 5) {
+        io::println("PASS: sortedset order/duplicates");
+    } else {
+        io::println("FAIL: sortedset order/duplicates");
+    }
+}
+
+public fn test_sortedset_remove(): void {
+    let cmp: fn(int, int): int = fn(a: int, b: int): int => intCmp(a, b);
+    let s: SortedSet<int> = new SortedSet<int>(cmp);
+    s.add(1);
+    s.add(2);
+    s.add(3);
+    let removed: bool = s.remove(2);
+    let again: bool = s.remove(2);
+    if (removed && !again && s.size() == 2 && !s.contains(2)
+            && s.first() == 1 && s.last() == 3 && s.toArray().get(1) == 3) {
+        io::println("PASS: sortedset remove");
+    } else {
+        io::println("FAIL: sortedset remove");
+    }
+}
+
+public fn run_all_sorted_set_tests(): void {
+    io::println("=== datastruct/SortedSet.tr Tests ===");
+    test_sortedset_empty();
+    test_sortedset_order();
+    test_sortedset_remove();
+}

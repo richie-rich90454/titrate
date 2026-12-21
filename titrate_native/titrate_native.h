@@ -201,6 +201,7 @@ TitrateValue titrate_Channel_close(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_Channel_new(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_Channel_receive(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_Channel_send(const TitrateValue *args, size_t arg_count);
+TitrateValue titrate_Class_addMethod(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_CondVar_new(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_CondVar_notifyAll(const TitrateValue *args, size_t arg_count);
 TitrateValue titrate_CondVar_notifyOne(const TitrateValue *args, size_t arg_count);

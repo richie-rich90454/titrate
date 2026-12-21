@@ -1,0 +1,71 @@
+// Test file for SegmentTree.tr
+// Exercises sum/min aggregates, point updates, empty tree, and range bounds.
+import tt::datastruct::SegmentTree;
+import tt::util::ArrayList;
+
+public fn sumValues(): ArrayList<int> {
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(1);
+    values.add(2);
+    values.add(3);
+    values.add(4);
+    values.add(5);
+    return values;
+}
+
+public fn test_segmenttree_sum(): void {
+    let plus: fn(int, int): int = fn(a: int, b: int): int { return a + b; };
+    let tree: SegmentTree = new SegmentTree(plus, 0);
+    tree.build(sumValues());
+    if (tree.size() == 5 && tree.query(0, 4) == 15 && tree.query(1, 3) == 9
+            && tree.query(2, 2) == 3 && tree.query(0, 0) == 1
+            && tree.query(3, 4) == 9) {
+        io::println("PASS: segmenttree sum");
+    } else {
+        io::println("FAIL: segmenttree sum");
+    }
+}
+
+public fn test_segmenttree_update(): void {
+    let plus: fn(int, int): int = fn(a: int, b: int): int { return a + b; };
+    let tree: SegmentTree = new SegmentTree(plus, 0);
+    tree.build(sumValues());
+    tree.update(2, 10);
+    tree.update(0, 7);
+    tree.update(99, 1000);
+    if (tree.query(0, 4) == 28 && tree.query(1, 3) == 16 && tree.query(2, 2) == 10
+            && tree.query(0, 1) == 9 && tree.query(4, 4) == 5) {
+        io::println("PASS: segmenttree update");
+    } else {
+        io::println("FAIL: segmenttree update");
+    }
+}
+
+public fn test_segmenttree_min_empty_bounds(): void {
+    let minOf: fn(int, int): int = fn(a: int, b: int): int { return a < b ? a : b; };
+    let empty: SegmentTree = new SegmentTree(minOf, 1000);
+    let emptyOk: bool = empty.size() == 0 && empty.query(0, 1) == 1000;
+    let values: ArrayList<int> = new ArrayList<int>();
+    values.add(5);
+    values.add(2);
+    values.add(8);
+    values.add(1);
+    values.add(9);
+    let tree: SegmentTree = new SegmentTree(minOf, 1000);
+    tree.build(values);
+    tree.update(3, 7);
+    if (emptyOk && tree.query(0, 4) == 2 && tree.query(1, 2) == 2
+            && tree.query(3, 4) == 7 && tree.query(0, 0) == 5
+            && tree.query(3, 1) == 1000) {
+        io::println("PASS: segmenttree min/empty/bounds");
+    } else {
+        io::println("FAIL: segmenttree min/empty/bounds");
+    }
+}
+
+public fn run_all_segment_tree_tests(): void {
+    io::println("=== datastruct/SegmentTree.tr Tests ===");
+    test_segmenttree_sum();
+    test_segmenttree_update();
+    test_segmenttree_min_empty_bounds();
+}

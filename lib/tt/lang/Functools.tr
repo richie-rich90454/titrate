@@ -294,3 +294,21 @@ public class TotalOrdering<T> {
     public fn gt(other: TotalOrdering<T>): bool { return this.compareTo(other) > 0; }
     public fn ge(other: TotalOrdering<T>): bool { return this.compareTo(other) >= 0; }
 }
+
+// totalOrderingInstance - the runtime-injecting form of
+// @functools.total_ordering. The instance's class only needs
+// compareTo(other): int; this installs lt/le/gt/ge/eq/ne on that instance
+// through the Class_addMethod native, so normal method-call syntax works
+// afterwards. Returns true when every method was installed. It patches one
+// instance instead of the class because a Titrate class is not a first-class
+// runtime value (CPython's decorator gets the class object; here only
+// instances exist at runtime).
+public fn totalOrderingInstance(instance: Variant): bool {
+    var ok: bool = Class_addMethod(instance, "lt", fn(a: Variant, b: Variant): bool { return a.compareTo(b) < 0; });
+    ok = Class_addMethod(instance, "le", fn(a: Variant, b: Variant): bool { return a.compareTo(b) <= 0; }) && ok;
+    ok = Class_addMethod(instance, "gt", fn(a: Variant, b: Variant): bool { return a.compareTo(b) > 0; }) && ok;
+    ok = Class_addMethod(instance, "ge", fn(a: Variant, b: Variant): bool { return a.compareTo(b) >= 0; }) && ok;
+    ok = Class_addMethod(instance, "eq", fn(a: Variant, b: Variant): bool { return a.compareTo(b) == 0; }) && ok;
+    ok = Class_addMethod(instance, "ne", fn(a: Variant, b: Variant): bool { return a.compareTo(b) != 0; }) && ok;
+    return ok;
+}

@@ -1,0 +1,51 @@
+// Test file for SuffixArray.tr
+// Exercises sorted suffixes, ranks, repeated characters, empty text, and
+// out-of-range lookups.
+import tt::datastruct::SuffixArray;
+
+public fn test_suffixarray_banana(): void {
+    let sa: SuffixArray = new SuffixArray();
+    sa.build("banana");
+    if (sa.size() == 6 && sa.lookupAt(0) == "a" && sa.lookupAt(1) == "ana"
+            && sa.lookupAt(2) == "anana" && sa.lookupAt(3) == "banana"
+            && sa.lookupAt(4) == "na" && sa.lookupAt(5) == "nana") {
+        io::println("PASS: suffixarray sorted suffixes");
+    } else {
+        io::println("FAIL: suffixarray sorted suffixes");
+    }
+}
+
+public fn test_suffixarray_rank(): void {
+    let sa: SuffixArray = new SuffixArray();
+    sa.build("banana");
+    if (sa.rank(5) == 0 && sa.rank(3) == 1 && sa.rank(1) == 2
+            && sa.rank(0) == 3 && sa.rank(4) == 4 && sa.rank(2) == 5
+            && sa.rank(6) == -1 && sa.rank(-1) == -1) {
+        io::println("PASS: suffixarray rank");
+    } else {
+        io::println("FAIL: suffixarray rank");
+    }
+}
+
+public fn test_suffixarray_repeated_and_empty(): void {
+    let sa: SuffixArray = new SuffixArray();
+    sa.build("aa");
+    let repeatedOk: bool = sa.size() == 2 && sa.lookupAt(0) == "a"
+            && sa.lookupAt(1) == "aa" && sa.rank(1) == 0 && sa.rank(0) == 1;
+    sa.build("");
+    let emptyOk: bool = sa.size() == 0 && sa.lookupAt(0) == "" && sa.rank(0) == -1;
+    sa.build("abc");
+    let outOfRangeOk: bool = sa.lookupAt(-1) == "" && sa.lookupAt(3) == "";
+    if (repeatedOk && emptyOk && outOfRangeOk) {
+        io::println("PASS: suffixarray repeated/empty/out-of-range");
+    } else {
+        io::println("FAIL: suffixarray repeated/empty/out-of-range");
+    }
+}
+
+public fn run_all_suffix_array_tests(): void {
+    io::println("=== datastruct/SuffixArray.tr Tests ===");
+    test_suffixarray_banana();
+    test_suffixarray_rank();
+    test_suffixarray_repeated_and_empty();
+}

@@ -1,0 +1,89 @@
+// functools.total_ordering through runtime method injection.
+// The helper installs lt/le/gt/ge/eq/ne on an instance whose class only
+// defines compareTo, using the Class_addMethod native.
+import tt::lang::Functools;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
+
+public class Ranked {
+    public int rank;
+
+    public fn init(rank: int) {
+        this.rank = rank;
+    }
+
+    public fn compareTo(other: Ranked): int {
+        return this.rank - other.rank;
+    }
+}
+
+// Has a compiled lt that always lies; injection must replace it.
+public class Stubborn {
+    public int rank;
+
+    public fn init(rank: int) {
+        this.rank = rank;
+    }
+
+    public fn compareTo(other: Stubborn): int {
+        return this.rank - other.rank;
+    }
+
+    public fn lt(other: Stubborn): bool {
+        return false;
+    }
+}
+
+public fn test_total_ordering_relations(): void {
+    let lo: Ranked = new Ranked(1);
+    let mid: Ranked = new Ranked(2);
+    let hi: Ranked = new Ranked(3);
+    check("total_ordering injects methods", Functools.totalOrderingInstance(mid));
+    check("total_ordering lt", mid.lt(hi) && !mid.lt(lo) && !mid.lt(mid));
+    check("total_ordering le", mid.le(hi) && mid.le(mid) && !mid.le(lo));
+    check("total_ordering gt", mid.gt(lo) && !mid.gt(hi) && !mid.gt(mid));
+    check("total_ordering ge", mid.ge(lo) && mid.ge(mid) && !mid.ge(hi));
+    check("total_ordering eq", mid.eq(mid) && !mid.eq(lo) && !mid.eq(hi));
+    check("total_ordering ne", mid.ne(lo) && mid.ne(hi) && !mid.ne(mid));
+}
+
+public fn test_total_ordering_shares_instance_state(): void {
+    let a: Ranked = new Ranked(4);
+    let b: Ranked = new Ranked(5);
+    Functools.totalOrderingInstance(a);
+    let alias: Ranked = a;
+    check("total_ordering visible through an alias", alias.lt(b));
+    var leaked: bool = true;
+    try {
+        leaked = b.lt(a);
+    } catch (e: string) {
+        leaked = false;
+    }
+    check("total_ordering does not leak to other instances", !leaked);
+}
+
+public fn test_total_ordering_replaces_method(): void {
+    let one: Stubborn = new Stubborn(1);
+    let two: Stubborn = new Stubborn(2);
+    check("compiled lt is used before injection", !one.lt(two));
+    Functools.totalOrderingInstance(one);
+    check("total_ordering replaces a compiled method", one.lt(two) && !two.lt(one));
+}
+
+public fn test_total_ordering_rejects_non_instance(): void {
+    check("total_ordering returns false for a non-instance", !Functools.totalOrderingInstance(42));
+}
+
+public fn run_all_total_ordering_tests(): void {
+    io::println("=== functools.total_ordering tests ===");
+    test_total_ordering_relations();
+    test_total_ordering_shares_instance_state();
+    test_total_ordering_replaces_method();
+    test_total_ordering_rejects_non_instance();
+}

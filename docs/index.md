@@ -33,7 +33,7 @@ features:
   - icon:
       src: /icons/compat.svg
     title: WASM Backend
-    details: Lower typed programs to WebAssembly modules with `trc --wasm` or the library API, verified by 102 tests. Generated modules import runtime facilities from the host; see the documented limitations.
+    details: Lower typed programs to WebAssembly modules with `trc --wasm` or the library API, verified by the `wasm_*` integration suite. Generated modules import runtime facilities from the host; see the documented limitations.
   - icon:
       src: /icons/shield.svg
     title: Ownership and Regions

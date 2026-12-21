@@ -1,0 +1,58 @@
+// Test file for TrieMap.tr
+// Exercises prefix-tree put/get, longest-prefix, removal, and empty keys.
+import tt::datastruct::TrieMap;
+
+public fn test_triemap_put_get(): void {
+    let t: TrieMap<int> = new TrieMap<int>();
+    t.put("app", 1);
+    t.put("apple", 2);
+    t.put("bat", 3);
+    t.put("app", 9);
+    if (t.size() == 3 && t.get("app") == 9 && t.get("apple") == 2
+            && t.get("bat") == 3 && t.get("ap") == null
+            && t.get("application") == null && t.get("") == null) {
+        io::println("PASS: triemap put/get");
+    } else {
+        io::println("FAIL: triemap put/get");
+    }
+}
+
+public fn test_triemap_longest_prefix(): void {
+    let t: TrieMap<int> = new TrieMap<int>();
+    t.put("app", 1);
+    t.put("apple", 2);
+    if (t.longestPrefix("ap") == "" && t.longestPrefix("app") == "app"
+            && t.longestPrefix("applepie") == "apple"
+            && t.longestPrefix("application") == "app"
+            && t.longestPrefix("zzz") == "") {
+        io::println("PASS: triemap longest prefix");
+    } else {
+        io::println("FAIL: triemap longest prefix");
+    }
+}
+
+public fn test_triemap_remove_and_empty_key(): void {
+    let t: TrieMap<string> = new TrieMap<string>();
+    t.put("car", "veh");
+    t.put("cat", "feline");
+    let old: string = t.remove("car");
+    let removeOk: bool = old == "veh" && t.size() == 1 && t.get("car") == null
+            && t.get("cat") == "feline" && t.remove("car") == null
+            && t.remove("missing") == null && t.size() == 1;
+    let t2: TrieMap<int> = new TrieMap<int>();
+    t2.put("", 7);
+    let emptyKeyOk: bool = t2.size() == 1 && t2.get("") == 7
+            && t2.longestPrefix("anything") == "";
+    if (removeOk && emptyKeyOk) {
+        io::println("PASS: triemap remove/empty key");
+    } else {
+        io::println("FAIL: triemap remove/empty key");
+    }
+}
+
+public fn run_all_trie_map_tests(): void {
+    io::println("=== datastruct/TrieMap.tr Tests ===");
+    test_triemap_put_get();
+    test_triemap_longest_prefix();
+    test_triemap_remove_and_empty_key();
+}

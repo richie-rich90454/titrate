@@ -15,8 +15,10 @@
 //
 // Values are uniformly `i64`: ints are direct, bools are 0/1, strings are
 // pointers to null-terminated UTF-8, and doubles are stored as their bit
-// pattern. Each user function is lowered exactly once into the module, so
-// every call site - including recursive ones - reuses the same compiled code.
+// pattern. `int` values are kept sign-extended from i32 so arithmetic wraps at
+// 32 bits exactly like the VM, while `long` (and the other wide integer types)
+// use the full i64. Each user function is lowered exactly once into the module,
+// so every call site - including recursive ones - reuses the same compiled code.
 //
 // Calls to user functions do not branch directly: they go through the typed
 // dispatcher in `jit::tiering` (`trc_jit_dispatch_<arity>`), which counts calls
@@ -195,7 +197,11 @@ fn lower_program(program: &Program) -> Result<String, String> {
 /// Runtime representation of a value. Every one is an `i64` in the IR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ty {
+    /// 32-bit `int`: values are kept sign-extended from i32, so arithmetic
+    /// wraps exactly like the VM's `Value::Int`.
     Int,
+    /// 64-bit integer (`long` and the other wide integer types): no wrapping.
+    Long,
     Bool,
     Str,
     Double,
@@ -217,8 +223,12 @@ struct Var {
 fn ty_of(typ: &Type) -> Result<Ty, String> {
     match typ {
         Type::Named { name, params } if params.is_empty() => match name.as_str() {
-            "int" | "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64" | "vast"
-            | "uvast" | "size" | "void" => Ok(Ty::Int),
+            // Only `int` wraps at 32 bits. The other integer types keep the
+            // JIT's existing 64-bit lowering (`long` is genuinely 64-bit; the
+            // rest are not modelled at their own widths here).
+            "int" | "void" => Ok(Ty::Int),
+            "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64" | "vast" | "uvast"
+            | "size" => Ok(Ty::Long),
             "bool" => Ok(Ty::Bool),
             "string" => Ok(Ty::Str),
             "double" | "float" | "half" | "quad" => Ok(Ty::Double),
@@ -669,9 +679,11 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         };
         let (start_value, start_ty) = self.lower_expr(start)?;
         let (end_value, end_ty) = self.lower_expr(end)?;
-        if start_ty != Ty::Int || end_ty != Ty::Int {
+        if !matches!(start_ty, Ty::Int | Ty::Long) || !matches!(end_ty, Ty::Int | Ty::Long) {
             return Err("range bounds must be integers".to_string());
         }
+        // The loop variable is an `int`, so it wraps at 32 bits like the VM's.
+        let start_value = self.coerce(start_value, start_ty, Ty::Int)?;
 
         let head_label = self.label();
         let body_label = self.label();
@@ -706,6 +718,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         self.emit(format!("{} = load i64, ptr {}", current, var.slot));
         let next = self.fresh();
         self.emit(format!("{} = add i64 {}, 1", next, current));
+        let next = self.normalize_int(&next);
         self.emit(format!("store i64 {}, ptr {}", next, var.slot));
         self.emit_tick();
         self.emit(format!("br label %{}", head_label));
@@ -739,7 +752,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
     /// Normalize a value to the `i1` a branch needs.
     fn as_condition(&mut self, value: &str, ty: Ty) -> Result<String, String> {
         match ty {
-            Ty::Int | Ty::Bool => {
+            Ty::Int | Ty::Long | Ty::Bool => {
                 let cond = self.fresh();
                 self.emit(format!("{} = icmp ne i64 {}, 0", cond, value));
                 Ok(cond)
@@ -763,7 +776,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
                 self.emit(format!("{} = bitcast i64 {} to double", double, value));
                 Ok(double)
             }
-            Ty::Int | Ty::Bool => {
+            Ty::Int | Ty::Long | Ty::Bool => {
                 let double = self.fresh();
                 self.emit(format!("{} = sitofp i64 {} to double", double, value));
                 Ok(double)
@@ -779,20 +792,43 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
             return Ok(value);
         }
         match (from, to) {
-            (Ty::Int | Ty::Bool, Ty::Double) => {
+            (Ty::Int | Ty::Long | Ty::Bool, Ty::Double) => {
                 let double = self.coerce_to_double(value, from)?;
                 let bits = self.fresh();
                 self.emit(format!("{} = bitcast double {} to i64", bits, double));
                 Ok(bits)
             }
+            // An int is already sign-extended, which is exactly its long value.
+            (Ty::Int | Ty::Bool, Ty::Long) => Ok(value),
+            // Narrowing a long to int truncates and wraps like the VM's cast.
+            (Ty::Long, Ty::Int) => Ok(self.normalize_int(&value)),
             _ => Err(format!("cannot use a {:?} value where {:?} is expected", from, to)),
         }
+    }
+
+    /// Force a value into the canonical `int` representation: truncate to i32
+    /// and sign-extend back to i64. This makes 32-bit overflow wrap exactly
+    /// like the VM's `i32` arithmetic while every value stays an i64.
+    fn normalize_int(&mut self, value: &str) -> String {
+        let narrow = self.fresh();
+        self.emit(format!("{} = trunc i64 {} to i32", narrow, value));
+        let wide = self.fresh();
+        self.emit(format!("{} = sext i32 {} to i64", wide, narrow));
+        wide
     }
 
     fn lower_expr(&mut self, expr: &Expr) -> Result<(String, Ty), String> {
         match expr {
             Expr::Literal(lit, _) => match lit {
-                Literal::Int(n) => Ok((n.to_string(), Ty::Int)),
+                Literal::Int(n) => {
+                    // The VM keeps literals that do not fit i32 as `long`, so
+                    // the JIT must not narrow them to 32 bits.
+                    if i32::try_from(*n).is_ok() {
+                        Ok((n.to_string(), Ty::Int))
+                    } else {
+                        Ok((n.to_string(), Ty::Long))
+                    }
+                }
                 Literal::Bool(b) => Ok(((if *b { "1" } else { "0" }).to_string(), Ty::Bool)),
                 Literal::Float(n) => {
                     let tmp = self.fresh();
@@ -867,9 +903,14 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         let tmp = self.fresh();
         match op {
             UnOp::Neg => match ty {
-                Ty::Int => {
+                Ty::Int | Ty::Long => {
                     self.emit(format!("{} = sub i64 0, {}", tmp, value));
-                    Ok((tmp, Ty::Int))
+                    if ty == Ty::Int {
+                        let wrapped = self.normalize_int(&tmp);
+                        Ok((wrapped, Ty::Int))
+                    } else {
+                        Ok((tmp, Ty::Long))
+                    }
                 }
                 Ty::Double => {
                     let double = self.coerce_to_double(value, ty)?;
@@ -881,9 +922,14 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
                 _ => Err("unary '-' is only supported on numbers".to_string()),
             },
             UnOp::BitNot => match ty {
-                Ty::Int => {
+                Ty::Int | Ty::Long => {
                     self.emit(format!("{} = xor i64 {}, -1", tmp, value));
-                    Ok((tmp, Ty::Int))
+                    if ty == Ty::Int {
+                        let wrapped = self.normalize_int(&tmp);
+                        Ok((wrapped, Ty::Int))
+                    } else {
+                        Ok((tmp, Ty::Long))
+                    }
                 }
                 _ => Err("unary '~' is only supported on integers".to_string()),
             },
@@ -923,7 +969,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
             Some(arg) => {
                 let (value, ty) = self.lower_expr(arg)?;
                 let helper = match ty {
-                    Ty::Int => "trc_jit_print_int",
+                    Ty::Int | Ty::Long => "trc_jit_print_int",
                     Ty::Bool => "trc_jit_print_bool",
                     Ty::Double => "trc_jit_print_double",
                     Ty::Str => "trc_jit_print_str",
@@ -1011,7 +1057,7 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
         if lhs_ty == Ty::Double || rhs_ty == Ty::Double {
             return self.lower_float_binary(lhs, lhs_ty, op, rhs, rhs_ty);
         }
-        self.lower_integer_binary(lhs, op, rhs)
+        self.lower_integer_binary(lhs, lhs_ty, op, rhs, rhs_ty)
     }
 
     fn lower_string_binary(
@@ -1104,24 +1150,23 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
     fn lower_integer_binary(
         &mut self,
         lhs: String,
+        lhs_ty: Ty,
         op: &Operator,
         rhs: String,
+        rhs_ty: Ty,
     ) -> Result<(String, Ty), String> {
-        let tmp = self.fresh();
-        let (instruction, ty) = match op {
-            Operator::Add => (format!("{} = add i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::Sub => (format!("{} = sub i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::Mul => (format!("{} = mul i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::Div => (format!("{} = sdiv i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::Mod => (format!("{} = srem i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitAnd => (format!("{} = and i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitOr => (format!("{} = or i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitXor => (format!("{} = xor i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitShl => (format!("{} = shl i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitShr => (format!("{} = ashr i64 {}, {}", tmp, lhs, rhs), Ty::Int),
-            Operator::BitUshr => (format!("{} = lshr i64 {}, {}", tmp, lhs, rhs), Ty::Int),
+        // A 64-bit operand keeps the whole operation at 64 bits (as the VM
+        // promotes int to long); otherwise the result is a 32-bit int and is
+        // wrapped back into range like the VM's i32 arithmetic.
+        let wide = lhs_ty == Ty::Long || rhs_ty == Ty::Long;
+        let result_ty = if wide { Ty::Long } else { Ty::Int };
+        match op {
             Operator::Eq | Operator::Ne | Operator::Lt | Operator::Gt | Operator::Le
             | Operator::Ge => {
+                // Narrow values are sign-extended from i32 and wide ones are
+                // real i64, so a signed i64 compare is exactly the VM's signed
+                // compare at the operand width - including across the wrap
+                // boundary.
                 let predicate = match op {
                     Operator::Eq => "eq",
                     Operator::Ne => "ne",
@@ -1134,12 +1179,70 @@ impl<'m, 'a> FnLowerer<'m, 'a> {
                 self.emit(format!("{} = icmp {} i64 {}, {}", cmp, predicate, lhs, rhs));
                 let extended = self.fresh();
                 self.emit(format!("{} = zext i1 {} to i64", extended, cmp));
-                return Ok((extended, Ty::Bool));
+                Ok((extended, Ty::Bool))
+            }
+            Operator::BitShl | Operator::BitShr | Operator::BitUshr => {
+                self.lower_shift(lhs, rhs, wide, op)
+            }
+            Operator::Add | Operator::Sub | Operator::Mul | Operator::Div | Operator::Mod
+            | Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
+                let tmp = self.fresh();
+                let instruction = match op {
+                    Operator::Add => format!("{} = add i64 {}, {}", tmp, lhs, rhs),
+                    Operator::Sub => format!("{} = sub i64 {}, {}", tmp, lhs, rhs),
+                    Operator::Mul => format!("{} = mul i64 {}, {}", tmp, lhs, rhs),
+                    Operator::Div => format!("{} = sdiv i64 {}, {}", tmp, lhs, rhs),
+                    Operator::Mod => format!("{} = srem i64 {}, {}", tmp, lhs, rhs),
+                    Operator::BitAnd => format!("{} = and i64 {}, {}", tmp, lhs, rhs),
+                    Operator::BitOr => format!("{} = or i64 {}, {}", tmp, lhs, rhs),
+                    _ => format!("{} = xor i64 {}, {}", tmp, lhs, rhs),
+                };
+                self.emit(instruction);
+                let value = if wide { tmp } else { self.normalize_int(&tmp) };
+                Ok((value, result_ty))
             }
             Operator::And | Operator::Or => unreachable!("handled by lower_logical"),
+        }
+    }
+
+    /// Shifts. The VM masks the count by the operand width (`wrapping_shl`
+    /// on i32/i64), so the JIT masks too, and does 32-bit shifts on i32 so a
+    /// logical right shift matches `(x as u32) >> y`.
+    fn lower_shift(
+        &mut self,
+        lhs: String,
+        rhs: String,
+        wide: bool,
+        op: &Operator,
+    ) -> Result<(String, Ty), String> {
+        if wide {
+            let count = self.fresh();
+            self.emit(format!("{} = and i64 {}, 63", count, rhs));
+            let tmp = self.fresh();
+            let opcode = match op {
+                Operator::BitShl => "shl",
+                Operator::BitShr => "ashr",
+                _ => "lshr",
+            };
+            self.emit(format!("{} = {} i64 {}, {}", tmp, opcode, lhs, count));
+            return Ok((tmp, Ty::Long));
+        }
+        let value = self.fresh();
+        self.emit(format!("{} = trunc i64 {} to i32", value, lhs));
+        let masked = self.fresh();
+        self.emit(format!("{} = and i64 {}, 31", masked, rhs));
+        let count = self.fresh();
+        self.emit(format!("{} = trunc i64 {} to i32", count, masked));
+        let shifted = self.fresh();
+        let opcode = match op {
+            Operator::BitShl => "shl",
+            Operator::BitShr => "ashr",
+            _ => "lshr",
         };
-        self.emit(instruction);
-        Ok((tmp, ty))
+        self.emit(format!("{} = {} i32 {}, {}", shifted, opcode, value, count));
+        let result = self.fresh();
+        self.emit(format!("{} = sext i32 {} to i64", result, shifted));
+        Ok((result, Ty::Int))
     }
 
     /// Short-circuiting `&&` / `||` without phi nodes: the taken branch stores

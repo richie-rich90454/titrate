@@ -6,13 +6,25 @@ use std::collections::HashMap;
 use std::process::Child;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{LazyLock, Mutex as StdMutex};
+use std::sync::{Arc, LazyLock, Mutex as StdMutex};
 
 // ---------------------------------------------------------------------------
 // Live process registry for Popen-style control (spawn without waiting)
 // ---------------------------------------------------------------------------
 
-static POPEN_REGISTRY: LazyLock<StdMutex<HashMap<i64, Child>>> =
+/// A live child owned by the registry. stdout/stderr are drained by reader
+/// threads into shared buffers (and mirrored to files when the caller asks),
+/// so a chatty child can never block on a full pipe.
+struct PopenHandle {
+    child: Child,
+    pid: i64,
+    stdin: Option<std::process::ChildStdin>,
+    stdout_thread: Option<std::thread::JoinHandle<()>>,
+    stderr_thread: Option<std::thread::JoinHandle<()>>,
+    exit: Option<i32>,
+}
+
+static POPEN_REGISTRY: LazyLock<StdMutex<HashMap<i64, PopenHandle>>> =
     LazyLock::new(|| StdMutex::new(HashMap::new()));
 static POPEN_NEXT_HANDLE: AtomicI64 = AtomicI64::new(1);
 
@@ -24,24 +36,139 @@ fn popen_handle(args: &[Value], name: &str) -> Result<i64, String> {
     }
 }
 
-/// Subprocess_popenSpawn(commandLine: String) -> Long handle
+fn join_popen_readers(handle: &mut PopenHandle) {
+    if let Some(thread) = handle.stdout_thread.take() {
+        let _ = thread.join();
+    }
+    if let Some(thread) = handle.stderr_thread.take() {
+        let _ = thread.join();
+    }
+}
+
+/// Drain one child pipe into `sink` and, when `file` is set, mirror the bytes
+/// there so the .tr reader object can read output while the child still runs.
+fn pump_popen_pipe<R: std::io::Read>(
+    mut pipe: R,
+    sink: Arc<StdMutex<Vec<u8>>>,
+    mut file: Option<std::fs::File>,
+) {
+    use std::io::Write;
+    let mut buf = [0u8; 8192];
+    let mut total = 0usize;
+    loop {
+        match pipe.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(super::MAX_IO_BYTES.saturating_sub(total));
+                if take > 0 {
+                    if let Ok(mut sink) = sink.lock() {
+                        sink.extend_from_slice(&buf[..take]);
+                    }
+                    if let Some(file) = file.as_mut() {
+                        let _ = file.write_all(&buf[..take]);
+                        let _ = file.flush();
+                    }
+                    total += take;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+/// Subprocess_popenSpawn(commandLine: String,
+///     [stdoutPath: String], [stderrPath: String],
+///     [initialInput: String], [keepStdinOpen: Int]) -> Long handle
 ///
 /// Starts the command through the platform shell and keeps the child alive in
-/// a registry so later natives can inspect, signal, or reap it.
+/// a registry so later natives can inspect, signal, or reap it. stdout/stderr
+/// are always piped and drained. When stdoutPath/stderrPath are given the
+/// drained bytes are also mirrored to those files (the .tr reader object reads
+/// them). stdin is piped when a path or input is given, `initialInput` is
+/// written immediately and stdin stays open only when `keepStdinOpen` is
+/// non-zero.
 pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, String> {
     let program = match args.first() {
         Some(Value::String(s)) => s.as_str().to_string(),
         _ => return Err("Subprocess_popenSpawn: expected a String command line".to_string()),
     };
+    let out_path = match args.get(1) {
+        Some(Value::String(s)) => Some(s.as_str().to_string()),
+        _ => None,
+    };
+    let err_path = match args.get(2) {
+        Some(Value::String(s)) => Some(s.as_str().to_string()),
+        _ => None,
+    };
+    let initial_input = match args.get(3) {
+        Some(Value::String(s)) => Some(s.as_str().to_string()),
+        _ => None,
+    };
+    let keep_stdin = match args.get(4) {
+        Some(Value::Int(i)) => *i != 0,
+        Some(Value::Long(l)) => *l != 0,
+        Some(Value::Bool(b)) => *b,
+        _ => false,
+    };
+    let want_stdin = out_path.is_some() || initial_input.is_some();
+
     let mut cmd = shell_command(&program);
+    cmd.stdin(if want_stdin {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::inherit()
+    });
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
-    let child = cmd
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Subprocess_popenSpawn: failed to spawn '{}': {}", program, e))?;
+    let pid = child.id() as i64;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout = Arc::new(StdMutex::new(Vec::new()));
+    let stderr = Arc::new(StdMutex::new(Vec::new()));
+    let stdout_file = out_path
+        .as_deref()
+        .and_then(|path| std::fs::File::create(path).ok());
+    let stderr_file = err_path
+        .as_deref()
+        .and_then(|path| std::fs::File::create(path).ok());
+    let stdout_thread = stdout_pipe.map(|pipe| {
+        let sink = Arc::clone(&stdout);
+        std::thread::spawn(move || pump_popen_pipe(pipe, sink, stdout_file))
+    });
+    let stderr_thread = stderr_pipe.map(|pipe| {
+        let sink = Arc::clone(&stderr);
+        std::thread::spawn(move || pump_popen_pipe(pipe, sink, stderr_file))
+    });
+
+    let mut stdin = child.stdin.take();
+    if let Some(input) = initial_input {
+        use std::io::Write;
+        if let Some(stdin) = stdin.as_mut() {
+            let _ = stdin.write_all(input.as_bytes());
+            let _ = stdin.flush();
+        }
+    }
+    if !keep_stdin {
+        stdin = None;
+    }
+
     let handle = POPEN_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
-    registry.insert(handle, child);
+    registry.insert(
+        handle,
+        PopenHandle {
+            child,
+            pid,
+            stdin,
+            stdout_thread,
+            stderr_thread,
+            exit: None,
+        },
+    );
     Ok(Value::Long(handle))
 }
 
@@ -50,11 +177,11 @@ pub(crate) fn native_subprocess_popen_spawn(args: &[Value]) -> Result<Value, Str
 /// Returns the OS process id for a live handle, or 0 when it is unknown.
 pub(crate) fn native_subprocess_popen_pid(args: &[Value]) -> Result<Value, String> {
     let handle = popen_handle(args, "Subprocess_popenPid")?;
-    let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
-    if let Some(child) = registry.get_mut(&handle) {
-        return Ok(Value::Int(child.id() as i32));
+    let registry = super::lock_registry(&POPEN_REGISTRY)?;
+    match registry.get(&handle) {
+        Some(entry) => Ok(Value::Int(entry.pid as i32)),
+        None => Ok(Value::Int(0)),
     }
-    Ok(Value::Int(0))
 }
 
 /// Subprocess_popenRunning(handle: Long) -> Bool
@@ -63,18 +190,30 @@ pub(crate) fn native_subprocess_popen_pid(args: &[Value]) -> Result<Value, Strin
 pub(crate) fn native_subprocess_popen_running(args: &[Value]) -> Result<Value, String> {
     let handle = popen_handle(args, "Subprocess_popenRunning")?;
     let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
-    if let Some(child) = registry.get_mut(&handle) {
-        let exited = matches!(child.try_wait(), Ok(Some(_)));
-        return Ok(Value::Bool(!exited));
+    let entry = match registry.get_mut(&handle) {
+        Some(entry) => entry,
+        None => return Ok(Value::Bool(false)),
+    };
+    if entry.exit.is_some() {
+        return Ok(Value::Bool(false));
     }
-    Ok(Value::Bool(false))
+    match entry.child.try_wait() {
+        Ok(Some(status)) => {
+            entry.exit = Some(status.code().unwrap_or(-1));
+            Ok(Value::Bool(false))
+        }
+        Ok(None) => Ok(Value::Bool(true)),
+        Err(_) => Ok(Value::Bool(false)),
+    }
 }
 
-/// Subprocess_popenSignal(handle: Long, signal: Int) -> Int
+/// Subprocess_popenSignal(handle: Long, signal: Int, [data: String]) -> Int
 ///
-/// Sends a signal to the child. Only a live child in the registry is ever
-/// signaled, so pid 0 or a recycled pid can never reach kill(2). Returns 0 on
-/// success and -1 for an unknown handle or failed signal.
+/// Signals the live child: a positive signal goes to the OS (only through the
+/// registry's child, so pid 0 or a recycled pid can never be targeted), 0 is a
+/// liveness check. Two sentinels reuse the handle for stdin: -1 writes `data`
+/// to the child's stdin (returns the byte count), -2 closes it. Returns 0 on
+/// success and -1 for an unknown handle or failed operation.
 pub(crate) fn native_subprocess_popen_signal(args: &[Value]) -> Result<Value, String> {
     if args.len() < 2 {
         return Err("Subprocess_popenSignal: expected (handle, signal)".to_string());
@@ -82,71 +221,96 @@ pub(crate) fn native_subprocess_popen_signal(args: &[Value]) -> Result<Value, St
     let handle = popen_handle(args, "Subprocess_popenSignal")?;
     let sig = args[1].to_i64().unwrap_or(0) as i32;
     let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
-    let child = match registry.get_mut(&handle) {
-        Some(child) => child,
+    let entry = match registry.get_mut(&handle) {
+        Some(entry) => entry,
         None => return Ok(Value::Int(-1)),
     };
-    if matches!(child.try_wait(), Ok(Some(_))) {
+    if sig == -2 {
+        entry.stdin = None;
+        return Ok(Value::Null);
+    }
+    if sig == -1 {
+        let data = match args.get(2) {
+            Some(Value::String(s)) => s.as_str().to_string(),
+            _ => return Err("Subprocess_popenSignal: stdin write needs a String".to_string()),
+        };
+        use std::io::Write;
+        let stdin = match entry.stdin.as_mut() {
+            Some(stdin) => stdin,
+            None => return Ok(Value::Int(-1)),
+        };
+        return match stdin
+            .write_all(data.as_bytes())
+            .and_then(|_| stdin.flush())
+        {
+            Ok(_) => Ok(Value::Int(data.len() as i32)),
+            Err(_) => Ok(Value::Int(-1)),
+        };
+    }
+    if entry.exit.is_some() || matches!(entry.child.try_wait(), Ok(Some(_))) {
         return Ok(Value::Int(-1));
     }
     #[cfg(unix)]
-    let ok = sig == 0 || unsafe { libc::kill(child.id() as libc::pid_t, sig) } == 0;
+    let ok = sig == 0 || unsafe { libc::kill(entry.pid as libc::pid_t, sig) } == 0;
     #[cfg(not(unix))]
-    let ok = sig == 0 || child.kill().is_ok();
+    let ok = sig == 0 || entry.child.kill().is_ok();
     Ok(Value::Int(if ok { 0 } else { -1 }))
 }
 
 /// Subprocess_popenWait(handle: Long, timeoutMs: Long) -> Int exit code
 ///
-/// Reaps the child, killing it after the timeout (a timeout returns -1). An
-/// unknown handle also returns -1.
+/// Closes stdin, reaps the child, and joins the output readers. After the
+/// timeout the child is killed (a timeout returns -1). An unknown handle also
+/// returns -1.
 pub(crate) fn native_subprocess_popen_wait(args: &[Value]) -> Result<Value, String> {
     if args.len() < 2 {
         return Err("Subprocess_popenWait: expected (handle, timeoutMs)".to_string());
     }
     let handle = popen_handle(args, "Subprocess_popenWait")?;
     let timeout_ms = args[1].to_i64().unwrap_or(-1);
-    let mut child = {
+    let mut entry = {
         let mut registry = super::lock_registry(&POPEN_REGISTRY)?;
         match registry.remove(&handle) {
-            Some(child) => child,
+            Some(entry) => entry,
             None => return Ok(Value::Int(-1)),
         }
     };
-    let pid = child.id() as i64;
-    let status = wait_child_with_timeout(&mut child, pid, timeout_ms, "Subprocess_popenWait")?;
-    Ok(Value::Int(status))
+    entry.stdin = None;
+    let result = wait_popen(&mut entry, timeout_ms, "Subprocess_popenWait");
+    join_popen_readers(&mut entry);
+    Ok(Value::Int(result?))
 }
 
-// ---------------------------------------------------------------------------
-// Popen wait helper
-// ---------------------------------------------------------------------------
-
-fn wait_child_with_timeout(
-    child: &mut Child,
-    pid: i64,
-    timeout_ms: i64,
-    what: &str,
-) -> Result<i32, String> {
+fn wait_popen(entry: &mut PopenHandle, timeout_ms: i64, what: &str) -> Result<i32, String> {
+    if let Some(code) = entry.exit {
+        return Ok(code);
+    }
     let deadline = if timeout_ms < 0 {
         None
     } else {
         Some(std::time::Instant::now() + std::time::Duration::from_millis(timeout_ms as u64))
     };
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status.code().unwrap_or(-1)),
-            Ok(None) => {
-                if let Some(deadline) = deadline {
-                    if std::time::Instant::now() >= deadline {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        return Ok(-1);
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+        match entry.child.try_wait() {
+            Ok(Some(status)) => {
+                let code = status.code().unwrap_or(-1);
+                entry.exit = Some(code);
+                return Ok(code);
             }
-            Err(e) => return Err(format!("{}: failed to wait for pid {}: {}", what, pid, e)),
+            Ok(None) => {
+                if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    let _ = entry.child.kill();
+                    let _ = entry.child.wait();
+                    entry.exit = Some(-1);
+                    return Ok(-1);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(e) => {
+                let _ = entry.child.kill();
+                let _ = entry.child.wait();
+                return Err(format!("{}: failed to wait for pid {}: {}", what, entry.pid, e));
+            }
         }
     }
 }
@@ -466,4 +630,128 @@ pub(crate) fn native_subprocess_run_with_timeout(args: &[Value]) -> Result<Value
         .map_err(|e| format!("Subprocess_runWithTimeout: failed to spawn '{}': {}", program, e))?;
     let pid = child.id() as i64;
     wait_with_timeout_ms(child, pid, timeout_ms, "Subprocess_runWithTimeout")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_path(tag: &str) -> String {
+        static SEQ: AtomicI64 = AtomicI64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::SeqCst);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos())
+            .unwrap_or(0);
+        let mut path = std::env::temp_dir();
+        path.push(format!("titrate_popen_{}_{}_{}.{}", std::process::id(), n, nanos, tag));
+        path.to_string_lossy().to_string()
+    }
+
+    fn spawn_live(command: &str, out: &str, err: &str) -> i64 {
+        let value = native_subprocess_popen_spawn(&[
+            Value::String(Rc::new(command.to_string())),
+            Value::String(Rc::new(out.to_string())),
+            Value::String(Rc::new(err.to_string())),
+            Value::String(Rc::new(String::new())),
+            Value::Int(1),
+        ])
+        .expect("spawn should succeed");
+        match value {
+            Value::Long(handle) => handle,
+            other => panic!("expected a Long handle, got {:?}", other),
+        }
+    }
+
+    fn pid_of(handle: i64) -> i32 {
+        match native_subprocess_popen_pid(&[Value::Long(handle)]).unwrap() {
+            Value::Int(pid) => pid,
+            other => panic!("expected an Int pid, got {:?}", other),
+        }
+    }
+
+    fn is_running(handle: i64) -> bool {
+        match native_subprocess_popen_running(&[Value::Long(handle)]).unwrap() {
+            Value::Bool(running) => running,
+            other => panic!("expected a Bool, got {:?}", other),
+        }
+    }
+
+    fn wait_for(handle: i64, timeout_ms: i64) -> i32 {
+        match native_subprocess_popen_wait(&[Value::Long(handle), Value::Long(timeout_ms)]).unwrap()
+        {
+            Value::Int(code) => code,
+            other => panic!("expected an Int exit code, got {:?}", other),
+        }
+    }
+
+    fn read(path: &str) -> String {
+        std::fs::read_to_string(path).unwrap_or_default()
+    }
+
+    #[test]
+    fn popen_live_child_polls_then_prints() {
+        let (command, expected) = if cfg!(windows) {
+            ("ping -n 2 127.0.0.1 >NUL & echo done", "done")
+        } else {
+            ("sleep 0.6; echo done", "done")
+        };
+        let out = temp_path("out");
+        let err = temp_path("err");
+        let handle = spawn_live(command, &out, &err);
+
+        assert!(pid_of(handle) > 0, "pid should be positive while the child runs");
+        assert!(is_running(handle), "the sleeping child should still be running");
+
+        let code = wait_for(handle, -1);
+        assert_eq!(code, 0, "echo should exit cleanly");
+        let captured = read(&out);
+        assert!(captured.contains(expected), "captured stdout was {:?}", captured);
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_file(&err);
+    }
+
+    #[test]
+    fn popen_killed_child_reports_non_zero_exit() {
+        let command = if cfg!(windows) {
+            "ping -n 3 127.0.0.1 >NUL & echo done"
+        } else {
+            "sleep 2; echo done"
+        };
+        let out = temp_path("out");
+        let err = temp_path("err");
+        let handle = spawn_live(command, &out, &err);
+
+        assert!(pid_of(handle) > 0);
+        assert!(is_running(handle));
+        let signaled = native_subprocess_popen_signal(&[Value::Long(handle), Value::Int(9)]).unwrap();
+        assert_eq!(signaled, Value::Int(0), "kill should be delivered");
+
+        let code = wait_for(handle, 5000);
+        assert_ne!(code, 0, "a killed child must not report a zero exit");
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_file(&err);
+    }
+
+    #[test]
+    fn popen_stdin_is_delivered() {
+        let command = if cfg!(windows) { "sort" } else { "cat" };
+        let out = temp_path("out");
+        let err = temp_path("err");
+        let handle = spawn_live(command, &out, &err);
+        let written =
+            native_subprocess_popen_signal(&[
+                Value::Long(handle),
+                Value::Int(-1),
+                Value::String(Rc::new("hello-from-stdin\n".to_string())),
+            ])
+            .unwrap();
+        assert!(matches!(written, Value::Int(n) if n > 0), "stdin write should report bytes");
+        native_subprocess_popen_signal(&[Value::Long(handle), Value::Int(-2)]).unwrap();
+        let _ = wait_for(handle, 5000);
+        let captured = read(&out);
+        assert!(captured.contains("hello-from-stdin"), "captured stdout was {:?}", captured);
+        let _ = std::fs::remove_file(&out);
+        let _ = std::fs::remove_file(&err);
+    }
 }

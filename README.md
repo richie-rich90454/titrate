@@ -110,7 +110,7 @@ The same `.tr` program can be executed or compiled in three ways:
 
 The bytecode and native paths are compared on the exit code plus normalized stdout and stderr across every eligible sample program (CRLF stripped; backend-specific warning and codegen lines are dropped from stderr); most WASM tests run generated modules on `wasmi` and compare their printed output with the bytecode VM, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
 
-The workspace also ships a JIT tier (`trc --jit`, a default Cargo feature) that runs a supported subset of `main` natively and falls back to the VM with a logged reason, and `titrate_rt`, a `no_std` runtime for freestanding images. `trc --target x86_64-unknown-none` (or `x86_64-unknown-none-elf`) builds that runtime with the shipped linker script; other triples are rejected. The target specification lives at `trc/targets/x86_64-unknown-none.json`.
+The workspace also ships a JIT tier (`trc --jit`, a default Cargo feature) that runs a supported subset of `main` natively, compiles hot functions in the background, and falls back to the VM with a logged reason, and `titrate_rt`, a `no_std` runtime for freestanding images. `trc --target x86_64-unknown-none` (or `x86_64-unknown-none-elf`) builds that runtime with the shipped linker script; other triples are rejected. The target specification lives at `trc/targets/x86_64-unknown-none.json`.
 
 ## Demo Gallery
 
@@ -131,9 +131,9 @@ Browse all six in the [demo gallery](docs/guide/gallery.md), or see the full [li
 
 The language is functional and under active development. `trc` is at version `0.3.0-alpha` and `pipette` is at `0.2.0`.
 
-- **Verified baseline (2026-12-20, `main`, Windows CI run):** `cargo build --all` pass, `TITRATE_STDLIB_SHARD=skip cargo test --all` (**2,072 passed, 0 failed** across all binaries; the stdlib shards run separately), and `cargo clippy --all -- -D warnings` clean. The G1 pass ("no known P0 defects", native hard crashes 65 → 0, each fixed with a named regression test) is recorded in [HANDOFF.md](HANDOFF.md) §10. Full native stdlib parity across the 624-file corpus is a G2 gate and is not claimed here.
+- **Verified baseline (2026-12-20, `main`, Windows CI run):** `cargo build --all` pass, `TITRATE_STDLIB_SHARD=skip cargo test --all` (**2,072 passed, 0 failed** across all binaries; the stdlib shards run separately), and `cargo clippy --all -- -D warnings` clean. The G1 pass ("no known P0 defects", native hard crashes 65 → 0, each fixed with a named regression test) is recorded in [HANDOFF.md](HANDOFF.md) §10. Full native stdlib parity across the 650-file corpus is a G2 gate and is not claimed here.
 - **Native parity:** **139 of 139** eligible programs in `examples/` and `demos/` pass exit-code and normalized stdout/stderr bytecode/native parity in `cargo test --all`.
-- **WASM tests:** the WebAssembly suite has **102** passing tests across 16 integration test files; most compare generated modules against the bytecode VM on the supported feature set, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
+- **WASM tests:** the WebAssembly suite spans **17** integration test files; most compare generated modules against the bytecode VM on the supported feature set, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
 
 For a historical inventory of implemented modules, native functions, and tests, see the [archived capability summary](docs/SUMMARY.md). For release notes, see the [change log](docs/CHANGELOG.md). Documentation in this repository describes `trc` 0.3.0-alpha.
 

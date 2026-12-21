@@ -27,6 +27,22 @@ grouped by release; the language, the standard library, the `trc` CLI and the
   `Send`-safe values between them.
 - The `await` protocol: `await f` lowers to `Future.awaitResult()` for eager
   futures with no suspension.
+- Background JIT tier-up: hot functions are compiled on a worker thread and
+  the tiered entry is published atomically while the VM keeps running;
+  on-stack replacement is documented as blocked by the frame layout.
+- Function metadata: `tt.lang.FnMeta` is a registry keyed by stable function
+  identity, and `Functools.wraps` preserves the wrapped function's metadata
+  through it. A `TotalOrdering` helper was added.
+- `Fs_stat` native plus full `Os.stat`/`Os.lstat` stat maps (mode, uid, gid,
+  atime, ctime, ino, dev, nlink, with documented Windows mappings).
+- Thread registry with ident/name/daemon/target snapshots and
+  `active_count`/`enumerate`; `Thread.start()` runs non-capturing closures on
+  a real OS thread (isolated VM) and falls back synchronously with a logged
+  reason for capturing ones.
+- WASM TIR lowering for `switch`, typed `Index` get/set, and `try`/`catch`
+  with in-block `throw` (16 `wasm_tir` parity tests).
+- Reference coverage: NumPy top-level 112/112, Java SE 287/288, CPython
+  173/179, with zero `missing` entries in each dataset.
 - Runtime budgets: untrusted runs get step, output, allocation, wall-clock and
   call-depth limits, with the sandbox rooted at the script's directory.
 - Windows graphics/audio host backends (Win32 window, `winmm` wave output) and
@@ -53,6 +69,7 @@ grouped by release; the language, the standard library, the `trc` CLI and the
 
 - The JIT falls back to the VM with a logged reason instead of failing
   silently when a program is outside the supported subset.
+- A case-insensitive index bug in the generator.
 
 
 ## [0.3.0-alpha] - 2026-12-21

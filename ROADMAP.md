@@ -90,13 +90,13 @@ Completed in the first implementation pass on `feat/full-productization-g0`:
 - Native robustness: bounded reads, UTF-8-safe hex, decompression caps, JSON depth/cycle limits, symlink-safe walks, poison-safe locks, process/socket timeouts, OS-seeded randomness.
 - WASM parity: string relational ops, `null`, substring, heterogeneous tuple indexing.
 - LLVM: half marshalling, generic interface default bodies, stdin natives (`IO_readLine`/`IO_readAll`), JSON fallback preserved.
-- Build: honest LLVM requirement, generated header (597 wrappers + 16 helpers = 613 declarations), tracked `AGENTS.md`.
+- Build: honest LLVM requirement, generated header (607 wrappers + 16 helpers = 623 declarations), tracked `AGENTS.md`.
 - Tests: native suites un-ignored with capability detection; 139/139 native sample parity; 102 WASM tests; 11 native gaps; registry 1:1:1 check passes (HANDOFF §0).
 - Docs: evidence-based `HANDOFF.md`, corrected counts and toolchain version everywhere.
 
 Verified gates: `cargo build --all`, `cargo clippy --all -- -D warnings`, `cargo test --all` (1,527 passed, 0 failed at the time; the 2026-12-20 run reports 2,072 passed, 0 failed).
 
-**Known gap:** `stdlib_runtest_native` was 207/598 at the first baseline. It now runs as a sharded CI job over a 624-file corpus; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6).
+**Known gap:** `stdlib_runtest_native` was 207/598 at the first baseline. It now runs as a sharded CI job over a 650-file corpus; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6).
 
 **Status now:** phases 2-14 are written out and wired in; Phase 15 types landed.
 G1 PASSED on `feat/g1-no-p0-defects` (2026-11-28): native hard crashes 65 → 0,
@@ -334,9 +334,9 @@ Failure categories observed:
 
 ## 14. Phase 8 — JIT tier
 
-**Status: first tier landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset (declarations, integer/boolean/double arithmetic, `if`/`while`/range `for`, recursion, string equality and concatenation, and `io::println` of int/bool/double/string); otherwise it logs the reason and runs the VM, so the fallback is never silent. `trc/src/jit/` also has hot-function profiling (`profile.rs`) and a compile queue (`orc.rs`). Still open:
+**Status: first tier landed; background compilation landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset (declarations, integer/boolean/double arithmetic, `if`/`while`/range `for`, recursion, string equality and concatenation, and `io::println` of int/bool/double/string); otherwise it logs the reason and runs the VM, so the fallback is never silent. `trc/src/jit/` profiles hot functions and enqueues them for compilation on a background worker while execution continues (`tiering.rs`, `profile.rs`, `orc.rs`). Still open:
 
-- Profile hot bytecode functions and switch to native mid-run with deopt back to the VM.
+- Mid-run deopt back to the VM from a tiered native entry.
 - Combination of sub-50 ms startup with near-native steady state.
 
 **Done when:** JIT-enabled runs are byte-identical to VM and faster on the hot-loop benchmarks (the `jit_execution` tests cover the supported subset today).
@@ -367,7 +367,7 @@ Built on the existing `NDArray` core (11 files) and `Matrix`/linalg:
 
 - Async/await as language syntax; structured concurrency; `parallel_for`.
 
-  **Landed:** `async`/`await` syntax with the eager `Future.awaitResult()` protocol, isolated tasks (`Task_spawn`/`Task_join`) and cross-task channels (`Channel_new`/`send`/`receive`/`close`) that run on real OS threads with a `Send`-safe boundary, and policy budgets (steps, output, allocation, wall-clock, call depth) with a script-dir sandbox under `--untrusted`. `tt.concurrent.Thread` and `tt.concurrent.async` remain synchronous on the calling thread because VM values are not `Send`-safe.
+  **Landed:** `async`/`await` syntax with the eager `Future.awaitResult()` protocol, isolated tasks (`Task_spawn`/`Task_join`) and cross-task channels (`Channel_new`/`send`/`receive`/`close`) that run on real OS threads with a `Send`-safe boundary, a `Future<T>` value model in `tt.concurrent`, and policy budgets (steps, output, allocation, wall-clock, call depth) with a script-dir sandbox under `--untrusted`. A thread registry tracks spawned threads for introspection. `tt.concurrent.Thread.start()` runs non-capturing closures on a real OS thread (an isolated VM) and falls back to the calling thread with a logged reason for capturing ones; `tt.concurrent.async` remains synchronous because VM values are not `Send`-safe.
 
 - `urllib`, HTTP client/server completion, selectors, DNS/URL utilities.
 - Files, processes, logging, serialization, concurrency, compression/archive completeness.
@@ -619,7 +619,7 @@ See `HANDOFF.md` §0–§5 for the verified list. Summary: 12 correctness defect
 
 ## 28. Appendix B — known gaps at time of writing
 
-1. **Native stdlib parity:** the corpus is 624 files; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6). Runs in sharded CI. Gating requires every file to pass.
+1. **Native stdlib parity:** the corpus is 650 files; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6). Runs in sharded CI. Gating requires every file to pass.
 2. **TIR, JIT, stdlib expansion, graphics/audio, ML, OS:** phases 8-14 written
    out and wired in; Phase 15 code landed and G1 PASSED (see `HANDOFF.md` §9-§10).
    Published benchmark targets and full native stdlib parity remain G2+ gaps.

@@ -1,7 +1,7 @@
 // Titrate Alpha 0.2 – bytecode virtual machine: native function lookup
 // Precision in every step – richie-rich90454, 2026
 
-use super::super::super::value::NativeFn;
+use super::super::super::value::{NativeFn, Value};
 use super::{builtins, file, path, directory, system, system_containers, system_os, net, websocket, time, regex, math,
             random, json, string, hash, encoding, subprocess, tempfile,
             thread, task, channel, mutex, condvar, semaphore, atomic, socket, ssl, sqlite, mmap, zlib, lzma, lz4, zstd, zip,
@@ -659,6 +659,9 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
         "Resource_setrlimit" => Some(os_unix::native_resource_setrlimit),
         "Resource_getrusage" => Some(os_unix::native_resource_getrusage),
 
+        // Runtime method injection on class instances
+        "Class_addMethod" => Some(native_class_add_method),
+
         // ArrayList native methods (for LLVM backend)
         "Container_kind" => Some(super::native_container_kind),
         "Container_tag" => Some(super::native_container_tag),
@@ -703,5 +706,43 @@ pub fn lookup_builtin_native(name: &str) -> Option<NativeFn> {
 
         // Side table keeps VM-only names out of the C-wrapper 1:1:1 check.
         name => super::graphics_audio_ext::lookup_graphics_audio_ext(name),
+    }
+}
+
+/// `Class_addMethod(instance, name, closure) -> bool`
+///
+/// Injects (or replaces) a method on a class instance. The closure is stored
+/// in the instance's field map under a marker key; `fields` is shared through
+/// `Rc<RefCell<...>>`, so every clone of the instance sees the injection
+/// (the `vtable` is a per-instance plain map and cannot be mutated through
+/// `&Value`). `invoke_method` checks the marker before the vtable and calls
+/// the closure with the receiver as its first argument.
+///
+/// Returns `true` when the method was installed, `false` when the first
+/// argument is not a class instance.
+fn native_class_add_method(args: &[Value]) -> Result<Value, String> {
+    if args.len() != 3 {
+        return Err("Class_addMethod: expected 3 arguments (instance, name, closure)".to_string());
+    }
+    let name = match &args[1] {
+        Value::String(s) => s.as_str(),
+        _ => return Err("Class_addMethod: name must be a string".to_string()),
+    };
+    if !matches!(args[2], Value::Closure { .. }) {
+        return Err("Class_addMethod: method must be a closure".to_string());
+    }
+    match &args[0] {
+        Value::ClassInstance { fields, .. } => {
+            fields.borrow_mut().insert(
+                format!(
+                    "{}{}",
+                    super::super::call_method::INJECTED_METHOD_PREFIX,
+                    name
+                ),
+                args[2].clone(),
+            );
+            Ok(Value::Bool(true))
+        }
+        _ => Ok(Value::Bool(false)),
     }
 }

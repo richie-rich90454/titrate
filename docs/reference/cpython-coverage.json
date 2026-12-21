@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 179,
-    "implemented": 173,
-    "partial": 6,
+    "implemented": 174,
+    "partial": 5,
     "missing": 0
   },
   "modules": [
@@ -69,8 +69,8 @@
     {
       "name": "functools",
       "compared": 9,
-      "implemented": 8,
-      "partial": 1,
+      "implemented": 9,
+      "partial": 0,
       "missing": 0
     },
     {
@@ -815,10 +815,10 @@
     {
       "module": "functools",
       "name": "total_ordering",
-      "status": "partial",
-      "target": "Functools.TotalOrdering",
+      "status": "implemented",
+      "target": "Functools.totalOrderingInstance",
       "file": "lib/tt/lang/Functools.tr",
-      "reason": "no runtime method injection into a class vtable: the generic TotalOrdering<T> wraps a value around one compareTo and exposes lt/le/gt/ge/eq/ne, which callers must use explicitly instead of the decorator adding operators"
+      "reason": "Class_addMethod injects derived lt/le/gt/ge/eq/ne closures into an instance's method map from compareTo; it patches one instance (a class is not a runtime value) instead of decorating the class, and TotalOrdering<T> remains the explicit wrapper form"
     },
     {
       "module": "functools",
@@ -1346,7 +1346,7 @@
       "status": "partial",
       "target": "Subprocess.Popen",
       "file": "lib/tt/lang/Subprocess.tr",
-      "reason": "live process handle (pid, running, signal, wait) with stdout/stderr captured through shell redirection after exit; stdin input cannot be delivered to the child (communicate ignores its input argument)"
+      "reason": "tt::subprocess::Subprocess.Popen is a live handle: spawned once, with pid, poll/pollOptional, wait, kill/terminate, stdin writes, and stdout/stderr readers; remaining gaps: cwd/env constructor arguments are not applied to the child, PIPE/DEVNULL redirection is not selectable, and kill/terminate report the POSIX -9/-15 codes instead of the platform status (the resolved tt::lang::Subprocess.Popen still captures output through shell redirection and cannot deliver stdin after spawn)"
     },
     {
       "module": "subprocess",

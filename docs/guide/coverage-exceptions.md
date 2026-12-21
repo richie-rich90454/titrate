@@ -49,7 +49,7 @@ documents the failure mode in detail.
 | File | Covered | Total | % | Reason | Tracking |
 |------|--------:|------:|--:|--------|----------|
 | All Rust source files (`trc/src/**/*.rs`, `pipette/src/**/*.rs`, `titrate_native/src/**/*.rs`) | — | — | — | Coverage tooling unavailable on Windows (Rust 1.93.0 std::process::Command panic in proc-macro build scripts) | verify-alpha-0.4-completion Task E.1.4 |
-| `lib/tt/**/*.tr` (1,145 stdlib source files) | — | — | — | Titrate-language source files; coverage tooling only instruments Rust code. `.tr` coverage is measured indirectly via the stdlib_runtest harness (624 test files today) | verify-alpha-0.4-completion Task A.4 |
+| `lib/tt/**/*.tr` (1,150 stdlib source files) | — | — | — | Titrate-language source files; coverage tooling only instruments Rust code. `.tr` coverage is measured indirectly via the stdlib_runtest harness (650 test files today) | verify-alpha-0.4-completion Task A.4 |
 
 > **Format:** one row per file. `Reason` is a short phrase such as
 > `error-path only`, `unreachable defensive code`, `platform-gated`, or

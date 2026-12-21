@@ -194,4 +194,6 @@ fixtures (a loopback TCP echo server and a fixed HTTP response) instead of
 performing real I/O. Tests are organized by feature:
 `wasm_collections.rs`, `wasm_enums.rs`, `wasm_tuples.rs`, `wasm_errors.rs`,
 `wasm_closures.rs`, `wasm_oo.rs`, `wasm_dispatch.rs`, `wasm_modules.rs`,
-`wasm_generics.rs`, `wasm_features.rs`, `wasm_hof.rs` and `wasm_host.rs`.
+`wasm_generics.rs`, `wasm_features.rs`, `wasm_hof.rs`, `wasm_host.rs`,
+`wasm_tir.rs`, `wasm_conformance.rs`, `wasm_limits.rs`, `wasm_net.rs` and
+`wasm_reach.rs`.

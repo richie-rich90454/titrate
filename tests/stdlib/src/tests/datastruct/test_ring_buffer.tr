@@ -1,0 +1,73 @@
+// Test file for RingBuffer.tr
+// Exercises fixed capacity, overwrite-oldest, wraparound, and clear.
+import tt::datastruct::RingBuffer;
+import tt::util::ArrayList;
+
+public fn test_ringbuffer_zero_capacity(): void {
+    let zero: RingBuffer<int> = new RingBuffer<int>(0);
+    zero.push(1);
+    let neg: RingBuffer<int> = new RingBuffer<int>(-5);
+    if (zero.capacity() == 0 && zero.isEmpty() && zero.pop() == null
+            && zero.peek() == null && neg.capacity() == 0 && neg.isEmpty()) {
+        io::println("PASS: ringbuffer zero/negative capacity");
+    } else {
+        io::println("FAIL: ringbuffer zero/negative capacity");
+    }
+}
+
+public fn test_ringbuffer_fill(): void {
+    let buf: RingBuffer<int> = new RingBuffer<int>(3);
+    buf.push(1);
+    buf.push(2);
+    buf.push(3);
+    let items: ArrayList<int> = buf.toArray();
+    if (buf.capacity() == 3 && buf.size() == 3 && buf.isFull() && !buf.isEmpty()
+            && buf.peek() == 1 && items.size() == 3 && items.get(0) == 1
+            && items.get(1) == 2 && items.get(2) == 3) {
+        io::println("PASS: ringbuffer fill");
+    } else {
+        io::println("FAIL: ringbuffer fill");
+    }
+}
+
+public fn test_ringbuffer_overwrite(): void {
+    let buf: RingBuffer<int> = new RingBuffer<int>(3);
+    buf.push(1);
+    buf.push(2);
+    buf.push(3);
+    buf.push(4);
+    let items: ArrayList<int> = buf.toArray();
+    if (buf.size() == 3 && buf.isFull() && buf.peek() == 2
+            && items.get(0) == 2 && items.get(1) == 3 && items.get(2) == 4
+            && buf.pop() == 2 && buf.pop() == 3 && buf.pop() == 4
+            && buf.pop() == null && buf.isEmpty()) {
+        io::println("PASS: ringbuffer overwrite-oldest");
+    } else {
+        io::println("FAIL: ringbuffer overwrite-oldest");
+    }
+}
+
+public fn test_ringbuffer_wrap_and_clear(): void {
+    let buf: RingBuffer<string> = new RingBuffer<string>(2);
+    buf.push("a");
+    buf.push("b");
+    buf.pop();
+    buf.push("c");
+    let items: ArrayList<string> = buf.toArray();
+    let wrapOk: bool = buf.size() == 2 && buf.peek() == "b"
+            && items.get(0) == "b" && items.get(1) == "c";
+    buf.clear();
+    if (wrapOk && buf.isEmpty() && buf.size() == 0 && buf.peek() == null) {
+        io::println("PASS: ringbuffer wrap/clear");
+    } else {
+        io::println("FAIL: ringbuffer wrap/clear");
+    }
+}
+
+public fn run_all_ring_buffer_tests(): void {
+    io::println("=== datastruct/RingBuffer.tr Tests ===");
+    test_ringbuffer_zero_capacity();
+    test_ringbuffer_fill();
+    test_ringbuffer_overwrite();
+    test_ringbuffer_wrap_and_clear();
+}

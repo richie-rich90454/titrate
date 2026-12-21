@@ -180,6 +180,47 @@ public fn main(): void {
 }
 "#;
 
+const INT_OVERFLOW: &str = r#"
+public fn loopSum(n: int): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + i;
+        i = i + 1;
+    }
+    return total;
+}
+
+public fn main(): void {
+    io::println(loopSum(200000));
+    io::println(2147483647 + 1);
+    io::println(100000 * 100000);
+}
+"#;
+
+const INT_WRAP_COMPARISONS: &str = r#"
+public fn main(): void {
+    var x: int = 2147483647;
+    io::println(x + 1);
+    io::println((x + 1) < 0);
+    io::println((x + 1) > x);
+    var y: int = -2147483647;
+    io::println(y - 2);
+    io::println(y < 0);
+    io::println(1 << 33);
+    io::println(-1 >> 1);
+}
+"#;
+
+const LONG_STAYS_64_BIT: &str = r#"
+public fn main(): void {
+    var big: long = 3000000000;
+    io::println(big + big);
+    io::println(big * big);
+    io::println(big > 2147483647);
+}
+"#;
+
 #[test]
 fn jit_produces_the_same_output_as_the_vm() {
     assert_jit_matches_vm("supported.tr", SUPPORTED, true);
@@ -203,6 +244,21 @@ fn jit_runs_for_loops_over_ranges() {
 #[test]
 fn jit_runs_string_equality_and_concatenation() {
     assert_jit_matches_vm("strings.tr", STRINGS, true);
+}
+
+#[test]
+fn int_arithmetic_wraps_at_32_bits_like_the_vm() {
+    assert_jit_matches_vm("int_overflow.tr", INT_OVERFLOW, true);
+}
+
+#[test]
+fn int_comparisons_across_the_wrap_boundary_match_the_vm() {
+    assert_jit_matches_vm("int_wrap_compare.tr", INT_WRAP_COMPARISONS, true);
+}
+
+#[test]
+fn long_arithmetic_stays_64_bit() {
+    assert_jit_matches_vm("long_64.tr", LONG_STAYS_64_BIT, true);
 }
 
 #[test]

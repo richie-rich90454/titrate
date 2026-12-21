@@ -1,7 +1,7 @@
 # HANDOFF — Titrate compiler, VM, and backends
 
 **Branch:** `main`
-**State as of:** 2026-12-20. Counts and gate results below were refreshed against the recorded Windows CI run in `.local/job_win_v_final2.log` and the current tree. The dated G1 and Phase 15 records in sections 9-10 are kept as history; they describe the tree as it was on 2026-11-28.
+**State as of:** 2026-12-21. Source-derived counts (stdlib modules, corpus size, header declarations, coverage datasets) were re-measured against the current tree on this date. Gate results still come from the recorded Windows CI run in `.local/job_win_v_final2.log`; they were not re-run, so treat test totals as the last recorded run. The dated G1 and Phase 15 records in sections 9-10 are kept as history; they describe the tree as it was on 2026-11-28.
 **Scope:** canonical state document. Work listed as PENDING or KNOWN GAP is not done.
 
 ---
@@ -16,10 +16,10 @@ The 2026-12-20 Windows CI run (`main`) reported the current gates. The full log 
 | `cargo clippy --all -- -D warnings` | clean |
 | `cargo build --release -p titrate_native` | pass |
 | `TITRATE_STDLIB_SHARD=skip cargo test --all` | 2,072 passed, 0 failed across all binaries |
-| WASM suites (16 `wasm_*.rs` targets) | 102 tests, 0 failures |
+| WASM suites (17 `wasm_*.rs` targets) | 102 tests, 0 failures in the last recorded run; re-run after the TIR switch/index/try lowering |
 | `cargo test -p trc --test native_samples_parity` | 139/139 eligible programs: exit code + normalized stdout/stderr parity |
 | `stdlib_runtest` (bytecode) | skipped in that run (`TITRATE_STDLIB_SHARD=skip`); runs in the CI stdlib shards |
-| `stdlib_runtest_native` | runs in the CI native-parity shards (`TITRATE_STDLIB_SHARD` set); no full run recorded since the corpus grew to 624 files |
+| `stdlib_runtest_native` | runs in the CI native-parity shards (`TITRATE_STDLIB_SHARD` set); no full run recorded since the corpus grew to 650 files |
 
 Toolchain: rustc/cargo 1.99.1; LLVM 23.1 (`LLVM_SYS_231_PREFIX`, `llvm-sys` 231, inkwell feature `llvm23-1`). On Windows use `--jobs 1`; parallel jobs can exhaust the page file.
 
@@ -40,8 +40,8 @@ bumped.
 | `pipette/` | Build tool / project manager. Not the VM. |
 | `titrate_native/` | C-ABI runtime: `TitrateValue`, per-native wrappers, generated header. |
 | `titrate_rt/` | `no_std` runtime for freestanding images, sharing `trc/src/freestanding/` modules. |
-| `trc/targets/` | Target specifications (`x86_64-unknown-none.json`); the CLI `--target` flag is not wired yet. |
-| `lib/tt/` | Titrate standard library source (1145 modules; see `docs/stdlib-coverage.json`). |
+| `trc/targets/` | Target specifications (`x86_64-unknown-none.json`); `--target` is wired for `x86_64-unknown-none` and `x86_64-unknown-none-elf` (builds `titrate_rt` with the shipped linker script). |
+| `lib/tt/` | Titrate standard library source (1150 `.tr` files; `docs/stdlib-coverage.json` reports 1148 modules and 17,521 public APIs). |
 | `demos/`, `examples/` | 115 and 30 top-level `.tr` programs. |
 | `tests/stdlib/`, `tests/e2e/`, `tests/fixtures/stdlib/` | Canonical test roots; old root-level `stdlib_test/`, `mega_test*` paths no longer exist. |
 | `AGENTS.md` | Authoritative language syntax specification; tracked in git. |
@@ -77,8 +77,11 @@ parity tests. The CLI flag is `trc program.tr --wasm`, which writes
 
 **JIT tier.** `trc --jit` (the `jit` Cargo feature, on by default) compiles
 `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is
-in the supported subset; otherwise it logs the reason and runs the VM. `--jit`
-is not supported with `--untrusted`. See `trc/src/jit/`.
+in the supported subset; otherwise it logs the reason and runs the VM. Hot
+functions are profiled and enqueued for compilation on a background worker
+while execution continues, so tiering does not block the interpreter
+(`trc/src/jit/tiering.rs`, `profile.rs`). `--jit` is not supported with
+`--untrusted`. See `trc/src/jit/`.
 
 **Native sample parity** compares the exit code plus normalized stdout and
 stderr over 139 programs (examples + demos, from 145 top-level `.tr` files);
@@ -122,8 +125,13 @@ mode as a best-effort barrier, not a hardened sandbox.
 
 ## 5. Known limitations
 
-- **`Thread_spawn` is synchronous.** The closure runs on the calling thread;
-  the OS thread is a no-op preserving the handle API (`natives/thread.rs`).
+- **Threading has two tiers.** `Thread.start()` runs a non-capturing closure
+  on a real OS thread with its own isolated VM; capturing closures fall back to
+  synchronous execution with a logged reason. The low-level `Thread_spawn`
+  native stays synchronous (the OS thread is a no-op preserving the handle
+  API). A thread registry tracks ident/name/daemon/target snapshots for
+  `active_count`/`enumerate` (`natives/thread.rs`). Use `Task_spawn`/`Channel_*`
+  for `Send`-safe work on real threads.
 - **No tracing garbage collector by design.** Ownership, borrowing, and regions
   are the memory model; `Gc.collect()` is only a hint.
 - **Tail-call optimization is partial.** Bytecode `TAIL_CALL` reuses the frame
@@ -139,21 +147,21 @@ mode as a best-effort barrier, not a hardened sandbox.
   `STDLIB_RUNTEST_ONE` is set, and the pipette native benchmark skips only when
   `trc` or the native library is missing (it fails in CI, where both exist).
 - **Native generics gap** (section 6).
-- **OS readiness:** the native backend is hosted only and the `--target` CLI flag is not wired. A `no_std` runtime (`titrate_rt`), a target specification (`trc/targets/x86_64-unknown-none.json`), and a serial-output kernel example exist, and the freestanding modules provide volatile/MMIO/port I/O, inline asm and an IDT, but a real boot in QEMU has not been verified and there is no cross-compilation pipeline or kernel-grade borrow checker. Writing an OS requires the separate L7 program.
-- **Stdlib coverage report:** `docs/stdlib-coverage.json` is a source-derived inventory (1145 modules, 17,264 public APIs) generated by `scripts/gen-stdlib-coverage.ps1`; it is not evidence of reference-list parity (see `docs/guide/stdlib-coverage.md`).
+- **OS readiness:** the native backend is hosted only, though `--target x86_64-unknown-none(-elf)` builds the freestanding runtime. A `no_std` runtime (`titrate_rt`), a target specification (`trc/targets/x86_64-unknown-none.json`), and a serial-output kernel example exist, and the freestanding modules provide volatile/MMIO/port I/O, inline asm and an IDT, but a real boot in QEMU has not been verified and there is no cross-compilation pipeline or kernel-grade borrow checker. Writing an OS requires the separate L7 program.
+- **Stdlib coverage report:** `docs/stdlib-coverage.json` is a source-derived inventory (1148 modules, 17,521 public APIs across 1150 `.tr` files) generated by `scripts/gen-stdlib-coverage.ps1`; it is not evidence of reference-list parity (see `docs/guide/stdlib-coverage.md`).
 
 ---
 
 ## 6. Native stdlib parity
 
-`stdlib_runtest_native` compiles and runs the stdlib test corpus (624 `.tr`
-files under `tests/stdlib/src/tests`; 614 on non-Windows hosts after the
-OS-resource exclusions) through the LLVM backend. G1 reduced native hard crashes
+`stdlib_runtest_native` compiles and runs the stdlib test corpus (650 `.tr`
+files under `tests/stdlib/src/tests`; the harness applies its OS-resource
+exclusions on non-Windows hosts) through the LLVM backend. G1 reduced native hard crashes
 to **65 → 0**. The progression was 207/598 at the pre-G1 baseline
 → 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608.
 
 **The full 4-shard run on 2026-12-19 reported 0 failures in every shard
-(610/610) on the then-610-file corpus.** The corpus is now 624 files, so re-run
+(610/610) on the then-610-file corpus.** The corpus is now 650 files, so re-run
 to confirm. The last two blockers were closed by the runtime container-kind
 registry (`Container_kind`/`Container_tag`, `57662e04`, `26429211`) and by
 insert iterators capturing their target list by closure
@@ -177,13 +185,13 @@ regression even when the stdlib corpus is clean.
 - LLVM `titrate_value_type` is `{ i32, i32, [16 x i8] }`; array indexing uses
   GEP indices `[0, i]`.
 - `titrate_native.h` is generated by `scripts/gen-header.ps1` from
-  `titrate_native/src/wrappers/*.rs`: 597 wrappers + 16 direct helpers = 613
-  declarations. (The Rust sources currently export 640 `titrate_` functions in
-  total because `lib.rs`, `print.rs`, and `array.rs` define helpers the
-  generator's fixed list does not include; the header is the generated subset.)
+  `titrate_native/src/wrappers/*.rs`: 607 wrappers + 16 direct helpers = 623
+  declarations. `lib.rs`, `print.rs`, and `array.rs` also define helpers the
+  generator's fixed list does not include, so the header is the generated
+  subset of the crate's exports.
   `native_call_out` is intentionally excluded from the uniform wrapper set
-  because it uses an out-pointer signature. The VM registers 598 native names
-  (the 597 wrappers plus the direct `println` helper).
+  because it uses an out-pointer signature. The VM's native lookup table
+  (`trc/src/bytecode/vm/natives/lookup.rs`) has 609 entries.
 - Native indices are positional in bytecode. New natives must be registered at
   the **end** of `Vm::new()`; `IO_readLine` and `IO_readAll` were added there.
 
@@ -269,7 +277,7 @@ fixed. Direct native execution of all five programs exits 0 (the remaining
 
 **G1 result: no known P0 defects remain.** Every fixed defect has a named
 regression test (`trc/tests/g1_regressions.rs` and in-file unit tests across
-the compiler). Full parity on the current 624-file corpus is a G2 gate, not G1; remaining
+the compiler). Full parity on the current 650-file corpus is a G2 gate, not G1; remaining
 wrong-output and unsupported-construct failures are documented in section 6 and
 `docs/native-parity-status.md`.
 

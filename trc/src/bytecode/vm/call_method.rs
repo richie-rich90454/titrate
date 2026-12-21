@@ -9,6 +9,11 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::rc::Rc;
 
+/// Field-map key prefix for methods injected at runtime by `Class_addMethod`.
+/// `fields` is `Rc<RefCell<...>>`, so an entry stored here is shared by every
+/// clone of the instance, unlike the per-instance `vtable` copy.
+pub(crate) const INJECTED_METHOD_PREFIX: &str = "\u{1}method:";
+
 impl Vm {
     pub(super) fn invoke_method(&mut self, method_name_idx: u16, arg_count: u8) -> Result<(), String> {
         // Stack: [receiver, arg0, arg1, ...]
@@ -167,6 +172,18 @@ impl Vm {
                         return Ok(());
                     }
                     _ => {}
+                }
+
+                // Runtime-injected methods (Class_addMethod) take precedence
+                // over the compiled vtable so an injection can replace one.
+                // They are called like any other method: closure first, then
+                // the receiver as the first argument, then the call args.
+                let injected_key = format!("{}{}", INJECTED_METHOD_PREFIX, method_name);
+                let injected = fields.borrow().get(&injected_key).cloned();
+                if let Some(closure @ Value::Closure { .. }) = injected {
+                    self.stack[receiver_idx] = closure;
+                    self.stack.insert(receiver_idx + 1, receiver.clone());
+                    return self.call_closure_from_stack(arg_count + 1);
                 }
 
                 // Look up method in vtable.
