@@ -208,6 +208,7 @@ struct SharedClass {
     methods: HashMap<String, Vec<u16>>,
     constructor: Option<u16>,
     field_inits: Vec<(String, Chunk)>,
+    interfaces: Vec<String>,
 }
 
 impl SharedClass {
@@ -219,6 +220,7 @@ impl SharedClass {
             methods: def.methods.clone(),
             constructor: def.constructor,
             field_inits: def.field_inits.clone(),
+            interfaces: def.interfaces.clone(),
         }
     }
 
@@ -237,6 +239,7 @@ impl SharedClass {
             methods: self.methods.clone(),
             constructor: self.constructor,
             field_inits: self.field_inits.clone(),
+            interfaces: self.interfaces.clone(),
         }
     }
 }

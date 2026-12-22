@@ -76,6 +76,7 @@ impl Compiler {
             methods: std::collections::HashMap::new(),
             constructor: None,
             field_inits: Vec::new(),
+            interfaces: Vec::new(),
         };
         self.classes.push(class_def);
         self.class_map.insert(mangled.clone(), idx);

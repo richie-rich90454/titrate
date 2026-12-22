@@ -431,16 +431,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         ty: &crate::ast::Type,
     ) -> Result<BasicValueEnum<'ctx>, String> {
         let type_name = ty.name();
-        // Interface targets: the VM's INSTANCE_OF only compares the concrete
-        // runtime class name against the target. A class instance always keeps
-        // its own class name, and interfaces are not instantiable, so an
-        // interface check is false in the VM. Match that exactly (compile the
-        // operand for its side effects, answer false). Proper interface
-        // membership would be a VM spec change, not a native-only divergence.
-        if self.interface_infos.contains_key(type_name) {
-            self.compile_expr(obj)?;
-            return Ok(self.context.bool_type().const_zero().into());
-        }
+        // Interface targets (`obj is SomeInterface`) are handled with the
+        // class checks below: every class implementing the interface,
+        // directly or transitively, contributes its vtable to the match set.
         // Primitive type checks (e.g. `value is bool` on a Variant): the
         // runtime tag is not available for opaque Variant values, so use the
         // statically inferred type as a best-effort approximation.
@@ -938,10 +931,58 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
+        // Interface targets: a value is an instance of an interface iff its
+        // runtime class implements it. Collect the vtable of every class that
+        // implements the interface, directly or transitively (through a
+        // superclass or an `Interface extends` chain), and match against those.
+        // This mirrors the VM's INSTANCE_OF, which walks the runtime class's
+        // expanded interface list.
+        if self.interface_infos.contains_key(type_name) {
+            let mut impl_names: Vec<String> = self
+                .class_infos
+                .keys()
+                .filter(|name| self.class_implements_interface(name, type_name))
+                .cloned()
+                .collect();
+            impl_names.sort();
+            for name in impl_names {
+                if let Some(vt) = self
+                    .class_infos
+                    .get(&name)
+                    .and_then(|info| info.vtable_global.as_ref())
+                    .map(|g| g.as_pointer_value())
+                {
+                    if !target_vtables.contains(&vt) {
+                        target_vtables.push(vt);
+                    }
+                }
+            }
+            // Specializations may only exist as vtable globals.
+            let specializations: Vec<String> = self
+                .module
+                .get_globals()
+                .filter_map(|g| {
+                    let name = g.get_name().to_str().ok()?;
+                    let base = name.strip_prefix("_vtable_")?;
+                    self.class_implements_interface(base, type_name)
+                        .then(|| base.to_string())
+                })
+                .collect();
+            for name in specializations {
+                if let Some(vt) = self
+                    .module
+                    .get_global(&format!("_vtable_{}", name))
+                    .map(|g| g.as_pointer_value())
+                {
+                    if !target_vtables.contains(&vt) {
+                        target_vtables.push(vt);
+                    }
+                }
+            }
+        }
         if target_vtables.is_empty() {
-            // The VM's INSTANCE_OF only compares runtime class names, so an
-            // unmatched target (including every interface) is simply false.
-            // Compile the operand for its side effects and return false.
+            // No compiled class can be the target at runtime, so the check is
+            // false. Compile the operand for its side effects.
             self.compile_expr(obj)?;
             return Ok(self.context.bool_type().const_zero().into());
         }
@@ -1045,6 +1086,37 @@ impl<'ctx> LlvmBackend<'ctx> {
             // would still match by name, but there is no vtable to compare.
             None => self.context.bool_type().const_zero().into(),
         })
+    }
+
+    /// Whether `class_name` implements `iface`, directly or transitively
+    /// through an `Interface extends` chain or a superclass that implements it.
+    fn class_implements_interface(&self, class_name: &str, iface: &str) -> bool {
+        let mut current = Some(self.resolve_class_name(class_name));
+        let mut seen = std::collections::HashSet::new();
+        while let Some(name) = current {
+            if !seen.insert(name.clone()) {
+                break;
+            }
+            if let Some(decl) = self.class_decls.get(&name) {
+                if super::vtable::collect_transitive_interfaces(decl, &self.interface_decls)
+                    .iter()
+                    .any(|n| is_name_match(n, iface) || n == iface)
+                {
+                    return true;
+                }
+            }
+            let parent_from_info = self
+                .class_infos
+                .get(&name)
+                .and_then(|info| info.parent.clone());
+            current = parent_from_info.or_else(|| {
+                self.class_decls
+                    .get(&name)
+                    .and_then(|d| d.parent.as_ref())
+                    .map(|t| self.resolve_class_name(&t.name()))
+            });
+        }
+        false
     }
 
     /// Class names a source-level `is <target>` matches, using the same

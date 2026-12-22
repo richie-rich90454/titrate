@@ -154,6 +154,39 @@ impl Compiler {
         Ok(())
     }
 
+    /// Expand a class's `implements` list with the interfaces inherited
+    /// through `Interface extends` chains (parents before children), so a
+    /// runtime `is` check against any ancestor interface succeeds. Names
+    /// missing from the interface table are kept as written.
+    pub(super) fn expand_interfaces(&self, ifaces: &[ast::Type]) -> Vec<String> {
+        fn visit(
+            name: &str,
+            interfaces: &std::collections::HashMap<String, ast::InterfaceDecl>,
+            seen: &mut std::collections::HashSet<String>,
+            out: &mut Vec<String>,
+        ) {
+            if !seen.insert(name.to_string()) {
+                return;
+            }
+            let decl = interfaces.get(name).or_else(|| {
+                let suffix = format!(".{}", name);
+                interfaces.iter().find(|(k, _)| k.ends_with(&suffix)).map(|(_, v)| v)
+            });
+            if let Some(d) = decl {
+                for parent in &d.parents {
+                    visit(parent.name(), interfaces, seen, out);
+                }
+            }
+            out.push(name.to_string());
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for iface in ifaces {
+            visit(iface.name(), &self.interfaces, &mut seen, &mut out);
+        }
+        out
+    }
+
     pub(super) fn register_class(&mut self, class_decl: &ast::ClassDecl) -> Result<(), String> {
         if !class_decl.type_params.is_empty() {
             // Generic class: store for later instantiation.
@@ -249,6 +282,7 @@ impl Compiler {
             }
         }
 
+        let interfaces = self.expand_interfaces(&class_decl.ifaces);
         self.classes.push(super::ClassDef {
             name: class_decl.name.clone(),
             parent: parent_idx,
@@ -256,6 +290,7 @@ impl Compiler {
             methods,
             constructor,
             field_inits,
+            interfaces,
         });
         // Link generic parents (e.g. `extends Box<int>`), which are not in
         // class_map at registration time.

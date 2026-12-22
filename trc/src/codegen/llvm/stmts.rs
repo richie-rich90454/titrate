@@ -12,6 +12,7 @@ use inkwell::AddressSpace;
 impl<'ctx> LlvmBackend<'ctx> {
     /// Compile a single statement.
     pub(super) fn compile_stmt(&mut self, stmt: &Stmt) -> Result<(), String> {
+        self.ensure_open_block()?;
         match stmt {
             Stmt::Expr(expr) => {
                 self.compile_expr(expr)?;
@@ -106,6 +107,29 @@ impl<'ctx> LlvmBackend<'ctx> {
                 Ok(())
             }
         }
+    }
+
+    /// Position the builder at a fresh block when the current one already has
+    /// a terminator. Emitting into a terminated block produces invalid IR
+    /// ("terminator found in the middle"), which used to happen for code after
+    /// a `return` inside a region/unsafe block or after a self tail call.
+    ///
+    /// Only called before compiling a statement, so the last statement of a
+    /// list never leaves a stray block behind for the enclosing function's
+    /// default return to trip over.
+    fn ensure_open_block(&mut self) -> Result<(), String> {
+        let Some(block) = self.builder.get_insert_block() else {
+            return Ok(());
+        };
+        if block.get_terminator().is_none() {
+            return Ok(());
+        }
+        let parent = block
+            .get_parent()
+            .ok_or("codegen: terminated block has no parent function")?;
+        let dead = self.context.append_basic_block(parent, "unreachable");
+        self.builder.position_at_end(dead);
+        Ok(())
     }
 
     /// Compile a return statement.

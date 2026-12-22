@@ -383,6 +383,91 @@ use super::{analyzer, compile_program_to_ir, compile_to_ir, lexer, parser, Conte
         );
     }
 
+    /// Compile a full program and assert the LLVM module verifies. The plain
+    /// IR-string helpers do not run the verifier, so they miss structurally
+    /// invalid IR such as a terminator in the middle of a block.
+    fn compile_program_verified(source: &str) -> String {
+        let tokens = lexer::tokenize(source).expect("tokenize");
+        let ast = parser::parse(tokens).expect("parse");
+        let typed = analyzer::analyze(&ast).expect("analyze");
+        let context = Context::create();
+        let mut backend = LlvmBackend::new(&context, "test");
+        backend.declare_natives();
+        for decl in &typed.declarations {
+            if let Declaration::Function(f) = decl {
+                if f.type_params.is_empty() {
+                    backend.function_decls.insert(f.name.clone(), f.clone());
+                }
+            }
+        }
+        for decl in &typed.declarations {
+            if let Declaration::Function(f) = decl {
+                if f.name != "main" && f.type_params.is_empty() {
+                    backend.compile_function(f).expect("compile function");
+                }
+            }
+        }
+        let main = typed
+            .declarations
+            .iter()
+            .find_map(|d| match d {
+                Declaration::Function(f) if f.name == "main" => Some(f),
+                _ => None,
+            })
+            .expect("main");
+        backend.compile_main(main).expect("compile main");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(backend.module.verify().is_ok(), "IR must verify:\n{}", ir);
+        ir
+    }
+
+    /// A `return` inside a region block terminates the block; the statement
+    /// after it used to be emitted into the same block, producing
+    /// "terminator found in the middle of a basic block" at %tco.body.
+    #[test]
+    fn return_inside_region_leaves_no_terminator_mid_block() {
+        compile_program_verified(
+            r#"
+            fn regionReturn(): int {
+                region r { return 11; }
+                return 0;
+            }
+            public fn main(): void {
+                let v: int = regionReturn();
+            }
+        "#,
+        );
+    }
+
+    /// Same for a region in `main`, which has no TCO trampoline: the next
+    /// statement must not be emitted after the region's terminator.
+    #[test]
+    fn return_inside_region_in_main_leaves_no_terminator_mid_block() {
+        let ir = compile_program_verified(
+            r#"
+            public fn main(): void {
+                region r { return; }
+                io::println("unreachable");
+            }
+        "#,
+        );
+        assert!(ir.contains("unreachable"), "expected a dead block:\n{}", ir);
+    }
+
+    /// `main` has a C-style `i32` return appended after its body; a trailing
+    /// `return` in a helper function must not leave that append after a
+    /// terminator (compile_function already guards its default return).
+    #[test]
+    fn trailing_return_in_function_verifies() {
+        compile_program_verified(
+            r#"
+            fn done(): void { return; }
+            public fn main(): void { done(); }
+        "#,
+        );
+    }
+
+
     #[test]
     fn titrate_malloc_declared() {
         // The titrate_malloc function should be declared as an external.

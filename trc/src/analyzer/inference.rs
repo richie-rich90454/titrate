@@ -1,6 +1,6 @@
 use super::types::{
     is_owned_type, is_result_type, is_string_type, literal_type, operator_method_name,
-    substitute_type_params, is_ref_type,
+    substitute_type_params, unify_type_params, is_ref_type,
 };
 use super::*;
 
@@ -81,21 +81,32 @@ impl Analyzer {
                     ast::UnOp::BitNot => operand_type,
                 }
             }
-            ast::Expr::Call(callee, _args, type_args, _) => {
+            ast::Expr::Call(callee, args, type_args, _) => {
                 match callee.as_ref() {
                     ast::Expr::Identifier(name, _) => {
                         if let Some(Symbol::Function(f)) = scope.borrow().lookup(name) {
                             let ret = f.return_type.clone().unwrap_or(ast::Type::simple("void"));
-                            // Explicit type arguments bind the generic function's
-                            // type parameters, so its return type must be
-                            // substituted before callers type-check the result.
-                            if !type_args.is_empty() && !f.type_params.is_empty() {
-                                let map: HashMap<String, ast::Type> = f
+                            // A generic function's return type mentions its type
+                            // parameters, so they must be bound and substituted
+                            // before callers type-check the result. Explicit type
+                            // arguments win; otherwise infer them from the
+                            // argument types (e.g. f<T>(x: T) called with an int
+                            // binds T = int).
+                            if !f.type_params.is_empty() {
+                                let names: Vec<String> =
+                                    f.type_params.iter().map(|tp| tp.name.clone()).collect();
+                                let mut map: HashMap<String, ast::Type> = f
                                     .type_params
                                     .iter()
                                     .map(|tp| tp.name.clone())
                                     .zip(type_args.iter().cloned())
                                     .collect();
+                                if type_args.len() < f.type_params.len() {
+                                    for (param, arg) in f.params.iter().zip(args.iter()) {
+                                        let arg_type = self.infer_expr_type(arg, scope);
+                                        unify_type_params(&param.typ, &arg_type, &names, &mut map);
+                                    }
+                                }
                                 return substitute_type_params(&ret, &map);
                             }
                             ret

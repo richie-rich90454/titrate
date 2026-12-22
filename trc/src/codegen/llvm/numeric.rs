@@ -271,7 +271,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // with a safe divisor and select the wrapped result.
                     let width = r.get_type().get_bit_width();
                     let minus_one = r.get_type().const_all_ones();
-                    let min = r.get_type().const_int(1u64 << (width - 1), false);
+                    // Signed minimum = 1 << (width - 1). Built as an
+                    // arbitrary-precision constant so widths above 64 (i128
+                    // for vast) do not overflow a Rust u64 shift.
+                    let sign_bit = width - 1;
+                    let mut words = vec![0u64; ((width as usize) + 63) / 64];
+                    words[(sign_bit / 64) as usize] = 1u64 << (sign_bit % 64);
+                    let min = r.get_type().const_int_arbitrary_precision(&words);
                     let is_minus_one = self
                         .builder
                         .build_int_compare(inkwell::IntPredicate::EQ, r, minus_one, "div.is.minus.one")
@@ -1003,6 +1009,45 @@ mod tests {
         assert_eq!(shifted.get_type(), context.i32_type());
         backend.builder.build_return(None).expect("return");
         assert!(backend.module.verify().is_ok(), "invalid IR after masked shift");
+    }
+
+    /// `vast` lowers to i128. Building the signed-minimum divisor guard with a
+    /// Rust `1u64 << (width - 1)` overflowed for width 128; the constant must be
+    /// an arbitrary-precision LLVM value instead.
+    #[test]
+    fn int_binary_i128_division_and_modulo_do_not_overflow() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let ty = context.i128_type();
+        for op in [Operator::Div, Operator::Mod] {
+            let l = ty.const_int(7, false);
+            let r = ty.const_int(2, false);
+            let v = backend
+                .compile_int_binary(&op, l, r, &Type::simple("vast"))
+                .unwrap_or_else(|e| panic!("i128 {:?} failed: {}", op, e));
+            assert_eq!(v.get_type(), ty);
+        }
+        backend.builder.build_return(None).expect("return");
+        assert!(
+            backend.module.verify().is_ok(),
+            "invalid IR after i128 division/modulo"
+        );
+    }
+
+    #[test]
+    fn int_binary_masks_oversized_shift_for_i128() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let ty = context.i128_type();
+        let one = ty.const_int(1, false);
+        let width = ty.const_int(128, false);
+
+        let shifted = backend
+            .compile_int_binary(&Operator::BitShl, one, width, &Type::simple("vast"))
+            .expect("i128 shift at the operand width must be masked");
+        assert_eq!(shifted.get_type(), ty);
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok(), "invalid IR after i128 shift");
     }
 
     #[test]

@@ -35,7 +35,42 @@ fn simple_class_name(name: &str) -> &str {
     base.rsplit('.').next().unwrap_or(base)
 }
 
+/// Whether a runtime type name matches an `is <target>` name: prefix match
+/// (generic specializations), module-qualified suffix match, or simple name.
+fn name_matches(actual: &str, target: &str) -> bool {
+    actual.starts_with(target)
+        || actual
+            .strip_suffix(target)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+        || simple_class_name(actual) == target
+}
+
 impl Vm {
+    /// Whether the runtime class `runtime_name` implements interface `iface`,
+    /// directly or through an `extends` chain. Interface lists are expanded
+    /// transitively at compile time, so only the class parent chain is walked.
+    fn class_implements_interface(&self, runtime_name: &str, iface: &str) -> bool {
+        let simple = simple_class_name(runtime_name);
+        for (start, cd) in self.classes.iter().enumerate() {
+            if simple_class_name(&cd.name) != simple {
+                continue;
+            }
+            let mut seen = std::collections::HashSet::new();
+            let mut current = Some(start);
+            while let Some(idx) = current {
+                if idx >= self.classes.len() || !seen.insert(idx) {
+                    break;
+                }
+                let class = &self.classes[idx];
+                if class.interfaces.iter().any(|n| name_matches(n, iface)) {
+                    return true;
+                }
+                current = class.parent.map(|p| p as usize);
+            }
+        }
+        false
+    }
+
     /// Move the instruction pointer by a signed offset, rejecting a negative
     /// target (which would read before the start of the chunk).
     fn apply_relative_jump(&mut self, offset: i32) -> Result<(), String> {
@@ -796,10 +831,10 @@ impl Vm {
                         // qualified specialization ("tt.lang.Optional.Optional__int")
                         // matches neither, so also compare the base name with
                         // the generic suffix and module prefix removed.
-                        cn.starts_with(&class_name)
-                            || cn.strip_suffix(class_name.as_str())
-                                .is_some_and(|prefix| prefix.ends_with('.'))
-                            || simple_class_name(cn) == class_name
+                        // An interface target matches when the runtime class
+                        // implements it, directly or through a parent class.
+                        name_matches(cn, &class_name)
+                            || self.class_implements_interface(cn, &class_name)
                     }
                     Value::EnumInstance { enum_name: en, .. } |
                     Value::EnumVariant { enum_name: en, .. } => {
@@ -808,6 +843,7 @@ impl Vm {
                             || en.strip_suffix(class_name.as_str())
                                 .is_some_and(|prefix| prefix.ends_with('.'))
                     }
+                    // null and every other value are never an instance.
                     _ => false,
                 };
                 self.push(Value::Bool(matches));

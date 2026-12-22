@@ -435,7 +435,12 @@ integer requires a valid Unicode scalar value.
 
 `e is T` has type `bool` and is `true` iff the runtime value of `e` is an
 instance of `T` (for classes: the value's class is `T` or a subtype; for
-primitives: the value's runtime representation matches `T`).
+interfaces: the value's class implements `T`, directly or through a superclass
+or an `Interface extends` chain; for primitives: the value's runtime
+representation matches `T`). A null value is never an instance of any type.
+For interfaces this is the same subtype relation as §8.4: `e is T` is `true`
+when `T` is reachable from the runtime class of `e` by following `extends` and
+`implements` edges.
 
 ### 8.8 Type inference
 

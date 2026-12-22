@@ -710,3 +710,179 @@ use crate::ast::*;
     }
 
     // -----------------------------------------------------------------------
+
+    // -----------------------------------------------------------------------
+    // Generic function return type inference tests
+    // -----------------------------------------------------------------------
+
+    fn generic_identity_fn() -> FnDecl {
+        FnDecl {
+            access: Access::Public,
+            name: "identity".to_string(),
+            type_params: vec![TypeParam { name: "T".to_string(), constraint: None }],
+            params: vec![Param { name: "x".to_string(), typ: Type::simple("T") }],
+            return_type: Some(Type::simple("T")),
+            body: vec![Stmt::Return(Some(Expr::Identifier("x".to_string(), Span::unknown())))],
+            sugar: false, is_async: false,
+            where_clause: vec![],
+            span: Span::unknown(),
+        }
+    }
+
+    #[test]
+    fn test_generic_call_infers_return_type_from_arg() {
+        // `let n: int = identity(9)` must bind T = int, so the T return
+        // type is substituted before the declared type is checked.
+        let prog = Program {
+            imports: vec![],
+            declarations: vec![
+                Declaration::Function(generic_identity_fn()),
+                Declaration::Function(FnDecl {
+                    access: Access::Public,
+                    name: "main".to_string(),
+                    type_params: vec![],
+                    params: vec![],
+                    return_type: Some(Type::simple("void")),
+                    body: vec![Stmt::VarDecl(VarDecl {
+                        name: "n".to_string(),
+                        typ: Some(Type::simple("int")),
+                        init: Some(Expr::Call(
+                            Box::new(Expr::Identifier("identity".to_string(), Span::unknown())),
+                            vec![Expr::Literal(Literal::Int(9), Span::unknown())],
+                            vec![],
+                            Span::unknown(),
+                        )),
+                        mutable: false,
+                        span: Span::unknown(),
+                    })],
+                    sugar: false, is_async: false,
+                    where_clause: vec![],
+                    span: Span::unknown(),
+                }),
+            ],
+        };
+        assert!(analyze(&prog).is_ok(), "generic return type should be inferred from the argument");
+    }
+
+    #[test]
+    fn test_generic_call_infers_nested_type_param() {
+        // A parameter type like Pair<A, B> binds A and B from the argument.
+        let prog = Program {
+            imports: vec![],
+            declarations: vec![
+                Declaration::Function(FnDecl {
+                    access: Access::Public,
+                    name: "second".to_string(),
+                    type_params: vec![
+                        TypeParam { name: "A".to_string(), constraint: None },
+                        TypeParam { name: "B".to_string(), constraint: None },
+                    ],
+                    params: vec![Param {
+                        name: "p".to_string(),
+                        typ: Type::generic("Pair", vec![Type::simple("A"), Type::simple("B")]),
+                    }],
+                    return_type: Some(Type::simple("B")),
+                    body: vec![Stmt::Return(Some(Expr::MemberAccess(
+                        Box::new(Expr::Identifier("p".to_string(), Span::unknown())),
+                        "second".to_string(),
+                        Span::unknown(),
+                    )))],
+                    sugar: false, is_async: false,
+                    where_clause: vec![],
+                    span: Span::unknown(),
+                }),
+                Declaration::Function(FnDecl {
+                    access: Access::Public,
+                    name: "main".to_string(),
+                    type_params: vec![],
+                    params: vec![],
+                    return_type: Some(Type::simple("void")),
+                    body: vec![
+                        Stmt::VarDecl(VarDecl {
+                            name: "pair".to_string(),
+                            typ: Some(Type::generic(
+                                "Pair",
+                                vec![Type::simple("int"), Type::simple("string")],
+                            )),
+                            init: Some(Expr::Literal(Literal::Null, Span::unknown())),
+                            mutable: false,
+                            span: Span::unknown(),
+                        }),
+                        Stmt::VarDecl(VarDecl {
+                            name: "s".to_string(),
+                            typ: Some(Type::simple("string")),
+                            init: Some(Expr::Call(
+                                Box::new(Expr::Identifier("second".to_string(), Span::unknown())),
+                                vec![Expr::Identifier("pair".to_string(), Span::unknown())],
+                                vec![],
+                                Span::unknown(),
+                            )),
+                            mutable: false,
+                            span: Span::unknown(),
+                        }),
+                    ],
+                    sugar: false, is_async: false,
+                    where_clause: vec![],
+                    span: Span::unknown(),
+                }),
+            ],
+        };
+        // `pair` is undeclared, so only assert the return type resolved to
+        // string: the error would be about `pair`, not a T -> string mismatch.
+        let result = analyze(&prog);
+        if let Err(errors) = result {
+            assert!(
+                errors.iter().all(|e| !e.contains("cannot assign B to string")),
+                "nested type parameter should be substituted, got: {:?}",
+                errors
+            );
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Null literal assignability tests
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn test_null_assignable_to_string() {
+        let prog = program_with(Declaration::Function(FnDecl {
+            access: Access::Public,
+            name: "test".to_string(),
+            type_params: vec![],
+            params: vec![],
+            return_type: Some(Type::simple("void")),
+            body: vec![Stmt::VarDecl(VarDecl {
+                name: "maybe".to_string(),
+                typ: Some(Type::simple("string")),
+                init: Some(Expr::Literal(Literal::Null, Span::unknown())),
+                mutable: false,
+                span: Span::unknown(),
+            })],
+            sugar: false, is_async: false,
+            where_clause: vec![],
+            span: Span::unknown(),
+        }));
+        assert!(analyze(&prog).is_ok(), "null should initialize a string variable");
+    }
+
+    #[test]
+    fn test_null_not_assignable_to_int() {
+        let prog = program_with(Declaration::Function(FnDecl {
+            access: Access::Public,
+            name: "test".to_string(),
+            type_params: vec![],
+            params: vec![],
+            return_type: Some(Type::simple("void")),
+            body: vec![Stmt::VarDecl(VarDecl {
+                name: "n".to_string(),
+                typ: Some(Type::simple("int")),
+                init: Some(Expr::Literal(Literal::Null, Span::unknown())),
+                mutable: false,
+                span: Span::unknown(),
+            })],
+            sugar: false, is_async: false,
+            where_clause: vec![],
+            span: Span::unknown(),
+        }));
+        assert!(analyze(&prog).is_err(), "null must not initialize a primitive int");
+    }

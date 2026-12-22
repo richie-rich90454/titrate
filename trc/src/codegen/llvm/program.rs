@@ -429,11 +429,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             self.compile_stmt(stmt)?;
         }
 
-        // Return 0.
-        let zero = i32_type.const_int(0, false);
-        self.builder
-            .build_return(Some(&zero))
-            .map_err(|e| format!("build_return failed: {:?}", e))?;
+        // Return 0, unless the body already ended with a terminator (an early
+        // `return;` in main).
+        if self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_terminator())
+            .is_none()
+        {
+            let zero = i32_type.const_int(0, false);
+            self.builder
+                .build_return(Some(&zero))
+                .map_err(|e| format!("build_return failed: {:?}", e))?;
+        }
 
         self.locals = saved_locals;
         self.detached_slots = saved_detached;

@@ -92,9 +92,8 @@ public fn test_two_interfaces(): void {
 public fn test_is_against_interface(): void {
     let s: CinShape = new CinRect(1.0, 1.0);
     cinCheck(s is CinRect, "is check against concrete class");
-    // The VM implements `is` as a class-name check, so an interface target
-    // never matches, even for an implementing object.
-    cinCheck(!(s is CinShape), "is against interface is false (VM class-only check)");
+    // `is` against an interface is true when the runtime class implements it.
+    cinCheck(s is CinShape, "is against interface is true for implementer");
     let c: CinShape = new CinCircle(1.0);
     cinCheck(!(c is CinNamed), "is check false for unimplemented interface");
 }

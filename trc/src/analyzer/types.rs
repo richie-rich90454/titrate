@@ -102,7 +102,10 @@ pub(super) fn literal_type(lit: &ast::Literal) -> ast::Type {
         ast::Literal::Bool(_) => ast::Type::simple("bool"),
         ast::Literal::Char(_) => ast::Type::simple("char"),
         ast::Literal::String(_) => ast::Type::simple("string"),
-        ast::Literal::Null => ast::Type::simple("void"),
+        // `null` is a reference value, distinct from the `void` unit type:
+        // it can initialize reference-like types (string, classes, Optional,
+        // Owned, ...) but not primitive value types. See `is_assignable`.
+        ast::Literal::Null => ast::Type::simple("null"),
     }
 }
 
@@ -143,11 +146,70 @@ pub(super) fn substitute_type_params(
     }
 }
 
+/// Bind a generic function's type parameters by unifying each declared
+/// parameter type against the matching argument type (e.g. `T` against `int`
+/// binds `T = int`, and `Pair<A, B>` against `Pair<int, string>` binds
+/// `A = int, B = string`). Already-bound parameters are kept (first match
+/// wins), so explicit type arguments can be seeded into `map` beforehand.
+pub(super) fn unify_type_params(
+    declared: &ast::Type,
+    actual: &ast::Type,
+    type_params: &[String],
+    map: &mut HashMap<String, ast::Type>,
+) {
+    match declared {
+        ast::Type::Named { name, params } => {
+            if params.is_empty() && type_params.iter().any(|tp| tp == name) {
+                map.entry(name.clone()).or_insert_with(|| actual.clone());
+                return;
+            }
+            if !params.is_empty() {
+                if let ast::Type::Named {
+                    name: actual_name,
+                    params: actual_params,
+                } = actual
+                {
+                    if actual_name == name && actual_params.len() == params.len() {
+                        for (d, a) in params.iter().zip(actual_params.iter()) {
+                            unify_type_params(d, a, type_params, map);
+                        }
+                    }
+                }
+            }
+        }
+        ast::Type::Ref(inner) => {
+            if let ast::Type::Ref(actual_inner) = actual {
+                unify_type_params(inner, actual_inner, type_params, map);
+            }
+        }
+        ast::Type::MutRef(inner) => {
+            if let ast::Type::MutRef(actual_inner) = actual {
+                unify_type_params(inner, actual_inner, type_params, map);
+            }
+        }
+        ast::Type::Tuple(elements) => {
+            if let ast::Type::Tuple(actual_elements) = actual {
+                for (d, a) in elements.iter().zip(actual_elements.iter()) {
+                    unify_type_params(d, a, type_params, map);
+                }
+            }
+        }
+    }
+}
+
 /// Check if `source` can be assigned to `target`.
 pub(super) fn is_assignable(source: &ast::Type, target: &ast::Type) -> bool {
     // Same type is always assignable.
     if source == target {
         return true;
+    }
+    // The `null` literal can initialize any reference-like type. Primitive
+    // value types (integers, floats, bool, char) cannot hold null.
+    if source.name() == "null" {
+        return !(is_integer_type(target)
+            || is_float_type(target)
+            || is_bool_type(target)
+            || target.name() == "char");
     }
     // "any" or "unknown" can be assigned to anything (from builtins).
     if is_unknown_type(source) {

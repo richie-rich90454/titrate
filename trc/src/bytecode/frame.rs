@@ -72,6 +72,10 @@ pub struct ClassDef {
     pub constructor: Option<u16>,
     /// Field name together with the chunk that computes its initial value.
     pub field_inits: Vec<(String, Chunk)>,
+    /// Interface names this class implements, expanded transitively through
+    /// `Interface extends` chains. Superclass interfaces are not copied here;
+    /// `INSTANCE_OF` walks the `parent` chain instead.
+    pub interfaces: Vec<String>,
 }
 
 /// Describes a single field declared in a class body.
@@ -162,6 +166,7 @@ mod tests {
             methods,
             constructor: Some(1),
             field_inits: vec![("name".into(), Chunk::new())],
+            interfaces: vec!["Animal".into()],
         };
 
         assert_eq!(class.name, "Dog");

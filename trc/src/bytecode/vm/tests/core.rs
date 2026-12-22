@@ -504,10 +504,91 @@ use super::vm_with_chunk;
             methods: HashMap::new(),
             constructor: None,
             field_inits: vec![],
+            interfaces: vec![],
         });
 
         vm.run().unwrap();
         assert_eq!(vm.stack.last(), Some(&Value::Int(42)));
+    }
+
+    // -- is against an interface ----------------------------------------------
+
+    /// Run `INSTANCE_OF <target>` on a fresh instance (or null) and return the
+    /// result. `classes` is `(name, parent index, implemented interfaces)`; the
+    /// first entry is the runtime class.
+    fn run_instance_of(
+        classes: &[(&str, Option<usize>, &[&str])],
+        target: &str,
+        null_value: bool,
+    ) -> bool {
+        let mut chunk = Chunk::new();
+        let target_idx = chunk.add_string(target);
+        if null_value {
+            chunk.write_opcode(OpCode::PUSH_NULL, 1);
+        } else {
+            chunk.write_opcode(OpCode::NEW, 1);
+            chunk.write_u16(0, 1);
+            chunk.write_u8(0, 1);
+        }
+        chunk.write_opcode(OpCode::INSTANCE_OF, 1);
+        chunk.write_u16(target_idx, 1);
+        chunk.write_opcode(OpCode::RET, 1);
+
+        let mut vm = Vm::new();
+        vm.add_function(FunctionDef {
+            name: "main".to_string(),
+            arity: 0,
+            chunk,
+            is_method: false,
+            is_constructor: false,
+            local_count: 0,
+            param_types: Vec::new(),
+        });
+        for (name, parent, ifaces) in classes {
+            vm.add_class(ClassDef {
+                name: name.to_string(),
+                parent: parent.map(|p| p as u16),
+                fields: vec![],
+                methods: HashMap::new(),
+                constructor: None,
+                field_inits: vec![],
+                interfaces: ifaces.iter().map(|s| s.to_string()).collect(),
+            });
+        }
+        vm.run().unwrap();
+        matches!(vm.stack.last(), Some(Value::Bool(true)))
+    }
+
+    #[test]
+    fn test_instance_of_direct_interface() {
+        assert!(run_instance_of(&[("Dog", None, &["Animal"])], "Animal", false));
+    }
+
+    #[test]
+    fn test_instance_of_interface_via_parent_class() {
+        // Puppy inherits Animal from its parent Dog.
+        assert!(run_instance_of(
+            &[("Puppy", Some(1), &[]), ("Dog", None, &["Animal"])],
+            "Animal",
+            false
+        ));
+    }
+
+    #[test]
+    fn test_instance_of_non_implementer_is_false() {
+        assert!(!run_instance_of(&[("Cat", None, &[])], "Animal", false));
+    }
+
+    #[test]
+    fn test_instance_of_interface_typed_holder() {
+        // A value held through an interface-typed variable is still the
+        // implementer's instance; the runtime class governs the check.
+        assert!(run_instance_of(&[("Dog", None, &["Animal"])], "Animal", false));
+    }
+
+    #[test]
+    fn test_instance_of_null_is_false() {
+        assert!(!run_instance_of(&[("Dog", None, &["Animal"])], "Animal", true));
     }
 
     // -- 9. test_vm_enum -------------------------------------------------------

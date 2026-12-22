@@ -12,12 +12,10 @@ fn function_ir(ir: &str, name: &str) -> String {
     joined[..end].to_string()
 }
 
-/// `is` against an interface must match the VM, which only compares the
-/// concrete runtime class name: a class instance is never an interface. It
-/// must also compile for a concrete-class operand (it used to abort with
-/// "non-struct (interface) value").
+/// `is` against an interface matches when the runtime class implements it,
+/// mirroring the VM's INSTANCE_OF, which consults the class's interface list.
 #[test]
-fn interface_is_is_false_like_the_vm() {
+fn interface_is_matches_implementers() {
     let ir = compile_program_to_ir(
         r#"
         interface Animal { fn sound(): string; }
@@ -34,13 +32,37 @@ fn interface_is_is_false_like_the_vm() {
         "#,
     )
     .expect("interface is must compile");
+    let main = function_ir(&ir, "main");
+    // The interface check compares the object's vtable against the vtable of
+    // every implementer, so Dog's vtable is in the match set.
     assert!(
-        !ir.contains("is.iface.any"),
-        "interface membership must not be computed natively:\n{}",
-        ir
+        main.contains("is.cmp") && main.contains("@_vtable_Dog"),
+        "interface membership must compare against the implementer's vtable:\n{}",
+        main
     );
-    // A concrete class check still goes through the vtable comparison.
-    assert!(ir.contains("is.cmp"), "concrete `is Dog` check missing:\n{}", ir);
+}
+
+/// With no class implementing the interface, no value can be an instance, so
+/// the check folds to false without a vtable comparison.
+#[test]
+fn interface_is_false_without_implementers() {
+    let ir = compile_program_to_ir(
+        r#"
+        interface Animal { fn sound(): string; }
+        class Rock { }
+        public fn main(): void {
+            let r: Rock = new Rock();
+            io::println((r is Animal) ? "t" : "f");
+        }
+        "#,
+    )
+    .expect("interface is must compile");
+    let main = function_ir(&ir, "main");
+    assert!(
+        !main.contains("is.cmp"),
+        "no implementer means the check is statically false:\n{}",
+        main
+    );
 }
 
 /// `is` on a generic class must match every specialization of that class, like

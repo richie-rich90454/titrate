@@ -642,6 +642,7 @@ impl Compiler {
                         }
                     }
 
+                    let interfaces = self.expand_interfaces(&class_decl.ifaces);
                     self.classes.push(super::ClassDef {
                         name: mangled,
                         parent: parent_idx,
@@ -649,6 +650,7 @@ impl Compiler {
                         methods,
                         constructor,
                         field_inits,
+                        interfaces,
                     });
                     // Link generic parents (e.g. `extends Base<T>`), which
                     // are not in class_map at registration time.
