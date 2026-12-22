@@ -967,30 +967,37 @@ bytecode VM, LLVM native backend, WASM backend) or the documentation
 disagree. No single backend is blessed for these; a program that depends on
 any of them is not portable.
 
+Last reconciled 2026-12-22 by code inspection against the current sources
+(`trc/src/bytecode/vm`, `trc/src/codegen/{llvm,wasm}`, `trc/src/interpreter`,
+`trc/src/parser`). Entries marked *Resolved* no longer reproduce and are kept
+for history; the rest still describe current behavior.
+
 ### 25.1 Constant folding width
 
-The bytecode optimizer folds `PUSH_I32; PUSH_I32; ADD_I32` using 64-bit
-arithmetic and does not truncate the result back to 32 bits. A constant
-`int` expression that overflows can therefore produce a `long`-width value at
-compile time, while the same expression at runtime wraps at 32 bits. This was
-observed in the conformance suite as an "i64-folding vs i32-runtime"
-divergence. Implementations SHOULD fold at the operand's width.
+Resolved. The bytecode optimizer now folds `PUSH_I32; PUSH_I32; ADD_I32` (and
+`SUB_I32`/`MUL_I32`) in 32-bit `i32` arithmetic with `wrapping_*` and re-emits a
+`PUSH_I32`, so a folded constant wraps exactly like the runtime
+(`trc/src/bytecode/compiler/optimization.rs`). The `I64` forms fold in `i64`.
 
 ### 25.2 `int` width on WASM
 
-The WASM backend represents `byte`, `short`, `int`, `long`, `u*`, `size`,
-and `vast` all as `i64`. As a result, `int` arithmetic on WASM does not wrap
-at 32 bits, and shift counts for `int` values mask modulo 64 rather than 32.
-The bytecode VM and the native backend use 32-bit `int` semantics (§19.2,
-§19.5).
+Resolved. The WASM backend now distinguishes `DType::I32` (Titrate `int` and the
+narrower integer types) from `DType::I64` (`long`, handles, sizes), on both the
+AST path (`trc/src/codegen/wasm/lower.rs`) and the TIR path
+(`trc/src/codegen/wasm/tir_lower.rs`). `int` arithmetic wraps at 32 bits and
+shift counts for `int` mask modulo 32, matching the bytecode VM and the native
+backend (§19.2, §19.5). Values are still carried in an `i64` slot
+(`trc/src/codegen/wasm/dtypes.rs`), but each `int` operation narrows through
+`i32`.
 
 ### 25.3 Integer literals wider than `int`
 
-An unsuffixed integer literal has static type `int`, but if its value does
-not fit in `i32` the bytecode compiler emits it as a 64-bit value so it is
-never truncated. The static type and the runtime representation therefore
-disagree. A program SHOULD write such a literal with an `L` suffix or in a
-`long` context.
+Partly resolved. An unsuffixed integer literal that fits in `i32` is now typed
+and emitted as `int` (`PUSH_I32`). A literal whose value does not fit in `i32`
+is still emitted as a 64-bit value (`PUSH_I64`) even though its static type is
+`int`, so the static type and the runtime representation still disagree for
+those values (`trc/src/bytecode/compiler/expr.rs`). A program SHOULD write such
+a literal with an `L` suffix or in a `long` context.
 
 ### 25.4 `half` and `quad` storage
 
@@ -1002,10 +1009,12 @@ arbitrary precision. The WASM backend maps floats to `f64`.
 ### 25.5 `INT_MIN / -1`
 
 Resolved. §19.4 defines the result: `INT_MIN / -1` wraps to `INT_MIN` and
-`INT_MIN % -1` is `0`. The bytecode VM wraps, and the LLVM native backend now
-guards the otherwise undefined `sdiv`/`srem` overflow case with an explicit
-check and selects the wrapped result. WASM's `div_s`/`rem_s` still trap on
-this overflow, so the WASM backend needs an equivalent guard.
+`INT_MIN % -1` is `0`. The bytecode VM wraps, the LLVM native backend guards
+the otherwise undefined `sdiv`/`srem` overflow case with an explicit check and
+selects the wrapped result (`trc/src/codegen/llvm/numeric.rs`), and the WASM
+backend applies the same guard on both the AST path
+(`trc/src/codegen/wasm/lower.rs`) and the TIR path
+(`trc/src/codegen/wasm/tir_lower.rs`) instead of trapping.
 
 ### 25.6 Division-by-zero mechanism
 
@@ -1019,33 +1028,39 @@ catchable error would require WASM exception handling.
 
 ### 25.7 `char`/`string` comparison
 
-In the bytecode VM, comparing a `char` with a `string` uses
-`string.starts_with(char)` rather than scalar equality, so `'a' == "abc"` is
-`true`. This is not intended semantics. Programs MUST NOT rely on it;
-subsequent implementations SHOULD compare a `char` only with a `char` and a
-`string` only with a `string`.
+Resolved. The bytecode VM now compares a `char` with a `string` by requiring
+the string to hold exactly that one character (equal UTF-8 length and matching
+prefix), so `'a' == "abc"` is `false` and `'a' == "a"` is `true`
+(`trc/src/bytecode/vm/step_cmp_logic.rs`). Implementations SHOULD still compare
+a `char` only with a `char` and a `string` only with a `string`.
 
 ### 25.8 `Thread_spawn` execution
 
-In the bytecode VM, `Thread_spawn` runs its closure synchronously on the
-calling thread (because VM values are not `Send`-safe) and returns a handle to
-a no-op thread. On the native backend the same call may run on a real OS
-thread. Only `Task_spawn` has a consistently isolated execution model (§20.1).
+Partially resolved. In the bytecode VM, `Thread_spawn` now runs a
+non-capturing closure on a real OS thread in an isolated VM (the `Task_spawn`
+model, §20.1) and returns its handle immediately; `join`/`detach` operate on
+that thread. A capturing closure still runs synchronously on the calling
+thread before `Thread_spawn` returns, and its handle refers to an
+already-finished no-op thread. Captures are shared cells that alias the
+caller's stack: even when the contained values are individually `Send`-safe,
+isolating the closure would copy them and silently drop the mutations that
+`join` is expected to make visible to the caller. Set `TITRATE_THREAD_DEBUG`
+to log the fallback reason. On the native backend the same call may run on a
+real OS thread.
 
 ### 25.9 `USHR_I64` shift-count defect
 
-In the bytecode VM's `USHR_I64` fallback arm (non-`long` operands), the shift
-is performed with `>>` rather than a wrapping shift, so a shift count ≥ 64
-can panic in a debug build instead of masking. §19.5 defines the normative
-masked result. Programs SHOULD use `long` operands for `>>>` with large counts
-until this arm is fixed.
+Resolved. The bytecode VM's `USHR_I64` fallback arm now shifts a `u64` with
+`wrapping_shr`, which masks the count modulo 64 instead of panicking
+(`trc/src/bytecode/vm/step_stack_arith.rs`). §19.5 defines the normative masked
+result.
 
 ### 25.10 Interpreter shift width
 
-The tree-walking interpreter performs every left shift in 64-bit and masks
-modulo 64, regardless of the left operand's type. For an `int` operand the
-bytecode VM masks modulo 32 (§19.5). Programs depending on shifts by ≥ 32 of
-`int` values are not portable between the interpreter and the VM.
+Resolved. The tree-walking interpreter now masks the shift count by the
+operand's width: `int`-width operands modulo 32, `long` and wider modulo 64,
+matching the bytecode VM's `SHL_I32`/`SHL_I64` (§19.5)
+(`trc/src/interpreter/operators.rs`).
 
 ### 25.11 Ownership enforcement on WASM
 
@@ -1056,15 +1071,27 @@ enforce at runtime what the analyzer already accepted.
 
 ### 25.12 `finally` edge cases
 
-`finally` is now honored: it runs on normal completion, after a caught error,
-and before a `return` leaves the protected blocks (§11.5, §11.6). It is
-lowered by the parser into ordinary `try`/`catch`, so every backend agrees.
-Two edge cases remain unspecified-by-implementation and are not guaranteed:
+`finally` is honored on every exit that leaves the protected blocks (§11.5,
+§11.6). It runs exactly once for:
 
-- a `break` or `continue` that leaves the protected blocks does not run
-  `finally`;
-- an error thrown by the `catch` block itself (or by the injected `finally`
-  during a `return`) is not followed by a second run of `finally`.
+- normal completion of the `try` block;
+- a caught error (after the `catch` block);
+- a `return` (the return value is evaluated first);
+- a `break` or `continue` that leaves the protected blocks;
+- an error thrown by the `catch` block (the error is re-raised after
+  `finally`).
+
+It is lowered by the parser into ordinary `try`/`catch`, so every backend
+agrees. The following are the remaining limits:
+
+- a `break`/`continue` that targets a loop nested *inside* the protected block
+  does not leave it, so it does not run `finally` (this is correct scoping);
+- a `finally` body that itself exits abnormally (`return`, `throw`, `break`)
+  may cause the body to run more than once, and its exit overrides the pending
+  one;
+- the `finally` body is duplicated at each exit during lowering, so it must
+  not reference variables that are out of scope on some of those paths (for
+  example a `catch` variable when the exit is a `break` from the `try`).
 
 `with` resources still close only on normal completion (§11.4, §15).
 

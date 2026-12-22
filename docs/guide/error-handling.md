@@ -233,11 +233,14 @@ public fn main(): void {
 }
 ```
 
-`finally` runs on normal completion, after a caught error, and before a
-`return` leaves the `try` or `catch` block. If the `try` block throws and
-nothing catches it, the `finally` body runs and the error is then re-raised
-(unless the `finally` body itself returns or throws). `break`/`continue` that
-leave the block do not run `finally`, so use `with` for resources that must
+`finally` runs exactly once on every exit from the `try` or `catch` block:
+normal completion, after a caught error, before a `return`, before a
+`break`/`continue` that leaves the block, and when the `catch` block itself
+throws. If the `try` block throws and nothing catches it, the `finally` body
+runs and the error is then re-raised (unless the `finally` body itself returns
+or throws). A `finally` body that exits abnormally may run more than once, and
+a `break`/`continue` that targets a loop nested inside the `try` does not leave
+the block, so it does not run `finally`. Use `with` for resources that must
 close on every exit.
 
 A `try` / `catch` / `finally` combination is also allowed:

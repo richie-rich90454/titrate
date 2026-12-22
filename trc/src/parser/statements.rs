@@ -639,7 +639,8 @@ impl Parser {
     ///
     /// `finally` has no dedicated AST node: it is desugared into ordinary
     /// `try`/`catch` plus a rewrite that runs the finally body before every
-    /// `return` in the protected blocks (see `desugar_finally*` below). That
+    /// exit (return, and break/continue that leave the protected blocks) and
+    /// on the throw paths (see the `finally` desugaring section below). That
     /// keeps every backend (VM, LLVM, WASM, interpreter) consistent without a
     /// new AST variant.
     pub(super) fn parse_try_catch_stmt(&mut self) -> Result<ast::Stmt, String> {
@@ -701,17 +702,63 @@ impl Parser {
 // `finally` desugaring
 // ---------------------------------------------------------------------------
 //
-// `finally` always runs: on normal completion, on a caught error, and before
-// a `return` that leaves the protected blocks. It is lowered at parse time so
-// that all backends share one implementation. Known limits (documented in
-// docs/reference/spec.md §25.12): a `break`/`continue` that leaves the
-// protected blocks does not run `finally`, and an error thrown by the catch
-// block itself is not followed by `finally`.
+// `finally` has no AST node: it is lowered at parse time so every backend
+// shares one implementation. The protected blocks run `finally` on:
+//   - normal completion,
+//   - a caught error,
+//   - `return` (the value is evaluated first, matching §11.6),
+//   - `break` / `continue` that leave the protected blocks,
+//   - an error thrown by the catch block (re-raised after `finally`).
+//
+// Known limits (documented in docs/reference/spec.md §25.12):
+//   - a `break`/`continue` that targets a loop nested *inside* the protected
+//     block does not leave it, so it does not run `finally`;
+//   - a `finally` body that itself exits abnormally (return/throw/break) may
+//     cause the body to run more than once;
+//   - the finally body is textually duplicated at each exit, so it must not
+//     reference variables that are out of scope on some of those paths.
 
-/// Append `finally_block` after `block`, and inject it before every `return`
-/// reachable inside `block`.
+/// Which enclosing constructs a `break`/`continue` would leave. A loop body
+/// resets both (its `break`/`continue` target that loop); a switch body resets
+/// only `break` (its `break` targets the switch, `continue` still targets the
+/// enclosing loop).
+#[derive(Clone, Copy)]
+struct ExitScope {
+    break_eligible: bool,
+    continue_eligible: bool,
+}
+
+impl ExitScope {
+    const PROTECTED: ExitScope = ExitScope {
+        break_eligible: true,
+        continue_eligible: true,
+    };
+
+    fn in_loop(self) -> ExitScope {
+        ExitScope {
+            break_eligible: false,
+            continue_eligible: false,
+        }
+    }
+
+    fn in_switch(self) -> ExitScope {
+        ExitScope {
+            break_eligible: false,
+            continue_eligible: self.continue_eligible,
+        }
+    }
+}
+
+fn next_finally_id() -> usize {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Append `finally_block` after `block`, and inject it before every exit
+/// (return/break/continue) reachable inside `block`.
 fn with_finally(block: &ast::Block, finally_block: &ast::Block) -> ast::Block {
-    let mut out = inject_finally_before_returns(block, finally_block);
+    let mut out = inject_finally_before_exits(block, finally_block, ExitScope::PROTECTED);
     out.extend(finally_block.iter().cloned());
     out
 }
@@ -725,11 +772,33 @@ fn desugar_try_catch_finally(
     finally_block: ast::Block,
     span: ast::Span,
 ) -> ast::Stmt {
+    // The try body runs F on every exit and after normal completion.
+    let try_block = with_finally(&try_block, &finally_block);
+
+    // The catch body runs F before its exits; wrap it so a throw from the
+    // catch body also runs F (then re-raises), and append F for normal exit.
+    let err_var = format!("__finally_error_{}", next_finally_id());
+    let catch_core =
+        inject_finally_before_exits(&catch_block, &finally_block, ExitScope::PROTECTED);
+    let mut catch_throw_cleanup = finally_block.clone();
+    catch_throw_cleanup.push(ast::Stmt::Throw(
+        ast::Expr::Identifier(err_var.clone(), ast::Span::unknown()),
+        ast::Span::unknown(),
+    ));
+    let mut catch_block = vec![ast::Stmt::TryCatch {
+        try_block: catch_core,
+        catch_var: err_var,
+        catch_var_type: None,
+        catch_block: catch_throw_cleanup,
+        span,
+    }];
+    catch_block.extend(finally_block.iter().cloned());
+
     ast::Stmt::TryCatch {
-        try_block: with_finally(&try_block, &finally_block),
+        try_block,
         catch_var,
         catch_var_type,
-        catch_block: with_finally(&catch_block, &finally_block),
+        catch_block,
         span,
     }
 }
@@ -742,7 +811,7 @@ fn desugar_try_finally(
     finally_block: ast::Block,
     span: ast::Span,
 ) -> ast::Stmt {
-    let err_var = "__finally_error".to_string();
+    let err_var = format!("__finally_error_{}", next_finally_id());
     let mut catch_block = finally_block.clone();
     catch_block.push(ast::Stmt::Throw(
         ast::Expr::Identifier(err_var.clone(), ast::Span::unknown()),
@@ -757,34 +826,43 @@ fn desugar_try_finally(
     }
 }
 
-fn inject_finally_before_returns(block: &ast::Block, finally_block: &ast::Block) -> ast::Block {
+fn inject_finally_before_exits(
+    block: &ast::Block,
+    finally_block: &ast::Block,
+    scope: ExitScope,
+) -> ast::Block {
     block
         .iter()
-        .flat_map(|stmt| inject_finally_in_stmt(stmt, finally_block))
+        .flat_map(|stmt| inject_finally_in_stmt(stmt, finally_block, scope))
         .collect()
 }
 
 fn inject_finally_in_optional_block(
     block: &Option<ast::Block>,
     finally_block: &ast::Block,
+    scope: ExitScope,
 ) -> Option<ast::Block> {
     block
         .as_ref()
-        .map(|b| inject_finally_before_returns(b, finally_block))
+        .map(|b| inject_finally_before_exits(b, finally_block, scope))
 }
 
-/// Rewrite a single statement, recursively, so that every `return` first runs
-/// `finally_block`. The return value is evaluated into a temporary before the
-/// finally body, matching §11.6 (`return e` evaluates `e`, then runs pending
-/// finally blocks).
-fn inject_finally_in_stmt(stmt: &ast::Stmt, finally_block: &ast::Block) -> Vec<ast::Stmt> {
+/// Rewrite a single statement, recursively, so that every exit that leaves the
+/// protected blocks first runs `finally_block`. A `return` value is evaluated
+/// into a temporary before the finally body, matching §11.6 (`return e`
+/// evaluates `e`, then runs pending finally blocks).
+fn inject_finally_in_stmt(
+    stmt: &ast::Stmt,
+    finally_block: &ast::Block,
+    scope: ExitScope,
+) -> Vec<ast::Stmt> {
     use ast::Stmt as S;
     match stmt {
         S::Return(expr) => {
             let mut out = Vec::new();
             let ret_expr = match expr {
                 Some(e) => {
-                    let tmp = "__finally_return_value".to_string();
+                    let tmp = format!("__finally_return_value_{}", next_finally_id());
                     out.push(S::VarDecl(ast::VarDecl {
                         name: tmp.clone(),
                         typ: None,
@@ -800,40 +878,50 @@ fn inject_finally_in_stmt(stmt: &ast::Stmt, finally_block: &ast::Block) -> Vec<a
             out.push(S::Return(ret_expr));
             out
         }
-        S::Block(b) => vec![S::Block(inject_finally_before_returns(b, finally_block))],
+        S::Break if scope.break_eligible => {
+            let mut out = finally_block.clone();
+            out.push(S::Break);
+            out
+        }
+        S::Continue if scope.continue_eligible => {
+            let mut out = finally_block.clone();
+            out.push(S::Continue);
+            out
+        }
+        S::Block(b) => vec![S::Block(inject_finally_before_exits(b, finally_block, scope))],
         S::If(s) => vec![S::If(ast::IfStmt {
             condition: s.condition.clone(),
-            then_branch: inject_finally_before_returns(&s.then_branch, finally_block),
-            else_branch: inject_finally_in_optional_block(&s.else_branch, finally_block),
+            then_branch: inject_finally_before_exits(&s.then_branch, finally_block, scope),
+            else_branch: inject_finally_in_optional_block(&s.else_branch, finally_block, scope),
             span: s.span,
         })],
         S::While(s) => vec![S::While(ast::WhileStmt {
             condition: s.condition.clone(),
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope.in_loop()),
             span: s.span,
         })],
         S::DoWhile(s) => vec![S::DoWhile(ast::DoWhileStmt {
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope.in_loop()),
             condition: s.condition.clone(),
             span: s.span,
         })],
         S::WhileLet(s) => vec![S::WhileLet(ast::WhileLetStmt {
             var_name: s.var_name.clone(),
             expr: s.expr.clone(),
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope.in_loop()),
             span: s.span,
         })],
         S::For(s) => vec![S::For(ast::ForStmt {
             var: s.var.clone(),
             iterable: s.iterable.clone(),
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope.in_loop()),
             span: s.span,
         })],
         S::CFor(s) => vec![S::CFor(ast::CForStmt {
             init: s.init.clone(),
             condition: s.condition.clone(),
             increment: s.increment.clone(),
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope.in_loop()),
             span: s.span,
         })],
         S::Switch(s) => vec![S::Switch(ast::SwitchStmt {
@@ -843,17 +931,17 @@ fn inject_finally_in_stmt(stmt: &ast::Stmt, finally_block: &ast::Block) -> Vec<a
                 .iter()
                 .map(|c| ast::Case {
                     pattern: c.pattern.clone(),
-                    body: inject_finally_before_returns(&c.body, finally_block),
+                    body: inject_finally_before_exits(&c.body, finally_block, scope.in_switch()),
                 })
                 .collect(),
-            default: inject_finally_in_optional_block(&s.default, finally_block),
+            default: inject_finally_in_optional_block(&s.default, finally_block, scope.in_switch()),
             span: s.span,
         })],
         S::With(s) => vec![S::With(ast::WithStmt {
             resource_expr: s.resource_expr.clone(),
             var_name: s.var_name.clone(),
             var_type: s.var_type.clone(),
-            body: inject_finally_before_returns(&s.body, finally_block),
+            body: inject_finally_before_exits(&s.body, finally_block, scope),
             span: s.span,
         })],
         S::TryCatch {
@@ -863,10 +951,10 @@ fn inject_finally_in_stmt(stmt: &ast::Stmt, finally_block: &ast::Block) -> Vec<a
             catch_block,
             span,
         } => vec![S::TryCatch {
-            try_block: inject_finally_before_returns(try_block, finally_block),
+            try_block: inject_finally_before_exits(try_block, finally_block, scope),
             catch_var: catch_var.clone(),
             catch_var_type: catch_var_type.clone(),
-            catch_block: inject_finally_before_returns(catch_block, finally_block),
+            catch_block: inject_finally_before_exits(catch_block, finally_block, scope),
             span: *span,
         }],
         other => vec![other.clone()],

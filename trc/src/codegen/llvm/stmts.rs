@@ -752,9 +752,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // lexical), so the locals map is restored around each branch.
         let saved_locals = self.locals.clone();
         self.builder.position_at_end(then_block);
-        for s in &if_stmt.then_branch {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&if_stmt.then_branch)?;
         restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
         // Only add the branch to end if the current block doesn't already
         // have a terminator (e.g. from a return statement).
@@ -772,9 +770,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Else block.
         if let (Some(eb), Some(else_branch)) = (else_block, &if_stmt.else_branch) {
             self.builder.position_at_end(eb);
-            for s in else_branch {
-                self.compile_stmt(s)?;
-            }
+            self.compile_scoped_stmts(else_branch)?;
             restore_shadowed(&mut self.locals, &saved_locals, &self.detached_slots);
             if self
                 .builder
@@ -873,9 +869,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Loop-body bindings are re-created each iteration and must not leak
         // past the loop.
         let saved_body_locals = self.locals.clone();
-        for s in &while_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&while_stmt.body)?;
         restore_shadowed(&mut self.locals, &saved_body_locals, &self.detached_slots);
         self.loop_stack.pop();
         if self
@@ -953,9 +947,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: cond_block,
             break_block: end_block,
         });
-        for s in &wl.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&wl.body)?;
         self.loop_stack.pop();
         if let Some(prev) = prev {
             self.locals.insert(wl.var_name.clone(), prev);
@@ -992,9 +984,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: cond_block,
             break_block: end_block,
         });
-        for s in &do_while_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&do_while_stmt.body)?;
         self.loop_stack.pop();
         if self
             .builder
@@ -1179,9 +1169,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: inc_block,
             break_block: end_block,
         });
-        for s in &for_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&for_stmt.body)?;
         self.loop_stack.pop();
         // Restore the previous binding (if any).
         if let Some(p) = prev {

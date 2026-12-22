@@ -260,9 +260,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: inc_block,
             break_block: end_block,
         });
-        for s in &for_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&for_stmt.body)?;
         self.loop_stack.pop();
         if let Some(p) = prev {
             self.locals.insert(for_stmt.var.clone(), p);
@@ -528,9 +526,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             continue_block: inc_block,
             break_block: end_block,
         });
-        for s in &cfor_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&cfor_stmt.body)?;
         self.loop_stack.pop();
         if self
             .builder
@@ -763,9 +759,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     self.bind_switch_pattern(&switch_ty, &enum_info, is_result, name, bindings, val)?;
                 }
             }
-            for s in &case.body {
-                self.compile_stmt(s)?;
-            }
+            self.compile_scoped_stmts(&case.body)?;
             if self
                 .builder
                 .get_insert_block()
@@ -782,9 +776,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Some(db) = default_block {
             if let Some(default_body) = &switch_stmt.default {
                 self.builder.position_at_end(db);
-                for s in default_body {
-                    self.compile_stmt(s)?;
-                }
+                self.compile_scoped_stmts(default_body)?;
                 if self
                     .builder
                     .get_insert_block()

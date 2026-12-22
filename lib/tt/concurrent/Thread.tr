@@ -3,7 +3,8 @@
 // model as tt::concurrent::Task). A capturing task still runs synchronously on
 // the calling thread: its captured cells are shared with the caller and cannot
 // cross a thread boundary safely, so start() falls back to Thread_spawn and the
-// task completes before start() returns.
+// task completes before start() returns (Thread_spawn keeps that synchronous
+// path for captures, see spec §25.8).
 import tt::concurrent::Mutex;
 import tt::concurrent::LockGuard;
 import tt::concurrent::StopToken;
@@ -71,7 +72,8 @@ public class Thread {
         if (!this.started) {
             // Prefer real concurrency: a non-capturing task runs on a new OS
             // thread (returns a handle). A capturing task returns -1 and falls
-            // back to Thread_spawn, which the VM runs synchronously. The name
+            // back to Thread_spawn, which still runs captures synchronously in
+            // the caller so join() observes their mutations. The name
             // and daemon flag are passed along so the worker observes them from
             // its first instruction, with no post-start race.
             let isolated: int = Thread_spawnRunnable(this.task, this.pendingName, this.daemonFlag);

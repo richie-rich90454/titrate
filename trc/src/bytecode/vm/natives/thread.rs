@@ -60,6 +60,16 @@ thread_local! {
     /// Handle of the registry entry for the thread running this VM, or 0 on a
     /// thread the registry does not know (the main VM thread).
     static CURRENT_HANDLE: Cell<i64> = const { Cell::new(0) };
+    /// Set by `native_thread_spawn` when it already handed the closure to an
+    /// isolated OS thread. The `call.rs` hook reads and clears it: when it is
+    /// set the VM must not also run the closure on the calling thread.
+    static SPAWN_HANDED_OFF: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the last `Thread_spawn` already ran its closure on another thread.
+/// Clears the flag so a later synchronous fallback is not skipped.
+pub(crate) fn take_spawn_handed_off() -> bool {
+    SPAWN_HANDED_OFF.with(|flag| flag.replace(false))
 }
 
 pub(crate) fn active_vm_threads() -> i64 {
@@ -339,11 +349,30 @@ fn string_value(text: String) -> Value {
 }
 
 pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
-    // In the bytecode VM the closure argument (args[0]) is executed by
-    // call_native_fn in call.rs because Value contains Rc<> which is not
-    // Send-safe. The LLVM-compiled runtime has no such hook, so run the
-    // compiled task here. Either way this native also spawns a no-op thread to
-    // preserve the handle-based join/detach API.
+    let name = requested_name(args);
+    let daemon = requested_daemon(args);
+
+    // A non-capturing bytecode closure runs on its own OS thread in a fresh VM
+    // (the isolated task model). Capturing closures are left to the synchronous
+    // path: their upvalues are shared cells aliasing the caller, so any mutation
+    // must stay visible to the caller that joins them.
+    if let Some(Value::Closure { func_idx, upvalues }) = args.first() {
+        if !upvalues.is_empty() {
+            log_reason("capturing closure shares the caller's cells; run it synchronously");
+        } else if *func_idx <= u16::MAX as usize {
+            if let Some(handle) = spawn_isolated(*func_idx, name.clone(), daemon)? {
+                SPAWN_HANDED_OFF.with(|flag| flag.set(true));
+                return Ok(Value::Long(handle));
+            }
+        }
+    }
+
+    // Synchronous fallback. In the bytecode VM the closure (args[0]) is executed
+    // by call_native_fn in call.rs because Value contains Rc<> which is not
+    // Send-safe; the LLVM-compiled runtime has no such hook, so a native-shaped
+    // closure is run here. Either way a no-op thread preserves the handle-based
+    // join/detach API.
+    SPAWN_HANDED_OFF.with(|flag| flag.set(false));
     run_closure_sync(args.first());
     let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     ACTIVE_VM_THREADS.fetch_add(1, Ordering::SeqCst);
@@ -351,8 +380,7 @@ pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
         // No-op: the task already ran synchronously (run_closure_sync here, or
         // call.rs in the bytecode VM).
     });
-    let name = requested_name(args).unwrap_or_else(|| format!("Thread-{}", handle));
-    let daemon = requested_daemon(args);
+    let name = name.unwrap_or_else(|| format!("Thread-{}", handle));
     let mut registry = super::lock_registry(&THREADS)?;
     registry.insert(
         handle,
@@ -718,6 +746,73 @@ public fn main(): void {
         };
         let result = native_thread_spawn_runnable(&[capturing]).expect("spawn");
         assert_eq!(result, Value::Long(-1), "capturing closure must fall back");
+    }
+
+    // Thread_spawn now isolates non-capturing closures: two 300ms workers
+    // overlap, and each join returns only after its worker has finished.
+    #[test]
+    fn thread_spawn_runs_non_capturing_closures_concurrently() {
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
+        let nap = load_nap_program();
+        let closure = Value::Closure {
+            func_idx: nap,
+            upvalues: Box::new(Vec::new()),
+        };
+
+        let started = Instant::now();
+        let a = native_thread_spawn(&[closure.clone()]).expect("spawn a");
+        let b = native_thread_spawn(&[closure]).expect("spawn b");
+        let (Value::Long(ha), Value::Long(hb)) = (a, b) else {
+            panic!("Thread_spawn must return handles");
+        };
+
+        native_thread_join(&[Value::Long(ha)]).expect("join a");
+        native_thread_join(&[Value::Long(hb)]).expect("join b");
+        let elapsed = started.elapsed();
+
+        // join waited for the 300ms sleep, but the two threads overlapped.
+        assert!(elapsed >= Duration::from_millis(300), "join did not wait: {:?}", elapsed);
+        assert!(elapsed < Duration::from_millis(550), "threads ran sequentially: {:?}", elapsed);
+    }
+
+    fn compile_and_run(source: &str, entry: &str) -> Value {
+        let tokens = crate::lexer::tokenize(source).expect("tokens");
+        let ast = crate::parser::parse(tokens).expect("ast");
+        let mut compiler = crate::bytecode::Compiler::new();
+        let compiled = compiler.compile(&ast).expect("compile");
+        let mut vm = crate::bytecode::Vm::new();
+        vm.load_program(compiled);
+        let idx = task::current_program()
+            .expect("program installed")
+            .function_index(entry)
+            .expect("entry function");
+        task::run_function(&mut vm, idx, &[]).expect("run")
+    }
+
+    // A capturing closure keeps the synchronous path: it runs on the calling
+    // thread before Thread_spawn returns, so the caller sees its mutation.
+    #[test]
+    fn capturing_closure_runs_synchronously_and_mutates_caller() {
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
+        let source = r#"
+public fn check(): int {
+    var n: int = 0;
+    let task: fn(): void = fn(): void { n = n + 1; };
+    let h: int = Thread_spawn(task);
+    let during: int = n;
+    Thread_join(h);
+    return during;
+}
+
+public fn main(): void {
+}
+"#;
+        let value = compile_and_run(source, "check");
+        assert_eq!(
+            value,
+            Value::Int(1),
+            "capturing closure must have run before Thread_spawn returned"
+        );
     }
 
     #[test]

@@ -529,9 +529,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // emit_scope_cleanup below are cleanup that a tail call would skip.
         self.ownership.enter_scope();
         self.cleanup_scope_depth += 1;
-        for s in &with_stmt.body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(&with_stmt.body)?;
         self.cleanup_scope_depth -= 1;
 
         // Virtual close() on the normal-completion path. A terminated block
@@ -882,9 +880,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
 
         // Compile the closure body.
-        for s in body {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(body)?;
 
         // If there's an expression body (arrow closure), compile and return it.
         if let Some(e) = expr {
@@ -1520,6 +1516,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_store(flag, i1_ty.const_zero())
             .map_err(|e| format!("clear throw flag failed: {:?}", e))?;
         let mut current = try_body_block;
+        let try_alias_mark = self.alias_scope_mark();
         for (i, s) in try_block.iter().enumerate() {
             if current.get_terminator().is_some() {
                 break;
@@ -1559,6 +1556,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         // Pop the catch context.
         self.catch_stack.pop();
+        self.alias_scope_restore(try_alias_mark);
 
         // If the try body completed normally (no throw), branch to end. The
         // last check already targets `end_block`; do not self-branch it.
@@ -1627,9 +1625,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         );
 
         // Compile the catch body.
-        for s in catch_block {
-            self.compile_stmt(s)?;
-        }
+        self.compile_scoped_stmts(catch_block)?;
         // Restore previous binding.
         if let Some(p) = prev {
             self.locals.insert(catch_var.to_string(), p);

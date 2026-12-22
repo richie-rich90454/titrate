@@ -1268,6 +1268,37 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// Snapshot the container-alias tables at the start of a branch, loop
+    /// body or block. Aliases capture an index/key slot that is only
+    /// initialized on the path that recorded them, so they must not leak into
+    /// a sibling path or the next loop iteration.
+    pub(super) fn alias_scope_mark(&self) -> (usize, usize) {
+        (
+            self.container_aliases.len(),
+            self.container_list_aliases.len(),
+        )
+    }
+
+    /// Drop every alias recorded since `mark`.
+    pub(super) fn alias_scope_restore(&mut self, mark: (usize, usize)) {
+        self.container_aliases.truncate(mark.0);
+        self.container_list_aliases.truncate(mark.1);
+    }
+
+    /// Compile a statement list in its own alias scope: aliases recorded while
+    /// compiling it are discarded when it ends.
+    pub(super) fn compile_scoped_stmts(&mut self, stmts: &[crate::ast::Stmt]) -> Result<(), String> {
+        let mark = self.alias_scope_mark();
+        for s in stmts {
+            if let Err(e) = self.compile_stmt(s) {
+                self.alias_scope_restore(mark);
+                return Err(e);
+            }
+        }
+        self.alias_scope_restore(mark);
+        Ok(())
+    }
+
     /// A map slot is being mutated through the normal path: any container
     /// alias into it is stale (the entry may be removed or replaced), so
     /// forget it. The write-back path itself calls this only around user

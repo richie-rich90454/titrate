@@ -410,6 +410,7 @@ mod vars;
 mod null_string;
 mod map_get;
 mod map_container;
+mod alias_scope;
 mod ops;
 mod flow;
 mod release;

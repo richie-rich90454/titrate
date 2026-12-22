@@ -754,3 +754,134 @@ fn run_src(src: &str) -> Vec<String> {
         assert_eq!(out, vec!["finally".to_string(), "outer inner".to_string()]);
     }
 
+    #[test]
+    fn test_finally_runs_on_break() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                var i = 0;
+                while (i < 3) {
+                    i = i + 1;
+                    try {
+                        break;
+                    } finally {
+                        io::println("finally");
+                    }
+                }
+                io::println("after");
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["finally".to_string(), "after".to_string()]);
+    }
+
+    #[test]
+    fn test_finally_runs_on_continue() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                var i = 0;
+                while (i < 3) {
+                    i = i + 1;
+                    try {
+                        continue;
+                    } finally {
+                        io::println("finally");
+                    }
+                    io::println("unreachable");
+                }
+                io::println("after");
+            }
+            "#,
+        );
+        assert_eq!(
+            out,
+            vec![
+                "finally".to_string(),
+                "finally".to_string(),
+                "finally".to_string(),
+                "after".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_finally_runs_once_on_break() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                var i = 0;
+                while (i < 3) {
+                    i = i + 1;
+                    try {
+                        if (i == 2) {
+                            break;
+                        }
+                    } finally {
+                        io::println("finally");
+                    }
+                }
+                io::println("after");
+            }
+            "#,
+        );
+        assert_eq!(
+            out,
+            vec![
+                "finally".to_string(),
+                "finally".to_string(),
+                "after".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn test_finally_runs_on_catch_throw() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                try {
+                    try {
+                        throw "x";
+                    } catch (e: string) {
+                        throw "y";
+                    } finally {
+                        io::println("finally");
+                    }
+                } catch (e2: string) {
+                    io::println("caught " + e2);
+                }
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["finally".to_string(), "caught y".to_string()]);
+    }
+
+    #[test]
+    fn test_finally_break_then_later_throw() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                var i = 0;
+                while (i < 1) {
+                    i = i + 1;
+                    try {
+                        break;
+                    } finally {
+                        io::println("finally");
+                    }
+                }
+                try {
+                    throw "z";
+                } catch (e: string) {
+                    io::println("caught " + e);
+                }
+            }
+            "#,
+        );
+        assert_eq!(
+            out,
+            vec!["finally".to_string(), "caught z".to_string()]
+        );
+    }
+
