@@ -788,7 +788,7 @@ impl Vm {
                     }
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Long(((x as u64) >> (y as u32)) as i64));
+                            self.push(Value::Long(((x as u64).wrapping_shr(y as u32)) as i64));
                         } else {
                             return Err(format!("USHR_I64: type mismatch {:?}", a));
                         }
