@@ -81,6 +81,23 @@ grouped by release; the language, the standard library, the `trc` CLI and the
 - The JIT falls back to the VM with a logged reason instead of failing
   silently when a program is outside the supported subset.
 - A case-insensitive index bug in the generator.
+- Closure capture cells are the variable's canonical slot, fixing fn-typed
+  parameter captures, sibling-branch garbage pointers and captured loop
+  counters (the dominant native/VM divergence).
+- `is` against an interface is true for direct and transitive implementers in
+  both the VM and LLVM, and null is never an instance (spec §8.7).
+- The analyzer types the null literal as its own type (assignable to
+  reference-like targets, not primitives) and infers generic call returns
+  from argument types.
+- `vast` shifts no longer panic in codegen (arbitrary-precision LLVM
+  constants), and a statement after an early return no longer emits into an
+  already-terminated block.
+- Variant shape words follow one convention (numeric marker, float width
+  code, object pointer) and compiled objects keep their identity across the
+  native ABI.
+- The native registry is 1:1:1 again (thread wrappers added, a missing
+  `#[no_mangle]` restored), and the device unit tests no longer assume a
+  fixed environment.
 
 
 ## [0.3.0-alpha] - 2026-12-21
