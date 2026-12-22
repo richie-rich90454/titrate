@@ -84,10 +84,10 @@ impl Vm {
                     (Value::Array { .. }, _) | (_, Value::Array { .. }) => self.push(Value::Bool(false)),
                     (Value::Tuple { .. }, _) | (_, Value::Tuple { .. }) => self.push(Value::Bool(false)),
                     (Value::Char(x), Value::String(y)) => {
-                        self.push(Value::Bool(y.starts_with(*x)))
+                        self.push(Value::Bool(y.len() == x.len_utf8() && y.starts_with(*x)))
                     }
                     (Value::String(x), Value::Char(y)) => {
-                        self.push(Value::Bool(x.starts_with(*y)))
+                        self.push(Value::Bool(x.len() == y.len_utf8() && x.starts_with(*y)))
                     }
                     (Value::Char(_), _) | (_, Value::Char(_)) => self.push(Value::Bool(false)),
                     // Functions and closures compare by their underlying
@@ -168,10 +168,10 @@ impl Vm {
                     (Value::String(x), Value::String(y)) => self.push(Value::Bool(x == y)),
                     (Value::Char(x), Value::Char(y)) => self.push(Value::Bool(x == y)),
                     (Value::String(x), Value::Char(y)) => {
-                        self.push(Value::Bool(x.starts_with(*y)))
+                        self.push(Value::Bool(x.len() == y.len_utf8() && x.starts_with(*y)))
                     }
                     (Value::Char(x), Value::String(y)) => {
-                        self.push(Value::Bool(y.starts_with(*x)))
+                        self.push(Value::Bool(y.len() == x.len_utf8() && y.starts_with(*x)))
                     }
                     (Value::Null, Value::String(_)) | (Value::String(_), Value::Null) => self.push(Value::Bool(false)),
                     (Value::Null, Value::Null) => self.push(Value::Bool(true)),
@@ -241,10 +241,10 @@ impl Vm {
                     (Value::Function(_), _) | (_, Value::Function(_)) => self.push(Value::Bool(true)),
                     (Value::Closure { .. }, _) | (_, Value::Closure { .. }) => self.push(Value::Bool(true)),
                     (Value::Char(x), Value::String(y)) => {
-                        self.push(Value::Bool(!y.starts_with(*x)))
+                        self.push(Value::Bool(!(y.len() == x.len_utf8() && y.starts_with(*x))))
                     }
                     (Value::String(x), Value::Char(y)) => {
-                        self.push(Value::Bool(!x.starts_with(*y)))
+                        self.push(Value::Bool(!(x.len() == y.len_utf8() && x.starts_with(*y))))
                     }
                     (Value::Char(_), _) | (_, Value::Char(_)) => self.push(Value::Bool(true)),
                     _ => {
