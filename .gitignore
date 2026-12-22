@@ -189,3 +189,5 @@ demos/*.o
 .local/
 
 trc/test_fastawriter_*.fasta
+
+trc/_ndarray_io_*.txt
