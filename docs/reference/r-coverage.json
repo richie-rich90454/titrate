@@ -1,0 +1,706 @@
+{
+  "schemaVersion": 1,
+  "generated": "scripts/gen-r-coverage.ps1",
+  "source": "R base and stats packages (vectors, data frames, apply family, distributions, statistical tests, linear models, time series, graphics)",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full R base audit.",
+  "disclaimer": "Source-presence comparison with per-entry semantic notes. 'implemented' does not imply tests, backend parity, or byte-for-byte R equivalence; 'partial' and 'missing' name the difference.",
+  "summary": {
+    "categories": 8,
+    "compared": 79,
+    "implemented": 49,
+    "partial": 17,
+    "missing": 13
+  },
+  "categories": [
+    {
+      "id": "Vectors",
+      "compared": 22,
+      "implemented": 20,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "Data frames",
+      "compared": 14,
+      "implemented": 12,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "id": "Apply family",
+      "compared": 8,
+      "implemented": 4,
+      "partial": 2,
+      "missing": 2
+    },
+    {
+      "id": "Distributions",
+      "compared": 9,
+      "implemented": 2,
+      "partial": 7,
+      "missing": 0
+    },
+    {
+      "id": "Statistical tests",
+      "compared": 6,
+      "implemented": 2,
+      "partial": 1,
+      "missing": 3
+    },
+    {
+      "id": "Linear models",
+      "compared": 6,
+      "implemented": 2,
+      "partial": 2,
+      "missing": 2
+    },
+    {
+      "id": "Time series",
+      "compared": 6,
+      "implemented": 5,
+      "partial": 0,
+      "missing": 1
+    },
+    {
+      "id": "Graphics",
+      "compared": 8,
+      "implemented": 2,
+      "partial": 2,
+      "missing": 4
+    }
+  ],
+  "entries": [
+    {
+      "category": "Vectors",
+      "reference": "c()",
+      "titrate": "tt::util::Array.Array",
+      "status": "implemented",
+      "file": "lib/tt/util/Array.tr",
+      "reason": "ordered collection"
+    },
+    {
+      "category": "Vectors",
+      "reference": "vector()",
+      "titrate": "tt::util::ArrayList.ArrayList",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "resizable vector"
+    },
+    {
+      "category": "Vectors",
+      "reference": "numeric()",
+      "titrate": "tt::util::ArrayList.ArrayList",
+      "status": "partial",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "untyped dynamic array; no typed numeric vector"
+    },
+    {
+      "category": "Vectors",
+      "reference": "seq()",
+      "titrate": "tt::util::Range.Range",
+      "status": "implemented",
+      "file": "lib/tt/util/Range.tr",
+      "reason": "integer range"
+    },
+    {
+      "category": "Vectors",
+      "reference": "rep()",
+      "titrate": "tt::itertools::Ranges.repeat",
+      "status": "implemented",
+      "file": "lib/tt/itertools/Ranges.tr",
+      "reason": "repeats a value"
+    },
+    {
+      "category": "Vectors",
+      "reference": "length()",
+      "titrate": "tt::util::CollectionOps.count",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "element count"
+    },
+    {
+      "category": "Vectors",
+      "reference": "sort()",
+      "titrate": "tt::algorithms::Algorithms.sort",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "sorts in place"
+    },
+    {
+      "category": "Vectors",
+      "reference": "rev()",
+      "titrate": "tt::algorithms::Algorithms.reverse",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "reverses in place"
+    },
+    {
+      "category": "Vectors",
+      "reference": "unique()",
+      "titrate": "tt::algorithms::Algorithms.unique",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "distinct values"
+    },
+    {
+      "category": "Vectors",
+      "reference": "which()",
+      "titrate": "tt::util::CollectionOps.find",
+      "status": "partial",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "first match only, not all indices"
+    },
+    {
+      "category": "Vectors",
+      "reference": "sum()",
+      "titrate": "tt::util::CollectionOps.sum",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "sums a collection"
+    },
+    {
+      "category": "Vectors",
+      "reference": "max()",
+      "titrate": "tt::util::CollectionOps.max",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "largest element"
+    },
+    {
+      "category": "Vectors",
+      "reference": "min()",
+      "titrate": "tt::util::CollectionOps.min",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "smallest element"
+    },
+    {
+      "category": "Vectors",
+      "reference": "mean()",
+      "titrate": "tt::statistics::Statistics.mean",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "arithmetic mean"
+    },
+    {
+      "category": "Vectors",
+      "reference": "median()",
+      "titrate": "tt::statistics::Statistics.median",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "median"
+    },
+    {
+      "category": "Vectors",
+      "reference": "sd()",
+      "titrate": "tt::statistics::Statistics.stdev",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "sample standard deviation"
+    },
+    {
+      "category": "Vectors",
+      "reference": "var()",
+      "titrate": "tt::statistics::Statistics.variance",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "sample variance"
+    },
+    {
+      "category": "Vectors",
+      "reference": "cor()",
+      "titrate": "tt::statistics::Statistics.correlation",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "correlation"
+    },
+    {
+      "category": "Vectors",
+      "reference": "cov()",
+      "titrate": "tt::statistics::Statistics.covariance",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "covariance"
+    },
+    {
+      "category": "Vectors",
+      "reference": "quantile()",
+      "titrate": "tt::statistics::QuantileExt.quantile",
+      "status": "implemented",
+      "file": "lib/tt/statistics/QuantileExt.tr",
+      "reason": "quantiles"
+    },
+    {
+      "category": "Vectors",
+      "reference": "mad()",
+      "titrate": "tt::statistics::Statistics.mad",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "median absolute deviation"
+    },
+    {
+      "category": "Vectors",
+      "reference": "IQR()",
+      "titrate": "tt::statistics::Statistics.interquartileRange",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "interquartile range"
+    },
+    {
+      "category": "Data frames",
+      "reference": "data.frame()",
+      "titrate": "tt::dataframe::DataFrame.DataFrame",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "column-oriented table"
+    },
+    {
+      "category": "Data frames",
+      "reference": "read.csv()",
+      "titrate": "tt::csv::CsvReader.CsvReader",
+      "status": "implemented",
+      "file": "lib/tt/csv/CsvReader.tr",
+      "reason": "CSV reader"
+    },
+    {
+      "category": "Data frames",
+      "reference": "write.csv()",
+      "titrate": "tt::csv::CsvWriter.CsvWriter",
+      "status": "implemented",
+      "file": "lib/tt/csv/CsvWriter.tr",
+      "reason": "CSV writer"
+    },
+    {
+      "category": "Data frames",
+      "reference": "head()",
+      "titrate": "tt::dataframe::DataFrame.head",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "first rows"
+    },
+    {
+      "category": "Data frames",
+      "reference": "tail()",
+      "titrate": "tt::dataframe::DataFrame.tail",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "last rows"
+    },
+    {
+      "category": "Data frames",
+      "reference": "subset()",
+      "titrate": "tt::dataframe::DataFrame.filter",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "row filter"
+    },
+    {
+      "category": "Data frames",
+      "reference": "merge()",
+      "titrate": "tt::dataframe::DataFrame.join",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "joins two frames"
+    },
+    {
+      "category": "Data frames",
+      "reference": "aggregate()",
+      "titrate": "tt::dataframe::DataFrame.aggregate",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "grouped aggregation"
+    },
+    {
+      "category": "Data frames",
+      "reference": "tapply()",
+      "titrate": "tt::dataframe::DataFrame.groupBy",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "groups rows by key"
+    },
+    {
+      "category": "Data frames",
+      "reference": "nrow()",
+      "titrate": "tt::dataframe::DataFrame.rowCount",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "row count"
+    },
+    {
+      "category": "Data frames",
+      "reference": "ncol()",
+      "titrate": "tt::dataframe::DataFrame.columnCount",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "column count"
+    },
+    {
+      "category": "Data frames",
+      "reference": "summary()",
+      "titrate": "tt::dataframe::DataFrame.describe",
+      "status": "implemented",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "column summaries"
+    },
+    {
+      "category": "Data frames",
+      "reference": "order()",
+      "titrate": "tt::algorithms::Algorithms.sort",
+      "status": "partial",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "sorts a list, not rows by column"
+    },
+    {
+      "category": "Data frames",
+      "reference": "with() / within()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no evaluation environment over frame columns"
+    },
+    {
+      "category": "Apply family",
+      "reference": "lapply()",
+      "titrate": "tt::util::ArrayList.map",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "maps a function over a list"
+    },
+    {
+      "category": "Apply family",
+      "reference": "sapply()",
+      "titrate": "tt::util::ArrayList.map",
+      "status": "partial",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "always returns a list; no simplification to a vector"
+    },
+    {
+      "category": "Apply family",
+      "reference": "Map()",
+      "titrate": "tt::util::ArrayList.map",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "maps a function"
+    },
+    {
+      "category": "Apply family",
+      "reference": "Filter()",
+      "titrate": "tt::util::ArrayList.filter",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "keeps matching elements"
+    },
+    {
+      "category": "Apply family",
+      "reference": "Reduce()",
+      "titrate": "tt::functools::Functools.reduce",
+      "status": "implemented",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "left fold"
+    },
+    {
+      "category": "Apply family",
+      "reference": "apply()",
+      "titrate": "tt::dataframe::DataFrame.aggregate",
+      "status": "partial",
+      "file": "lib/tt/dataframe/DataFrame.tr",
+      "reason": "column aggregation; no MARGIN selector"
+    },
+    {
+      "category": "Apply family",
+      "reference": "mapply()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no elementwise multi-argument map"
+    },
+    {
+      "category": "Apply family",
+      "reference": "vapply()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no typed result template"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dnorm / pnorm",
+      "titrate": "tt::statistics::StatsDist.NormalDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "density and CDF live on the distribution object"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dbinom",
+      "titrate": "tt::statistics::StatsDist.BinomialDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dunif",
+      "titrate": "tt::statistics::StatsDist.UniformDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dgamma",
+      "titrate": "tt::statistics::StatsDist.GammaDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dbeta",
+      "titrate": "tt::statistics::StatsDist.BetaDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dpois",
+      "titrate": "tt::statistics::StatsDist.PoissonDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "dexp",
+      "titrate": "tt::statistics::StatsDist.ExponentialDist",
+      "status": "partial",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "distribution object instead of d/p/q/r functions"
+    },
+    {
+      "category": "Distributions",
+      "reference": "runif()",
+      "titrate": "tt::random::Random.uniform",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "uniform draw"
+    },
+    {
+      "category": "Distributions",
+      "reference": "rnorm()",
+      "titrate": "tt::random::Random.nextGaussian",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "standard normal draw"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "t.test()",
+      "titrate": "tt::statistics::StatisticalTests.twoSampleT",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatisticalTests.tr",
+      "reason": "two-sample t statistic"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "chisq.test()",
+      "titrate": "tt::statistics::Statistics.chiSquaredTest",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "chi-squared test"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "cor.test()",
+      "titrate": "tt::datascience::Correlation.pearson",
+      "status": "partial",
+      "file": "lib/tt/datascience/Correlation.tr",
+      "reason": "correlation only; no p-value wrapper"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "wilcox.test()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no rank-based nonparametric test"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "aov() / anova()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no analysis-of-variance entry point"
+    },
+    {
+      "category": "Statistical tests",
+      "reference": "prop.test()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no proportion test"
+    },
+    {
+      "category": "Linear models",
+      "reference": "lm()",
+      "titrate": "tt::ml::LinearRegression.fit",
+      "status": "implemented",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "reason": "ordinary least squares"
+    },
+    {
+      "category": "Linear models",
+      "reference": "glm()",
+      "titrate": "tt::ml::LogisticRegression.fit",
+      "status": "partial",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "reason": "logistic family only"
+    },
+    {
+      "category": "Linear models",
+      "reference": "predict()",
+      "titrate": "tt::ml::LinearRegression.predict",
+      "status": "implemented",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "reason": "fitted values"
+    },
+    {
+      "category": "Linear models",
+      "reference": "summary(lm)",
+      "titrate": "tt::datascience::Regression.rSquared",
+      "status": "partial",
+      "file": "lib/tt/datascience/Regression.tr",
+      "reason": "fit metrics only; no coefficient table"
+    },
+    {
+      "category": "Linear models",
+      "reference": "coefficients()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no coefficient accessor"
+    },
+    {
+      "category": "Linear models",
+      "reference": "residuals()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no residual accessor"
+    },
+    {
+      "category": "Time series",
+      "reference": "ts()",
+      "titrate": "tt::datascience::TimeSeries.TimeSeries",
+      "status": "implemented",
+      "file": "lib/tt/datascience/TimeSeries.tr",
+      "reason": "indexed series"
+    },
+    {
+      "category": "Time series",
+      "reference": "arima()",
+      "titrate": "tt::statistics::TimeSeries.arimaFit",
+      "status": "implemented",
+      "file": "lib/tt/statistics/TimeSeries.tr",
+      "reason": "ARIMA fit"
+    },
+    {
+      "category": "Time series",
+      "reference": "forecast()",
+      "titrate": "tt::statistics::TimeSeries.arimaForecast",
+      "status": "implemented",
+      "file": "lib/tt/statistics/TimeSeries.tr",
+      "reason": "ARIMA forecast"
+    },
+    {
+      "category": "Time series",
+      "reference": "acf()",
+      "titrate": "tt::statistics::TimeSeries.acf",
+      "status": "implemented",
+      "file": "lib/tt/statistics/TimeSeries.tr",
+      "reason": "autocorrelation"
+    },
+    {
+      "category": "Time series",
+      "reference": "pacf()",
+      "titrate": "tt::statistics::TimeSeries.partialAutocorrelation",
+      "status": "implemented",
+      "file": "lib/tt/statistics/TimeSeries.tr",
+      "reason": "partial autocorrelation"
+    },
+    {
+      "category": "Time series",
+      "reference": "decompose()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no seasonal decomposition"
+    },
+    {
+      "category": "Graphics",
+      "reference": "plot()",
+      "titrate": "tt::graphics::Draw.drawLine",
+      "status": "partial",
+      "file": "lib/tt/graphics/Draw.tr",
+      "reason": "raster drawing primitive; no high-level plot"
+    },
+    {
+      "category": "Graphics",
+      "reference": "lines()",
+      "titrate": "tt::graphics::Draw.drawLine",
+      "status": "implemented",
+      "file": "lib/tt/graphics/Draw.tr",
+      "reason": "draws a line segment"
+    },
+    {
+      "category": "Graphics",
+      "reference": "points()",
+      "titrate": "tt::graphics::Draw.drawCircle",
+      "status": "partial",
+      "file": "lib/tt/graphics/Draw.tr",
+      "reason": "circle primitive; no scatter layer"
+    },
+    {
+      "category": "Graphics",
+      "reference": "hist()",
+      "titrate": "tt::statistics::Histogram.histogram",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Histogram.tr",
+      "reason": "binned counts"
+    },
+    {
+      "category": "Graphics",
+      "reference": "barplot()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no bar-chart renderer"
+    },
+    {
+      "category": "Graphics",
+      "reference": "boxplot()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no box-plot renderer"
+    },
+    {
+      "category": "Graphics",
+      "reference": "legend()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no plot legend"
+    },
+    {
+      "category": "Graphics",
+      "reference": "par()",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no graphics parameter state"
+    }
+  ]
+}

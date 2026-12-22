@@ -414,6 +414,21 @@ public fn test_proportion_confidence_interval(): void {
 }
 
 
+public fn test_mad(): void {
+    let data: ArrayList<double> = new ArrayList<double>();
+    data.add(1.0);
+    data.add(2.0);
+    data.add(3.0);
+    data.add(4.0);
+    data.add(5.0);
+    let empty: ArrayList<double> = new ArrayList<double>();
+    if (Statistics.mad(data) == 1.0 && Statistics.mad(empty) == 0.0) {
+        io::println("PASS: Statistics.mad");
+    } else {
+        io::println("FAIL: Statistics.mad");
+    }
+}
+
 public fn run_all_statistics_tests(): void {
     io::println("=== statistics/Statistics.tr Tests ===");
 
@@ -441,6 +456,7 @@ public fn run_all_statistics_tests(): void {
     test_coefficient_of_variation();
     test_zscore();
     test_interquartile_range();
+    test_mad();
 
     // Confidence intervals
     test_z_value_for_confidence();

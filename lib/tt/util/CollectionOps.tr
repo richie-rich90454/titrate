@@ -56,6 +56,19 @@ public fn count<T>(list: ArrayList<T>, predicate: fn(T): bool): int {
     return n;
 }
 
+public fn any<T>(list: ArrayList<T>, predicate: fn(T): bool): bool {
+    for (item in list) {
+        if (predicate(item)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+public fn none<T>(list: ArrayList<T>, predicate: fn(T): bool): bool {
+    return !any<T>(list, predicate);
+}
+
 public fn find<T>(list: ArrayList<T>, predicate: fn(T): bool): T {
     for (item in list) {
         if (predicate(item)) {

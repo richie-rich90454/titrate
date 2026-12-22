@@ -223,3 +223,11 @@ public fn rotateRight(n: int, dist: int): int {
     let d: int = dist & 31;
     return (n >>> d) | (n << (32 - d));
 }
+
+public fn isEven(n: int): bool {
+    return (n & 1) == 0;
+}
+
+public fn isOdd(n: int): bool {
+    return (n & 1) != 0;
+}

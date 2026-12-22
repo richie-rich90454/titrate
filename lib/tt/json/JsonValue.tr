@@ -739,7 +739,7 @@ public fn fromNative(value: Variant): JsonValue {
         return JsonValue.ofStr(s);
     }
     if (value is ArrayList) {
-        let arr: ArrayList = value as ArrayList;
+        let arr: ArrayList<Variant> = value as ArrayList<Variant>;
         let result: ArrayList<JsonValue> = new ArrayList<JsonValue>();
         let i: int = 0;
         while (i < arr.size()) {
@@ -749,12 +749,12 @@ public fn fromNative(value: Variant): JsonValue {
         return JsonValue.ofArray(result);
     }
     if (value is HashMap) {
-        let map: HashMap = value as HashMap;
+        let map: HashMap<string, Variant> = value as HashMap<string, Variant>;
         let result: HashMap<string, JsonValue> = new HashMap<string, JsonValue>();
-        let keys: ArrayList = map.keys();
+        let keys: ArrayList<string> = map.keys();
         let i: int = 0;
         while (i < keys.size()) {
-            let key: string = keys.get(i) as string;
+            let key: string = keys.get(i);
             result.put(key, JsonValue.fromNative(map.get(key)));
             i = i + 1;
         }

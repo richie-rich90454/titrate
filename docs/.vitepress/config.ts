@@ -147,6 +147,8 @@ export default defineConfig({
             { text: 'Bioinformatics', link: '/guide/bio-guide' },
             { text: 'Physics Simulation', link: '/guide/physics-guide' },
             { text: 'Machine Learning', link: '/guide/ml-guide' },
+            { text: 'Automatic Differentiation', link: '/guide/autodiff' },
+            { text: 'DataFrames', link: '/guide/dataframe' },
             { text: '3D Graphics & Games', link: '/guide/3d-graphics-guide' },
             { text: 'HFT Development', link: '/guide/hft-guide' },
             { text: 'Scientific Simulation', link: '/guide/simulation-guide' },

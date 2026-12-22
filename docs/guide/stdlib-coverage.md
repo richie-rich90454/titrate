@@ -389,3 +389,85 @@ What remains is mostly structural, not a missing module:
 - `mbstate_t` and the wide/multibyte conversion-state model are approximated by
   stateless UTF-8 helpers in `Character`.
 
+## C++23/STL, Go, Julia and R reference coverage
+
+Four more curated reference reports follow the same pattern as the C/POSIX
+one. Each is generated from `lib/tt/**/*.tr` and resolves a hand-curated
+reference table against the public declaration index, so an entry is listed
+only because it was actually compared. They are not full audits of the
+respective ecosystems.
+
+```
+pwsh scripts/gen-cpp-coverage.ps1
+pwsh scripts/gen-go-coverage.ps1
+pwsh scripts/gen-julia-coverage.ps1
+pwsh scripts/gen-r-coverage.ps1
+```
+
+Output files: `docs/reference/cpp-coverage.json`,
+`docs/reference/go-coverage.json`, `docs/reference/julia-coverage.json`,
+`docs/reference/r-coverage.json`. All four use the same `implemented` /
+`partial` / `missing` vocabulary as the C report, with `partial` always naming
+the difference in its `reason`.
+
+| Ecosystem | Source | Categories | Compared | Implemented | Partial | Missing |
+|---|---|---|---|---|---|---|
+| C++23/STL + Boost | `cpp-coverage.json` | 13 | 154 | 122 | 19 | 13 |
+| Go stdlib | `go-coverage.json` | 16 | 113 | 82 | 15 | 16 |
+| Julia Base/Stdlib | `julia-coverage.json` | 7 | 82 | 72 | 7 | 3 |
+| R base/stats | `r-coverage.json` | 8 | 79 | 49 | 17 | 13 |
+
+Totals across the four datasets: 428 compared API entries, 325
+`implemented`, 58 `partial`, 45 `missing`.
+
+### C++23/STL + Boost
+
+Covers containers, iterators/ranges views, algorithms, functional adapters,
+`optional`/`variant`/`expected`/`any`, smart pointers, strings/`string_view`/
+format, regex, iostream and filesystem, chrono, random, math/complex, bitset/
+span, threading/atomics/futures, and selected Boost libraries. Most STL
+containers, algorithms and concurrency primitives have counterparts.
+
+What remains is mostly model differences rather than missing modules: there is
+no ownership smart pointer (`unique_ptr`, `make_shared`) because objects are
+GC-managed (`RefCount`/`WeakRef` are explicit helpers); atomics expose no
+`memory_order`; `mem_fn`, `not_fn` and `reference_wrapper` have no counterpart;
+and `tuple` is limited to the `Tuple2`..`Tuple4` classes.
+
+### Go standard library
+
+Covers `net/http`, `crypto/tls`, `encoding/*`, `compress`, `sync`, `context`,
+`log/slog`, `text/template`, `testing`, `os`, `time`, `math/rand`, `math/bits`,
+`strings`/`unicode`, `database/sql`, and Go-tooling entry points.
+
+The largest gaps are `context` (no cancellation-tree context type), template
+actions (`text/template` is simple substitution), and the testing extras
+(`testing.B` benchmarks, `testing/quick`). `encoding/gob`, `compress/bzip2`,
+`compress/lzw`, and X.509 certificate parsing are also absent. HTTP, JSON,
+base64/hex, sync primitives, `strings`, `math/rand`, and `os` file/environment
+calls are largely covered.
+
+### Julia Base/Stdlib
+
+Covers arrays and broadcasting, linear algebra (`lu`, `qr`, `svd`, `eigen`,
+`cholesky`, solves, norms), statistics, distribution objects, random sampling,
+dates, strings and parsing, and ODE/solver-adjacent entry points.
+
+Linear algebra, distributions and core statistics are well covered. Remaining
+gaps are `eachindex`, the `ODEProblem` solver protocol (solvers take callbacks
+instead), a root-finding entry point, and some iterator adapters.
+
+### R base/stats
+
+Covers vectors, data frames, the apply family, distributions, statistical
+tests, linear models (`lm`/`glm`), time series (`arima`), and graphics
+functions.
+
+Data-frame operations and descriptive statistics are well covered, and
+`pacf` maps to `TimeSeries.partialAutocorrelation`. The main gaps are the
+graphics layer (`barplot`, `boxplot`, `legend`, `par`), model accessors
+(`coefficients`, `residuals`), nonparametric/ANOVA tests (`wilcox.test`,
+`aov`), and `vapply`/`mapply`. R's `d/p/q/r` distribution family is represented
+as distribution objects, which is why most distribution rows are `partial`.
+
+

@@ -635,13 +635,19 @@ impl Parser {
         }))
     }
 
-    /// Parse `try { ... } catch (var: Type) { ... }` or `try { ... } finally { ... }`
+    /// Parse `try { ... } catch (var: Type) { ... } [finally { ... }]`.
+    ///
+    /// `finally` has no dedicated AST node: it is desugared into ordinary
+    /// `try`/`catch` plus a rewrite that runs the finally body before every
+    /// `return` in the protected blocks (see `desugar_finally*` below). That
+    /// keeps every backend (VM, LLVM, WASM, interpreter) consistent without a
+    /// new AST variant.
     pub(super) fn parse_try_catch_stmt(&mut self) -> Result<ast::Stmt, String> {
         let span = self.make_span();
         let try_block = self.parse_block()?;
 
         // Check for catch clause
-        if self.match_token(&lexer::Token::Catch) {
+        let catch_clause = if self.match_token(&lexer::Token::Catch) {
             self.expect(&lexer::Token::LeftParen)?;
             let name_tok = self.expect(&lexer::Token::Identifier(String::new()))?;
             let catch_var = match name_tok {
@@ -655,31 +661,214 @@ impl Parser {
             };
             self.expect(&lexer::Token::RightParen)?;
             let catch_block = self.parse_block()?;
+            Some((catch_var, catch_var_type, catch_block))
+        } else {
+            None
+        };
 
-            // Check for optional finally
-            if self.match_token(&lexer::Token::Finally) {
-                let _finally_block = self.parse_block()?;
+        // Check for optional finally
+        let finally_block = if self.match_token(&lexer::Token::Finally) {
+            Some(self.parse_block()?)
+        } else {
+            None
+        };
+
+        match (catch_clause, finally_block) {
+            (Some((catch_var, catch_var_type, catch_block)), Some(finally_block)) => {
+                Ok(desugar_try_catch_finally(
+                    try_block,
+                    catch_var,
+                    catch_var_type,
+                    catch_block,
+                    finally_block,
+                    span,
+                ))
             }
-
-            Ok(ast::Stmt::TryCatch {
+            (Some((catch_var, catch_var_type, catch_block)), None) => Ok(ast::Stmt::TryCatch {
                 try_block,
                 catch_var,
                 catch_var_type,
                 catch_block,
                 span,
-            })
-        } else if self.match_token(&lexer::Token::Finally) {
-            // try { } finally { } — treat as try/catch with empty catch
-            let finally_block = self.parse_block()?;
-            Ok(ast::Stmt::TryCatch {
-                try_block,
-                catch_var: "_".to_string(),
-                catch_var_type: None,
-                catch_block: finally_block,
-                span,
-            })
-        } else {
-            Err(self.err("Expected 'catch' or 'finally' after try block"))
+            }),
+            (None, Some(finally_block)) => Ok(desugar_try_finally(try_block, finally_block, span)),
+            (None, None) => Err(self.err("Expected 'catch' or 'finally' after try block")),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `finally` desugaring
+// ---------------------------------------------------------------------------
+//
+// `finally` always runs: on normal completion, on a caught error, and before
+// a `return` that leaves the protected blocks. It is lowered at parse time so
+// that all backends share one implementation. Known limits (documented in
+// docs/reference/spec.md §25.12): a `break`/`continue` that leaves the
+// protected blocks does not run `finally`, and an error thrown by the catch
+// block itself is not followed by `finally`.
+
+/// Append `finally_block` after `block`, and inject it before every `return`
+/// reachable inside `block`.
+fn with_finally(block: &ast::Block, finally_block: &ast::Block) -> ast::Block {
+    let mut out = inject_finally_before_returns(block, finally_block);
+    out.extend(finally_block.iter().cloned());
+    out
+}
+
+/// `try { .. } catch (v) { .. } finally { F }`
+fn desugar_try_catch_finally(
+    try_block: ast::Block,
+    catch_var: String,
+    catch_var_type: Option<ast::Type>,
+    catch_block: ast::Block,
+    finally_block: ast::Block,
+    span: ast::Span,
+) -> ast::Stmt {
+    ast::Stmt::TryCatch {
+        try_block: with_finally(&try_block, &finally_block),
+        catch_var,
+        catch_var_type,
+        catch_block: with_finally(&catch_block, &finally_block),
+        span,
+    }
+}
+
+/// `try { .. } finally { F }` == `try { .. } catch (e) { F; throw e; }` with F
+/// also on the normal path. The error is re-raised after F unless F itself
+/// returns or throws.
+fn desugar_try_finally(
+    try_block: ast::Block,
+    finally_block: ast::Block,
+    span: ast::Span,
+) -> ast::Stmt {
+    let err_var = "__finally_error".to_string();
+    let mut catch_block = finally_block.clone();
+    catch_block.push(ast::Stmt::Throw(
+        ast::Expr::Identifier(err_var.clone(), ast::Span::unknown()),
+        ast::Span::unknown(),
+    ));
+    ast::Stmt::TryCatch {
+        try_block: with_finally(&try_block, &finally_block),
+        catch_var: err_var,
+        catch_var_type: None,
+        catch_block,
+        span,
+    }
+}
+
+fn inject_finally_before_returns(block: &ast::Block, finally_block: &ast::Block) -> ast::Block {
+    block
+        .iter()
+        .flat_map(|stmt| inject_finally_in_stmt(stmt, finally_block))
+        .collect()
+}
+
+fn inject_finally_in_optional_block(
+    block: &Option<ast::Block>,
+    finally_block: &ast::Block,
+) -> Option<ast::Block> {
+    block
+        .as_ref()
+        .map(|b| inject_finally_before_returns(b, finally_block))
+}
+
+/// Rewrite a single statement, recursively, so that every `return` first runs
+/// `finally_block`. The return value is evaluated into a temporary before the
+/// finally body, matching §11.6 (`return e` evaluates `e`, then runs pending
+/// finally blocks).
+fn inject_finally_in_stmt(stmt: &ast::Stmt, finally_block: &ast::Block) -> Vec<ast::Stmt> {
+    use ast::Stmt as S;
+    match stmt {
+        S::Return(expr) => {
+            let mut out = Vec::new();
+            let ret_expr = match expr {
+                Some(e) => {
+                    let tmp = "__finally_return_value".to_string();
+                    out.push(S::VarDecl(ast::VarDecl {
+                        name: tmp.clone(),
+                        typ: None,
+                        init: Some(e.clone()),
+                        mutable: false,
+                        span: ast::Span::unknown(),
+                    }));
+                    Some(ast::Expr::Identifier(tmp, ast::Span::unknown()))
+                }
+                None => None,
+            };
+            out.extend(finally_block.iter().cloned());
+            out.push(S::Return(ret_expr));
+            out
+        }
+        S::Block(b) => vec![S::Block(inject_finally_before_returns(b, finally_block))],
+        S::If(s) => vec![S::If(ast::IfStmt {
+            condition: s.condition.clone(),
+            then_branch: inject_finally_before_returns(&s.then_branch, finally_block),
+            else_branch: inject_finally_in_optional_block(&s.else_branch, finally_block),
+            span: s.span,
+        })],
+        S::While(s) => vec![S::While(ast::WhileStmt {
+            condition: s.condition.clone(),
+            body: inject_finally_before_returns(&s.body, finally_block),
+            span: s.span,
+        })],
+        S::DoWhile(s) => vec![S::DoWhile(ast::DoWhileStmt {
+            body: inject_finally_before_returns(&s.body, finally_block),
+            condition: s.condition.clone(),
+            span: s.span,
+        })],
+        S::WhileLet(s) => vec![S::WhileLet(ast::WhileLetStmt {
+            var_name: s.var_name.clone(),
+            expr: s.expr.clone(),
+            body: inject_finally_before_returns(&s.body, finally_block),
+            span: s.span,
+        })],
+        S::For(s) => vec![S::For(ast::ForStmt {
+            var: s.var.clone(),
+            iterable: s.iterable.clone(),
+            body: inject_finally_before_returns(&s.body, finally_block),
+            span: s.span,
+        })],
+        S::CFor(s) => vec![S::CFor(ast::CForStmt {
+            init: s.init.clone(),
+            condition: s.condition.clone(),
+            increment: s.increment.clone(),
+            body: inject_finally_before_returns(&s.body, finally_block),
+            span: s.span,
+        })],
+        S::Switch(s) => vec![S::Switch(ast::SwitchStmt {
+            expr: s.expr.clone(),
+            cases: s
+                .cases
+                .iter()
+                .map(|c| ast::Case {
+                    pattern: c.pattern.clone(),
+                    body: inject_finally_before_returns(&c.body, finally_block),
+                })
+                .collect(),
+            default: inject_finally_in_optional_block(&s.default, finally_block),
+            span: s.span,
+        })],
+        S::With(s) => vec![S::With(ast::WithStmt {
+            resource_expr: s.resource_expr.clone(),
+            var_name: s.var_name.clone(),
+            var_type: s.var_type.clone(),
+            body: inject_finally_before_returns(&s.body, finally_block),
+            span: s.span,
+        })],
+        S::TryCatch {
+            try_block,
+            catch_var,
+            catch_var_type,
+            catch_block,
+            span,
+        } => vec![S::TryCatch {
+            try_block: inject_finally_before_returns(try_block, finally_block),
+            catch_var: catch_var.clone(),
+            catch_var_type: catch_var_type.clone(),
+            catch_block: inject_finally_before_returns(catch_block, finally_block),
+            span: *span,
+        }],
+        other => vec![other.clone()],
     }
 }

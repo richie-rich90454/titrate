@@ -151,10 +151,17 @@ impl Interpreter {
         if rv < 0 {
             return Err("Negative shift amount".to_string());
         }
-        let result = if is_right {
-            lv.wrapping_shr(rv as u32)
+        let shift = rv as u32;
+        // int-width operands mask the count modulo 32 (like SHL_I32/SHR_I32);
+        // long and wider operands mask modulo 64 (like SHL_I64/SHR_I64).
+        let int_width = matches!(left, Value::Byte(_) | Value::Short(_) | Value::Int(_));
+        let result: i64 = if int_width {
+            let v = lv as i32;
+            (if is_right { v.wrapping_shr(shift) } else { v.wrapping_shl(shift) }) as i64
+        } else if is_right {
+            lv.wrapping_shr(shift)
         } else {
-            lv.wrapping_shl(rv as u32)
+            lv.wrapping_shl(shift)
         };
         match left {
             Value::Byte(_) => Ok(Value::Byte(result as i8)),

@@ -384,7 +384,7 @@ impl<'a> WasmBackend<'a> {
                 self.push(LocalGet(idx));
                 self.i32c(0);
             }
-            DType::I64 => {
+            DType::I32 | DType::I64 => {
                 self.push(LocalGet(idx));
                 self.f64c(0.0);
                 self.i32c(0);

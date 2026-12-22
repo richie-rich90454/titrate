@@ -123,11 +123,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                         false
                     }
                 };
-                let pair = if lv.is_struct_value() && self.is_string_struct(&lv) && is_fat_ptr(&rv)
+                let pair = if lv.is_struct_value()
+                    && self.is_i64_string_struct(&lv)
+                    && is_fat_ptr(&rv)
                 {
                     Some((lv, rv))
                 } else if rv.is_struct_value()
-                    && self.is_string_struct(&rv)
+                    && self.is_i64_string_struct(&rv)
                     && is_fat_ptr(&lv)
                 {
                     Some((rv, lv))
@@ -337,10 +339,94 @@ impl<'ctx> LlvmBackend<'ctx> {
                     }
                 }
             }
+            // `{ i32, ptr }` tag boxes (Variant, enum, Result) share the
+            // string shape but field 0 is a tag, not a byte length. Compare
+            // them field-wise (tag + payload) instead of routing to memcmp.
             if lv.is_struct_value()
                 && rv.is_struct_value()
-                && self.is_string_struct(&lv)
-                && self.is_string_struct(&rv)
+                && matches!(op, Operator::Eq | Operator::Ne)
+                && lv.get_type() == rv.get_type()
+                && !self.is_i64_string_struct(&lv)
+            {
+                let eq = self.emit_enum_value_eq(lv, rv)?;
+                let result = if *op == Operator::Eq {
+                    eq
+                } else {
+                    self.builder
+                        .build_not(eq, "box.ne")
+                        .map_err(|e| format!("not box.ne failed: {:?}", e))?
+                };
+                return Ok(Some(result.into()));
+            }
+            // Ordering of a `{ i32, ptr }` tag box must not reach the
+            // string block below, which compares `{int, ptr}` structs with
+            // memcmp and would pass an i32 tag as the i64 byte count.
+            // Order lexicographically: tag first, then payload address.
+            if lv.is_struct_value()
+                && rv.is_struct_value()
+                && lv.get_type() == rv.get_type()
+                && !self.is_i64_string_struct(&lv)
+                && lv
+                    .into_struct_value()
+                    .get_type()
+                    .get_field_type_at_index(0)
+                    .is_some_and(|t| t.is_int_type())
+                && matches!(
+                    op,
+                    Operator::Lt | Operator::Gt | Operator::Le | Operator::Ge
+                )
+            {
+                let (tag_pred, ptr_pred) = match op {
+                    Operator::Lt => (inkwell::IntPredicate::SLT, inkwell::IntPredicate::ULT),
+                    Operator::Gt => (inkwell::IntPredicate::SGT, inkwell::IntPredicate::UGT),
+                    Operator::Le => (inkwell::IntPredicate::SLE, inkwell::IntPredicate::ULE),
+                    Operator::Ge => (inkwell::IntPredicate::SGE, inkwell::IntPredicate::UGE),
+                    _ => unreachable!(),
+                };
+                let ls = lv.into_struct_value();
+                let rs = rv.into_struct_value();
+                let lt = self
+                    .builder
+                    .build_extract_value(ls, 0, "box.ltag")
+                    .map_err(|e| format!("box ltag failed: {:?}", e))?
+                    .into_int_value();
+                let rt = self
+                    .builder
+                    .build_extract_value(rs, 0, "box.rtag")
+                    .map_err(|e| format!("box rtag failed: {:?}", e))?
+                    .into_int_value();
+                let lp = self
+                    .builder
+                    .build_extract_value(ls, 1, "box.lpay")
+                    .map_err(|e| format!("box lpay failed: {:?}", e))?
+                    .into_pointer_value();
+                let rp = self
+                    .builder
+                    .build_extract_value(rs, 1, "box.rpay")
+                    .map_err(|e| format!("box rpay failed: {:?}", e))?
+                    .into_pointer_value();
+                let tag_cmp = self
+                    .builder
+                    .build_int_compare(tag_pred, lt, rt, "box.tag.cmp")
+                    .map_err(|e| format!("box tag cmp failed: {:?}", e))?;
+                let tag_eq = self
+                    .builder
+                    .build_int_compare(inkwell::IntPredicate::EQ, lt, rt, "box.tag.eq")
+                    .map_err(|e| format!("box tag eq failed: {:?}", e))?;
+                let ptr_cmp = self
+                    .builder
+                    .build_int_compare(ptr_pred, lp, rp, "box.pay.cmp")
+                    .map_err(|e| format!("box pay cmp failed: {:?}", e))?;
+                let result = self
+                    .builder
+                    .build_select(tag_eq, ptr_cmp, tag_cmp, "box.ord")
+                    .map_err(|e| format!("box ord select failed: {:?}", e))?;
+                return Ok(Some(result));
+            }
+            if lv.is_struct_value()
+                && rv.is_struct_value()
+                && self.is_i64_string_struct(&lv)
+                && self.is_i64_string_struct(&rv)
             {
                 // Both operands go through memcmp(i8*, i8*, i64); only here
                 // must the length field be exactly i64.
@@ -1004,7 +1090,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             (BasicValueEnum::StructValue(x), BasicValueEnum::StructValue(y))
                 if x.get_type() == y.get_type() =>
             {
-                if self.is_string_struct(&BasicValueEnum::StructValue(x)) {
+                if self.is_i64_string_struct(&BasicValueEnum::StructValue(x)) {
                     return self.emit_enum_string_eq(x, y);
                 }
                 let i1_ty = self.context.bool_type();
@@ -1269,18 +1355,51 @@ mod tests {
         assert!(result.expect("result").is_none());
     }
 
+    /// A `{ i32, ptr }` box is a tag, not a string length: the string path must
+    /// decline it and let the Variant/enum comparison handle its fields.
     #[test]
-    fn narrow_len_struct_is_rejected_by_str_cmp() {
+    fn narrow_len_struct_is_not_string_like() {
         let context = Context::create();
         let mut backend = backend_with_block(&context);
         let left = boxed(&context, context.i32_type().into());
         let right = boxed(&context, context.i64_type().into());
 
-        let err = backend
+        let result = backend
             .compile_binary_str_cmp(&Operator::Eq, left, right, true)
-            .expect_err("an i32 length field must not be passed to memcmp as an i64");
-        assert!(err.contains("i64"), "{}", err);
-        assert!(err.contains("left"), "{}", err);
+            .expect("a narrow tag box must not be rejected");
+        assert!(result.is_none(), "an i32 tag box must not enter the string path");
+    }
+
+    #[test]
+    fn variant_box_does_not_enter_string_path() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let left = boxed(&context, context.i32_type().into());
+        let right = boxed(&context, context.i32_type().into());
+
+        let result = backend
+            .compile_binary_str_cmp(&Operator::Eq, left, right, true)
+            .expect("Variant {i32, ptr} equality must not fail")
+            .expect("Variant boxes compare field-wise");
+        assert!(result.is_int_value());
+        let ir = backend.module.print_to_string().to_string();
+        assert!(!ir.contains("memcmp"), "Variant equality must not call memcmp: {}", ir);
+    }
+
+    #[test]
+    fn real_string_still_compares_with_memcmp() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let left = boxed(&context, context.i64_type().into());
+        let right = boxed(&context, context.i64_type().into());
+
+        let result = backend
+            .compile_binary_str_cmp(&Operator::Eq, left, right, true)
+            .expect("string equality must lower")
+            .expect("string equality must be lowered");
+        assert!(result.is_int_value());
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("@memcmp"), "a real string must compare with memcmp: {}", ir);
     }
 
     #[test]

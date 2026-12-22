@@ -45,6 +45,16 @@ public fn cbrt(x: double): double {
     return Math.cbrt(x);
 }
 
+// N-th root: x^(1/n). Negative x is allowed only for odd n.
+public fn nthRoot(x: double, n: int): double {
+    if (n == 0) { return Math.NAN(); }
+    if (x < 0.0) {
+        if (n % 2 == 0) { return Math.NAN(); }
+        return -pow(-x, 1.0 / (n as double));
+    }
+    return pow(x, 1.0 / (n as double));
+}
+
 public fn hypot(a: double, b: double): double {
     return Math.hypot(a, b);
 }

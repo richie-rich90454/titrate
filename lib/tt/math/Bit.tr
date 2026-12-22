@@ -13,6 +13,11 @@ public fn popcount(value: int): int {
     return count;
 }
 
+// Parity of the set bits: 1 for an odd population count, 0 for even.
+public fn parity(value: int): int {
+    return popcount(value) % 2;
+}
+
 // Count leading zero bits. Analog of std::countl_zero.
 public fn countlZero(value: int): int {
     if (value == 0) { return 32; }

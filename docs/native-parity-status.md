@@ -13,8 +13,8 @@ Do not claim parity from this document alone. Re-run the harness.
 ## Corpus and harness
 
 - Corpus: every `.tr` file under `tests/stdlib/src/tests/` (recursive),
-  currently **623 files**. The harness root is `TESTS_DIR` in
-  `trc/tests/stdlib_runtest.rs`.
+  currently **680 files** (counted 2026-12-22). The harness root is
+  `TESTS_DIR` in `trc/tests/stdlib_runtest.rs`.
 - Harness: `stdlib_runtest_native` in `trc/tests/stdlib_runtest.rs`. For each
   file it injects a synthetic `main` that calls the file's
   `run_all_*_tests()` aggregators (or its public parameterless `test_*`
@@ -55,16 +55,63 @@ skips locally when they or the LLVM dev files are missing, and panics in CI.
 
 ## Latest known result
 
-From `HANDOFF.md` §6: the full 4-shard run on **2026-12-19** reported 0 failures
-in every shard (**610/610**) on the then-610-file corpus. The last two blockers
-were the runtime container-kind registry (`Container_kind`/`Container_tag`) and
-insert iterators capturing their target list by closure instead of a by-value
-copy. The corpus has since grown to 623 files, so this result predates the
-current corpus: re-run the harness to confirm 623/623.
+Re-run on **2026-12-22** (Windows, pwsh) against the current corpus of
+**680 `.tr` files**, four shards, `cargo test -p trc --test stdlib_runtest
+--jobs 1 stdlib_runtest_native -- --exact` with `TITRATE_STDLIB_SHARD=<i>/4`.
+
+**304/680 passed, 376 failed.** This is a large regression against the
+610/610 recorded on 2026-12-19: the corpus grew and compiler-side blockers
+now dominate. It is not a stdlib-logic regression - every wrong-output file
+listed below passes on the bytecode VM.
+
+| Shard | Passed | Failed | Total |
+|---|---|---|---|
+| 0/4 | 73 | 90 | 163 |
+| 1/4 | 64 | 87 | 151 |
+| 2/4 | 82 | 85 | 167 |
+| 3/4 | 85 | 114 | 199 |
+
+Failure breakdown (per-shard `TITRATE_NATIVE_FAILURE_LOG` inventories):
+
+- **358** `Native backend error: codegen: left string-like struct length
+  field must be i64, got "i32"` - the dominant blocker (see the checklist).
+- **18** others:
+  - wrong output (all pass on the VM): `test_lru_map` (eviction order),
+    `test_patricia_trie` (put/overwrite, prefix keys, remove),
+    `test_stop_token` (register callback did not fire),
+    `test_cpython_fnmeta` (wraps copies doc), `test_cuckoo_filter`
+    (remove), `test_trie_map` (put/get, longest prefix, remove/empty key),
+    `test_avl_tree` (string keys), `test_interval_tree` (replace id),
+    `conformance_interfaces` (`is` against interface),
+    `test_cpython_total_ordering` (lt/le/gt).
+  - compile/link-time compiler failures: `conformance_patterns`
+    (`E2003` void to string), `conformance_generics_edge` (`E2003` T to
+    int), `conformance_regions` (LLVM verify: terminator in the middle of
+    a block, `%tco.body`), `conformance_async` (unsupported `Await`
+    expression), `test_mailbox`, `test_cgitb`, `test_wsgiref`
+    (`bad call 'direct' to 'toString__tint'`: i32 vs double),
+    `test_vast` (compiler panic, `numeric.rs:274` shift-left overflow).
+
+### Environment blocker on this run
+
+Without an extra linker library **every** native program fails to link on
+Windows:
+
+```
+LNK2019: unresolved external symbol __imp_StretchDIBits
+LNK1120: 1 unresolved externals
+```
+
+`titrate_native` acquired a Win32 window paint path (`StretchDIBits`) in
+`810c7e8b`, but `WINDOWS_STDLIB_DEPS` in
+`trc/src/codegen/llvm/linker.rs` does not list `gdi32`. The shard runs above
+were made with `TITRATE_LINK_LIBS=gdi32` so the rest of the corpus could be
+measured; the gate itself stays red until the linker lists `gdi32`.
 
 Historical progression (from `HANDOFF.md` §6): 207/598 at the pre-G1 baseline,
 then 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608 →
-610. G1 (2026-11-28) reduced native hard crashes from 65 to 0.
+610 (on 2026-12-19), then **304/680** on 2026-12-22. G1 (2026-11-28) reduced
+native hard crashes from 65 to 0.
 
 ## Refresh the counts
 
@@ -98,7 +145,9 @@ root-cause audit at the time of writing and must be re-verified by a fresh run.
   unpacking path no longer produces the recorded native failure.
 - [ ] **fn-field (function-valued fields)** -- **Status: Open.** Calls through
   a function-valued field still fail to extract or bitcast the function
-  pointer on some receivers.
+  pointer on some receivers. Still reproduced on 2026-12-22 by
+  `concurrent/test_stop_token.tr` (a callback stored in
+  `ArrayList<fn(): void>` never fires natively; it fires on the VM).
 - [x] **Crashes / nonzero exit codes** -- **Status: Fixed (G1).** Native hard
   crashes fell from 65 to 0 across the G1 fix waves: skeleton-class null
   vtables, LLVM select/PHI assertions, stale container slots (infinite loops),
@@ -113,6 +162,42 @@ root-cause audit at the time of writing and must be re-verified by a fresh run.
   the recorded failures was corrected.
 - [ ] **Stack overflows** -- **Status: Open.** Recursion and mangling
   collisions can still overflow the native stack.
+- [ ] **gdi32 missing from the native link line** -- **Status: Open.** Since
+  `810c7e8b` the native runtime references `StretchDIBits`, but
+  `WINDOWS_STDLIB_DEPS` (`trc/src/codegen/llvm/linker.rs`) lacks `gdi32`, so
+  every native link fails with `LNK2019 __imp_StretchDIBits`. Adding
+  `TITRATE_LINK_LIBS=gdi32` works around it. Minimal repro: compile any
+  `main` with `trc --native` on Windows.
+- [ ] **String-like comparison accepts any `{int, ptr}` struct** --
+  **Status: Open.** `is_string_struct`
+  (`trc/src/codegen/llvm/calls_static.rs:375`) only checks "two fields, int
+  then ptr", so `Variant`/enum values laid out as `{ i32, ptr }` enter the
+  string-equality path, which then demands an i64 length
+  (`trc/src/codegen/llvm/binary_cmp.rs:15-31`, call site line 347).
+  Minimal repro (fails natively, passes on the VM):
+  ```
+  import tt::util::HashMap;
+  public fn f(m: HashMap): ArrayList { return m.keys(); }
+  public fn main(): void { io::println("PASS"); }
+  ```
+  This accounts for 358 of the 376 failures. The fix belongs in the LLVM
+  backend: gate the string path on `{ i64, ptr }` (or the Titrate type
+  being `string`).
+- [ ] **Native generic `HashMap` missing-key defaults** -- **Status: Open.**
+  `HashMap<int, int>.get(missing)` returns `-2147483648` natively (VM:
+  `null`), and `HashMap<string, long>.get(missing) == null` is `false`
+  natively (VM: `true`). Explains the native-only FAILs in `LruMap`,
+  `PatriciaTrie`, `TrieMap`, `AvlTree`, `IntervalTree`.
+- [ ] **`toString__tint` call ABI** -- **Status: Open.** `codegen: bad call
+  'direct' to 'toString__tint': arg 0 expected "i32", got "double" (in
+  StringBuilder_appendDouble)` in `test_mailbox`, `test_cgitb`,
+  `test_wsgiref`.
+- [ ] **LLVM module verification: terminator in the middle of a block** --
+  **Status: Open.** `%tco.body` block, `conformance_regions.tr`.
+- [ ] **Compiler panic in `numeric.rs:274`** -- **Status: Open.**
+  "attempt to shift left with overflow", `lang/test_vast.tr`.
+- [ ] **Unsupported `Await` expression on the native backend** --
+  **Status: Open.** `conformance_async.tr`.
 
 ## Mapping to the classifier
 

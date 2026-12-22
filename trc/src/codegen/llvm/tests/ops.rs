@@ -116,6 +116,27 @@ use super::compile_to_ir;
     }
 
     #[test]
+    fn int_division_guards_min_by_minus_one() {
+        // `INT_MIN / -1` is UB for a raw sdiv; the backend must select the
+        // wrapped result instead (matching the VM).
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let a: int = 10;
+                let b: int = 2;
+                a / b;
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("div.overflow") && ir.contains("div.wrapped"),
+            "expected INT_MIN/-1 guard, got:\n{}",
+            ir
+        );
+    }
+
+    #[test]
     fn int_modulo() {
         let ir = compile_to_ir(
             r#"

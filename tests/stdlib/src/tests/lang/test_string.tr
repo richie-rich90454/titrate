@@ -351,8 +351,21 @@ public fn test_string_zfill(): void {
     }
 }
 
+public fn test_string_expandtabs(): void {
+    let ok: bool = String.expandtabs("a\tb") == "a" + String.repeat(" ", 7) + "b";
+    ok = ok && String.expandtabs("\t") == String.repeat(" ", 8);
+    ok = ok && String.expandtabs("ab\tc") == "ab" + String.repeat(" ", 6) + "c";
+    ok = ok && String.expandtabs("a\n\tb") == "a\n" + String.repeat(" ", 8) + "b";
+    if (ok) {
+        io::println("PASS: String.expandtabs");
+    } else {
+        io::println("FAIL: String.expandtabs");
+    }
+}
+
 public fn run_all_string_tests(): void {
     io::println("=== String.tr Tests ===");
+    test_string_expandtabs();
     test_string_length();
     test_string_length_empty();
     test_string_concat();

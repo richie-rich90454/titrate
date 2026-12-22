@@ -1,5 +1,11 @@
 use super::parse_src;
 use crate::ast;
+use crate::bytecode;
+
+fn run_src(src: &str) -> Vec<String> {
+    let program = parse_src(src).expect("parse should succeed");
+    bytecode::execute(&program).expect("program should run")
+}
 
     // Micro-test
     // -----------------------------------------------------------------------
@@ -671,5 +677,80 @@ use crate::ast;
             },
             other => panic!("Expected Function, got {:?}", other),
         }
+    }
+
+    // ---- try/finally ----
+
+    #[test]
+    fn test_finally_runs_on_success() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                try {
+                    io::println("try");
+                } finally {
+                    io::println("finally");
+                }
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["try".to_string(), "finally".to_string()]);
+    }
+
+    #[test]
+    fn test_finally_runs_after_catch() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                try {
+                    throw "boom";
+                } catch (e: string) {
+                    io::println("catch " + e);
+                } finally {
+                    io::println("finally");
+                }
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["catch boom".to_string(), "finally".to_string()]);
+    }
+
+    #[test]
+    fn test_finally_runs_before_return() {
+        let out = run_src(
+            r#"
+            fn f(): string {
+                try {
+                    return "ret";
+                } finally {
+                    io::println("finally");
+                }
+            }
+            public fn main(): void {
+                io::println(f());
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["finally".to_string(), "ret".to_string()]);
+    }
+
+    #[test]
+    fn test_finally_runs_then_error_propagates() {
+        let out = run_src(
+            r#"
+            public fn main(): void {
+                try {
+                    try {
+                        throw "inner";
+                    } finally {
+                        io::println("finally");
+                    }
+                } catch (e: string) {
+                    io::println("outer " + e);
+                }
+            }
+            "#,
+        );
+        assert_eq!(out, vec!["finally".to_string(), "outer inner".to_string()]);
     }
 

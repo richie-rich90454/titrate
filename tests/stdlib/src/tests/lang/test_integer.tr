@@ -187,8 +187,21 @@ public fn test_integer_parseOr_valid(): void {
     }
 }
 
+public fn test_integer_is_even_odd(): void {
+    let ok: bool = Integer.isEven(4) && !Integer.isEven(5);
+    ok = ok && Integer.isOdd(5) && !Integer.isOdd(0);
+    ok = ok && Integer.isEven(-2) && Integer.isOdd(-3);
+    ok = ok && Integer.isEven(0) && !Integer.isOdd(0);
+    if (ok) {
+        io::println("PASS: Integer.isEven/isOdd");
+    } else {
+        io::println("FAIL: Integer.isEven/isOdd");
+    }
+}
+
 public fn run_all_integer_tests(): void {
     io::println("=== Integer.tr Tests ===");
+    test_integer_is_even_odd();
     test_integer_parseInt();
     test_integer_parse();
     test_integer_toString();

@@ -1,0 +1,1341 @@
+{
+  "schemaVersion": 1,
+  "generated": "scripts/gen-cpp-coverage.ps1",
+  "source": "C++23 standard library (STL) plus selected Boost libraries",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full C++ or Boost surface audit.",
+  "disclaimer": "Source-presence comparison with per-entry semantic notes. 'implemented' does not imply tests, backend parity, or byte-for-byte C++ equivalence; 'partial' and 'missing' name the difference.",
+  "summary": {
+    "categories": 13,
+    "compared": 154,
+    "implemented": 122,
+    "partial": 19,
+    "missing": 13
+  },
+  "categories": [
+    {
+      "id": "Containers",
+      "compared": 24,
+      "implemented": 22,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "Iterators",
+      "compared": 14,
+      "implemented": 9,
+      "partial": 3,
+      "missing": 2
+    },
+    {
+      "id": "Algorithms",
+      "compared": 29,
+      "implemented": 29,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Functional",
+      "compared": 7,
+      "implemented": 2,
+      "partial": 1,
+      "missing": 4
+    },
+    {
+      "id": "Smart pointers",
+      "compared": 6,
+      "implemented": 0,
+      "partial": 2,
+      "missing": 4
+    },
+    {
+      "id": "Strings",
+      "compared": 11,
+      "implemented": 7,
+      "partial": 2,
+      "missing": 2
+    },
+    {
+      "id": "Iostream",
+      "compared": 5,
+      "implemented": 3,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "Filesystem",
+      "compared": 7,
+      "implemented": 6,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "Chrono",
+      "compared": 6,
+      "implemented": 4,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "Random",
+      "compared": 5,
+      "implemented": 5,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Math",
+      "compared": 6,
+      "implemented": 6,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Concurrency",
+      "compared": 20,
+      "implemented": 17,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "Boost",
+      "compared": 14,
+      "implemented": 12,
+      "partial": 2,
+      "missing": 0
+    }
+  ],
+  "entries": [
+    {
+      "category": "Containers",
+      "reference": "std::vector",
+      "titrate": "tt::datastruct::Vector.Vector",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/Vector.tr",
+      "reason": "dynamic contiguous sequence"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::array",
+      "titrate": "tt::datastruct::StaticArray.StaticArray",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/StaticArray.tr",
+      "reason": "fixed-size array"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::deque",
+      "titrate": "tt::datastruct::ArrayDeque.ArrayDeque",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ArrayDeque.tr",
+      "reason": "double-ended queue"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::list",
+      "titrate": "tt::util::LinkedList.LinkedList",
+      "status": "implemented",
+      "file": "lib/tt/util/LinkedList.tr",
+      "reason": "doubly linked list"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::forward_list",
+      "titrate": "tt::util::ForwardList.ForwardList",
+      "status": "implemented",
+      "file": "lib/tt/util/ForwardList.tr",
+      "reason": "singly linked list"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::map",
+      "titrate": "tt::util::TreeMap.TreeMap",
+      "status": "implemented",
+      "file": "lib/tt/util/TreeMap.tr",
+      "reason": "ordered map"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::set",
+      "titrate": "tt::util::TreeSet.TreeSet",
+      "status": "implemented",
+      "file": "lib/tt/util/TreeSet.tr",
+      "reason": "ordered set"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::unordered_map",
+      "titrate": "tt::util::HashMap.HashMap",
+      "status": "implemented",
+      "file": "lib/tt/util/HashMap.tr",
+      "reason": "hash map"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::unordered_set",
+      "titrate": "tt::util::HashSet.HashSet",
+      "status": "implemented",
+      "file": "lib/tt/util/HashSet.tr",
+      "reason": "hash set"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::multimap",
+      "titrate": "tt::util::MultiMap.MultiMap",
+      "status": "implemented",
+      "file": "lib/tt/util/MultiMap.tr",
+      "reason": "duplicate-key map"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::multiset",
+      "titrate": "tt::datastruct::MultiSet.MultiSet",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/MultiSet.tr",
+      "reason": "duplicate-value set"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::priority_queue",
+      "titrate": "tt::util::PriorityQueue.PriorityQueue",
+      "status": "implemented",
+      "file": "lib/tt/util/PriorityQueue.tr",
+      "reason": "heap-backed queue"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::stack",
+      "titrate": "tt::util::Stack.Stack",
+      "status": "implemented",
+      "file": "lib/tt/util/Stack.tr",
+      "reason": "LIFO adapter"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::queue",
+      "titrate": "tt::util::Queue.Queue",
+      "status": "implemented",
+      "file": "lib/tt/util/Queue.tr",
+      "reason": "FIFO adapter"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::span",
+      "titrate": "tt::util::Span.Span",
+      "status": "implemented",
+      "file": "lib/tt/util/Span.tr",
+      "reason": "non-owning contiguous view"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::bitset",
+      "titrate": "tt::util::BitSet.BitSet",
+      "status": "implemented",
+      "file": "lib/tt/util/BitSet.tr",
+      "reason": "fixed-capacity bit set"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::pair",
+      "titrate": "tt::util::Pair.Pair",
+      "status": "implemented",
+      "file": "lib/tt/util/Pair.tr",
+      "reason": "two-value tuple"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::tuple",
+      "titrate": "tt::lang::Tuple.Tuple2",
+      "status": "partial",
+      "file": "lib/tt/lang/Tuple.tr",
+      "reason": "Tuple2..Tuple4 classes; no variadic tuple"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::optional",
+      "titrate": "tt::lang::Optional.Optional",
+      "status": "implemented",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "may-be-empty value"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::variant",
+      "titrate": "tt::lang::Variant.Variant",
+      "status": "implemented",
+      "file": "lib/tt/lang/Variant.tr",
+      "reason": "tagged union"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::expected",
+      "titrate": "tt::datastruct::ExpectedValue.ExpectedValue",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ExpectedValue.tr",
+      "reason": "value-or-error"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::any",
+      "titrate": "tt::datastruct::AnyValue.AnyValue",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/AnyValue.tr",
+      "reason": "type-erased value"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::string",
+      "titrate": "tt::util::StringBuilder.StringBuilder",
+      "status": "partial",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "string is a value primitive; StringBuilder is the mutable buffer"
+    },
+    {
+      "category": "Containers",
+      "reference": "std::string_view",
+      "titrate": "tt::lang::StringView.StringView",
+      "status": "implemented",
+      "file": "lib/tt/lang/StringView.tr",
+      "reason": "non-owning string view"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::iterator_traits",
+      "titrate": "tt::lang::Iterator.Iterator",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "iterator interface"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::begin / std::end",
+      "titrate": "tt::lang::Iterable.iterator",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterable.tr",
+      "reason": "collections expose iterator()"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::next",
+      "titrate": "tt::lang::Iterator.next",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "advances and returns the next element"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::distance",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no distance helper over an iterator pair"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::advance",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no advance helper; iterators expose next()"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::reverse_iterator",
+      "titrate": "tt::util::ArrayListIterator.ArrayListIterator",
+      "status": "partial",
+      "file": "lib/tt/util/ArrayListIterator.tr",
+      "reason": "forward iteration only"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::enumerate",
+      "titrate": "tt::lang::Iterator.enumerate",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "index plus element"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::zip",
+      "titrate": "tt::lang::Iterator.zip",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "pairs two sequences"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::chain",
+      "titrate": "tt::lang::Iterator.chain",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "concatenates sequences"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::cycle",
+      "titrate": "tt::itertools::ItertoolsSeq.cycle",
+      "status": "implemented",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "repeats a sequence"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::take",
+      "titrate": "tt::lang::Itertools.takewhile",
+      "status": "partial",
+      "file": "lib/tt/lang/Itertools.tr",
+      "reason": "take-while predicate, not a count"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::drop",
+      "titrate": "tt::lang::Itertools.dropwhile",
+      "status": "partial",
+      "file": "lib/tt/lang/Itertools.tr",
+      "reason": "drop-while predicate, not a count"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::group_by",
+      "titrate": "tt::lang::Itertools.groupby",
+      "status": "implemented",
+      "file": "lib/tt/lang/Itertools.tr",
+      "reason": "groups adjacent keys"
+    },
+    {
+      "category": "Iterators",
+      "reference": "std::ranges::views::repeat",
+      "titrate": "tt::itertools::ItertoolsSeq.repeat",
+      "status": "implemented",
+      "file": "lib/tt/itertools/ItertoolsSeq.tr",
+      "reason": "repeats a value"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::sort",
+      "titrate": "tt::algorithms::Algorithms.sort",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "in-place comparison sort"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::stable_sort",
+      "titrate": "tt::algorithms::Algorithms.stableSort",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "stable merge sort"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::find",
+      "titrate": "tt::algorithms::Algorithms.find",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "linear search"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::transform",
+      "titrate": "tt::algorithms::Algorithms.transform",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "maps a function over a sequence"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::accumulate",
+      "titrate": "tt::algorithms::Algorithms.accumulate",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "left fold"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::any_of",
+      "titrate": "tt::algorithms::Algorithms.anyOf",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "predicate over a sequence"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::all_of",
+      "titrate": "tt::algorithms::Algorithms.allOf",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "predicate over a sequence"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::none_of",
+      "titrate": "tt::algorithms::Algorithms.noneOf",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "predicate over a sequence"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::count",
+      "titrate": "tt::algorithms::Algorithms.count",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "counts matching elements"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::min_element",
+      "titrate": "tt::algorithms::Algorithms.minElement",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "smallest element index"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::max_element",
+      "titrate": "tt::algorithms::Algorithms.maxElement",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "largest element index"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::lower_bound",
+      "titrate": "tt::algorithms::Algorithms.lowerBound",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "first not-less position"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::upper_bound",
+      "titrate": "tt::algorithms::Algorithms.upperBound",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "first greater position"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::unique",
+      "titrate": "tt::algorithms::Algorithms.unique",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "removes adjacent duplicates"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::reverse",
+      "titrate": "tt::algorithms::Algorithms.reverse",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "reverse in place"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::iota",
+      "titrate": "tt::algorithms::Algorithms.iota",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "fills an ascending range"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::fill",
+      "titrate": "tt::algorithms::Algorithms.fill",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "fills with one value"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::remove",
+      "titrate": "tt::algorithms::Algorithms.remove",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "removes matching elements"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::replace",
+      "titrate": "tt::algorithms::Algorithms.replace",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "replaces matching elements"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::for_each",
+      "titrate": "tt::algorithms::Algorithms.forEach",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "applies an action"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::clamp",
+      "titrate": "tt::math::Math.clamp",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "bounds a value"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::midpoint",
+      "titrate": "tt::math::Math.midpoint",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "overflow-safe average"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::gcd",
+      "titrate": "tt::math::Math.gcd",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "greatest common divisor"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::lcm",
+      "titrate": "tt::math::Math.lcm",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "least common multiple"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::bit_width",
+      "titrate": "tt::math::Bit.bitWidth",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "minimum bits for the value"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::bit_ceil",
+      "titrate": "tt::math::Bit.bitCeil",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "smallest power of two not below"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::bit_floor",
+      "titrate": "tt::math::Bit.bitFloor",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "largest power of two not above"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::popcount",
+      "titrate": "tt::math::Bit.popcount",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "number of set bits"
+    },
+    {
+      "category": "Algorithms",
+      "reference": "std::has_single_bit",
+      "titrate": "tt::math::Bit.hasSingleBit",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "power-of-two test"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::function",
+      "titrate": "tt::functools::Functools.Function",
+      "status": "implemented",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "callable wrapper"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::bind",
+      "titrate": "tt::functools::Functools.Bind",
+      "status": "implemented",
+      "file": "lib/tt/functools/Functools.tr",
+      "reason": "partial application"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::invoke",
+      "titrate": "tt::util::FunctionExt.applyFn",
+      "status": "partial",
+      "file": "lib/tt/util/FunctionExt.tr",
+      "reason": "plain callable helper; no member-pointer form"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::mem_fn",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no member-pointer wrapper"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::reference_wrapper",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "references are a language feature; no wrapper class"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::not_fn",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no negating callable adapter"
+    },
+    {
+      "category": "Functional",
+      "reference": "std::placeholders",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "bind uses explicit argument order"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::unique_ptr",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "GC-managed objects; no exclusive-ownership pointer"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::shared_ptr",
+      "titrate": "tt::util::RefCount.RefCount",
+      "status": "partial",
+      "file": "lib/tt/util/RefCount.tr",
+      "reason": "explicit reference-count helper, not a pointer template"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::weak_ptr",
+      "titrate": "tt::lang::WeakRef.WeakRef",
+      "status": "partial",
+      "file": "lib/tt/lang/WeakRef.tr",
+      "reason": "weak reference slot, not a pointer"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::make_unique",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no ownership pointer to construct"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::make_shared",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no ownership pointer to construct"
+    },
+    {
+      "category": "Smart pointers",
+      "reference": "std::enable_shared_from_this",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no ownership pointer to construct"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::format",
+      "titrate": "tt::io::Format.sprintf",
+      "status": "implemented",
+      "file": "lib/tt/io/Format.tr",
+      "reason": "printf-style formatting"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::vformat",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no format-args cursor type"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::to_chars",
+      "titrate": "tt::lang::Integer.toString",
+      "status": "partial",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "returns a string; no char-buffer writer"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::from_chars",
+      "titrate": "tt::lang::Integer.parseInt",
+      "status": "partial",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "throws instead of returning a pointer and error code"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::stoi",
+      "titrate": "tt::lang::Integer.parseInt",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "string to int"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::stod",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "target 'Double.parseDouble' has no public declaration under lib/tt"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::regex",
+      "titrate": "tt::regex::Regex.Regex",
+      "status": "implemented",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "regular-expression engine"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::regex_match",
+      "titrate": "tt::regex::Regex.fullmatch",
+      "status": "implemented",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "whole-input match"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::regex_search",
+      "titrate": "tt::regex::Regex.find",
+      "status": "implemented",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "first match anywhere"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::regex_replace",
+      "titrate": "tt::regex::Regex.replaceAll",
+      "status": "implemented",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "replaces every match"
+    },
+    {
+      "category": "Strings",
+      "reference": "std::smatch",
+      "titrate": "tt::regex::Match.Match",
+      "status": "implemented",
+      "file": "lib/tt/regex/Match.tr",
+      "reason": "match result object"
+    },
+    {
+      "category": "Iostream",
+      "reference": "std::cout",
+      "titrate": "tt::io::IO.print",
+      "status": "partial",
+      "file": "lib/tt/io/IO.tr",
+      "reason": "string output helper, no stream object"
+    },
+    {
+      "category": "Iostream",
+      "reference": "std::cin",
+      "titrate": "tt::io::IO.readLine",
+      "status": "partial",
+      "file": "lib/tt/io/IO.tr",
+      "reason": "line-oriented, no stream object"
+    },
+    {
+      "category": "Iostream",
+      "reference": "std::ifstream",
+      "titrate": "tt::io::FileReader.FileReader",
+      "status": "implemented",
+      "file": "lib/tt/io/FileReader.tr",
+      "reason": "buffered input stream"
+    },
+    {
+      "category": "Iostream",
+      "reference": "std::ofstream",
+      "titrate": "tt::io::FileWriter.FileWriter",
+      "status": "implemented",
+      "file": "lib/tt/io/FileWriter.tr",
+      "reason": "buffered output stream"
+    },
+    {
+      "category": "Iostream",
+      "reference": "std::fstream",
+      "titrate": "tt::io::File.File",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "read/write file handle"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::path",
+      "titrate": "tt::file::Path.Path",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "path value type"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::exists",
+      "titrate": "tt::file::Path.exists",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "existence test"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::create_directory",
+      "titrate": "tt::sys::Os.mkdir",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "creates a directory"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::remove",
+      "titrate": "tt::sys::Os.remove",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "removes a file"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::rename",
+      "titrate": "tt::sys::Os.rename",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "renames a path"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::directory_iterator",
+      "titrate": "tt::file::Directory.Directory",
+      "status": "partial",
+      "file": "lib/tt/file/Directory.tr",
+      "reason": "directory handle; listing is the main use"
+    },
+    {
+      "category": "Filesystem",
+      "reference": "std::filesystem::absolute",
+      "titrate": "tt::file::Path.absolutePath",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "absolute path"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::chrono::duration",
+      "titrate": "tt::time::Duration.Duration",
+      "status": "implemented",
+      "file": "lib/tt/time/Duration.tr",
+      "reason": "duration value"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::chrono::time_point",
+      "titrate": "tt::time::DateTime.DateTime",
+      "status": "partial",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "calendar time point, not a clock-relative instant"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::chrono::steady_clock",
+      "titrate": "tt::time::Time.monotonic",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "monotonic seconds"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::chrono::system_clock",
+      "titrate": "tt::time::Time.epochSeconds",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "returns double seconds, not a time_point"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::chrono::high_resolution_clock",
+      "titrate": "tt::time::Stopwatch.Stopwatch",
+      "status": "implemented",
+      "file": "lib/tt/time/Stopwatch.tr",
+      "reason": "elapsed-time measurement"
+    },
+    {
+      "category": "Chrono",
+      "reference": "std::this_thread::sleep_for",
+      "titrate": "tt::concurrent::Thread.sleep",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "sleeps for milliseconds"
+    },
+    {
+      "category": "Random",
+      "reference": "std::mt19937",
+      "titrate": "tt::random::Prng.MT19937",
+      "status": "implemented",
+      "file": "lib/tt/random/Prng.tr",
+      "reason": "Mersenne Twister engine"
+    },
+    {
+      "category": "Random",
+      "reference": "std::uniform_int_distribution",
+      "titrate": "tt::random::Random.nextInt",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "uniform integers"
+    },
+    {
+      "category": "Random",
+      "reference": "std::uniform_real_distribution",
+      "titrate": "tt::random::Random.nextDouble",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "uniform doubles"
+    },
+    {
+      "category": "Random",
+      "reference": "std::normal_distribution",
+      "titrate": "tt::random::Random.nextGaussian",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "normal deviates"
+    },
+    {
+      "category": "Random",
+      "reference": "std::shuffle",
+      "titrate": "tt::random::Sampling.shuffle",
+      "status": "implemented",
+      "file": "lib/tt/random/Sampling.tr",
+      "reason": "in-place shuffle"
+    },
+    {
+      "category": "Math",
+      "reference": "std::complex",
+      "titrate": "tt::math::complex::Complex.Complex",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "complex number"
+    },
+    {
+      "category": "Math",
+      "reference": "std::sqrt",
+      "titrate": "tt::math::MathAdvanced.sqrt",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "square root"
+    },
+    {
+      "category": "Math",
+      "reference": "std::sin",
+      "titrate": "tt::math::MathTrig.sin",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "sine"
+    },
+    {
+      "category": "Math",
+      "reference": "std::numeric_limits<double>::max",
+      "titrate": "tt::lang::NumericLimits.DOUBLE_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "largest finite double"
+    },
+    {
+      "category": "Math",
+      "reference": "std::lerp",
+      "titrate": "tt::math::Math.lerp",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "linear interpolation"
+    },
+    {
+      "category": "Math",
+      "reference": "std::signbit",
+      "titrate": "tt::lang::NumericLimits.signbit",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "sign-bit test"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::thread",
+      "titrate": "tt::concurrent::Thread.Thread",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "thread handle"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::jthread",
+      "titrate": "tt::concurrent::StopToken.StopToken",
+      "status": "partial",
+      "file": "lib/tt/concurrent/StopToken.tr",
+      "reason": "stop token is separate from the thread handle"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::mutex",
+      "titrate": "tt::concurrent::Mutex.Mutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "mutual exclusion"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::recursive_mutex",
+      "titrate": "tt::concurrent::RecursiveMutex.RecursiveMutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/RecursiveMutex.tr",
+      "reason": "reentrant mutex"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::shared_mutex",
+      "titrate": "tt::concurrent::SharedMutex.SharedMutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/SharedMutex.tr",
+      "reason": "reader/writer mutex"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::lock_guard",
+      "titrate": "tt::concurrent::LockGuard.LockGuard",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/LockGuard.tr",
+      "reason": "scoped lock"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::condition_variable",
+      "titrate": "tt::concurrent::ConditionVariable.ConditionVariable",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "condition variable"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::atomic<int>",
+      "titrate": "tt::concurrent::Atomic.AtomicInt",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic integer"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::atomic<long>",
+      "titrate": "tt::concurrent::Atomic.AtomicLong",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic 64-bit integer"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::memory_order",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "atomics expose no ordering parameter"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::future",
+      "titrate": "tt::async::Future.Future",
+      "status": "implemented",
+      "file": "lib/tt/async/Future.tr",
+      "reason": "asynchronous result"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::promise",
+      "titrate": "tt::concurrent::Promise.Promise",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Promise.tr",
+      "reason": "result producer"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::async",
+      "titrate": "tt::async::Task.Task",
+      "status": "partial",
+      "file": "lib/tt/async/Task.tr",
+      "reason": "task handle; no launch policy"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::thread_local",
+      "titrate": "tt::concurrent::ThreadLocal.ThreadLocal",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "thread-local storage"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::once_flag",
+      "titrate": "tt::concurrent::OnceFlag.OnceFlag",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/OnceFlag.tr",
+      "reason": "one-time init flag"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::call_once",
+      "titrate": "tt::concurrent::OnceFlag.callOnce",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/OnceFlag.tr",
+      "reason": "runs once"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::latch",
+      "titrate": "tt::concurrent::Latch.Latch",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Latch.tr",
+      "reason": "count-down latch"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::barrier",
+      "titrate": "tt::concurrent::Barrier.Barrier",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Barrier.tr",
+      "reason": "reusable barrier"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::counting_semaphore",
+      "titrate": "tt::concurrent::Semaphore.Semaphore",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Semaphore.tr",
+      "reason": "counting semaphore"
+    },
+    {
+      "category": "Concurrency",
+      "reference": "std::execution::par",
+      "titrate": "tt::concurrent::ExecutionPolicy.ExecutionPolicy",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ExecutionPolicy.tr",
+      "reason": "parallel execution policy"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::optional",
+      "titrate": "tt::lang::Optional.Optional",
+      "status": "implemented",
+      "file": "lib/tt/lang/Optional.tr",
+      "reason": "same as std::optional"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::variant",
+      "titrate": "tt::lang::Variant.Variant",
+      "status": "implemented",
+      "file": "lib/tt/lang/Variant.tr",
+      "reason": "same as std::variant"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::any",
+      "titrate": "tt::datastruct::AnyValue.AnyValue",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/AnyValue.tr",
+      "reason": "same as std::any"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::regex",
+      "titrate": "tt::regex::Regex.Regex",
+      "status": "implemented",
+      "file": "lib/tt/regex/Regex.tr",
+      "reason": "regular expressions"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::filesystem",
+      "titrate": "tt::file::Path.Path",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "path operations"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::shared_ptr",
+      "titrate": "tt::util::RefCount.RefCount",
+      "status": "partial",
+      "file": "lib/tt/util/RefCount.tr",
+      "reason": "explicit reference-count helper, not a pointer template"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::container::flat_map",
+      "titrate": "tt::datastruct::FlatMap.FlatMap",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/FlatMap.tr",
+      "reason": "sorted contiguous map"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::multi_index_container",
+      "titrate": "tt::datastruct::MultiIndex.MultiIndex",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/MultiIndex.tr",
+      "reason": "multi-index container"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::circular_buffer",
+      "titrate": "tt::datastruct::RingBuffer.RingBuffer",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/RingBuffer.tr",
+      "reason": "fixed-capacity ring buffer"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::intrusive::list",
+      "titrate": "tt::datastruct::IntrusiveList.IntrusiveList",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/IntrusiveList.tr",
+      "reason": "intrusive linked list"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::lockfree::queue",
+      "titrate": "tt::concurrent::LockFreeQueue.MPSCRingBuffer",
+      "status": "partial",
+      "file": "lib/tt/concurrent/LockFreeQueue.tr",
+      "reason": "MPSC ring buffer, not a generic lock-free queue"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::chrono",
+      "titrate": "tt::time::Duration.Duration",
+      "status": "implemented",
+      "file": "lib/tt/time/Duration.tr",
+      "reason": "duration value"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::random",
+      "titrate": "tt::random::Random.Random",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "random engine and distributions"
+    },
+    {
+      "category": "Boost",
+      "reference": "boost::thread",
+      "titrate": "tt::concurrent::Thread.Thread",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "thread handle"
+    }
+  ]
+}

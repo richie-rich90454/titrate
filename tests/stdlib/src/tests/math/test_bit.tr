@@ -240,8 +240,17 @@ public fn test_bit_bitCast(): void {
     }
 }
 
+public fn test_bit_parity(): void {
+    if (Bit.parity(0) == 0 && Bit.parity(7) == 1 && Bit.parity(3) == 0 && Bit.parity(8) == 1) {
+        io::println("PASS: Bit.parity");
+    } else {
+        io::println("FAIL: Bit.parity");
+    }
+}
+
 public fn run_all_bit_tests(): void {
     io::println("=== Bit.tr Tests ===");
+    test_bit_parity();
     test_bit_popcount();
     test_bit_countlZero_countrZero();
     test_bit_floor2_ceil2();

@@ -1,0 +1,723 @@
+{
+  "schemaVersion": 1,
+  "generated": "scripts/gen-julia-coverage.ps1",
+  "source": "Julia Base and standard libraries (arrays, linear algebra, statistics, distributions, random, dates, strings, parsing, ODE/solvers)",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full Julia Base audit.",
+  "disclaimer": "Source-presence comparison with per-entry semantic notes. 'implemented' does not imply tests, backend parity, or byte-for-byte Julia equivalence; 'partial' and 'missing' name the difference.",
+  "summary": {
+    "categories": 7,
+    "compared": 82,
+    "implemented": 72,
+    "partial": 7,
+    "missing": 3
+  },
+  "categories": [
+    {
+      "id": "Arrays/broadcasting",
+      "compared": 27,
+      "implemented": 22,
+      "partial": 4,
+      "missing": 1
+    },
+    {
+      "id": "Linear algebra",
+      "compared": 13,
+      "implemented": 13,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Statistics",
+      "compared": 12,
+      "implemented": 12,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Distributions",
+      "compared": 11,
+      "implemented": 11,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "Dates",
+      "compared": 5,
+      "implemented": 3,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "Strings/parsing",
+      "compared": 10,
+      "implemented": 9,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "ODE/solvers",
+      "compared": 4,
+      "implemented": 2,
+      "partial": 0,
+      "missing": 2
+    }
+  ],
+  "entries": [
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "Vector{T}",
+      "titrate": "tt::util::ArrayList.ArrayList",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "resizable vector"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "Array{T,N}",
+      "titrate": "tt::math::ndarray::NDArray.NDArray",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "n-dimensional dense array"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "Matrix{T}",
+      "titrate": "tt::math::linalg::Matrix.Matrix",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/Matrix.tr",
+      "reason": "two-dimensional array"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "zeros",
+      "titrate": "tt::math::ndarray::NDArray.zeros",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "zero-filled array"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "ones",
+      "titrate": "tt::math::ndarray::NDArray.ones",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "one-filled array"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "range / colon",
+      "titrate": "tt::math::ndarray::NDArrayGen.arange",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "evenly spaced values"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "linspace",
+      "titrate": "tt::math::ndarray::NDArrayGen.linspace",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArrayGen.tr",
+      "reason": "linear spacing"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "reshape",
+      "titrate": "tt::math::ndarray::NDArray.reshape",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArray.tr",
+      "reason": "view with new shape"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "broadcast",
+      "titrate": "tt::math::ndarray::Broadcast.broadcastTo",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/Broadcast.tr",
+      "reason": "expands to a shape"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "broadcasting arithmetic",
+      "titrate": "tt::math::ndarray::Broadcast.broadcastArrays",
+      "status": "partial",
+      "file": "lib/tt/math/ndarray/Broadcast.tr",
+      "reason": "shape helper only; elementwise kernels live on NDArrayMath"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "push!",
+      "titrate": "tt::util::ArrayList.add",
+      "status": "implemented",
+      "file": "lib/tt/util/ArrayList.tr",
+      "reason": "appends an element"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "map",
+      "titrate": "tt::algorithms::Algorithms.transform",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "applies a function"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "filter",
+      "titrate": "tt::util::CollectionOps.find",
+      "status": "partial",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "find, not a predicate filter that returns a new array"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "reduce",
+      "titrate": "tt::algorithms::Algorithms.accumulate",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "left fold"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "sort",
+      "titrate": "tt::algorithms::Algorithms.sort",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "in-place sort"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "reverse",
+      "titrate": "tt::algorithms::Algorithms.reverse",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "reverses in place"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "unique",
+      "titrate": "tt::algorithms::Algorithms.unique",
+      "status": "implemented",
+      "file": "lib/tt/algorithms/Algorithms.tr",
+      "reason": "distinct values"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "findall",
+      "titrate": "tt::util::CollectionOps.find",
+      "status": "partial",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "first match only, not all indices"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "enumerate",
+      "titrate": "tt::lang::Iterator.enumerate",
+      "status": "implemented",
+      "file": "lib/tt/lang/Iterator.tr",
+      "reason": "index plus element"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "length",
+      "titrate": "tt::util::CollectionOps.count",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "element count"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "sum",
+      "titrate": "tt::util::CollectionOps.sum",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "sums a collection"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "maximum",
+      "titrate": "tt::util::CollectionOps.max",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "largest element"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "minimum",
+      "titrate": "tt::util::CollectionOps.min",
+      "status": "implemented",
+      "file": "lib/tt/util/CollectionOps.tr",
+      "reason": "smallest element"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "vcat",
+      "titrate": "tt::math::linalg::MatrixOps.concatVertical",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixOps.tr",
+      "reason": "stacks rows"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "hcat",
+      "titrate": "tt::math::linalg::MatrixOps.concatHorizontal",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixOps.tr",
+      "reason": "stacks columns"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "eachindex",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no index iterator over arbitrary axes"
+    },
+    {
+      "category": "Arrays/broadcasting",
+      "reference": "Iterators.partition",
+      "titrate": "tt::itertools::Chunked.chunked",
+      "status": "partial",
+      "file": "lib/tt/itertools/Chunked.tr",
+      "reason": "fixed-size chunking; no partitioned iterator"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "lu",
+      "titrate": "tt::linalg::LuDecomposition.luDecompose",
+      "status": "implemented",
+      "file": "lib/tt/linalg/LuDecomposition.tr",
+      "reason": "LU factorization"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "qr",
+      "titrate": "tt::linalg::QrDecomposition.qrHouseholder",
+      "status": "implemented",
+      "file": "lib/tt/linalg/QrDecomposition.tr",
+      "reason": "Householder QR"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "svd",
+      "titrate": "tt::linalg::Svd.svd",
+      "status": "implemented",
+      "file": "lib/tt/linalg/Svd.tr",
+      "reason": "singular value decomposition"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "eigen",
+      "titrate": "tt::linalg::Eigen.eigenvalues",
+      "status": "implemented",
+      "file": "lib/tt/linalg/Eigen.tr",
+      "reason": "eigenvalues"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "cholesky",
+      "titrate": "tt::linalg::Cholesky.cholesky",
+      "status": "implemented",
+      "file": "lib/tt/linalg/Cholesky.tr",
+      "reason": "Cholesky factorization"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "\\\\ (solve)",
+      "titrate": "tt::math::linalg::MatrixDecomp.solve",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "solves a linear system"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "inv",
+      "titrate": "tt::math::linalg::MatrixDecomp.inverse",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixDecomp.tr",
+      "reason": "matrix inverse"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "det",
+      "titrate": "tt::linalg::MatrixProps.determinant",
+      "status": "implemented",
+      "file": "lib/tt/linalg/MatrixProps.tr",
+      "reason": "determinant"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "norm",
+      "titrate": "tt::math::linalg::MatrixProps.norm",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixProps.tr",
+      "reason": "matrix norm"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "dot",
+      "titrate": "tt::math::ndarray::NDArrayLinalg.dot",
+      "status": "implemented",
+      "file": "lib/tt/math/ndarray/NDArrayLinalg.tr",
+      "reason": "vector dot product"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "cross",
+      "titrate": "tt::math::linalg::MatrixOps.cross",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/MatrixOps.tr",
+      "reason": "3-vector cross product"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "transpose",
+      "titrate": "tt::math::linalg::Matrix.transpose",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/Matrix.tr",
+      "reason": "transpose"
+    },
+    {
+      "category": "Linear algebra",
+      "reference": "tr",
+      "titrate": "tt::math::linalg::Matrix.trace",
+      "status": "implemented",
+      "file": "lib/tt/math/linalg/Matrix.tr",
+      "reason": "trace"
+    },
+    {
+      "category": "Statistics",
+      "reference": "mean",
+      "titrate": "tt::statistics::Statistics.mean",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "arithmetic mean"
+    },
+    {
+      "category": "Statistics",
+      "reference": "median",
+      "titrate": "tt::statistics::Statistics.median",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "median"
+    },
+    {
+      "category": "Statistics",
+      "reference": "std",
+      "titrate": "tt::statistics::Statistics.stdev",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "sample standard deviation"
+    },
+    {
+      "category": "Statistics",
+      "reference": "var",
+      "titrate": "tt::statistics::Statistics.variance",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "sample variance"
+    },
+    {
+      "category": "Statistics",
+      "reference": "cor",
+      "titrate": "tt::statistics::Statistics.correlation",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "correlation"
+    },
+    {
+      "category": "Statistics",
+      "reference": "cov",
+      "titrate": "tt::statistics::Statistics.covariance",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "covariance"
+    },
+    {
+      "category": "Statistics",
+      "reference": "quantile",
+      "titrate": "tt::statistics::QuantileExt.quantile",
+      "status": "implemented",
+      "file": "lib/tt/statistics/QuantileExt.tr",
+      "reason": "quantiles"
+    },
+    {
+      "category": "Statistics",
+      "reference": "histogram",
+      "titrate": "tt::statistics::Histogram.histogram",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Histogram.tr",
+      "reason": "binned counts"
+    },
+    {
+      "category": "Statistics",
+      "reference": "kde",
+      "titrate": "tt::statistics::Kde.kdeGaussian",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Kde.tr",
+      "reason": "Gaussian kernel density"
+    },
+    {
+      "category": "Statistics",
+      "reference": "mad",
+      "titrate": "tt::statistics::Statistics.mad",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "median absolute deviation"
+    },
+    {
+      "category": "Statistics",
+      "reference": "iqr",
+      "titrate": "tt::statistics::Statistics.interquartileRange",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "interquartile range"
+    },
+    {
+      "category": "Statistics",
+      "reference": "sem",
+      "titrate": "tt::statistics::Statistics.standardError",
+      "status": "implemented",
+      "file": "lib/tt/statistics/Statistics.tr",
+      "reason": "standard error of the mean"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Normal",
+      "titrate": "tt::statistics::StatsDist.NormalDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "normal distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Uniform",
+      "titrate": "tt::statistics::StatsDist.UniformDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "uniform distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Beta",
+      "titrate": "tt::statistics::StatsDist.BetaDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "beta distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Gamma",
+      "titrate": "tt::statistics::StatsDist.GammaDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "gamma distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Binomial",
+      "titrate": "tt::statistics::StatsDist.BinomialDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "binomial distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Poisson",
+      "titrate": "tt::statistics::StatsDist.PoissonDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "Poisson distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "Exponential",
+      "titrate": "tt::statistics::StatsDist.ExponentialDist",
+      "status": "implemented",
+      "file": "lib/tt/statistics/StatsDist.tr",
+      "reason": "exponential distribution"
+    },
+    {
+      "category": "Distributions",
+      "reference": "rand",
+      "titrate": "tt::random::Random.random",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "uniform draw"
+    },
+    {
+      "category": "Distributions",
+      "reference": "randn",
+      "titrate": "tt::random::Random.nextGaussian",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "standard normal draw"
+    },
+    {
+      "category": "Distributions",
+      "reference": "sample",
+      "titrate": "tt::random::Sampling.sample",
+      "status": "implemented",
+      "file": "lib/tt/random/Sampling.tr",
+      "reason": "sample without replacement"
+    },
+    {
+      "category": "Distributions",
+      "reference": "shuffle",
+      "titrate": "tt::random::Sampling.shuffle",
+      "status": "implemented",
+      "file": "lib/tt/random/Sampling.tr",
+      "reason": "in-place shuffle"
+    },
+    {
+      "category": "Dates",
+      "reference": "Date",
+      "titrate": "tt::time::IsoDate.IsoDate",
+      "status": "partial",
+      "file": "lib/tt/time/IsoDate.tr",
+      "reason": "ISO date value; no calendar arithmetic type"
+    },
+    {
+      "category": "Dates",
+      "reference": "DateTime",
+      "titrate": "tt::time::DateTime.DateTime",
+      "status": "implemented",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "date-time value"
+    },
+    {
+      "category": "Dates",
+      "reference": "Day / Hour",
+      "titrate": "tt::time::Duration.Duration",
+      "status": "implemented",
+      "file": "lib/tt/time/Duration.tr",
+      "reason": "duration value"
+    },
+    {
+      "category": "Dates",
+      "reference": "today",
+      "titrate": "tt::time::DateTime.now",
+      "status": "partial",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "current instant, not a date-only value"
+    },
+    {
+      "category": "Dates",
+      "reference": "Dates.format",
+      "titrate": "tt::time::DateTime.strftime",
+      "status": "implemented",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "pattern formatting"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "split",
+      "titrate": "tt::lang::String.split",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "splits on a delimiter"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "join",
+      "titrate": "tt::lang::String.join",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "joins with a separator"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "strip",
+      "titrate": "tt::lang::String.strip",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "trims whitespace"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "replace",
+      "titrate": "tt::lang::String.replace",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "replaces occurrences"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "startswith",
+      "titrate": "tt::lang::String.startsWith",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "prefix test"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "parse(Int, s)",
+      "titrate": "tt::lang::Integer.parseInt",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "string to int"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "parse(Float64, s)",
+      "titrate": "tt::lang::Double.parse",
+      "status": "implemented",
+      "file": "lib/tt/lang/Double.tr",
+      "reason": "string to double"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "JSON.parse",
+      "titrate": "tt::json::Json.parse",
+      "status": "implemented",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "JSON text to value"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "open",
+      "titrate": "tt::io::File.open",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "opens a file"
+    },
+    {
+      "category": "Strings/parsing",
+      "reference": "readlines",
+      "titrate": "tt::io::File.readLine",
+      "status": "partial",
+      "file": "lib/tt/io/File.tr",
+      "reason": "one line at a time, not the whole file"
+    },
+    {
+      "category": "ODE/solvers",
+      "reference": "solve (ODE)",
+      "titrate": "tt::calculus::CalculusODE.solveODERK45",
+      "status": "implemented",
+      "file": "lib/tt/calculus/CalculusODE.tr",
+      "reason": "Runge-Kutta 4/5 integrator"
+    },
+    {
+      "category": "ODE/solvers",
+      "reference": "optimize",
+      "titrate": "tt::math::Optimization.gradientDescent",
+      "status": "implemented",
+      "file": "lib/tt/math/Optimization.tr",
+      "reason": "gradient descent"
+    },
+    {
+      "category": "ODE/solvers",
+      "reference": "ODEProblem",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no problem/state protocol; solvers take callbacks"
+    },
+    {
+      "category": "ODE/solvers",
+      "reference": "find_zero",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no root-finding entry point"
+    }
+  ]
+}

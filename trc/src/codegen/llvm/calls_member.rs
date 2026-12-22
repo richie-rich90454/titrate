@@ -5,7 +5,8 @@ use super::vtable::{
     build_interface_fat_ptr_type, emit_direct_call, emit_field_access,
     emit_interface_method_call, emit_virtual_call, reshape_container_or_fat_ptr,
 };
-use super::{IfaceMethodSig, LlvmBackend};
+use super::{IfaceMethodSig, LlvmBackend, StringValue};
+use super::types as llvm_types;
 use crate::ast::{ClassMember, Expr, Type};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
 use inkwell::values::{
@@ -442,9 +443,20 @@ impl<'ctx> LlvmBackend<'ctx> {
         false
     }
 
-    /// Sentinel carried in an int-typed slot to mean "null" (a missing key).
-    /// `Integer.toString` renders it as "null" just like the VM does.
-    const NULL_INT_SENTINEL: i64 = i32::MIN as i64;
+    /// Sentinel carried in an integer slot to mean "null" (a missing key):
+    /// the signed minimum of the slot's own width (i32::MIN for int,
+    /// i64::MIN for long), matching the `null.cmp` sentinel in binary.rs so
+    /// `map.get(missing) == null` holds for every integer width. `toString`
+    /// renders it as "null" just like the VM does.
+    fn null_int_sentinel(ty: inkwell::types::IntType<'ctx>) -> inkwell::values::IntValue<'ctx> {
+        let width = ty.get_bit_width();
+        if width <= 1 {
+            return ty.const_zero();
+        }
+        let raw = (i64::MIN >> (64 - width)) as u64;
+        let masked = if width >= 64 { raw } else { raw & ((1u64 << width) - 1) };
+        ty.const_int(masked, false)
+    }
 
     /// Handle ids are namespaced by the native runtime at 2^62
     /// (titrate_native's HANDLE_ID_BASE), so they never collide with real
@@ -700,12 +712,53 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("map get ptr select failed: {:?}", e));
         }
         let raw = match value_ty.name() {
+            // A missing key must not read back as 0.0: select a canonical NaN
+            // so it propagates through arithmetic instead of looking like a
+            // real zero value.
+            // shortcut: `get(missing) == null` on a float still needs float-vs-
+            // null comparison in binary.rs; upgrade when that lands.
             "double" | "float" | "half" | "quad" => {
                 let d = self
                     .builder
                     .build_load(self.context.f64_type(), val_ptr, "map.get.double")
-                    .map_err(|e| format!("map get double load failed: {:?}", e))?;
-                return Ok(d);
+                    .map_err(|e| format!("map get double load failed: {:?}", e))?
+                    .into_float_value();
+                let nan = self.context.f64_type().const_float(f64::NAN);
+                return self
+                    .builder
+                    .build_select(is_null, nan, d, "map.get.double.value")
+                    .map_err(|e| format!("map get double select failed: {:?}", e));
+            }
+            "string" => {
+                let str_ty = llvm_types::string_type(self.context).into_struct_type();
+                let sv = self
+                    .builder
+                    .build_load(str_ty, val_ptr, "map.get.string")
+                    .map_err(|e| format!("map get string load failed: {:?}", e))?
+                    .into_struct_value();
+                let len = self
+                    .builder
+                    .build_extract_value(sv, 0, "map.get.string.len")
+                    .map_err(|e| format!("map get string len failed: {:?}", e))?
+                    .into_int_value();
+                let ptr = self
+                    .builder
+                    .build_extract_value(sv, 1, "map.get.string.ptr")
+                    .map_err(|e| format!("map get string ptr failed: {:?}", e))?
+                    .into_pointer_value();
+                let aware = self.null_aware_string(StringValue { len, ptr })?;
+                let out = self
+                    .builder
+                    .build_insert_value(str_ty.const_zero(), aware.len, 0, "map.get.string.out.len")
+                    .and_then(|v| {
+                        self.builder
+                            .build_insert_value(v, aware.ptr, 1, "map.get.string.out.ptr")
+                    })
+                    .map_err(|e| format!("map get string out failed: {:?}", e))?;
+                return match out {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+                    _ => Err("map get string result was not a struct".to_string()),
+                };
             }
             "long" | "u64" | "size" => self
                 .builder
@@ -721,7 +774,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // The missing-key sentinel must have the same LLVM width as the map's
         // declared value type; an i32 sentinel for a long (i64) value trips
         // LLVM's select-operand assertion.
-        let sentinel = raw.get_type().const_int(Self::NULL_INT_SENTINEL as u64, true);
+        let sentinel = Self::null_int_sentinel(raw.get_type());
         let result = self
             .builder
             .build_select(is_null, sentinel, raw, "map.get.value")
@@ -4001,26 +4054,27 @@ impl<'ctx> LlvmBackend<'ctx> {
                     | "byte" | "short" | "half" | "quad" | "vast" | "uvast")
             {
                 let val = self.compile_expr(obj)?;
-                let is_int_ty = obj_ty.name() == "int";
+                let is_int_ty = val.is_int_value()
+                    && val.into_int_value().get_type().get_bit_width() > 1;
                 let normal = self.compile_native_call_declared(
                     "toString",
                     &[val],
                     &[obj_ty],
                     Some(&Type::simple("string")),
                 )?;
-                // An int sentinel from a missing HashMap.get prints as "null".
-                // Only for a direct map lookup: i32::MIN is also a legal value
-                // (Integer.toString(MIN_VALUE) must print the number).
+                // An integer sentinel from a missing HashMap.get prints as
+                // "null". Only for a direct map lookup: the signed minimum is
+                // also a legal value (Integer.toString(MIN_VALUE) prints it).
                 let from_map_lookup = matches!(&**obj, Expr::Call(c, _, _, _)
                     if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault"));
-                if is_int_ty && from_map_lookup && val.is_int_value() {
+                if is_int_ty && from_map_lookup {
                     let iv = val.into_int_value();
                     let is_null = self
                         .builder
                         .build_int_compare(
                             inkwell::IntPredicate::EQ,
                             iv,
-                            iv.get_type().const_int(Self::NULL_INT_SENTINEL as u64, true),
+                            Self::null_int_sentinel(iv.get_type()),
                             "to_string.isnull",
                         )
                         .map_err(|e| format!("toString null cmp failed: {:?}", e))?;
@@ -4079,15 +4133,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 &arg_types,
                 None,
             )?;
-            // A missing HashMap.get carries the int null sentinel; render it
-            // as "null" just like the VM's dynamically typed toString does.
-            // Only for a direct map lookup: i32::MIN is a legal value too.
+            // A missing HashMap.get carries the integer null sentinel; render
+            // it as "null" just like the VM's dynamically typed toString does.
+            // Only for a direct map lookup: the signed minimum is a legal
+            // value too.
             let from_map_lookup = args.first().is_some_and(|a| matches!(a, Expr::Call(c, _, _, _)
                 if matches!(&**c, Expr::MemberAccess(_, m, _) if m == "get" || m == "getOrDefault")));
             if native_name == "Integer_toString"
                 && from_map_lookup
                 && arg_vals.len() == 1
                 && arg_vals[0].is_int_value()
+                && arg_vals[0].into_int_value().get_type().get_bit_width() > 1
             {
                 let iv = arg_vals[0].into_int_value();
                 let is_null = self
@@ -4095,7 +4151,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_int_compare(
                         inkwell::IntPredicate::EQ,
                         iv,
-                        iv.get_type().const_int(Self::NULL_INT_SENTINEL as u64, true),
+                        Self::null_int_sentinel(iv.get_type()),
                         "to_string.isnull",
                     )
                     .map_err(|e| format!("toString null cmp failed: {:?}", e))?;
@@ -4274,7 +4330,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         if matches!(value_ty.name(),
                             "int" | "double" | "float" | "long" | "bool" | "byte"
                             | "short" | "half" | "quad" | "u8" | "u16" | "u32" | "u64" | "size"
-                            | "Variant")
+                            | "string" | "Variant")
                             || self.class_infos.contains_key(value_ty.name())
                         {
                             return self.compile_hashmap_get_typed(obj, &args[0], &value_ty).map(Some);

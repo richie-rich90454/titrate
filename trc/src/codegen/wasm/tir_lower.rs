@@ -77,6 +77,7 @@ use crate::tir::{
     TirStmt, TirType, VTableId,
 };
 
+use super::numeric::{self, NativeNumericOp, NumericPlan};
 use super::runtime::{self, import_index, IMPORT_COUNT};
 use super::WTy;
 
@@ -103,6 +104,41 @@ fn value_kind(ty: WTy) -> WasmValueKind {
         WTy::Str => WasmValueKind::Str,
         WTy::Handle => WasmValueKind::Handle,
         WTy::Void | WTy::Unknown => WasmValueKind::Void,
+    }
+}
+
+/// Logical width of an integer value. Every integer lives in an i64 slot, but
+/// Titrate `int` is 32-bit: arithmetic wraps, shifts mask by 31 and comparisons
+/// use the 32-bit signed view, matching the bytecode VM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IntWidth {
+    I32,
+    I64,
+    Other,
+}
+
+fn is_int_native(op: NativeNumericOp) -> bool {
+    matches!(
+        op,
+        NativeNumericOp::Clz
+            | NativeNumericOp::Ctz
+            | NativeNumericOp::PopCnt
+            | NativeNumericOp::Rotl
+            | NativeNumericOp::Rotr
+    )
+}
+
+fn type_width(ty: &TirType, names: &NameInterner) -> IntWidth {
+    match ty {
+        TirType::Named { name, .. } => match names.get(*name) {
+            Some("int") => IntWidth::I32,
+            Some(
+                "byte" | "short" | "long" | "vast" | "uvast" | "size" | "u8" | "u16" | "u32"
+                | "u64",
+            ) => IntWidth::I64,
+            _ => IntWidth::Other,
+        },
+        TirType::Ref(_) | TirType::MutRef(_) | TirType::Tuple(_) => IntWidth::Other,
     }
 }
 
@@ -295,7 +331,10 @@ struct FuncPlan {
     param_names: Vec<NameId>,
     /// Physical parameter types. Method functions carry a leading `this`.
     params: Vec<WTy>,
+    /// Logical integer width per physical parameter.
+    param_widths: Vec<IntWidth>,
     ret: WTy,
+    ret_width: IntWidth,
     index: u32,
     is_method: bool,
     generic: bool,
@@ -309,6 +348,8 @@ enum NativeCall {
     Math { index: u32 },
     StrLen,
     StrEq,
+    /// A single-instruction numeric intrinsic (`clz`, `popcnt`, `rotl`, ...).
+    Numeric(NativeNumericOp),
     /// `toString` / `Integer.toString` / `Double.toString` / ...: stringify
     /// the single argument using the same coercion as `+` on strings.
     ToString,
@@ -323,6 +364,7 @@ impl NativeCall {
             Self::Math { index } => format!("host:{}", index),
             Self::StrLen => "str_len".to_string(),
             Self::StrEq => "str_eq".to_string(),
+            Self::Numeric(op) => format!("numeric:{:?}", op),
             Self::ToString => "to_string".to_string(),
         }
     }
@@ -338,7 +380,10 @@ struct Emitter<'a> {
     locals: Vec<(u32, ValType)>,
     local_count: u32,
     local_map: HashMap<NameId, (u32, WTy)>,
+    local_widths: HashMap<NameId, IntWidth>,
+    global_widths: HashMap<NameId, IntWidth>,
     scopes: Vec<HashMap<NameId, (u32, WTy)>>,
+    width_scopes: Vec<HashMap<NameId, IntWidth>>,
     labels: Vec<Label>,
     loops: Vec<LoopCtx>,
     ret: WTy,
@@ -365,12 +410,14 @@ impl<'a> Emitter<'a> {
                 .to_string();
             let mut param_names = Vec::new();
             let mut params = Vec::new();
+            let mut param_widths = Vec::new();
             for param in &function.params {
                 program.name(param.name).ok_or_else(|| {
                     format!("wasm TIR: invalid parameter name id {}", param.name.as_u16())
                 })?;
                 param_names.push(param.name);
                 params.push(wty_of(&param.typ, &program.names)?);
+                param_widths.push(type_width(&param.typ, &program.names));
             }
             let ret = function
                 .return_type
@@ -378,17 +425,25 @@ impl<'a> Emitter<'a> {
                 .map(|t| wty_of(t, &program.names))
                 .transpose()?
                 .unwrap_or(WTy::Void);
+            let ret_width = function
+                .return_type
+                .as_ref()
+                .map(|t| type_width(t, &program.names))
+                .unwrap_or(IntWidth::Other);
             // TIR names methods as `Class.method`; top-level functions have no
             // separator. A method's implicit receiver is physical parameter 0.
             let is_method = name.contains('.');
             if is_method {
                 params.insert(0, WTy::Handle);
+                param_widths.insert(0, IntWidth::Other);
             }
             funcs.push(FuncPlan {
                 name,
                 param_names,
                 params,
+                param_widths,
                 ret,
+                ret_width,
                 index: IMPORT_COUNT + index as u32,
                 is_method,
                 generic: !function.type_params.is_empty(),
@@ -399,6 +454,7 @@ impl<'a> Emitter<'a> {
         }
 
         let mut globals = HashMap::new();
+        let mut global_widths = HashMap::new();
         let mut global_defs = Vec::new();
         for (index, global) in program.globals.iter().enumerate() {
             program.name(global.name).ok_or_else(|| {
@@ -413,6 +469,11 @@ impl<'a> Emitter<'a> {
             if ty == WTy::Void {
                 continue;
             }
+            let width = global
+                .typ
+                .as_ref()
+                .map(|t| type_width(t, &program.names))
+                .unwrap_or(IntWidth::I64);
             let init = match global.init {
                 Some(TirExpr::Literal(Literal::Int(v), _)) => v as u64,
                 Some(TirExpr::Literal(Literal::Float(f), _)) => f.to_bits(),
@@ -421,6 +482,7 @@ impl<'a> Emitter<'a> {
                 _ => 0,
             };
             globals.insert(global.name, (global_defs.len() as u32 + 1, ty));
+            global_widths.insert(global.name, width);
             global_defs.push((val_type(ty).unwrap_or(ValType::I32), init));
         }
 
@@ -455,7 +517,10 @@ impl<'a> Emitter<'a> {
             locals: Vec::new(),
             local_count: 0,
             local_map: HashMap::new(),
+            local_widths: HashMap::new(),
+            global_widths,
             scopes: Vec::new(),
+            width_scopes: Vec::new(),
             labels: Vec::new(),
             loops: Vec::new(),
             ret: WTy::Void,
@@ -561,7 +626,9 @@ impl<'a> Emitter<'a> {
         self.instrs.clear();
         self.locals.clear();
         self.local_map.clear();
+        self.local_widths.clear();
         self.scopes.clear();
+        self.width_scopes.clear();
         self.labels.clear();
         self.loops.clear();
         self.ret = plan.ret;
@@ -571,6 +638,8 @@ impl<'a> Emitter<'a> {
         for (i, name) in plan.param_names.iter().enumerate() {
             self.local_map
                 .insert(*name, ((i + offset) as u32, plan.params[i + offset]));
+            self.local_widths
+                .insert(*name, plan.param_widths[i + offset]);
         }
     }
 
@@ -671,11 +740,15 @@ impl<'a> Emitter<'a> {
 
     fn push_scope(&mut self) {
         self.scopes.push(self.local_map.clone());
+        self.width_scopes.push(self.local_widths.clone());
     }
 
     fn pop_scope(&mut self) {
         if let Some(saved) = self.scopes.pop() {
             self.local_map = saved;
+        }
+        if let Some(saved) = self.width_scopes.pop() {
+            self.local_widths = saved;
         }
     }
 
@@ -792,6 +865,14 @@ impl<'a> Emitter<'a> {
         if name == "toString" || name.ends_with(".toString") {
             return Ok(NativeCall::ToString);
         }
+        // Integer bit intrinsics (`clz`, `popcnt`, `rotl`, ...) become one
+        // WebAssembly instruction, choosing the 32- or 64-bit form at emit
+        // time from the operand width.
+        if let Some(NumericPlan::Native(op)) = numeric::plan(name) {
+            if is_int_native(op) {
+                return Ok(NativeCall::Numeric(op));
+            }
+        }
         let (module, method) = name
             .split_once('.')
             .ok_or_else(|| format!("wasm TIR: native call '{}' is not a module.method name", name))?;
@@ -882,6 +963,7 @@ impl<'a> Emitter<'a> {
             NativeCall::Math { .. } => WTy::F64,
             NativeCall::StrLen => WTy::I64,
             NativeCall::StrEq => WTy::Bool,
+            NativeCall::Numeric(_) => WTy::I64,
             NativeCall::ToString => WTy::Str,
         })
     }
@@ -919,6 +1001,11 @@ impl<'a> Emitter<'a> {
                     (None, Some(expression)) => self.infer_expr(expression)?,
                     (None, None) => WTy::I64,
                 };
+                let width = match (&typ, init) {
+                    (Some(t), _) => type_width(t, &self.program.names),
+                    (None, Some(expression)) => self.width_of(expression)?,
+                    (None, None) => IntWidth::Other,
+                };
                 match init {
                     Some(expression) => {
                         let from = self.emit_expr(expression)?;
@@ -928,6 +1015,7 @@ impl<'a> Emitter<'a> {
                 }
                 let index = self.add_local(ty);
                 self.local_map.insert(*name, (index, ty));
+                self.local_widths.insert(*name, width);
                 self.push(LocalSet(index));
             }
             TirStmt::Return(value) => {
@@ -1068,6 +1156,99 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    // ---- logical integer width ----------------------------------------------
+
+    /// Logical integer width of an expression, used to select 32-bit `int`
+    /// semantics. Mirrors the AST path's `DType` decision.
+    fn width_of(&self, expression: &TirExpr) -> Result<IntWidth, String> {
+        match expression {
+            TirExpr::Literal(literal, _) => Ok(match literal {
+                Literal::Int(v) if i32::try_from(*v).is_ok() => IntWidth::I32,
+                Literal::Int(_) => IntWidth::I64,
+                _ => IntWidth::Other,
+            }),
+            TirExpr::Var(name, _) => Ok(self
+                .local_widths
+                .get(name)
+                .or_else(|| self.global_widths.get(name))
+                .copied()
+                .unwrap_or(IntWidth::Other)),
+            TirExpr::Unary { op, operand, .. } => match op {
+                UnOp::Neg | UnOp::BitNot => self.width_of(operand),
+                UnOp::Not => Ok(IntWidth::Other),
+            },
+            TirExpr::Binary { op, left, right, .. } => {
+                if matches!(
+                    op,
+                    Operator::Eq
+                        | Operator::Ne
+                        | Operator::Lt
+                        | Operator::Gt
+                        | Operator::Le
+                        | Operator::Ge
+                        | Operator::And
+                        | Operator::Or
+                ) {
+                    return Ok(IntWidth::Other);
+                }
+                let lt = self.infer_expr(left)?;
+                let rt = self.infer_expr(right)?;
+                if lt == WTy::F64 || rt == WTy::F64 || lt == WTy::Str || rt == WTy::Str {
+                    return Ok(IntWidth::Other);
+                }
+                let lw = self.width_of(left)?;
+                let rw = self.width_of(right)?;
+                Ok(if lw == IntWidth::I64 || rw == IntWidth::I64 {
+                    IntWidth::I64
+                } else if lw == IntWidth::I32 || rw == IntWidth::I32 {
+                    IntWidth::I32
+                } else {
+                    IntWidth::Other
+                })
+            }
+            TirExpr::Assign { target, .. } => self.width_of(target),
+            TirExpr::Cast { typ, .. } => Ok(type_width(typ, &self.program.names)),
+            TirExpr::Ref { value, .. } => self.width_of(value),
+            TirExpr::Ternary { then_expr, .. } => self.width_of(then_expr),
+            TirExpr::Call { target, .. } => self.call_width(target),
+            TirExpr::Field { field, slot, .. } => {
+                let (resolved, _) = self.field_plan(*field, *slot)?;
+                Ok(type_width(&resolved.typ, &self.program.names))
+            }
+            TirExpr::This(_) | TirExpr::Unit(_) | TirExpr::Is { .. } | TirExpr::New { .. }
+            | TirExpr::Tuple { .. } => Ok(IntWidth::Other),
+        }
+    }
+
+    fn call_width(&self, target: &CallTarget) -> Result<IntWidth, String> {
+        match target {
+            CallTarget::Direct(id) => Ok(self.func_plan(*id)?.ret_width),
+            CallTarget::Virtual { vtable, slot } => {
+                let (_, target) = self.resolve_virtual(*vtable, *slot)?;
+                Ok(self.func_plan(target)?.ret_width)
+            }
+            CallTarget::Native { name } => {
+                let raw = self.name(*name)?;
+                if let Some(NumericPlan::Native(op)) = numeric::plan(raw) {
+                    if is_int_native(op) {
+                        return Ok(IntWidth::I32);
+                    }
+                }
+                Ok(match self.native_ret(raw) {
+                    Ok(WTy::I64) => IntWidth::I64,
+                    _ => IntWidth::Other,
+                })
+            }
+            CallTarget::External { name } => {
+                let raw = self.name(*name)?;
+                Ok(match self.native_ret(raw) {
+                    Ok(WTy::I64) => IntWidth::I64,
+                    _ => IntWidth::Other,
+                })
+            }
+        }
+    }
+
     // ---- expressions --------------------------------------------------------
 
     fn emit_expr(&mut self, expression: &TirExpr) -> Result<WTy, String> {
@@ -1135,6 +1316,10 @@ impl<'a> Emitter<'a> {
                             self.i64c(0);
                             self.push(LocalGet(tmp));
                             self.push(I64Sub);
+                            if self.width_of(operand)? == IntWidth::I32 {
+                                self.push(I32WrapI64);
+                                self.push(I64ExtendI32S);
+                            }
                         }
                         Ok(if ty == WTy::F64 { WTy::F64 } else { WTy::I64 })
                     }
@@ -1142,6 +1327,10 @@ impl<'a> Emitter<'a> {
                         self.coerce(ty, WTy::I64)?;
                         self.i64c(-1);
                         self.push(I64Xor);
+                        if self.width_of(operand)? == IntWidth::I32 {
+                            self.push(I32WrapI64);
+                            self.push(I64ExtendI32S);
+                        }
                         Ok(WTy::I64)
                     }
                     UnOp::Not => {
@@ -1260,6 +1449,17 @@ impl<'a> Emitter<'a> {
             return Ok(WTy::Str);
         }
 
+        // Titrate `int` is 32-bit: when neither operand is 64-bit and at least
+        // one is `int`, arithmetic wraps at 32 bits, shifts mask by 31 and
+        // comparisons use the 32-bit signed view.
+        let narrow = {
+            let lw = self.width_of(left)?;
+            let rw = self.width_of(right)?;
+            lw != IntWidth::I64
+                && rw != IntWidth::I64
+                && (lw == IntWidth::I32 || rw == IntWidth::I32)
+        };
+
         match op {
             Operator::Eq | Operator::Ne | Operator::Lt | Operator::Gt | Operator::Le
             | Operator::Ge => {
@@ -1297,15 +1497,21 @@ impl<'a> Emitter<'a> {
                 } else {
                     let a = self.emit_expr(left)?;
                     self.coerce(a, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     let b = self.emit_expr(right)?;
                     self.coerce(b, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     self.push(match op {
-                        Operator::Eq => I64Eq,
-                        Operator::Ne => I64Ne,
-                        Operator::Lt => I64LtS,
-                        Operator::Gt => I64GtS,
-                        Operator::Le => I64LeS,
-                        Operator::Ge => I64GeS,
+                        Operator::Eq => if narrow { I32Eq } else { I64Eq },
+                        Operator::Ne => if narrow { I32Ne } else { I64Ne },
+                        Operator::Lt => if narrow { I32LtS } else { I64LtS },
+                        Operator::Gt => if narrow { I32GtS } else { I64GtS },
+                        Operator::Le => if narrow { I32LeS } else { I64LeS },
+                        Operator::Ge => if narrow { I32GeS } else { I64GeS },
                         _ => unreachable!(),
                     });
                 }
@@ -1349,24 +1555,66 @@ impl<'a> Emitter<'a> {
                     }
                     Ok(WTy::F64)
                 } else {
+                    if matches!(op, Operator::Div | Operator::Mod) {
+                        // INT_MIN / -1 would trap in WASM but wraps to
+                        // INT_MIN in the VM; INT_MIN % -1 is 0. Division by
+                        // zero is left to trap (it aborts in the VM too).
+                        let a = self.emit_expr(left)?;
+                        self.coerce(a, WTy::I64)?;
+                        let al = self.add_local(WTy::I64);
+                        self.push(LocalSet(al));
+                        let b = self.emit_expr(right)?;
+                        self.coerce(b, WTy::I64)?;
+                        let bl = self.add_local(WTy::I64);
+                        self.push(LocalSet(bl));
+                        self.push(LocalGet(bl));
+                        self.i64c(-1);
+                        self.push(I64Eq);
+                        self.push(If(BlockType::Result(ValType::I64)));
+                        self.i64c(0);
+                        if *op == Operator::Div {
+                            self.push(LocalGet(al));
+                            self.push(I64Sub);
+                        }
+                        self.push(Else);
+                        self.push(LocalGet(al));
+                        self.push(LocalGet(bl));
+                        self.push(if *op == Operator::Div { I64DivS } else { I64RemS });
+                        self.push(End);
+                        if narrow {
+                            self.push(I32WrapI64);
+                            self.push(I64ExtendI32S);
+                        }
+                        return Ok(WTy::I64);
+                    }
                     let a = self.emit_expr(left)?;
                     self.coerce(a, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     let b = self.emit_expr(right)?;
                     self.coerce(b, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     self.push(match op {
-                        Operator::Add => I64Add,
-                        Operator::Sub => I64Sub,
-                        Operator::Mul => I64Mul,
-                        Operator::Div => I64DivS,
-                        Operator::Mod => I64RemS,
-                        Operator::BitAnd => I64And,
-                        Operator::BitOr => I64Or,
-                        Operator::BitXor => I64Xor,
-                        Operator::BitShl => I64Shl,
-                        Operator::BitShr => I64ShrS,
-                        Operator::BitUshr => I64ShrU,
+                        Operator::Add => if narrow { I32Add } else { I64Add },
+                        Operator::Sub => if narrow { I32Sub } else { I64Sub },
+                        Operator::Mul => if narrow { I32Mul } else { I64Mul },
+                        Operator::Div => if narrow { I32DivS } else { I64DivS },
+                        Operator::Mod => if narrow { I32RemS } else { I64RemS },
+                        Operator::BitAnd => if narrow { I32And } else { I64And },
+                        Operator::BitOr => if narrow { I32Or } else { I64Or },
+                        Operator::BitXor => if narrow { I32Xor } else { I64Xor },
+                        Operator::BitShl => if narrow { I32Shl } else { I64Shl },
+                        Operator::BitShr => if narrow { I32ShrS } else { I64ShrS },
+                        Operator::BitUshr => if narrow { I32ShrU } else { I64ShrU },
                         _ => return Err(format!("wasm TIR: unsupported integer operator {:?}", op)),
                     });
+                    if narrow {
+                        // Keep the slot canonical: 32-bit result sign-extended.
+                        self.push(I64ExtendI32S);
+                    }
                     Ok(WTy::I64)
                 }
             }
@@ -1611,6 +1859,24 @@ impl<'a> Emitter<'a> {
                 self.coerce(b, WTy::Str)?;
                 self.call_host("str_eq")?;
                 Ok(WTy::Bool)
+            }
+            NativeCall::Numeric(op) => {
+                let first = args.first().ok_or_else(|| {
+                    format!("wasm TIR: numeric intrinsic {:?} expects an operand", op)
+                })?;
+                let narrow = self.width_of(first)? == IntWidth::I32;
+                for arg in args {
+                    let ty = self.emit_expr(arg)?;
+                    self.coerce(ty, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
+                }
+                numeric::emit_native(op, !narrow, &mut self.instrs);
+                if narrow {
+                    self.push(I64ExtendI32S);
+                }
+                Ok(WTy::I64)
             }
             NativeCall::ToString => {
                 let arg = args

@@ -234,7 +234,9 @@ impl Interpreter {
 
     pub(super) fn eval_literal(&self, lit: &ast::Literal) -> Result<Value, String> {
         match lit {
-            ast::Literal::Int(v) => Ok(Value::Long(*v)),
+            ast::Literal::Int(v) => Ok(i32::try_from(*v)
+                .map(Value::Int)
+                .unwrap_or(Value::Long(*v))),
             ast::Literal::Float(v) => Ok(Value::Double(*v)),
             ast::Literal::Bool(b) => Ok(Value::Bool(*b)),
             ast::Literal::Char(c) => Ok(Value::Char(*c)),

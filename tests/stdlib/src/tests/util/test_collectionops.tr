@@ -1,0 +1,31 @@
+// Test file for util/CollectionOps.tr
+// Exercises the predicate folds any/none over ArrayList<T>.
+import tt::util::CollectionOps;
+import tt::util::ArrayList;
+
+public fn test_collectionops_any_none(): void {
+    let nums: ArrayList<int> = new ArrayList<int>();
+    nums.add(3);
+    nums.add(1);
+    nums.add(4);
+    nums.add(5);
+    let even: fn(int): bool = fn(x: int): bool { return x % 2 == 0; };
+    let big: fn(int): bool = fn(x: int): bool { return x > 10; };
+    let ok: bool = CollectionOps.any(nums, even) && !CollectionOps.any(nums, big);
+    ok = ok && CollectionOps.none(nums, big) && !CollectionOps.none(nums, even);
+    if (ok) {
+        io::println("PASS: CollectionOps.any/none");
+    } else {
+        io::println("FAIL: CollectionOps.any/none");
+    }
+}
+
+public fn test_collectionops_any_none_empty(): void {
+    let empty: ArrayList<int> = new ArrayList<int>();
+    let even: fn(int): bool = fn(x: int): bool { return x % 2 == 0; };
+    if (!CollectionOps.any(empty, even) && CollectionOps.none(empty, even)) {
+        io::println("PASS: CollectionOps.any/none empty");
+    } else {
+        io::println("FAIL: CollectionOps.any/none empty");
+    }
+}

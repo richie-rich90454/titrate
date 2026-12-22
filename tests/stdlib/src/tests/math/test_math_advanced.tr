@@ -268,8 +268,23 @@ public fn test_mathadvanced_nextUp_nextDown(): void {
     }
 }
 
+public fn test_mathadvanced_nthroot(): void {
+    if (absDiff(MathAdvanced.nthRoot(27.0, 3), 3.0) > 1e-12) {
+        io::println("FAIL: MathAdvanced.nthRoot(27, 3)");
+    } else if (absDiff(MathAdvanced.nthRoot(16.0, 4), 2.0) > 1e-12) {
+        io::println("FAIL: MathAdvanced.nthRoot(16, 4)");
+    } else if (absDiff(MathAdvanced.nthRoot(-8.0, 3), -2.0) > 1e-12) {
+        io::println("FAIL: MathAdvanced.nthRoot(-8, 3)");
+    } else if (MathAdvanced.nthRoot(-4.0, 2) == MathAdvanced.nthRoot(-4.0, 2)) {
+        io::println("FAIL: MathAdvanced.nthRoot(-4, 2) should be NaN");
+    } else {
+        io::println("PASS: MathAdvanced.nthRoot");
+    }
+}
+
 public fn run_all_math_advanced_tests(): void {
     io::println("=== MathAdvanced.tr Tests ===");
+    test_mathadvanced_nthroot();
     test_mathadvanced_sqrt_cbrt();
     test_mathadvanced_pow();
     test_mathadvanced_exp_ln();

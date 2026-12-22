@@ -392,6 +392,7 @@ use crate::parser;
     }
 
 mod vars;
+mod map_get;
 mod ops;
 mod flow;
 mod release;

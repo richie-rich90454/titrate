@@ -68,11 +68,11 @@ fn method_of(name: &str) -> &str {
 /// decides the plan.
 pub fn plan(name: &str) -> Option<NumericPlan> {
     Some(match method_of(name) {
-        "clz" | "leadingZeros" => NumericPlan::Native(NativeNumericOp::Clz),
-        "ctz" | "trailingZeros" => NumericPlan::Native(NativeNumericOp::Ctz),
+        "clz" | "leadingZeros" | "numberOfLeadingZeros" => NumericPlan::Native(NativeNumericOp::Clz),
+        "ctz" | "trailingZeros" | "numberOfTrailingZeros" => NumericPlan::Native(NativeNumericOp::Ctz),
         "popcnt" | "bitCount" => NumericPlan::Native(NativeNumericOp::PopCnt),
-        "rotl" => NumericPlan::Native(NativeNumericOp::Rotl),
-        "rotr" => NumericPlan::Native(NativeNumericOp::Rotr),
+        "rotl" | "rotateLeft" => NumericPlan::Native(NativeNumericOp::Rotl),
+        "rotr" | "rotateRight" => NumericPlan::Native(NativeNumericOp::Rotr),
         "abs" | "fabs" => NumericPlan::Native(NativeNumericOp::Abs),
         "sqrt" => NumericPlan::Native(NativeNumericOp::Sqrt),
         "floor" => NumericPlan::Native(NativeNumericOp::Floor),
@@ -98,14 +98,18 @@ pub fn plan(name: &str) -> Option<NumericPlan> {
 /// Emit a single native numeric instruction. Operands are already on the
 /// stack in WebAssembly order; `rotl`/`rotr` and `min`/`max`/`copysign` take
 /// two operands, the rest take one.
-pub fn emit_native(op: NativeNumericOp, out: &mut Vec<Instruction<'static>>) {
+///
+/// `wide` selects the 64-bit instruction form. Pass `false` for a 32-bit
+/// `int` operand: `clz`/`ctz`/`popcnt` then count within 32 bits and the
+/// rotations wrap at 32, matching the bytecode VM's `int` semantics.
+pub fn emit_native(op: NativeNumericOp, wide: bool, out: &mut Vec<Instruction<'static>>) {
     use Instruction::*;
     out.push(match op {
-        NativeNumericOp::Clz => I64Clz,
-        NativeNumericOp::Ctz => I64Ctz,
-        NativeNumericOp::PopCnt => I64Popcnt,
-        NativeNumericOp::Rotl => I64Rotl,
-        NativeNumericOp::Rotr => I64Rotr,
+        NativeNumericOp::Clz => if wide { I64Clz } else { I32Clz },
+        NativeNumericOp::Ctz => if wide { I64Ctz } else { I32Ctz },
+        NativeNumericOp::PopCnt => if wide { I64Popcnt } else { I32Popcnt },
+        NativeNumericOp::Rotl => if wide { I64Rotl } else { I32Rotl },
+        NativeNumericOp::Rotr => if wide { I64Rotr } else { I32Rotr },
         NativeNumericOp::Abs => F64Abs,
         NativeNumericOp::Sqrt => F64Sqrt,
         NativeNumericOp::Floor => F64Floor,
@@ -228,8 +232,28 @@ mod tests {
         ];
         for op in ops {
             let mut out = Vec::new();
-            emit_native(op, &mut out);
+            emit_native(op, true, &mut out);
             assert_eq!(out.len(), 1, "{:?}", op);
+        }
+    }
+
+    #[test]
+    fn integer_native_ops_follow_operand_width() {
+        use Instruction::*;
+        let cases = [
+            (NativeNumericOp::Clz, I64Clz, I32Clz),
+            (NativeNumericOp::Ctz, I64Ctz, I32Ctz),
+            (NativeNumericOp::PopCnt, I64Popcnt, I32Popcnt),
+            (NativeNumericOp::Rotl, I64Rotl, I32Rotl),
+            (NativeNumericOp::Rotr, I64Rotr, I32Rotr),
+        ];
+        for (op, wide, narrow) in cases {
+            let mut out = Vec::new();
+            emit_native(op, true, &mut out);
+            assert_eq!(format!("{:?}", out), format!("{:?}", vec![wide]), "{:?} wide", op);
+            let mut out = Vec::new();
+            emit_native(op, false, &mut out);
+            assert_eq!(format!("{:?}", out), format!("{:?}", vec![narrow]), "{:?} narrow", op);
         }
     }
 

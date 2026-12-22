@@ -20,7 +20,7 @@ fn hof_closure_index(args: &[Expr], method: &str, dt: &dyn Fn(&Expr) -> DType) -
 
 fn map_key_kind(key: &DType) -> &'static str {
     match key {
-        DType::I64 => "i64",
+        DType::I32 | DType::I64 => "i64",
         DType::F64 => "f64",
         DType::Bool => "bool",
         _ => "str",
@@ -725,7 +725,7 @@ impl<'a> WasmBackend<'a> {
             "max" | "min" => {
                 let rem = self.emit_iterator_remaining(elems, idx)?;
                 let host = match elem {
-                    DType::I64 => format!("list_{}_i64", method),
+                    DType::I32 | DType::I64 => format!("list_{}_i64", method),
                     DType::F64 => format!("list_{}_f64", method),
                     _ => {
                         return Err(format!(
@@ -833,7 +833,7 @@ impl<'a> WasmBackend<'a> {
                 self.push(LocalSet(h));
                 self.compile_map_key(&args[0], key)?;
                 let kt = match key {
-                    DType::I64 => WTy::I64,
+                    DType::I32 | DType::I64 => WTy::I64,
                     DType::F64 => WTy::F64,
                     DType::Bool => WTy::Bool,
                     _ => WTy::Str,
@@ -873,7 +873,7 @@ impl<'a> WasmBackend<'a> {
                 self.push(LocalSet(h));
                 self.compile_map_key(&args[0], key)?;
                 let kt = match key {
-                    DType::I64 => WTy::I64,
+                    DType::I32 | DType::I64 => WTy::I64,
                     DType::F64 => WTy::F64,
                     _ => WTy::Str,
                 };
@@ -985,7 +985,7 @@ impl<'a> WasmBackend<'a> {
                 self.push(LocalSet(h));
                 self.compile_map_key(&args[0], key)?;
                 let kt = match key {
-                    DType::I64 => WTy::I64,
+                    DType::I32 | DType::I64 => WTy::I64,
                     DType::F64 => WTy::F64,
                     DType::Bool => WTy::Bool,
                     _ => WTy::Str,
@@ -1025,7 +1025,7 @@ impl<'a> WasmBackend<'a> {
                 self.push(LocalSet(h));
                 self.compile_map_key(&args[0], key)?;
                 let kt = match key {
-                    DType::I64 => WTy::I64,
+                    DType::I32 | DType::I64 => WTy::I64,
                     DType::F64 => WTy::F64,
                     DType::Bool => WTy::Bool,
                     _ => WTy::Str,
@@ -1212,7 +1212,7 @@ impl<'a> WasmBackend<'a> {
             t = WTy::Str;
         }
         match key {
-            DType::I64 => self.coerce(t, WTy::I64),
+            DType::I32 | DType::I64 => self.coerce(t, WTy::I64),
             DType::F64 => self.coerce(t, WTy::F64),
             DType::Bool => self.coerce(t, WTy::Bool),
             _ => self.coerce(t, WTy::Str),
@@ -2051,8 +2051,13 @@ impl<'a> WasmBackend<'a> {
         self.push(BrIf(d));
 
         self.push_scope();
+        let range_dt = if self.dtype_of(start) == DType::I64 || self.dtype_of(end) == DType::I64 {
+            DType::I64
+        } else {
+            DType::I32
+        };
         self.local_map.insert(f.var.clone(), (cur, WTy::I64));
-        self.local_dtypes.insert(f.var.clone(), DType::I64);
+        self.local_dtypes.insert(f.var.clone(), range_dt);
         self.compile_block(&f.body)?;
         self.pop_scope();
 

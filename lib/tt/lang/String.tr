@@ -64,6 +64,26 @@ public fn repeat(s: string, count: int): string {
     return result;
 }
 
+// Expand tabs to spaces using 8-column tab stops (Python str.expandtabs default).
+public fn expandtabs(s: string): string {
+    var result: string = "";
+    var column: int = 0;
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let ch: string = String_charAt(s, i);
+        if (ch == "\t") {
+            let spaces: int = 8 - (column % 8);
+            result = result + repeat(" ", spaces);
+            column = column + spaces;
+        } else {
+            result = result + ch;
+            if (ch == "\n") { column = 0; } else { column = column + 1; }
+        }
+        i = i + 1;
+    }
+    return result;
+}
+
 public fn reverse(s: string): string {
     var result: string = "";
     var i: int = String_length(s) - 1;

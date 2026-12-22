@@ -375,6 +375,12 @@ impl<'a> WasmBackend<'a> {
                         }
                     } else {
                         self.coerce(from, ret)?;
+                        if self.current_ret_dtype == DType::I32 {
+                            // Canonicalize the 32-bit `int` result at the
+                            // function boundary so callers see a wrapped value.
+                            self.push(I32WrapI64);
+                            self.push(I64ExtendI32S);
+                        }
                     }
                 }
                 self.push(Return);
@@ -962,6 +968,7 @@ impl<'a> WasmBackend<'a> {
                 Ok(WTy::Handle)
             }
             Expr::Unary(op, inner, _) => {
+                let dt = self.dtype_of(inner);
                 let t = self.compile_expr(inner)?;
                 match op {
                     UnOp::Neg => {
@@ -975,6 +982,10 @@ impl<'a> WasmBackend<'a> {
                             self.i64c(0);
                             self.push(LocalGet(tmp));
                             self.push(I64Sub);
+                            if dt == DType::I32 {
+                                self.push(I32WrapI64);
+                                self.push(I64ExtendI32S);
+                            }
                         }
                         Ok(if t == WTy::F64 { WTy::F64 } else { WTy::I64 })
                     }
@@ -982,6 +993,10 @@ impl<'a> WasmBackend<'a> {
                         self.coerce(t, WTy::I64)?;
                         self.i64c(-1);
                         self.push(I64Xor);
+                        if dt == DType::I32 {
+                            self.push(I32WrapI64);
+                            self.push(I64ExtendI32S);
+                        }
                         Ok(WTy::I64)
                     }
                     UnOp::Not => {
@@ -1104,8 +1119,21 @@ impl<'a> WasmBackend<'a> {
             Expr::Cast(inner, target, _) => {
                 let from = self.compile_expr(inner)?;
                 let to = ty_of(target);
-                self.coerce(from, to)?;
-                Ok(to)
+                if self.dtype_of_type(target) == DType::I32 {
+                    // Match the VM's 32-bit `int`: saturate doubles at the
+                    // i32 range and truncate wider integers to 32 bits.
+                    match from {
+                        WTy::F64 => self.push(I32TruncSatF64S),
+                        WTy::I64 => self.push(I32WrapI64),
+                        WTy::Bool | WTy::Char => {}
+                        _ => return Err(format!("wasm: cannot cast {:?} to int", from)),
+                    }
+                    self.push(I64ExtendI32S);
+                    Ok(WTy::I64)
+                } else {
+                    self.coerce(from, to)?;
+                    Ok(to)
+                }
             }
             Expr::MemberAccess(obj, field, _) => {
                 let class = self.class_of_expr(obj).ok_or_else(|| {
@@ -1146,6 +1174,13 @@ impl<'a> WasmBackend<'a> {
     fn compile_binary(&mut self, l: &Expr, op: &Operator, r: &Expr) -> Result<WTy, String> {
         use Instruction::*;
         let ldt = self.dtype_of(l);
+        let rdt = self.dtype_of(r);
+        // Titrate `int` is 32-bit: when neither operand is 64-bit and at least
+        // one is `int`, arithmetic wraps at 32 bits, shifts mask by 31 and
+        // comparisons use the 32-bit signed view (spec §19.2, §19.3, §19.5).
+        let narrow = ldt != DType::I64
+            && rdt != DType::I64
+            && (ldt == DType::I32 || rdt == DType::I32);
         let method = match op {
             Operator::Add => "operator+",
             Operator::Sub => "operator-",
@@ -1230,15 +1265,21 @@ impl<'a> WasmBackend<'a> {
                 } else {
                     let a = self.compile_expr(l)?;
                     self.coerce(a, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     let b = self.compile_expr(r)?;
                     self.coerce(b, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     self.push(match op {
-                        Operator::Eq => I64Eq,
-                        Operator::Ne => I64Ne,
-                        Operator::Lt => I64LtS,
-                        Operator::Gt => I64GtS,
-                        Operator::Le => I64LeS,
-                        Operator::Ge => I64GeS,
+                        Operator::Eq => if narrow { I32Eq } else { I64Eq },
+                        Operator::Ne => if narrow { I32Ne } else { I64Ne },
+                        Operator::Lt => if narrow { I32LtS } else { I64LtS },
+                        Operator::Gt => if narrow { I32GtS } else { I64GtS },
+                        Operator::Le => if narrow { I32LeS } else { I64LeS },
+                        Operator::Ge => if narrow { I32GeS } else { I64GeS },
                         _ => unreachable!(),
                     });
                 }
@@ -1280,24 +1321,66 @@ impl<'a> WasmBackend<'a> {
                     }
                     Ok(WTy::F64)
                 } else {
+                    if matches!(op, Operator::Div | Operator::Mod) {
+                        // INT_MIN / -1 would trap in WASM but wraps to
+                        // INT_MIN in the VM; INT_MIN % -1 is 0. Division by
+                        // zero is left to trap (it aborts in the VM too).
+                        let a = self.compile_expr(l)?;
+                        self.coerce(a, WTy::I64)?;
+                        let al = self.add_local(WTy::I64);
+                        self.push(LocalSet(al));
+                        let b = self.compile_expr(r)?;
+                        self.coerce(b, WTy::I64)?;
+                        let bl = self.add_local(WTy::I64);
+                        self.push(LocalSet(bl));
+                        self.push(LocalGet(bl));
+                        self.i64c(-1);
+                        self.push(I64Eq);
+                        self.push(If(BlockType::Result(ValType::I64)));
+                        self.i64c(0);
+                        if *op == Operator::Div {
+                            self.push(LocalGet(al));
+                            self.push(I64Sub);
+                        }
+                        self.push(Else);
+                        self.push(LocalGet(al));
+                        self.push(LocalGet(bl));
+                        self.push(if *op == Operator::Div { I64DivS } else { I64RemS });
+                        self.push(End);
+                        if narrow {
+                            self.push(I32WrapI64);
+                            self.push(I64ExtendI32S);
+                        }
+                        return Ok(WTy::I64);
+                    }
                     let a = self.compile_expr(l)?;
                     self.coerce(a, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     let b = self.compile_expr(r)?;
                     self.coerce(b, WTy::I64)?;
+                    if narrow {
+                        self.push(I32WrapI64);
+                    }
                     self.push(match op {
-                        Operator::Add => I64Add,
-                        Operator::Sub => I64Sub,
-                        Operator::Mul => I64Mul,
-                        Operator::Div => I64DivS,
-                        Operator::Mod => I64RemS,
-                        Operator::BitAnd => I64And,
-                        Operator::BitOr => I64Or,
-                        Operator::BitXor => I64Xor,
-                        Operator::BitShl => I64Shl,
-                        Operator::BitShr => I64ShrS,
-                        Operator::BitUshr => I64ShrU,
+                        Operator::Add => if narrow { I32Add } else { I64Add },
+                        Operator::Sub => if narrow { I32Sub } else { I64Sub },
+                        Operator::Mul => if narrow { I32Mul } else { I64Mul },
+                        Operator::Div => if narrow { I32DivS } else { I64DivS },
+                        Operator::Mod => if narrow { I32RemS } else { I64RemS },
+                        Operator::BitAnd => if narrow { I32And } else { I64And },
+                        Operator::BitOr => if narrow { I32Or } else { I64Or },
+                        Operator::BitXor => if narrow { I32Xor } else { I64Xor },
+                        Operator::BitShl => if narrow { I32Shl } else { I64Shl },
+                        Operator::BitShr => if narrow { I32ShrS } else { I64ShrS },
+                        Operator::BitUshr => if narrow { I32ShrU } else { I64ShrU },
                         _ => return Err(format!("wasm: unsupported integer operator {:?}", op)),
                     });
+                    if narrow {
+                        // Keep the slot canonical: 32-bit result sign-extended.
+                        self.push(I64ExtendI32S);
+                    }
                     Ok(WTy::I64)
                 }
             }
@@ -2065,7 +2148,7 @@ impl<'a> WasmBackend<'a> {
         args: &[Expr],
     ) -> Option<Result<WTy, String>> {
         let dt = self.dtype_of(obj);
-        if !matches!(dt, DType::I64 | DType::F64 | DType::Bool | DType::Char) {
+        if !matches!(dt, DType::I32 | DType::I64 | DType::F64 | DType::Bool | DType::Char) {
             return None;
         }
         if method == "toString" {

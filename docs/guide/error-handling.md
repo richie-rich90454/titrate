@@ -233,6 +233,25 @@ public fn main(): void {
 }
 ```
 
+`finally` runs on normal completion, after a caught error, and before a
+`return` leaves the `try` or `catch` block. If the `try` block throws and
+nothing catches it, the `finally` body runs and the error is then re-raised
+(unless the `finally` body itself returns or throws). `break`/`continue` that
+leave the block do not run `finally`, so use `with` for resources that must
+close on every exit.
+
+A `try` / `catch` / `finally` combination is also allowed:
+
+```titrate
+try {
+    riskyOperation();
+} catch (e: string) {
+    io::println("failed: " + e);
+} finally {
+    io::println("cleanup");
+}
+```
+
 ::: warning
 Reserve `throw`/`try`/`catch` for truly unrecoverable errors. For expected failure cases (invalid input, missing data, network timeouts), prefer `Result<T, E>` — it makes failure explicit in the type signature and forces callers to handle it.
 :::

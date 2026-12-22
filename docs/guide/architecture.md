@@ -144,6 +144,36 @@ The output is a set of `Chunk` objects, each containing:
 - A constant table (string literals, numeric constants)
 - A line number table (for error reporting)
 
+### Bytecode Verification
+
+**Module:** `trc/src/bytecode/verify.rs`
+
+Before any compiled program runs, `Vm::load_program` verifies its bytecode. The
+pass is enabled by default and rejects a program before a single instruction
+executes; a rejected program stores the structured error and `run()` reports it
+instead of executing.
+
+For every function it checks:
+
+- **Instruction decoding** — each instruction decodes from the opcode table
+  with its operands fully present (catches truncated instructions and
+  undefined opcodes).
+- **Operand bounds** — jump targets stay inside the chunk and land on an
+  instruction boundary; local, global, function, and string indices are all in
+  range for the function or program.
+- **Stack discipline** — it walks the control-flow graph propagating the
+  abstract stack height, catching stack underflow, two paths that merge with
+  different heights, and a function that can fall off the end without
+  returning.
+
+The pass is deliberately conservative: opcodes whose stack effect depends on
+runtime values (the pattern-match opcodes) are treated as an unknown height
+rather than guessed, so a valid program is never rejected on a false positive.
+
+Trusted internal bytecode can opt out by setting `TITRATE_SKIP_BYTECODE_VERIFY`
+to `1` (or `true`/`yes`/`on`) in the environment. Leave it unset for anything
+loaded from untrusted source.
+
 ### Bytecode → VM → Result
 
 **Module:** `trc/src/bytecode/vm/` (`mod.rs`, `step.rs`, `call.rs`, `cast.rs`, `object.rs`, `operators.rs`)

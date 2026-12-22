@@ -391,6 +391,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Returns true only for the canonical string layout `{ i64, ptr }`.
+    ///
+    /// `is_string_struct` also accepts tag boxes such as `Result`/enum/Variant
+    /// `{ i32, ptr }`, because container and field stores unwrap them through
+    /// field 1. Byte-content comparisons cannot: a tag is not a byte length and
+    /// `memcmp` needs an i64 count, so the string lowering must use this
+    /// stricter predicate and let `{ i32, ptr }` boxes take the Variant/tag path.
+    pub(super) fn is_i64_string_struct(&self, val: &BasicValueEnum<'ctx>) -> bool {
+        if let BasicValueEnum::StructValue(sv) = val {
+            let st = sv.get_type();
+            st.count_fields() == 2
+                && matches!(
+                    st.get_field_type_at_index(0),
+                    Some(BasicTypeEnum::IntType(it)) if it == self.context.i64_type()
+                )
+                && matches!(
+                    st.get_field_type_at_index(1),
+                    Some(BasicTypeEnum::PointerType(_))
+                )
+        } else {
+            false
+        }
+    }
+
     /// Returns true if the given Titrate type is an unsigned integer type.
     pub(super) fn is_unsigned_type(ty: &Type) -> bool {
         matches!(ty.name(), "uvast" | "u8" | "u16" | "u32" | "u64" | "size")

@@ -264,14 +264,49 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .build_int_unsigned_rem(l, r, "urem")
                             .map_err(|e| format!("build_int_unsigned_rem failed: {:?}", e))
                     }
-                } else if *op == Operator::Div {
-                    self.builder
-                        .build_int_signed_div(l, r, "sdiv")
-                        .map_err(|e| format!("build_int_signed_div failed: {:?}", e))
                 } else {
+                    // `INT_MIN / -1` and `INT_MIN % -1` are undefined in LLVM
+                    // (sdiv/srem overflow) but defined by the VM: it wraps, so
+                    // the quotient is INT_MIN and the remainder is 0. Compute
+                    // with a safe divisor and select the wrapped result.
+                    let width = r.get_type().get_bit_width();
+                    let minus_one = r.get_type().const_all_ones();
+                    let min = r.get_type().const_int(1u64 << (width - 1), false);
+                    let is_minus_one = self
+                        .builder
+                        .build_int_compare(inkwell::IntPredicate::EQ, r, minus_one, "div.is.minus.one")
+                        .map_err(|e| format!("build_int_compare div -1 failed: {:?}", e))?;
+                    let is_min = self
+                        .builder
+                        .build_int_compare(inkwell::IntPredicate::EQ, l, min, "div.is.min")
+                        .map_err(|e| format!("build_int_compare div min failed: {:?}", e))?;
+                    let overflow = self
+                        .builder
+                        .build_and(is_minus_one, is_min, "div.overflow")
+                        .map_err(|e| format!("build_and div overflow failed: {:?}", e))?;
+                    let safe_divisor = self
+                        .builder
+                        .build_select(overflow, r.get_type().const_int(1, false), r, "div.safe")
+                        .map_err(|e| format!("build_select div divisor failed: {:?}", e))?
+                        .into_int_value();
+                    let computed = if *op == Operator::Div {
+                        self.builder
+                            .build_int_signed_div(l, safe_divisor, "sdiv")
+                            .map_err(|e| format!("build_int_signed_div failed: {:?}", e))?
+                    } else {
+                        self.builder
+                            .build_int_signed_rem(l, safe_divisor, "srem")
+                            .map_err(|e| format!("build_int_signed_rem failed: {:?}", e))?
+                    };
+                    let wrapped = if *op == Operator::Div {
+                        l
+                    } else {
+                        r.get_type().const_zero()
+                    };
                     self.builder
-                        .build_int_signed_rem(l, r, "srem")
-                        .map_err(|e| format!("build_int_signed_rem failed: {:?}", e))
+                        .build_select(overflow, wrapped, computed, "div.wrapped")
+                        .map_err(|e| format!("build_select div result failed: {:?}", e))
+                        .map(|v| v.into_int_value())
                 }
             }
             Operator::Eq => self

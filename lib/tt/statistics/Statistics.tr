@@ -447,6 +447,19 @@ public fn interquartileRange(data: ArrayList<double>): double {
     return qs.get(2) - qs.get(0);
 }
 
+// Median absolute deviation: median(|x - median(x)|).
+public fn mad(data: ArrayList<double>): double {
+    if (data.size() == 0) { return 0.0; }
+    let med: double = median(data);
+    let deviations: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < data.size()) {
+        deviations.add(Math.abs(data.get(i) - med));
+        i = i + 1;
+    }
+    return median(deviations);
+}
+
 // ==================== Confidence Intervals & Hypothesis Testing ====================
 
 // Helper: get z-value for a given confidence level.

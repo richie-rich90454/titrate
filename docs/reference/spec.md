@@ -679,10 +679,10 @@ first destroyed), for each of:
 - file/socket handles: released when their `Rc` count reaches zero.
 
 On `return`, `break`, `continue`, and caught `throw`, the `Owned` values of
-the scopes being exited are dropped. `finally` blocks are specified to run
-after the try block's cleanup and before the enclosing scope's cleanup
-(§11.5); the current parser does not honor `finally` (§25.12). Whether a
-`with` resource's `close()` runs on an early exit from its body is
+the scopes being exited are dropped. `finally` blocks run after the try
+block's cleanup and before the enclosing scope's cleanup (§11.5); the edge
+cases that are not guaranteed are listed in §25.12. Whether a `with`
+resource's `close()` runs on an early exit from its body is
 implementation-defined; it is guaranteed only on normal completion.
 
 ## 16. Error propagation
@@ -1001,17 +1001,21 @@ arbitrary precision. The WASM backend maps floats to `f64`.
 
 ### 25.5 `INT_MIN / -1`
 
-The bytecode VM uses wrapping division, so `INT_MIN / -1` yields `INT_MIN`.
-The LLVM native backend emits a plain `sdiv`, for which this case is
-undefined (it traps or returns a poison value). A program MUST NOT depend on
-either result.
+Resolved. §19.4 defines the result: `INT_MIN / -1` wraps to `INT_MIN` and
+`INT_MIN % -1` is `0`. The bytecode VM wraps, and the LLVM native backend now
+guards the otherwise undefined `sdiv`/`srem` overflow case with an explicit
+check and selects the wrapped result. WASM's `div_s`/`rem_s` still trap on
+this overflow, so the WASM backend needs an equivalent guard.
 
 ### 25.6 Division-by-zero mechanism
 
-The bytecode VM raises a runtime error for integer division by zero; the
-LLVM native backend traps (for example SIGFPE); WASM traps. All terminate
-execution, but the error text and signal differ. §19.4 defines the normative
-outcome: abort.
+The normative outcome is §19.4: integer division or remainder by zero is a
+runtime error that aborts the program or task. The bytecode VM raises it as a
+catchable error (`"Division by zero"`), and the LLVM native backend lowers it
+to the same catchable error instead of a hardware trap. WASM has no exception
+support in this backend, so it still lowers to a WebAssembly trap
+(`i32.div_s`/`i64.div_s`), which aborts likewise; making it raise the VM's
+catchable error would require WASM exception handling.
 
 ### 25.7 `char`/`string` comparison
 
@@ -1050,14 +1054,19 @@ pass-through expressions with no observational effect. Ownership is a static
 property enforced by the analyzer; the WASM backend therefore does not
 enforce at runtime what the analyzer already accepted.
 
-### 25.12 `finally` is not honored
+### 25.12 `finally` edge cases
 
-The parser accepts `try { } catch (e) { } finally { }` but discards the
-`finally` block, and it desugars `try { } finally { }` into a `try`/`catch`
-whose catch block is the finally body (so it runs only on error, not on
-normal exit). §11.5 defines the intended semantics: `finally` always runs.
-Programs that need guaranteed cleanup SHOULD avoid relying on `finally`
-until this is fixed; `with` resources close on normal completion (§11.4).
+`finally` is now honored: it runs on normal completion, after a caught error,
+and before a `return` leaves the protected blocks (§11.5, §11.6). It is
+lowered by the parser into ordinary `try`/`catch`, so every backend agrees.
+Two edge cases remain unspecified-by-implementation and are not guaranteed:
+
+- a `break` or `continue` that leaves the protected blocks does not run
+  `finally`;
+- an error thrown by the `catch` block itself (or by the injected `finally`
+  during a `return`) is not followed by a second run of `finally`.
+
+`with` resources still close only on normal completion (§11.4, §15).
 
 ### 25.13 Grammar versus parser
 

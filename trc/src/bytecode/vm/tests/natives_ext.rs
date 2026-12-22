@@ -778,6 +778,24 @@ use super::vm_with_chunk;
     }
 
     #[test]
+    fn test_div_i32_min_by_minus_one_wraps() {
+        // INT_MIN / -1 wraps to INT_MIN; the LLVM backend must match this
+        // instead of hitting undefined behavior.
+        let mut chunk = Chunk::new();
+        chunk.write_opcode(OpCode::PUSH_I32, 1);
+        chunk.code.extend_from_slice(&i32::MIN.to_be_bytes());
+        chunk.source_lines.extend_from_slice(&[1; 4]);
+        chunk.write_opcode(OpCode::PUSH_I32, 1);
+        chunk.code.extend_from_slice(&(-1i32).to_be_bytes());
+        chunk.source_lines.extend_from_slice(&[1; 4]);
+        chunk.write_opcode(OpCode::DIV_I32, 1);
+        chunk.write_opcode(OpCode::RET, 1);
+        let mut vm = vm_with_chunk(chunk);
+        vm.run().expect("INT_MIN / -1 must not error");
+        assert_eq!(vm.stack.last(), Some(&Value::Int(i32::MIN)));
+    }
+
+    #[test]
     fn test_deref_non_ref() {
         let mut chunk = Chunk::new();
         chunk.write_opcode(OpCode::PUSH_I32, 1);

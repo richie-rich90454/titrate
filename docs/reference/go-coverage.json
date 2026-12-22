@@ -1,0 +1,1034 @@
+{
+  "schemaVersion": 1,
+  "generated": "scripts/gen-go-coverage.ps1",
+  "source": "Go standard library (net/http, crypto/tls, encoding/*, compress, sync, context, log/slog, text/template, testing, os, time, math/rand, strings/unicode, database/sql, go tooling)",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full Go standard library audit.",
+  "disclaimer": "Source-presence comparison with per-entry semantic notes. 'implemented' does not imply tests, backend parity, or byte-for-byte Go equivalence; 'partial' and 'missing' name the difference.",
+  "summary": {
+    "categories": 16,
+    "compared": 113,
+    "implemented": 82,
+    "partial": 15,
+    "missing": 16
+  },
+  "categories": [
+    {
+      "id": "net/http",
+      "compared": 20,
+      "implemented": 16,
+      "partial": 4,
+      "missing": 0
+    },
+    {
+      "id": "crypto/tls",
+      "compared": 5,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 2
+    },
+    {
+      "id": "encoding",
+      "compared": 9,
+      "implemented": 7,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "id": "compress",
+      "compared": 7,
+      "implemented": 4,
+      "partial": 1,
+      "missing": 2
+    },
+    {
+      "id": "sync",
+      "compared": 9,
+      "implemented": 8,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "context",
+      "compared": 5,
+      "implemented": 0,
+      "partial": 0,
+      "missing": 5
+    },
+    {
+      "id": "log/slog",
+      "compared": 4,
+      "implemented": 3,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "text/template",
+      "compared": 3,
+      "implemented": 0,
+      "partial": 1,
+      "missing": 2
+    },
+    {
+      "id": "testing",
+      "compared": 4,
+      "implemented": 2,
+      "partial": 0,
+      "missing": 2
+    },
+    {
+      "id": "os",
+      "compared": 11,
+      "implemented": 10,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "time",
+      "compared": 6,
+      "implemented": 5,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "math/rand",
+      "compared": 4,
+      "implemented": 4,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "math/bits",
+      "compared": 5,
+      "implemented": 5,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "strings",
+      "compared": 11,
+      "implemented": 11,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "database/sql",
+      "compared": 6,
+      "implemented": 3,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "go tooling",
+      "compared": 4,
+      "implemented": 1,
+      "partial": 2,
+      "missing": 1
+    }
+  ],
+  "entries": [
+    {
+      "category": "net/http",
+      "reference": "net/http.Get",
+      "titrate": "tt::net::HttpClient.get",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "GET request"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Post",
+      "titrate": "tt::net::HttpClient.post",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "POST request"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Put",
+      "titrate": "tt::net::HttpClient.put",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "PUT request"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Delete",
+      "titrate": "tt::net::HttpClient.delete",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "DELETE request"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Head",
+      "titrate": "tt::net::HttpClient.head",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "HEAD request"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.NewRequest",
+      "titrate": "tt::net::HttpRequest.HttpRequest",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpRequest.tr",
+      "reason": "request value"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Request",
+      "titrate": "tt::net::HttpRequest.HttpRequest",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpRequest.tr",
+      "reason": "request value"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Response",
+      "titrate": "tt::net::HttpResponse.HttpResponse",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpResponse.tr",
+      "reason": "response value"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Header",
+      "titrate": "tt::net::HttpHeaders.HttpHeaders",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpHeaders.tr",
+      "reason": "header map"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.StatusText",
+      "titrate": "tt::net::HttpStatus.reason",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpStatus.tr",
+      "reason": "status reason phrase"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Client",
+      "titrate": "tt::net::HttpClient.HttpClient",
+      "status": "implemented",
+      "file": "lib/tt/net/HttpClient.tr",
+      "reason": "HTTP client"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Server",
+      "titrate": "tt::net::TcpServer.TcpServer",
+      "status": "partial",
+      "file": "lib/tt/net/TcpServer.tr",
+      "reason": "TCP server; no handler multiplexer"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.HandlerFunc",
+      "titrate": "tt::net::UrlRouter.UrlRouter",
+      "status": "partial",
+      "file": "lib/tt/net/UrlRouter.tr",
+      "reason": "routing exists; no http.Handler adapter"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.Cookie",
+      "titrate": "tt::net::HttpUtil.CookieJar",
+      "status": "partial",
+      "file": "lib/tt/net/HttpUtil.tr",
+      "reason": "cookie jar; no Cookie value type"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/http.ListenAndServe",
+      "titrate": "tt::net::TcpServer.TcpServer",
+      "status": "partial",
+      "file": "lib/tt/net/TcpServer.tr",
+      "reason": "serve loop lives on the TCP server"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/url.Parse",
+      "titrate": "tt::encoding::Url.parse",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Url.tr",
+      "reason": "parses a URL"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/url.URL",
+      "titrate": "tt::encoding::Url.Url",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Url.tr",
+      "reason": "URL value"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/url.QueryEscape",
+      "titrate": "tt::encoding::Url.encodeComponent",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Url.tr",
+      "reason": "percent-encoding"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/url.QueryUnescape",
+      "titrate": "tt::encoding::Url.decodeComponent",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Url.tr",
+      "reason": "percent-decoding"
+    },
+    {
+      "category": "net/http",
+      "reference": "net/url.Values",
+      "titrate": "tt::net::Url.parseQuery",
+      "status": "implemented",
+      "file": "lib/tt/net/Url.tr",
+      "reason": "query-string map"
+    },
+    {
+      "category": "crypto/tls",
+      "reference": "crypto/tls.Config",
+      "titrate": "tt::net::SslExt.TlsConfig",
+      "status": "implemented",
+      "file": "lib/tt/net/SslExt.tr",
+      "reason": "TLS configuration"
+    },
+    {
+      "category": "crypto/tls",
+      "reference": "crypto/tls.Dial",
+      "titrate": "tt::net::Ssl.connect",
+      "status": "implemented",
+      "file": "lib/tt/net/Ssl.tr",
+      "reason": "opens a TLS connection"
+    },
+    {
+      "category": "crypto/tls",
+      "reference": "crypto/tls.Conn",
+      "titrate": "tt::net::Ssl.SslConnection",
+      "status": "implemented",
+      "file": "lib/tt/net/Ssl.tr",
+      "reason": "TLS connection handle"
+    },
+    {
+      "category": "crypto/tls",
+      "reference": "crypto/tls.Listen",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "TLS wrapping of a listener is not exposed"
+    },
+    {
+      "category": "crypto/tls",
+      "reference": "crypto/x509.Certificate",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no X.509 certificate parse type; the context verifies peers"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/json.Marshal",
+      "titrate": "tt::json::Json.dumps",
+      "status": "implemented",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "value to JSON text"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/json.Unmarshal",
+      "titrate": "tt::json::Json.loadsNative",
+      "status": "implemented",
+      "file": "lib/tt/json/Json.tr",
+      "reason": "JSON text to value"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/base64.StdEncoding",
+      "titrate": "tt::encoding::Base64.encode",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Base64.tr",
+      "reason": "standard base64"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/hex.Encode",
+      "titrate": "tt::encoding::Hex.encode",
+      "status": "implemented",
+      "file": "lib/tt/encoding/Hex.tr",
+      "reason": "hex encoding"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/csv.Reader",
+      "titrate": "tt::csv::CsvReader.CsvReader",
+      "status": "implemented",
+      "file": "lib/tt/csv/CsvReader.tr",
+      "reason": "CSV reader"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/csv.Writer",
+      "titrate": "tt::csv::CsvWriter.CsvWriter",
+      "status": "implemented",
+      "file": "lib/tt/csv/CsvWriter.tr",
+      "reason": "CSV writer"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/xml.Unmarshal",
+      "titrate": "tt::xml::Xml.parse",
+      "status": "implemented",
+      "file": "lib/tt/xml/Xml.tr",
+      "reason": "XML text to document"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/binary.BigEndian",
+      "titrate": "tt::io::ByteOrder.encodeBigEndian",
+      "status": "partial",
+      "file": "lib/tt/io/ByteOrder.tr",
+      "reason": "explicit encode/decode helpers, no ByteOrder interface"
+    },
+    {
+      "category": "encoding",
+      "reference": "encoding/gob",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no Go binary serialization format"
+    },
+    {
+      "category": "compress",
+      "reference": "compress/gzip",
+      "titrate": "tt::compression::Gzip.compress",
+      "status": "implemented",
+      "file": "lib/tt/compression/Gzip.tr",
+      "reason": "gzip compression"
+    },
+    {
+      "category": "compress",
+      "reference": "compress/zlib",
+      "titrate": "tt::compression::Zlib.compress",
+      "status": "implemented",
+      "file": "lib/tt/compression/Zlib.tr",
+      "reason": "zlib compression"
+    },
+    {
+      "category": "compress",
+      "reference": "compress/flate",
+      "titrate": "tt::compression::Zlib.compress",
+      "status": "partial",
+      "file": "lib/tt/compression/Zlib.tr",
+      "reason": "zlib wraps deflate; no raw deflate stream"
+    },
+    {
+      "category": "compress",
+      "reference": "compress/bzip2",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no bzip2 codec"
+    },
+    {
+      "category": "compress",
+      "reference": "compress/lzw",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no LZW codec"
+    },
+    {
+      "category": "compress",
+      "reference": "archive/tar",
+      "titrate": "tt::compression::Tar.TarReader",
+      "status": "implemented",
+      "file": "lib/tt/compression/Tar.tr",
+      "reason": "tar archive reader"
+    },
+    {
+      "category": "compress",
+      "reference": "archive/zip",
+      "titrate": "tt::compression::ZipFile.ZipFile",
+      "status": "implemented",
+      "file": "lib/tt/compression/ZipFile.tr",
+      "reason": "zip archive"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.Mutex",
+      "titrate": "tt::concurrent::Mutex.Mutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "mutual exclusion"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.RWMutex",
+      "titrate": "tt::concurrent::SharedMutex.SharedMutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/SharedMutex.tr",
+      "reason": "reader/writer lock"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.WaitGroup",
+      "titrate": "tt::concurrent::CountDownLatch.CountDownLatch",
+      "status": "partial",
+      "file": "lib/tt/concurrent/CountDownLatch.tr",
+      "reason": "count-down latch; no add() after the wait begins"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.Once",
+      "titrate": "tt::concurrent::OnceFlag.OnceFlag",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/OnceFlag.tr",
+      "reason": "one-time init"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.Pool",
+      "titrate": "tt::datastruct::ObjectPool.ObjectPool",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ObjectPool.tr",
+      "reason": "reusable object pool"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.Map",
+      "titrate": "tt::datastruct::ConcurrentHashMap.ConcurrentHashMap",
+      "status": "implemented",
+      "file": "lib/tt/datastruct/ConcurrentHashMap.tr",
+      "reason": "concurrent map"
+    },
+    {
+      "category": "sync",
+      "reference": "sync.Cond",
+      "titrate": "tt::concurrent::ConditionVariable.ConditionVariable",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "condition variable"
+    },
+    {
+      "category": "sync",
+      "reference": "sync/atomic.Int32",
+      "titrate": "tt::concurrent::Atomic.AtomicInt",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic 32-bit integer"
+    },
+    {
+      "category": "sync",
+      "reference": "sync/atomic.Int64",
+      "titrate": "tt::concurrent::Atomic.AtomicLong",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic 64-bit integer"
+    },
+    {
+      "category": "context",
+      "reference": "context.Context",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no cancellation-tree context type"
+    },
+    {
+      "category": "context",
+      "reference": "context.WithCancel",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no cancellation-tree context type"
+    },
+    {
+      "category": "context",
+      "reference": "context.WithTimeout",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no cancellation-tree context type"
+    },
+    {
+      "category": "context",
+      "reference": "context.WithValue",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no cancellation-tree context type"
+    },
+    {
+      "category": "context",
+      "reference": "context.Background",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no cancellation-tree context type"
+    },
+    {
+      "category": "log/slog",
+      "reference": "log.Logger",
+      "titrate": "tt::logging::Logger.Logger",
+      "status": "implemented",
+      "file": "lib/tt/logging/Logger.tr",
+      "reason": "levelled logger"
+    },
+    {
+      "category": "log/slog",
+      "reference": "log/slog.Logger",
+      "titrate": "tt::logging::StructuredLogger.StructuredLogger",
+      "status": "implemented",
+      "file": "lib/tt/logging/StructuredLogger.tr",
+      "reason": "structured logger"
+    },
+    {
+      "category": "log/slog",
+      "reference": "log/slog.Info",
+      "titrate": "tt::logging::StructuredLogger.info",
+      "status": "implemented",
+      "file": "lib/tt/logging/StructuredLogger.tr",
+      "reason": "info-level record"
+    },
+    {
+      "category": "log/slog",
+      "reference": "log/slog.JSONHandler",
+      "titrate": "tt::logging::StructuredLogger.toJsonLine",
+      "status": "partial",
+      "file": "lib/tt/logging/StructuredLogger.tr",
+      "reason": "JSON line rendering; no pluggable handler"
+    },
+    {
+      "category": "text/template",
+      "reference": "text/template.Template",
+      "titrate": "tt::lang::Template.substitute",
+      "status": "partial",
+      "file": "lib/tt/lang/Template.tr",
+      "reason": "simple substitution, not Go template actions"
+    },
+    {
+      "category": "text/template",
+      "reference": "text/template.FuncMap",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no template function map"
+    },
+    {
+      "category": "text/template",
+      "reference": "html/template",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no template engine; HtmlEscape covers escaping only"
+    },
+    {
+      "category": "testing",
+      "reference": "testing.T",
+      "titrate": "tt::assay::Assay.TestCase",
+      "status": "implemented",
+      "file": "lib/tt/assay/Assay.tr",
+      "reason": "test case with assertions"
+    },
+    {
+      "category": "testing",
+      "reference": "testing.Main",
+      "titrate": "tt::assay::TestRunner.runAll",
+      "status": "implemented",
+      "file": "lib/tt/assay/TestRunner.tr",
+      "reason": "runs registered suites"
+    },
+    {
+      "category": "testing",
+      "reference": "testing.B",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no benchmark harness"
+    },
+    {
+      "category": "testing",
+      "reference": "testing/quick",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no property-based testing"
+    },
+    {
+      "category": "os",
+      "reference": "os.Open",
+      "titrate": "tt::io::File.open",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "opens a file"
+    },
+    {
+      "category": "os",
+      "reference": "os.ReadFile",
+      "titrate": "tt::io::File.readBytes",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "reads whole file"
+    },
+    {
+      "category": "os",
+      "reference": "os.WriteFile",
+      "titrate": "tt::io::File.write",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "writes a file"
+    },
+    {
+      "category": "os",
+      "reference": "os.Getenv",
+      "titrate": "tt::sys::Os.getEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "reads an environment variable"
+    },
+    {
+      "category": "os",
+      "reference": "os.Setenv",
+      "titrate": "tt::sys::Os.setEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "sets an environment variable"
+    },
+    {
+      "category": "os",
+      "reference": "os.Exit",
+      "titrate": "tt::lang::StdLib.exit",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "exits the process"
+    },
+    {
+      "category": "os",
+      "reference": "os.Stat",
+      "titrate": "tt::sys::Os.stat",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "file metadata"
+    },
+    {
+      "category": "os",
+      "reference": "os.Mkdir",
+      "titrate": "tt::sys::Os.mkdir",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "creates a directory"
+    },
+    {
+      "category": "os",
+      "reference": "os.Remove",
+      "titrate": "tt::sys::Os.remove",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "removes a path"
+    },
+    {
+      "category": "os",
+      "reference": "os.Args",
+      "titrate": "tt::os::ArgsExt.parse",
+      "status": "partial",
+      "file": "lib/tt/os/ArgsExt.tr",
+      "reason": "argument parsing; no raw argv list"
+    },
+    {
+      "category": "os",
+      "reference": "os.File",
+      "titrate": "tt::io::File.File",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "file handle"
+    },
+    {
+      "category": "time",
+      "reference": "time.Now",
+      "titrate": "tt::time::DateTime.now",
+      "status": "implemented",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "current date-time"
+    },
+    {
+      "category": "time",
+      "reference": "time.Sleep",
+      "titrate": "tt::time::Time.sleepSeconds",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "sleeps for a duration"
+    },
+    {
+      "category": "time",
+      "reference": "time.Duration",
+      "titrate": "tt::time::Duration.Duration",
+      "status": "implemented",
+      "file": "lib/tt/time/Duration.tr",
+      "reason": "duration value"
+    },
+    {
+      "category": "time",
+      "reference": "time.Since",
+      "titrate": "tt::time::Duration.between",
+      "status": "implemented",
+      "file": "lib/tt/time/Duration.tr",
+      "reason": "elapsed duration"
+    },
+    {
+      "category": "time",
+      "reference": "time.Format",
+      "titrate": "tt::time::DateTime.strftime",
+      "status": "implemented",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "pattern formatting"
+    },
+    {
+      "category": "time",
+      "reference": "time.Parse",
+      "titrate": "tt::time::IsoDate.parseIsoDate",
+      "status": "partial",
+      "file": "lib/tt/time/IsoDate.tr",
+      "reason": "ISO date parsing only"
+    },
+    {
+      "category": "math/rand",
+      "reference": "math/rand.Int",
+      "titrate": "tt::random::Random.nextInt",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "random integer"
+    },
+    {
+      "category": "math/rand",
+      "reference": "math/rand.Float64",
+      "titrate": "tt::random::Random.nextDouble",
+      "status": "implemented",
+      "file": "lib/tt/random/Random.tr",
+      "reason": "random double"
+    },
+    {
+      "category": "math/rand",
+      "reference": "math/rand.Shuffle",
+      "titrate": "tt::random::Sampling.shuffle",
+      "status": "implemented",
+      "file": "lib/tt/random/Sampling.tr",
+      "reason": "in-place shuffle"
+    },
+    {
+      "category": "math/rand",
+      "reference": "math/rand.New",
+      "titrate": "tt::random::Prng.PCG32",
+      "status": "implemented",
+      "file": "lib/tt/random/Prng.tr",
+      "reason": "seeded generator"
+    },
+    {
+      "category": "math/bits",
+      "reference": "math/bits.OnesCount",
+      "titrate": "tt::math::Bit.popcount",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "number of set bits"
+    },
+    {
+      "category": "math/bits",
+      "reference": "math/bits.LeadingZeros",
+      "titrate": "tt::math::Bit.countlZero",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "leading zero count"
+    },
+    {
+      "category": "math/bits",
+      "reference": "math/bits.TrailingZeros",
+      "titrate": "tt::math::Bit.countrZero",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "trailing zero count"
+    },
+    {
+      "category": "math/bits",
+      "reference": "math/bits.RotateLeft",
+      "titrate": "tt::math::Bit.rotl",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "rotate left"
+    },
+    {
+      "category": "math/bits",
+      "reference": "math/bits.Len",
+      "titrate": "tt::math::Bit.bitWidth",
+      "status": "implemented",
+      "file": "lib/tt/math/Bit.tr",
+      "reason": "bit length"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.Split",
+      "titrate": "tt::lang::String.split",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "splits on a delimiter"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.Join",
+      "titrate": "tt::lang::String.join",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "joins with a separator"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.TrimSpace",
+      "titrate": "tt::lang::String.strip",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "trims whitespace"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.ToUpper",
+      "titrate": "tt::lang::String.toUpperCase",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "upper-cases"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.HasPrefix",
+      "titrate": "tt::lang::String.startsWith",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "prefix test"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.HasSuffix",
+      "titrate": "tt::lang::String.endsWith",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "suffix test"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.Contains",
+      "titrate": "tt::lang::String.contains",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "substring test"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.ReplaceAll",
+      "titrate": "tt::lang::String.replace",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "replaces every occurrence"
+    },
+    {
+      "category": "strings",
+      "reference": "strings.Builder",
+      "titrate": "tt::util::StringBuilder.StringBuilder",
+      "status": "implemented",
+      "file": "lib/tt/util/StringBuilder.tr",
+      "reason": "mutable string buffer"
+    },
+    {
+      "category": "strings",
+      "reference": "unicode.IsLetter",
+      "titrate": "tt::text::Unicodedata.isLetter",
+      "status": "implemented",
+      "file": "lib/tt/text/Unicodedata.tr",
+      "reason": "letter category"
+    },
+    {
+      "category": "strings",
+      "reference": "unicode.IsDigit",
+      "titrate": "tt::text::Unicodedata.isDigit",
+      "status": "implemented",
+      "file": "lib/tt/text/Unicodedata.tr",
+      "reason": "digit category"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.Open",
+      "titrate": "tt::db::Sqlite.SqliteConnection",
+      "status": "implemented",
+      "file": "lib/tt/db/Sqlite.tr",
+      "reason": "SQLite connection"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.DB",
+      "titrate": "tt::db::Sqlite.SqliteConnection",
+      "status": "partial",
+      "file": "lib/tt/db/Sqlite.tr",
+      "reason": "concrete SQLite handle; no driver abstraction"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.Rows",
+      "titrate": "tt::db::ResultSet.ResultSet",
+      "status": "implemented",
+      "file": "lib/tt/db/ResultSet.tr",
+      "reason": "row cursor"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.Tx",
+      "titrate": "tt::db::Sqlite.beginTransaction",
+      "status": "implemented",
+      "file": "lib/tt/db/Sqlite.tr",
+      "reason": "transaction handle"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.Stmt",
+      "titrate": "tt::db::SqlBuilder.SqlBuilder",
+      "status": "partial",
+      "file": "lib/tt/db/SqlBuilder.tr",
+      "reason": "query building; no prepared-statement handle"
+    },
+    {
+      "category": "database/sql",
+      "reference": "database/sql.NullString",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no nullable column wrapper"
+    },
+    {
+      "category": "go tooling",
+      "reference": "go/token.Token",
+      "titrate": "tt::lang::Tokenize.TokenInfo",
+      "status": "partial",
+      "file": "lib/tt/lang/Tokenize.tr",
+      "reason": "scanner token record; no standalone Token enum type"
+    },
+    {
+      "category": "go tooling",
+      "reference": "go/scanner",
+      "titrate": "tt::lang::Tokenize.TokenScanner",
+      "status": "implemented",
+      "file": "lib/tt/lang/Tokenize.tr",
+      "reason": "source tokenizer"
+    },
+    {
+      "category": "go tooling",
+      "reference": "go/ast",
+      "titrate": "tt::lang::Ast.AstExpr",
+      "status": "partial",
+      "file": "lib/tt/lang/Ast.tr",
+      "reason": "expression node hierarchy; not a full Go AST"
+    },
+    {
+      "category": "go tooling",
+      "reference": "go/parser.ParseFile",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no Go source parser"
+    }
+  ]
+}

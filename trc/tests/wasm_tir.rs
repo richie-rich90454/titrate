@@ -239,6 +239,110 @@ public fn main(): void {
 }
 
 #[test]
+fn tir_int_overflow_wraps_at_32_bits() {
+    // `int` is 32-bit on the TIR path too: add and multiply wrap modulo 2^32.
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    var a: int = 2147483647;
+    io::println(Integer.toString(a + 1));
+    var b: int = 2000000000;
+    io::println(Integer.toString(b + b));
+    var m: int = 100000;
+    io::println(Integer.toString(m * m));
+    var n: int = 65536;
+    io::println(Integer.toString(n * n));
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_int_shift_masks_by_31() {
+    // Shift counts are taken modulo the 32-bit width of `int`.
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    var s: int = 1;
+    io::println(Integer.toString(s << 32));
+    io::println(Integer.toString(s << 33));
+    io::println(Integer.toString(s << 40));
+    var n: int = -8;
+    io::println(Integer.toString(n >> 1));
+    io::println(Integer.toString(n >> 32));
+    io::println(Integer.toString(n >> 33));
+    io::println(Integer.toString(n >>> 1));
+    io::println(Integer.toString(n >>> 32));
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_int_comparison_uses_32_bit_signed_view() {
+    // After wrapping, INT_MAX + 1 is negative and compares below zero.
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    var c: int = 2147483647;
+    c = c + 1;
+    io::println(Boolean.toString(c < 0));
+    io::println(Boolean.toString(c > 0));
+    io::println(Boolean.toString(c <= -1));
+    var d: int = -2147483647;
+    d = d - 1;
+    io::println(Boolean.toString(d < 0));
+    io::println(Boolean.toString(d == d));
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_long_is_unaffected_by_32_bit_wrapping() {
+    // `long` stays 64-bit for arithmetic and shifts, and `int + long`
+    // promotes to `long`.
+    assert_tir_parity(
+        r#"
+public fn main(): void {
+    var l: long = 2147483647L;
+    l = l + 1;
+    io::println(Long.toString(l));
+    var m: long = 100000L;
+    io::println(Long.toString(m * m));
+    var s: long = 1L;
+    io::println(Long.toString(s << 32));
+    io::println(Long.toString(s << 40));
+    var n: long = -8L;
+    io::println(Long.toString(n >> 1));
+    io::println(Long.toString(n >>> 1));
+    var i: int = 2147483647;
+    io::println(Long.toString(i + l));
+}
+"#,
+    );
+}
+
+#[test]
+fn tir_numeric_intrinsics_use_32_bit_width() {
+    // The bytecode VM has no native for these `Integer` bit methods, so the
+    // WASM output is asserted directly. The 32-bit forms are required:
+    // clz(0)=32, clz(1)=31, popcnt(-1)=32, ctz(8)=3, and rotl by 32 is a no-op.
+    let bytes = compile_tir(
+        r#"
+public fn main(): void {
+    io::println(Integer.toString(Integer.numberOfLeadingZeros(0)));
+    io::println(Integer.toString(Integer.numberOfLeadingZeros(1)));
+    io::println(Integer.toString(Integer.bitCount(-1)));
+    io::println(Integer.toString(Integer.numberOfTrailingZeros(8)));
+    io::println(Integer.toString(Integer.rotateLeft(1, 32)));
+}
+"#,
+    );
+    assert_eq!(run_wasm(&bytes), vec!["32", "31", "32", "3", "1"]);
+}
+
+#[test]
 fn tir_do_while_is_desugared() {
     assert_tir_parity(
         r#"

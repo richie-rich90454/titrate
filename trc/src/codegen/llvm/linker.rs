@@ -56,6 +56,7 @@ const WINDOWS_STDLIB_DEPS: &[&str] = &[
     "bcrypt",
     "kernel32",
     "user32",
+    "gdi32",
     "winmm",
     "ucrt",
     "vcruntime",

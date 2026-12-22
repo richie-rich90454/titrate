@@ -616,3 +616,46 @@ use crate::ast::*;
         assert_eq!(Value::Null, Value::Null);
     }
 
+    // ---- Shift width and masking (must match the bytecode VM) ----
+
+    fn run_binop(left: Expr, op: Operator, right: Expr) -> String {
+        let program = make_program(vec![
+            Declaration::Function(make_fn_decl("main", vec![], vec![
+                println_call(Expr::Binary(Box::new(left), op, Box::new(right), Span::unknown())),
+            ])),
+        ]);
+        let interp = Interpreter::new();
+        interp.run(&program).ok();
+        let out = interp.output.borrow().last().cloned().unwrap_or_default();
+        out
+    }
+
+    fn int(n: i64) -> Expr {
+        Expr::Literal(Literal::Int(n), Span::unknown())
+    }
+
+    #[test]
+    fn test_shift_int_masks_mod_32() {
+        assert_eq!(run_binop(int(1), Operator::BitShl, int(32)), "1");
+        assert_eq!(run_binop(int(1), Operator::BitShl, int(31)), "-2147483648");
+    }
+
+    #[test]
+    fn test_shift_right_arithmetic_vs_logical() {
+        let neg_one = Expr::Unary(UnOp::Neg, Box::new(int(1)), Span::unknown());
+        assert_eq!(run_binop(neg_one.clone(), Operator::BitShr, int(1)), "-1");
+        assert_eq!(run_binop(neg_one, Operator::BitUshr, int(1)), "2147483647");
+    }
+
+    #[test]
+    fn test_shift_long_masks_mod_64() {
+        // 2^32 does not fit in i32, so it is a long value.
+        assert_eq!(run_binop(int(4294967296), Operator::BitShl, int(32)), "0");
+        assert_eq!(run_binop(int(4294967296), Operator::BitShr, int(64)), "4294967296");
+    }
+
+    #[test]
+    fn test_int_arithmetic_wraps_at_32_bits() {
+        assert_eq!(run_binop(int(2147483647), Operator::Add, int(1)), "-2147483648");
+    }
+

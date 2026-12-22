@@ -47,6 +47,11 @@ fn json_dtype(lit: &JsonLit) -> DType {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DType {
     Void,
+    /// Titrate `int`: a 32-bit integer stored in an i64 slot. Arithmetic on
+    /// this type wraps at 32 bits, shifts mask by 31 and comparisons use the
+    /// 32-bit signed view, matching the bytecode VM.
+    I32,
+    /// 64-bit integers (`long`, handles, sizes): no 32-bit wrapping.
     I64,
     F64,
     Bool,
@@ -67,7 +72,7 @@ impl DType {
     pub(crate) fn wty(&self) -> WTy {
         match self {
             DType::Void => WTy::Void,
-            DType::I64 => WTy::I64,
+            DType::I32 | DType::I64 => WTy::I64,
             DType::F64 => WTy::F64,
             DType::Bool => WTy::Bool,
             DType::Char => WTy::Char,
@@ -83,6 +88,7 @@ impl DType {
             DType::Bool => 2,
             DType::Str | DType::Char => 3,
             DType::I64 => 0,
+            DType::I32 => 0,
             _ => 4,
         }
     }
@@ -91,6 +97,7 @@ impl DType {
     pub(crate) fn suffix(&self) -> &'static str {
         match self {
             DType::I64 => "i64",
+            DType::I32 => "i64",
             DType::F64 => "f64",
             DType::Bool => "bool",
             DType::Str | DType::Char => "str",
@@ -124,7 +131,8 @@ impl<'a> WasmBackend<'a> {
                 "char" => DType::Char,
                 "string" => DType::Str,
                 "float" | "double" | "half" | "quad" | "f64" => DType::F64,
-                "byte" | "short" | "int" | "long" | "vast" | "uvast" | "size" | "u8"
+                "int" => DType::I32,
+                "byte" | "short" | "long" | "vast" | "uvast" | "size" | "u8"
                 | "u16" | "u32" | "u64" => DType::I64,
                 "ArrayList" => DType::List(Box::new(
                     params.first().map(|t| self.dtype_of_type(t)).unwrap_or(DType::Unknown),
@@ -158,6 +166,7 @@ impl<'a> WasmBackend<'a> {
     pub(crate) fn dtype_of(&self, e: &Expr) -> DType {
         match e {
             Expr::Literal(l, _) => match l {
+                Literal::Int(v) if i32::try_from(*v).is_ok() => DType::I32,
                 Literal::Int(_) => DType::I64,
                 Literal::Float(_) => DType::F64,
                 Literal::Bool(_) => DType::Bool,
@@ -275,10 +284,11 @@ impl<'a> WasmBackend<'a> {
                             "isOk" | "isErr" => DType::Bool,
                             _ => DType::Unknown,
                         },
-                        DType::I64 | DType::F64 | DType::Bool | DType::Char => {
+                        DType::I32 | DType::I64 | DType::F64 | DType::Bool | DType::Char => {
                             match method.as_str() {
                                 "toDouble" => DType::F64,
-                                "toInt" | "toLong" => DType::I64,
+                                "toInt" => DType::I32,
+                                "toLong" => DType::I64,
                                 "toChar" => DType::Char,
                                 "toString" => DType::Str,
                                 _ => DType::Unknown,
@@ -350,6 +360,11 @@ impl<'a> WasmBackend<'a> {
                     let rt = self.dtype_of(r);
                     if lt == DType::F64 || rt == DType::F64 {
                         DType::F64
+                    } else if lt == DType::I64 || rt == DType::I64 {
+                        // Any 64-bit operand promotes the operation to `long`.
+                        DType::I64
+                    } else if lt == DType::I32 || rt == DType::I32 {
+                        DType::I32
                     } else {
                         DType::I64
                     }
@@ -392,7 +407,8 @@ impl<'a> WasmBackend<'a> {
     /// Bytecode-VM style mangled type name, used by object display.
     pub(crate) fn display_name_of(&self, dt: &DType) -> String {
         match dt {
-            DType::I64 => "int".to_string(),
+            DType::I32 => "int".to_string(),
+            DType::I64 => "long".to_string(),
             DType::F64 => "double".to_string(),
             DType::Bool => "bool".to_string(),
             DType::Char => "char".to_string(),
@@ -412,7 +428,8 @@ impl<'a> WasmBackend<'a> {
     /// Inverse of `display_name_of` for scalar element names used by iterators.
     pub(crate) fn dtype_of_display_name(&self, name: &str) -> DType {
         match name {
-            "int" => DType::I64,
+            "int" => DType::I32,
+            "long" => DType::I64,
             "double" => DType::F64,
             "bool" => DType::Bool,
             "char" => DType::Char,
@@ -426,7 +443,8 @@ impl<'a> WasmBackend<'a> {
         match (module, method) {
             (_, "toString") => DType::Str,
             ("io" | "console", "println" | "print" | "eprintln" | "log") => DType::Void,
-            ("Integer" | "Long" | "Int", _) => DType::I64,
+            ("Integer" | "Int", _) => DType::I32,
+            ("Long", _) => DType::I64,
             ("Double" | "Float", _) => DType::F64,
             ("String", "length" | "indexOf" | "compareTo" | "lastIndexOf") => DType::I64,
             ("String", "startsWith" | "endsWith" | "equals" | "contains" | "isEmpty") => DType::Bool,
