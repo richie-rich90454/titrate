@@ -216,17 +216,26 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Whether a candidate's declared parameter names can accept the inferred
     /// argument types: exact match, dynamic `Variant`, or numeric widening.
+    /// Widening is one-directional: an integer widens into a float parameter,
+    /// but a float never narrows into an integer one (`toString(int)` must not
+    /// claim a `double` argument).
     fn type_key_accepts(declared: &[String], actual: &[String]) -> bool {
-        fn numeric(n: &str) -> bool {
+        fn int_ty(n: &str) -> bool {
             matches!(
                 n,
-                "int" | "long" | "double" | "float" | "half" | "quad" | "byte" | "short"
-                    | "vast" | "uvast" | "u8" | "u16" | "u32" | "u64" | "size"
+                "int" | "long" | "byte" | "short" | "vast" | "uvast" | "u8" | "u16"
+                    | "u32" | "u64" | "size"
             )
+        }
+        fn float_ty(n: &str) -> bool {
+            matches!(n, "double" | "float" | "half" | "quad")
         }
         declared.len() == actual.len()
             && declared.iter().zip(actual.iter()).all(|(d, a)| {
-                d == a || d == "Variant" || (numeric(d) && numeric(a))
+                d == a
+                    || d == "Variant"
+                    || (int_ty(d) && int_ty(a))
+                    || (float_ty(d) && (float_ty(a) || int_ty(a)))
             })
     }
 
@@ -1011,7 +1020,22 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 self.resolve_imported_fn(name, &arg_types, args.len())
                     .or_else(|| self.resolve_user_fn_typed(name, &arg_types))
-                    .or_else(|| self.resolve_user_fn(name, args.len()))
+                    .or_else(|| {
+                        // A native-backed name (e.g. `toString`) has one
+                        // compiled overload per primitive type; the arity
+                        // fallback would bind whichever declaration came first.
+                        // When the argument types are known and none matched,
+                        // leave the call to the native bridge, which dispatches
+                        // on the actual value types.
+                        let keys = Self::fn_type_key(&arg_types);
+                        if native_bridge::is_native_function(name)
+                            && Self::type_key_is_reliable(&keys)
+                        {
+                            None
+                        } else {
+                            self.resolve_user_fn(name, args.len())
+                        }
+                    })
             };
             if let Some(fn_val) = fn_val {
                 let param_types = fn_val.get_type().get_param_types();

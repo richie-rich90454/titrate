@@ -174,6 +174,13 @@ use crate::parser;
                 }
             }
         }
+        // Compile interface declarations (mirrors compile_program) so
+        // interface-typed parameters lower as fat pointers.
+        for decl in &typed_ast.declarations {
+            if let Declaration::Interface(iface_decl) = decl {
+                backend.compile_interface_decl(iface_decl)?;
+            }
+        }
         // Register class declarations (mirrors compile_program) so
         // generic instantiation can find template declarations.
         for decl in &typed_ast.declarations {
@@ -418,3 +425,7 @@ mod on_demand_classes;
 mod container_dispatch;
 mod closures;
 mod globals;
+mod is_semantics;
+mod interface_arg;
+mod variant_object;
+mod variant_numeric;

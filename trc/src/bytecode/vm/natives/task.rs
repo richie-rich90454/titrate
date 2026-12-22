@@ -536,6 +536,11 @@ pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
     let (func_idx, captures) = task_callable(args.first())?;
     let capture_values = captured_send_values(captures)?;
     let program = current_program().ok_or_else(|| {
+        // A native executable has no bytecode program to rebuild a child VM
+        // from. Re-entering compiled code on an OS thread would have to deliver
+        // its result through a captured cell, and the native closure-capture
+        // codegen does not seed such a cell reliably when the same closure site
+        // runs twice before a join, so the caller runs the work synchronously.
         "Task_spawn: no program code is installed for this VM (load a program first)".to_string()
     })?;
     if func_idx >= program.functions.len() {

@@ -463,3 +463,49 @@ pub(crate) fn native_atomic_bool_compare_and_swap(args: &[Value]) -> Result<Valu
     let result = atomic.compare_exchange(expected, new_val, Ordering::SeqCst, Ordering::SeqCst);
     Ok(Value::Bool(result.is_ok()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_bool_handle(value: bool) -> i64 {
+        match native_atomic_bool_new(&[Value::Bool(value)]).expect("new AtomicBool") {
+            Value::Long(handle) => handle,
+            other => panic!("expected Long handle, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn atomic_bool_handles_are_never_zero() {
+        // Handle 0 is reserved as "no handle": every allocation must skip it.
+        for value in [false, true, false] {
+            assert_ne!(
+                new_bool_handle(value),
+                0,
+                "AtomicBool_new must never allocate handle 0"
+            );
+        }
+    }
+
+    #[test]
+    fn atomic_bool_round_trips_and_rejects_handle_zero() {
+        let handle = new_bool_handle(false);
+        assert_eq!(
+            native_atomic_bool_get(&[Value::Long(handle)]).unwrap(),
+            Value::Bool(false)
+        );
+        native_atomic_bool_set(&[Value::Long(handle), Value::Bool(true)]).unwrap();
+        assert_eq!(
+            native_atomic_bool_get(&[Value::Long(handle)]).unwrap(),
+            Value::Bool(true)
+        );
+        assert!(
+            native_atomic_bool_get(&[Value::Long(0)]).is_err(),
+            "handle 0 must not resolve to an AtomicBool"
+        );
+        assert!(
+            native_atomic_bool_set(&[Value::Long(0), Value::Bool(false)]).is_err(),
+            "handle 0 must not resolve to an AtomicBool"
+        );
+    }
+}

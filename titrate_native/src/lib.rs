@@ -656,6 +656,11 @@ pub const TV_HANDLE: i32 = 21; // FileHandle, Socket, Listener, etc.
 /// A compiled `{fn_ptr, capture}` closure. The LLVM bridge stores both words
 /// in the 16-byte payload; codegen reads them back as a `{i64, ptr}` pair.
 pub const TV_CLOSURE: i32 = 22;
+/// A compiled class object carried as a raw pointer (word 0 of the payload).
+/// Unlike `TV_CLASS_INSTANCE`, the id is not a handle-registry index: the
+/// compiled backend owns the object, so the runtime remembers the pointer and
+/// hands the same `TV_COMPILED_OBJECT` back when the value is returned.
+pub const TV_COMPILED_OBJECT: i32 = 23;
 
 // The LLVM bridge occasionally passes an opaque handle id or a stale pointer
 // where a length/array is expected. Never trust such payloads: bound the
@@ -686,6 +691,31 @@ fn valid_abi_array(ptr: *const TitrateValue, len: i64) -> bool {
 use std::cell::RefCell;
 thread_local! {
     static HANDLE_REGISTRY: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
+    // Compiled class objects that crossed the bridge as raw pointers. The
+    // runtime cannot store them in HANDLE_REGISTRY (there is no VM Value for a
+    // compiled object), so it records the address instead and re-emits
+    // TV_COMPILED_OBJECT when the value is handed back to compiled code.
+    // shortcut: thread-local and never pruned, so a pointer freed and reused
+    // for a non-object allocation could be misread; addresses are heap-range
+    // and only TV_COMPILED_OBJECT inputs are recorded.
+    static COMPILED_OBJECTS: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+}
+
+fn note_compiled_object(ptr: i64) {
+    // Reject null and the small ids that fit a handle/offset, never objects.
+    if ptr < 0x10000 {
+        return;
+    }
+    COMPILED_OBJECTS.with(|objs| {
+        let mut objs = objs.borrow_mut();
+        if !objs.contains(&ptr) {
+            objs.push(ptr);
+        }
+    });
+}
+
+fn is_compiled_object(ptr: i64) -> bool {
+    ptr >= 0x10000 && COMPILED_OBJECTS.with(|objs| objs.borrow().contains(&ptr))
 }
 
 /// Handle ids are offset by this base so a handle id can never be confused
@@ -786,6 +816,10 @@ pub fn value_to_titrate(v: &Value) -> TitrateValue {
         Value::Byte(b) => tv_scalar(TV_BYTE, *b as i64),
         Value::Short(s) => tv_scalar(TV_SHORT, *s as i64),
         Value::Int(i) => tv_scalar(TV_INT, *i as i64),
+        // A long that holds a compiled object address must come back as the
+        // object tag, or the compiled caller reads it as a plain scalar and
+        // loses the instance (field reads then see 0).
+        Value::Long(l) if is_compiled_object(*l) => tv_scalar(TV_COMPILED_OBJECT, *l),
         Value::Long(l) => tv_scalar(TV_LONG, *l),
         Value::Vast(v) => {
             let id = register_handle(Value::Vast(*v));
@@ -944,8 +978,19 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
             Value::Short(s)
         }
         TV_INT => {
-            let i = unsafe { t.payload.int_val };
-            Value::Int(i)
+            // A boxed float stored in a dynamic slot is written as a raw
+            // 16-byte payload under TV_INT: word 0 holds the IEEE bits and word
+            // 1 the width code (2 = float, 3 = double, 4 = quad). Reading only
+            // `int_val` truncated the bits and turned every nested double into
+            // an int (1.5 -> 0). A plain int always has a zero second word, so
+            // only a recognised width code reinterprets the payload.
+            let bits = unsafe { t.payload.long_val } as u64;
+            match payload_second_word(t) {
+                2 => Value::Float(f32::from_bits(bits as u32)),
+                3 => Value::Double(f64::from_bits(bits)),
+                4 => Value::Quad(f64::from_bits(bits)),
+                _ => Value::Int(unsafe { t.payload.int_val }),
+            }
         }
         TV_LONG => {
             let l = unsafe { t.payload.long_val };
@@ -1054,6 +1099,14 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
             // pointer passed through the bridge (e.g. storing a JsonValue in a
             // HashMap). Preserve its bits instead of turning it into null.
             lookup_handle(h.id).unwrap_or(Value::Long(h.id))
+        }
+        TV_COMPILED_OBJECT => {
+            // The compiled backend owns this object. Remember the address so
+            // the matching value_to_titrate can restore the object tag, and
+            // carry it as a long (the only lossless 64-bit Value).
+            let ptr = unsafe { t.payload.long_val };
+            note_compiled_object(ptr);
+            Value::Long(ptr)
         }
         _ => Value::Null,
     }
@@ -1482,6 +1535,40 @@ mod abi_tests {
             assert_eq!(wide, n as i64);
             assert!(unsafe { &tv.payload.raw[8..16] }.iter().all(|b| *b == 0));
         }
+    }
+
+    #[test]
+    fn boxed_float_in_an_int_slot_decodes_to_its_float() {
+        // A double stored in a dynamic slot crosses as TV_INT with the IEEE
+        // bits in word 0 and the width code in word 1. Reading only `int_val`
+        // truncated it (1.5 -> 0); the width code must restore the value.
+        let bits = 1.5f64.to_bits();
+        let mut tv = TitrateValue {
+            tag: TV_INT,
+            _pad: 0,
+            payload: TitratePayload { raw: [0u8; 16] },
+        };
+        unsafe {
+            tv.payload.raw[..8].copy_from_slice(&bits.to_le_bytes());
+            tv.payload.raw[8..].copy_from_slice(&3i64.to_le_bytes());
+        }
+        assert!(matches!(titrate_to_value(&tv), Value::Double(d) if d == 1.5));
+
+        let fbits = 2.5f32.to_bits() as i64;
+        let mut fv = TitrateValue {
+            tag: TV_INT,
+            _pad: 0,
+            payload: TitratePayload { raw: [0u8; 16] },
+        };
+        unsafe {
+            fv.payload.raw[..8].copy_from_slice(&fbits.to_le_bytes());
+            fv.payload.raw[8..].copy_from_slice(&2i64.to_le_bytes());
+        }
+        assert!(matches!(titrate_to_value(&fv), Value::Float(f) if f == 2.5));
+
+        // A plain int keeps a zero second word and must stay an int.
+        let plain = value_to_titrate(&Value::Int(7));
+        assert!(matches!(titrate_to_value(&plain), Value::Int(7)));
     }
 
     #[test]

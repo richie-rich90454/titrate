@@ -525,6 +525,108 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Shape-word convention for a numeric `Variant` slot: word 1 holds the
+    /// numeric marker for int/long, or the small float width code the runtime
+    /// decodes (1 = half, 2 = float, 3 = double, 4 = quad). Returns
+    /// `(is_numeric, shape word bits)`.
+    pub(super) fn numeric_shape_for_tag(
+        &self,
+        tag: IntValue<'ctx>,
+    ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), String> {
+        let i32_ty = self.context.i32_type();
+        let i64_ty = self.context.i64_type();
+        let eq = |t: i32, name: &str| -> Result<IntValue<'ctx>, String> {
+            self.builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(t as u64, false),
+                    name,
+                )
+                .map_err(|e| format!("{} failed: {:?}", name, e))
+        };
+        let is_int = eq(native_bridge::TV_INT, "numshape.int")?;
+        let is_long = eq(native_bridge::TV_LONG, "numshape.long")?;
+        let is_half = eq(native_bridge::TV_HALF, "numshape.half")?;
+        let is_float = eq(native_bridge::TV_FLOAT, "numshape.float")?;
+        let is_double = eq(native_bridge::TV_DOUBLE, "numshape.double")?;
+        let is_quad = eq(native_bridge::TV_QUAD, "numshape.quad")?;
+        let or = |a, b, name| {
+            self.builder
+                .build_or(a, b, name)
+                .map_err(|e| format!("{} failed: {:?}", name, e))
+        };
+        let int_like = or(is_int, is_long, "numshape.intlike")?;
+        let float_like = or(is_half, is_float, "numshape.floatlike")?;
+        let float_like = or(float_like, is_double, "numshape.floatlike")?;
+        let float_like = or(float_like, is_quad, "numshape.floatlike")?;
+        let is_numeric = or(int_like, float_like, "numshape.numeric")?;
+        let marker = self
+            .builder
+            .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "numshape.marker")
+            .map_err(|e| format!("numshape marker bits failed: {:?}", e))?;
+        let mut shape = i64_ty.const_zero();
+        for (cond, code, name) in [
+            (is_half, 1u64, "numshape.half.code"),
+            (is_float, 2, "numshape.float.code"),
+            (is_double, 3, "numshape.double.code"),
+            (is_quad, 4, "numshape.quad.code"),
+        ] {
+            shape = self
+                .builder
+                .build_select(cond, i64_ty.const_int(code, false), shape, name)
+                .map_err(|e| format!("{} failed: {:?}", name, e))?
+                .into_int_value();
+        }
+        shape = self
+            .builder
+            .build_select(int_like, marker, shape, "numshape.int.code")
+            .map_err(|e| format!("numshape int code failed: {:?}", e))?
+            .into_int_value();
+        Ok((is_numeric, shape))
+    }
+
+    /// Split a `Variant` slot's shape word into `(is_marker, width_code)`:
+    /// `is_marker` is the numeric int/long marker pointer and `width_code` is
+    /// 1..=4 for a boxed half/float/double/quad, 0 otherwise. A null shape is
+    /// not numeric here; callers treat `{ payload, null }` as a legacy number.
+    pub(super) fn variant_shape_words(
+        &self,
+        shape: PointerValue<'ctx>,
+    ) -> Result<(IntValue<'ctx>, IntValue<'ctx>), String> {
+        let i64_ty = self.context.i64_type();
+        let bits = self
+            .builder
+            .build_ptr_to_int(shape, i64_ty, "variant.shape.bits")
+            .map_err(|e| format!("variant shape bits failed: {:?}", e))?;
+        let marker = self
+            .builder
+            .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "variant.shape.marker")
+            .map_err(|e| format!("variant shape marker failed: {:?}", e))?;
+        let is_marker = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::EQ, bits, marker, "variant.shape.ismarker")
+            .map_err(|e| format!("variant shape marker compare failed: {:?}", e))?;
+        let mut code = i64_ty.const_zero();
+        for (n, name) in [(1u64, "half"), (2, "float"), (3, "double"), (4, "quad")] {
+            let eq = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    bits,
+                    i64_ty.const_int(n, false),
+                    &format!("variant.shape.{}", name),
+                )
+                .map_err(|e| format!("variant shape {} compare failed: {:?}", name, e))?;
+            code = self
+                .builder
+                .build_select(eq, i64_ty.const_int(n, false), code, &format!("variant.shape.{}.code", name))
+                .map_err(|e| format!("variant shape {} select failed: {:?}", name, e))?
+                .into_int_value();
+        }
+        Ok((is_marker, code))
+    }
+
     /// Call `HashMap_get` and reinterpret its raw payload as the map's declared
     /// value type. Reads the raw `TitrateValue` so a missing key (TV_NULL /
     /// TV_VOID) can be distinguished from a stored zero.
@@ -652,36 +754,23 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_select(is_boxed, raw, instance, "map.get.value")
                 .map_err(|e| format!("map get variant select failed: {:?}", e))?;
-            // An int/long payload keeps its marker in the shape word so later
-            // marshalling and equality treat it as a number, not as a
+            // A numeric payload keeps its identity in the shape word so later
+            // marshalling, `is` and toString treat it as a number, not as a
             // {length, data} string (10 == 10 compared 10 bytes of null).
-            let is_int_like = self
+            let (is_numeric, shape_bits) = self.numeric_shape_for_tag(tag)?;
+            let shape = self
                 .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    tag,
-                    i32_ty.const_int(native_bridge::TV_INT as u64, false),
-                    "map.get.variant.int",
+                .build_int_to_ptr(
+                    shape_bits,
+                    self.context.ptr_type(Default::default()),
+                    "map.get.variant.shape",
                 )
-                .map_err(|e| format!("map get variant int cmp failed: {:?}", e))?;
-            let is_long = self
-                .builder
-                .build_int_compare(
-                    inkwell::IntPredicate::EQ,
-                    tag,
-                    i32_ty.const_int(native_bridge::TV_LONG as u64, false),
-                    "map.get.variant.long",
-                )
-                .map_err(|e| format!("map get variant long cmp failed: {:?}", e))?;
-            let is_int_like = self
-                .builder
-                .build_or(is_int_like, is_long, "map.get.variant.intlike")
-                .map_err(|e| format!("map get variant intlike or failed: {:?}", e))?;
+                .map_err(|e| format!("map get variant shape int_to_ptr failed: {:?}", e))?;
             let marked = self
                 .builder
                 .build_insert_value(
                     raw.into_struct_value(),
-                    self.numeric_box_marker(),
+                    shape,
                     1,
                     "map.get.variant.marked",
                 )
@@ -689,7 +778,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .into_struct_value();
             return self
                 .builder
-                .build_select(is_int_like, marked, selected.into_struct_value(), "map.get.variant.tagged")
+                .build_select(is_numeric, marked, selected.into_struct_value(), "map.get.variant.tagged")
                 .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
@@ -2433,7 +2522,28 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 "slot.tag.container",
                             )
                             .map_err(|e| format!("slot tag container compare failed: {:?}", e))?;
-                        self.builder
+                        // A zero head and null data word is the canonical
+                        // null slot. Tagging it TV_INT made `== null` false
+                        // and `as int` read it as the number 0.
+                        let len_zero = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                len,
+                                len.get_type().const_zero(),
+                                "slot.tag.len.zero",
+                            )
+                            .map_err(|e| format!("slot tag len zero failed: {:?}", e))?;
+                        let data_null = self
+                            .builder
+                            .build_is_null(data, "slot.tag.data.null")
+                            .map_err(|e| format!("slot tag data null failed: {:?}", e))?;
+                        let is_null = self
+                            .builder
+                            .build_and(len_zero, data_null, "slot.tag.isnull")
+                            .map_err(|e| format!("slot tag isnull and failed: {:?}", e))?;
+                        let non_container = self
+                            .builder
                             .build_select(
                                 is_container,
                                 i32_ty.const_int(native_bridge::TV_ARRAY as u64, false),
@@ -2441,6 +2551,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 "slot.tag.select",
                             )
                             .map_err(|e| format!("slot tag select failed: {:?}", e))?
+                            .into_int_value();
+                        self.builder
+                            .build_select(
+                                is_null,
+                                i32_ty.const_int(native_bridge::TV_NULL as u64, false),
+                                non_container,
+                                "slot.tag.null.select",
+                            )
+                            .map_err(|e| format!("slot tag null select failed: {:?}", e))?
                             .into_int_value()
                     }
                     other => i32_ty.const_int(Self::native_tag_for_elem(other) as u64, false),
@@ -2793,6 +2912,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             "quad" => native_bridge::TV_QUAD,
             "char" => native_bridge::TV_CHAR,
             "string" => native_bridge::TV_STRING,
+            // A null literal infers `null`/`void`; carrying it as TV_INT made
+            // the element read back as the number 0 instead of null.
+            "void" | "null" => native_bridge::TV_NULL,
             _ => native_bridge::TV_INT,
         }
     }
@@ -4114,12 +4236,33 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .get_insert_block()
                 .ok_or_else(|| "codegen: Variant.toString handle block lost".to_string())?;
             self.builder.position_at_end(entry_bb);
+            // A numeric shape word (int/long marker, float width code, or a
+            // legacy null with a payload) is not an object pointer: reading a
+            // vtable through it would fault.
+            let (is_marker, width_code) = self.variant_shape_words(payload)?;
             let is_null = self
                 .builder
                 .build_is_null(payload, "variant.tostring.null")
                 .map_err(|e| format!("variant toString null check failed: {:?}", e))?;
+            let has_code = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::NE,
+                    width_code,
+                    i64_ty.const_zero(),
+                    "variant.tostring.width",
+                )
+                .map_err(|e| format!("variant toString width cmp failed: {:?}", e))?;
+            let numeric = self
+                .builder
+                .build_or(is_null, is_marker, "variant.tostring.numeric")
+                .map_err(|e| format!("variant toString numeric or failed: {:?}", e))?;
+            let numeric = self
+                .builder
+                .build_or(numeric, has_code, "variant.tostring.numeric2")
+                .map_err(|e| format!("variant toString numeric or2 failed: {:?}", e))?;
             self.builder
-                .build_conditional_branch(is_null, payload_bb, vt_bb)
+                .build_conditional_branch(numeric, payload_bb, vt_bb)
                 .map_err(|e| format!("variant toString branch failed: {:?}", e))?;
             self.builder.position_at_end(vt_bb);
             let i8_ptr = self.context.ptr_type(Default::default());
@@ -4195,13 +4338,35 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_extract_value(sv, 1, "variant.num.obj")
             .map_err(|e| format!("variant numeric payload extract failed: {:?}", e))?
             .into_pointer_value();
-        let target = match method.as_str() {
+        let target: BasicTypeEnum<'ctx> = match method.as_str() {
             "asInt" => self.context.i32_type().into(),
             "asLong" => self.context.i64_type().into(),
             "asFloat" => self.context.f32_type().into(),
             _ => self.context.f64_type().into(),
         };
-        let numeric = self.cast_value_to_type(bits.into(), target)?;
+        let i64_ty = self.context.i64_type();
+        let (is_marker, width_code) = self.variant_shape_words(payload)?;
+        let has_code = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::NE,
+                width_code,
+                i64_ty.const_zero(),
+                "variant.num.width",
+            )
+            .map_err(|e| format!("variant num width cmp failed: {:?}", e))?;
+        let numeric = if target.is_float_type() {
+            // Unbox through the struct when a float width code is present so a
+            // boxed double keeps its value; the raw bits are an integer.
+            let from_box =
+                self.cast_value_to_type(BasicValueEnum::StructValue(sv), target)?;
+            let from_int = self.cast_value_to_type(bits.into(), target)?;
+            self.builder
+                .build_select(has_code, from_box, from_int, "variant.num.float")
+                .map_err(|e| format!("variant num float select failed: {:?}", e))?
+        } else {
+            self.cast_value_to_type(bits.into(), target)?
+        };
         let class_fn = self.module.get_function(&format!("Variant_{}", method));
         let vtable = self
             .class_infos
@@ -4221,8 +4386,16 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_is_null(payload, "variant.num.null")
             .map_err(|e| format!("variant numeric null check failed: {:?}", e))?;
+        let numeric_shape = self
+            .builder
+            .build_or(is_null, is_marker, "variant.num.numeric")
+            .map_err(|e| format!("variant num numeric or failed: {:?}", e))?;
+        let numeric_shape = self
+            .builder
+            .build_or(numeric_shape, has_code, "variant.num.numeric2")
+            .map_err(|e| format!("variant num numeric or2 failed: {:?}", e))?;
         self.builder
-            .build_conditional_branch(is_null, merge_bb, check_bb)
+            .build_conditional_branch(numeric_shape, merge_bb, check_bb)
             .map_err(|e| format!("variant numeric branch failed: {:?}", e))?;
         self.builder.position_at_end(check_bb);
         let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
@@ -4909,11 +5082,32 @@ impl<'ctx> LlvmBackend<'ctx> {
                         if self.pure_slot_ptr(obj)?.is_some() {
                             let it_ty = Type::generic("ArrayListIterator", vec![elem]);
                             let new_expr = Expr::New(
-                                it_ty,
+                                it_ty.clone(),
                                 vec![obj.as_ref().clone()],
                                 crate::ast::Span::unknown(),
                             );
-                            return self.compile_expr(&new_expr).map(Some);
+                            let obj_val = self.compile_expr(&new_expr)?;
+                            // `iterator()` is declared to return the `Iterator`
+                            // interface, so hand back a fat pointer. A raw class
+                            // pointer leaks out otherwise, and a later wrap at a
+                            // call site only sees the bare generic base name
+                            // (its type arguments are gone), finds no vtable and
+                            // returns a null fat pointer that crashes on use.
+                            if obj_val.is_pointer_value()
+                                && self.interface_infos.contains_key("Iterator")
+                            {
+                                let class_name = self
+                                    .mono_mangled_for(&it_ty)
+                                    .unwrap_or_else(|| it_ty.name().to_string());
+                                return self
+                                    .wrap_object_ptr_in_interface(
+                                        obj_val.into_pointer_value(),
+                                        "Iterator",
+                                        &class_name,
+                                    )
+                                    .map(Some);
+                            }
+                            return Ok(Some(obj_val));
                         }
                     }
                 }

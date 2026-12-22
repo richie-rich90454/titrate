@@ -1,11 +1,10 @@
 use super::compile_program_to_ir;
 
-/// A closure created inside a loop must keep its capture cell across
-/// iterations: the cell is seeded from the variable once, then reused, or the
-/// next iteration overwrites the closure's accumulated writes with the stale
-/// stack slot.
+/// A closure created inside a loop makes its capture cell the variable's
+/// canonical slot: the declaration and every loop-carried read/write target
+/// the cell, so state accumulates across iterations without a seed-once flag.
 #[test]
-fn loop_closure_capture_cell_is_seeded_once() {
+fn loop_closure_capture_cell_is_the_variable_slot() {
     let ir = compile_program_to_ir(
         r#"
         public fn main(): void {
@@ -22,13 +21,130 @@ fn loop_closure_capture_cell_is_seeded_once() {
     )
     .expect("IR should succeed");
     assert!(
-        ir.contains(".capture0.seeded"),
-        "capture cell must carry a seeded flag:\n{}",
+        !ir.contains(".seeded"),
+        "a capture cell must not need a runtime seed flag:\n{}",
         ir
     );
     assert!(
-        ir.contains("select i1") && ir.contains(".capture0.seed"),
-        "capture cell must be seeded conditionally:\n{}",
+        ir.contains("store i32 0, ptr %_closure_0.capture0.cell"),
+        "the variable's declaration store must target the capture cell:\n{}",
+        ir
+    );
+    assert!(
+        ir.contains("load i32, ptr %_closure_0.capture0.cell"),
+        "loop-carried reads must go through the capture cell:\n{}",
+        ir
+    );
+}
+
+/// Capturing a fn-typed parameter in one branch must not leave a sibling
+/// branch reading an unseeded cell. The parameter's slot is rewritten to the
+/// cell, so both branches and the closure share one initialized slot.
+#[test]
+fn closure_capturing_fn_param_shares_cell_with_sibling_branch() {
+    let ir = compile_program_to_ir(
+        r#"
+        fn choose(f: fn(int): int, flag: bool, x: int): int {
+            if (flag) {
+                let g = fn(y: int): int { return f(y); };
+                return g(x);
+            } else {
+                return f(x);
+            }
+        }
+        fn twice(n: int): int { return n * 2; }
+        public fn main(): void {
+            io::println(Integer.toString(choose(twice, true, 3)));
+            io::println(Integer.toString(choose(twice, false, 4)));
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        !ir.contains(".seeded"),
+        "no capture site may depend on a runtime seed flag:\n{}",
+        ir
+    );
+    assert!(
+        ir.contains("store { ptr, ptr } %0, ptr %_closure_0.capture0.cell"),
+        "the fn parameter must be stored into the capture cell:\n{}",
+        ir
+    );
+    let else_block = ir
+        .split("if.else:")
+        .nth(1)
+        .expect("expected an else block");
+    assert!(
+        else_block.contains("_closure_0.capture0.cell"),
+        "the sibling branch must read the same initialized cell:\n{}",
+        ir
+    );
+}
+
+/// Two closures capturing the same fn parameter reuse one cell instead of
+/// allocating a second, unseeded one.
+#[test]
+fn two_closures_capturing_same_fn_param_share_one_cell() {
+    let ir = compile_program_to_ir(
+        r#"
+        fn pair(f: fn(int): int, x: int): int {
+            let a = fn(y: int): int { return f(y); };
+            let b = fn(y: int): int { return f(y) + 1; };
+            return a(x) + b(x);
+        }
+        fn twice(n: int): int { return n * 2; }
+        public fn main(): void {
+            io::println(Integer.toString(pair(twice, 3)));
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    let cell_allocs = ir
+        .lines()
+        .filter(|l| l.contains(".capture0.cell = call ptr @titrate_malloc"))
+        .count();
+    assert_eq!(
+        cell_allocs, 1,
+        "both closures must share one capture cell:\n{}",
+        ir
+    );
+    assert!(
+        !ir.contains(".seeded"),
+        "neither closure may need a runtime seed flag:\n{}",
+        ir
+    );
+}
+
+/// Recursive higher-order code: a closure captures a fn parameter and calls
+/// back into the enclosing function. It must lower to a typed indirect call.
+#[test]
+fn recursive_higher_order_closure_call_compiles() {
+    let ir = compile_program_to_ir(
+        r#"
+        fn deriv(f: fn(double): double, x: double, n: int): double {
+            if (n <= 0) {
+                return f(x);
+            }
+            let prev: fn(double): double = fn(t: double): double {
+                return deriv(f, t, n - 1);
+            };
+            return (prev(x + 0.1) - prev(x - 0.1)) / 0.2;
+        }
+        public fn main(): void {
+            let f: fn(double): double = fn(x: double): double { return 1.0 / x; };
+            io::println(Double.toString(deriv(f, 10.0, 3)));
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("closure.call"),
+        "expected an indirect closure call:\n{}",
+        ir
+    );
+    assert!(
+        !ir.contains(".seeded"),
+        "recursive captures must not rely on a runtime seed flag:\n{}",
         ir
     );
 }

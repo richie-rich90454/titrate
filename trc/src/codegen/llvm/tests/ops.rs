@@ -304,6 +304,34 @@ fn unary_not_on_non_bool_int_compares_against_zero() {
         assert!(ir.contains("icmp ne"), "expected icmp ne, got:\n{}", ir);
     }
 
+    /// Bool and int compare numerically (`false == 0` is true), matching the
+    /// VM. The bool operand is zero-extended to the int width and compared at
+    /// runtime; it must never be answered statically.
+    #[test]
+    fn bool_int_equality_compares_at_runtime() {
+        let ir = compile_to_ir(
+            r#"
+            public fn main(): void {
+                let b: bool = false;
+                let n: int = 0;
+                let eq: bool = b == n;
+                let ne: bool = b != n;
+            }
+        "#,
+        )
+        .expect("IR should succeed");
+        assert!(
+            ir.contains("icmp eq i32") && ir.contains("icmp ne i32"),
+            "bool/int comparison must be a runtime i32 compare, got:\n{}",
+            ir
+        );
+        assert!(
+            ir.contains("coerce.zext"),
+            "bool operand must be zero-extended, not sign-extended, got:\n{}",
+            ir
+        );
+    }
+
     #[test]
     fn int_less_than() {
         let ir = compile_to_ir(

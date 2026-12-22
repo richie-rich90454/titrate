@@ -1028,63 +1028,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                             inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
                             _ => return Err("capture cell malloc returned non-value".to_string()),
                         };
-                        // The closure site may run more than once (a loop).
-                        // Seed the cell from the variable only the first time;
-                        // later runs keep the cell's accumulated value instead
-                        // of overwriting it with the stale stack slot.
-                        // shortcut: assignments to the variable earlier in the
-                        // same loop body still target the stack slot, so they
-                        // are not seen by the cell after the first iteration;
-                        // upgrade with a pre-pass that heap-allocates captured
-                        // locals from their declaration.
-                        let i1_ty = self.context.bool_type();
-                        let seeded = self
-                            .builder
-                            .build_alloca(i1_ty, &format!("{}.capture{}.seeded", tramp_name, i))
-                            .map_err(|e| format!("capture seeded alloca: {:?}", e))?;
                         if let Some(block) = emit_at {
                             self.builder.position_at_end(block);
                         }
-                        let val = self
-                            .builder
-                            .build_load(
-                                local.ty,
-                                local.ptr,
-                                &format!("{}.capture{}.val", tramp_name, i),
-                            )
-                            .map_err(|e| format!("capture load: {:?}", e))?;
-                        let current = self
-                            .builder
-                            .build_load(
-                                local.ty,
-                                cell,
-                                &format!("{}.capture{}.current", tramp_name, i),
-                            )
-                            .map_err(|e| format!("capture current load: {:?}", e))?;
-                        let was_seeded = self
-                            .builder
-                            .build_load(
-                                i1_ty,
-                                seeded,
-                                &format!("{}.capture{}.was_seeded", tramp_name, i),
-                            )
-                            .map_err(|e| format!("capture seeded load: {:?}", e))?
-                            .into_int_value();
-                        let seed = self
-                            .builder
-                            .build_select(
-                                was_seeded,
-                                current,
-                                val,
-                                &format!("{}.capture{}.seed", tramp_name, i),
-                            )
-                            .map_err(|e| format!("capture seed select: {:?}", e))?;
-                        self.builder
-                            .build_store(cell, seed)
-                            .map_err(|e| format!("capture cell store: {:?}", e))?;
-                        self.builder
-                            .build_store(seeded, i1_ty.const_all_ones())
-                            .map_err(|e| format!("capture seeded store: {:?}", e))?;
+                        // Make the cell the variable's canonical slot on
+                        // every path instead of copying its value in at this
+                        // site. Rewriting the already-emitted uses (earlier
+                        // branches, loop conditions, assignments) means the
+                        // cell is initialized by the variable's own
+                        // declaration store, which dominates every use, so no
+                        // path can read an unseeded cell. A copy seeded here
+                        // was only correct on the path that reached this
+                        // closure: a sibling branch reused the repointed cell
+                        // without ever running the seeding code.
+                        local.ptr.replace_all_uses_with(cell);
                         // Repoint the enclosing frame's variable at the same
                         // cell so writes through the closure are visible to
                         // code outside it (VM reference semantics).
@@ -1093,9 +1050,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                             outer.shared = true;
                         }
                         // The repoint must survive the block-scope locals
-                        // restore (loops, if branches) or the next iteration
-                        // re-seeds the cell from the stale stack slot and the
-                        // closure's writes are lost.
+                        // restore (loops, if branches): the old alloca is now
+                        // dead, so rolling the binding back would split the
+                        // variable from its closure.
                         self.detached_slots.insert(var_name.clone(), cell);
                         cell
                     };
@@ -2095,11 +2052,12 @@ mod tests {
         assert!(trampoline.contains(" ret i32 "), "closure must return its value: {}", trampoline);
     }
 
-    /// A capture cell is only initialised where the closure is constructed.
-    /// Redirecting the enclosing local to that cell makes other branches read
-    /// an uninitialised (often null) value.
+    /// Capturing in one branch makes the cell the parameter's canonical slot:
+    /// the parameter store is rewritten to the cell, so the other branch reads
+    /// an initialized value instead of a cell that was only seeded where the
+    /// closure was built.
     #[test]
-    fn conditional_capture_keeps_enclosing_local() {
+    fn conditional_capture_shares_initialized_cell() {
         let ir = compile_program(
             r#"
             public fn pick(flag: bool, f: fn(double): double): double {
@@ -2117,8 +2075,19 @@ mod tests {
         );
         let body = function_ir(&ir, "pick");
         assert!(
-            body.contains("load { ptr, ptr }, ptr %f"),
-            "the non-capture branch must read the original parameter slot: {}",
+            !body.contains(".seeded"),
+            "the capture cell must not need a runtime seed flag: {}",
+            body
+        );
+        assert!(
+            body.lines().any(|l| l.contains("store { ptr, ptr } %")
+                && l.contains("%_closure_0.capture0.cell")),
+            "the parameter store must target the capture cell: {}",
+            body
+        );
+        assert!(
+            body.contains("load { ptr, ptr }, ptr %_closure_0.capture0.cell"),
+            "the non-capture branch must read the same initialized cell: {}",
             body
         );
     }

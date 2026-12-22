@@ -240,6 +240,25 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // Pre-register this class's own vtable before any method body runs.
+        // An `is <Class>` inside a method (e.g. `other is Optional` in
+        // `Optional.equals`) needs the class's vtable to exist; the final
+        // vtable is only built after the methods compile. `set_vtable_global`
+        // reuses a global of the same shape, so this null-filled placeholder is
+        // filled in place later and cannot leave a dangling suffixed symbol.
+        {
+            let own_vtable_names = self.class_vtable_names(class_decl);
+            let vtable_name = format!("_vtable_{}", class_name);
+            if !own_vtable_names.is_empty() && self.module.get_global(&vtable_name).is_none() {
+                let i8_ptr = self.context.ptr_type(AddressSpace::default());
+                let arr_ty = i8_ptr.array_type(own_vtable_names.len() as u32);
+                let global = self.module.add_global(arr_ty, None, &vtable_name);
+                global.set_initializer(
+                    &i8_ptr.const_array(&vec![i8_ptr.const_null(); own_vtable_names.len()]),
+                );
+            }
+        }
+
         // Build the struct type, embedding the parent's fields (after the
         // vtable pointer) so the parent's constructor and inherited field
         // access operate on the same offsets.

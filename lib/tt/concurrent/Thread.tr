@@ -440,7 +440,15 @@ public class CurrentThread {
 // thread, and the started thread's registry entry inside a task.
 public fn currentThread(): CurrentThread {
     let handle: int = Thread_currentHandle();
-    return new CurrentThread(handle, Thread_identOf(handle), Thread_nameOf(handle), Thread_isDaemonOf(handle));
+    // The ident is always the calling thread's own id (normalized positive),
+    // which is exactly the registry ident for both the main thread and a task.
+    let ident: int = Thread_currentId();
+    // The main thread (handle 0) is fully described without crossing the native
+    // string ABI: its name is fixed and it is never a daemon.
+    if (handle == 0) {
+        return new CurrentThread(0, ident, "MainThread", false);
+    }
+    return new CurrentThread(handle, ident, Thread_nameOf(handle), Thread_isDaemonOf(handle));
 }
 
 public fn hardwareConcurrency(): int {

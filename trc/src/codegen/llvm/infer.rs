@@ -496,6 +496,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::Tuple(elements, _) => {
                 Type::Tuple(elements.iter().map(|e| self.infer_expr_type_at_depth(e, depth + 1)).collect())
             }
+            // A closure literal's type is its declared signature: `fn` with
+            // the parameter types followed by the return type. Without this a
+            // call taking a closure infers `unknown`, so a generic caller like
+            // `toThread(fn(): int { ... })` loses its declared return type and
+            // later member calls on the result fall back to name-only dispatch.
+            Expr::Closure { params, return_type, .. } => Type::Named {
+                name: "fn".to_string(),
+                params: params
+                    .iter()
+                    .map(|(_, t)| t.clone())
+                    .chain(std::iter::once(return_type.clone()))
+                    .collect(),
+            },
             Expr::Index(obj, index, _) => {
                 if let Some(elem) = self.array_element_type(obj) {
                     return elem;

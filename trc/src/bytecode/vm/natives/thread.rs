@@ -79,10 +79,24 @@ pub(crate) fn active_vm_threads() -> i64 {
 /// Stable hash of the calling OS thread's id. `ThreadId::as_u64` is unstable, so
 /// the debug form is hashed instead. Shared with the registry and
 /// `Thread_currentId`.
+///
+/// The hash is folded into the positive 31-bit range `[1, 2^31)`. The native
+/// ABI reads thread ids through a 32-bit `int`, so a raw 64-bit hash came back
+/// negative (or truncated to a different value) on the native backend while the
+/// bytecode VM kept the full value. Keeping the id positive and int-sized makes
+/// both backends agree. 0 stays reserved for "ident not known yet", and the
+/// 31-bit fold can only collide for billions of live threads.
 pub(crate) fn current_thread_ident() -> i64 {
     let tid = format!("{:?}", std::thread::current().id());
-    tid.chars()
-        .fold(0i64, |acc, c| acc.wrapping_mul(31).wrapping_add(c as i64))
+    let hash = tid
+        .chars()
+        .fold(0i64, |acc, c| acc.wrapping_mul(31).wrapping_add(c as i64));
+    let folded = (hash as u64 & 0x7FFF_FFFF) as i64;
+    if folded == 0 {
+        1
+    } else {
+        folded
+    }
 }
 
 /// Snapshot of the main thread's record, with its ident filled in lazily (the
@@ -812,6 +826,39 @@ public fn main(): void {
             value,
             Value::Int(1),
             "capturing closure must have run before Thread_spawn returned"
+        );
+    }
+
+    #[test]
+    fn current_thread_ident_is_positive_and_int_sized() {
+        // The native ABI truncates thread ids to a 32-bit int, so the ident
+        // must already be a positive value that survives that truncation.
+        let ident = current_thread_ident();
+        assert!(ident > 0, "ident must be positive, got {}", ident);
+        assert!(
+            ident <= i32::MAX as i64,
+            "ident must fit a 32-bit int, got {}",
+            ident
+        );
+        assert_eq!(ident, ident as i32 as i64, "ident must survive i32 truncation");
+        assert_eq!(ident, current_thread_ident(), "ident must be stable per thread");
+    }
+
+    #[test]
+    fn main_thread_ident_matches_current_id() {
+        // MAIN_INFO is process-global and filled by the first VM thread that
+        // reads it, so compare its shape, not this test thread's exact value.
+        let main = handle_info(0).expect("main record");
+        assert!(main.ident > 0, "main ident must be positive, got {}", main.ident);
+        assert_eq!(
+            main.ident,
+            main.ident as i32 as i64,
+            "main ident must survive i32 truncation"
+        );
+        assert_eq!(
+            native_thread_current_id(&[]).unwrap(),
+            Value::Long(current_thread_ident()),
+            "currentId must report the calling thread's normalized ident"
         );
     }
 

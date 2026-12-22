@@ -2,7 +2,7 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
-use super::vtable::{basic_metadata_to_basic_type, create_interface_vtable, emit_as_cast, emit_field_access, emit_interface_fat_ptr, emit_interface_is_check, emit_is_check, emit_new_allocation};
+use super::vtable::{basic_metadata_to_basic_type, create_interface_vtable, emit_as_cast, emit_field_access, emit_interface_fat_ptr, emit_is_check, emit_new_allocation};
 use super::LlvmBackend;
 use crate::ast::{ClassMember, Expr, Type};
 use inkwell::AddressSpace;
@@ -431,48 +431,15 @@ impl<'ctx> LlvmBackend<'ctx> {
         ty: &crate::ast::Type,
     ) -> Result<BasicValueEnum<'ctx>, String> {
         let type_name = ty.name();
-        // Check if it's an interface.
-        if let Some(iface_info) = self.interface_infos.get(type_name).cloned() {
-            let obj_val = self.compile_expr(obj)?;
-            if !obj_val.is_struct_value() {
-                return Err(format!(
-                    "codegen: 'is' check on non-struct (interface) value: {:?}",
-                    obj
-                ));
-            }
-            // An interface value is `is Iface` when its vtable matches ANY
-            // implementer's vtable for that interface (not just the first
-            // one found in the map, which made the check nondeterministic).
-            let fat_ptr_type = iface_info.fat_ptr_type;
-            let i1_ty = self.context.bool_type();
-            let mut combined: Option<inkwell::values::IntValue<'ctx>> = None;
-            let vtables: Vec<inkwell::values::PointerValue<'ctx>> = self
-                .interface_vtables
-                .iter()
-                .filter(|((iface_name, _), _)| iface_name == type_name)
-                .map(|(_, vt)| vt.as_pointer_value())
-                .collect();
-            for expected_vt in vtables {
-                let check = emit_interface_is_check(
-                    self.context,
-                    &self.builder,
-                    fat_ptr_type,
-                    obj_val,
-                    expected_vt,
-                )?;
-                let check = check.into_int_value();
-                combined = Some(match combined {
-                    Some(prev) => self
-                        .builder
-                        .build_or(prev, check, "is.iface.any")
-                        .map_err(|e| format!("build_or is.iface failed: {:?}", e))?,
-                    None => check,
-                });
-            }
-            return Ok(match combined {
-                Some(value) => value.into(),
-                None => i1_ty.const_int(0, false).into(),
-            });
+        // Interface targets: the VM's INSTANCE_OF only compares the concrete
+        // runtime class name against the target. A class instance always keeps
+        // its own class name, and interfaces are not instantiable, so an
+        // interface check is false in the VM. Match that exactly (compile the
+        // operand for its side effects, answer false). Proper interface
+        // membership would be a VM spec change, not a native-only divergence.
+        if self.interface_infos.contains_key(type_name) {
+            self.compile_expr(obj)?;
+            return Ok(self.context.bool_type().const_zero().into());
         }
         // Primitive type checks (e.g. `value is bool` on a Variant): the
         // runtime tag is not available for opaque Variant values, so use the
@@ -541,6 +508,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_not(is_marker, "is.variant.notmarker")
                     .map_err(|e| format!("is Variant not-marker failed: {:?}", e))?;
+                // A small width code marks a boxed float, never an object.
+                let (_, width_code) = self.variant_shape_words(payload)?;
+                let no_code = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        width_code,
+                        self.context.i64_type().const_zero(),
+                        "is.variant.nocode",
+                    )
+                    .map_err(|e| format!("is Variant width compare failed: {:?}", e))?;
                 let shaped = self
                     .builder
                     .build_and(head_zero, not_null, "is.variant.shaped")
@@ -549,6 +527,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_and(shaped, not_marker, "is.variant.shaped2")
                     .map_err(|e| format!("is Variant shape and2 failed: {:?}", e))?;
+                let shaped = self
+                    .builder
+                    .build_and(shaped, no_code, "is.variant.shaped3")
+                    .map_err(|e| format!("is Variant shape and3 failed: {:?}", e))?;
                 let vtable = self
                     .module
                     .get_global("_vtable_Variant")
@@ -624,6 +606,46 @@ impl<'ctx> LlvmBackend<'ctx> {
             let inferred = self.infer_expr_type(obj);
             if inferred.name() == type_name {
                 return Ok(i1_ty.const_int(1, false).into());
+            }
+            // A Variant slot keeps the dynamic numeric tag in its shape word:
+            // the marker means an integer and the small width code names a
+            // float width. `int` and `long` are indistinguishable there.
+            if inferred.name() == "Variant"
+                && matches!(type_name, "int" | "long" | "half" | "float" | "double" | "quad")
+            {
+                let obj_val = self.compile_expr(obj)?;
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let shape = self
+                        .builder
+                        .build_extract_value(
+                            obj_val.into_struct_value(),
+                            1,
+                            "is.num.shape",
+                        )
+                        .map_err(|e| format!("is numeric shape extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let (is_marker, width_code) = self.variant_shape_words(shape)?;
+                    let result = match type_name {
+                        "int" | "long" => is_marker,
+                        _ => {
+                            let code = match type_name {
+                                "half" => 1,
+                                "float" => 2,
+                                "double" => 3,
+                                _ => 4,
+                            };
+                            self.builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    width_code,
+                                    self.context.i64_type().const_int(code, false),
+                                    "is.num.code",
+                                )
+                                .map_err(|e| format!("is numeric code compare failed: {:?}", e))?
+                        }
+                    };
+                    return Ok(result.into());
+                }
             }
             // A `Variant` parameter holding a container is the raw
             // `{ len, ptr }` slot: the VM matches the runtime value, so test
@@ -719,6 +741,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                             "is.container.notmarker",
                         )
                         .map_err(|e| format!("is container marker compare failed: {:?}", e))?;
+                    // A small width code is a boxed float's shape word, not a
+                    // backing-store pointer: never dereference it.
+                    let (_, width_code) = self.variant_shape_words(data)?;
+                    let no_code = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            width_code,
+                            len.get_type().const_zero(),
+                            "is.container.nocode",
+                        )
+                        .map_err(|e| format!("is container width compare failed: {:?}", e))?;
+                    let not_numeric = self
+                        .builder
+                        .build_and(not_marker, no_code, "is.container.notnumeric")
+                        .map_err(|e| format!("is container not-numeric and failed: {:?}", e))?;
                     let nonempty = self
                         .builder
                         .build_int_compare(
@@ -746,7 +784,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .map_err(|e| format!("is container real ok or failed: {:?}", e))?;
                     let real = self
                         .builder
-                        .build_and(not_marker, real_ok, "is.container.real.any")
+                        .build_and(not_numeric, real_ok, "is.container.real.any")
                         .map_err(|e| format!("is container real and failed: {:?}", e))?;
                     // The first element's TitrateValue tag identifies the
                     // backing store: HashMap bridge values hold `[key, value]`
@@ -765,6 +803,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .builder
                         .build_and(has_data, kind_unknown, "is.container.deref")
                         .map_err(|e| format!("is container deref and failed: {:?}", e))?;
+                    let deref = self
+                        .builder
+                        .build_and(deref, no_code, "is.container.deref.safe")
+                        .map_err(|e| format!("is container deref safe and failed: {:?}", e))?;
                     let safe = self
                         .builder
                         .build_select(deref, data, self.numeric_box_marker(), "is.container.safe")
@@ -853,19 +895,56 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map(BasicValueEnum::from);
         }
         // Check if it's a class. Generic classes are registered under mangled
-        // names, so resolve the bare source name against compiled names first.
-        let class_name = llvm_types::resolve_is_target_name(type_name, self.class_infos.keys())
-            .unwrap_or_else(|| self.resolve_class_name(type_name));
-        let class_info = match self.class_infos.get(&class_name).cloned() {
-            Some(info) => info,
-            None => {
-                // The VM's INSTANCE_OF only compares runtime class names, so
-                // an unknown target is simply false. Compile the operand for
-                // its side effects and return false.
-                self.compile_expr(obj)?;
-                return Ok(self.context.bool_type().const_zero().into());
+        // names (`Optional__int`), so `is Optional` must match EVERY compiled
+        // specialization, like the VM's INSTANCE_OF (which compares simple
+        // class names with a prefix/suffix rule). Resolving to a single
+        // specialization made the answer depend on which mangled name sorted
+        // first, so `Optional<int>.equals` compared against the wrong vtable.
+        let mut target_vtables: Vec<inkwell::values::PointerValue<'ctx>> = Vec::new();
+        for name in self.is_target_class_names(type_name) {
+            if let Some(vt) = self
+                .class_infos
+                .get(&name)
+                .and_then(|info| info.vtable_global.as_ref())
+                .map(|g| g.as_pointer_value())
+            {
+                if !target_vtables.contains(&vt) {
+                    target_vtables.push(vt);
+                }
             }
-        };
+        }
+        // Specializations compiled on demand may not be in `class_infos` yet
+        // when this body is emitted, but their vtable globals already exist.
+        // Scan them so `is Optional` inside `Optional__int` also matches
+        // `Optional__int` itself, not only the first specialization compiled.
+        let mut vtable_names: Vec<String> = self
+            .module
+            .get_globals()
+            .filter_map(|g| {
+                let name = g.get_name().to_str().ok()?;
+                let base = name.strip_prefix("_vtable_")?;
+                is_name_match(base, type_name).then(|| base.to_string())
+            })
+            .collect();
+        vtable_names.sort();
+        for name in vtable_names {
+            if let Some(vt) = self
+                .module
+                .get_global(&format!("_vtable_{}", name))
+                .map(|g| g.as_pointer_value())
+            {
+                if !target_vtables.contains(&vt) {
+                    target_vtables.push(vt);
+                }
+            }
+        }
+        if target_vtables.is_empty() {
+            // The VM's INSTANCE_OF only compares runtime class names, so an
+            // unmatched target (including every interface) is simply false.
+            // Compile the operand for its side effects and return false.
+            self.compile_expr(obj)?;
+            return Ok(self.context.bool_type().const_zero().into());
+        }
         let obj_val = self.compile_expr(obj)?;
         let obj_ptr = if obj_val.is_pointer_value() {
             obj_val.into_pointer_value()
@@ -928,37 +1007,58 @@ impl<'ctx> LlvmBackend<'ctx> {
         if obj_ptr.is_null() {
             return Ok(self.context.bool_type().const_zero().into());
         }
-        match &class_info.vtable_global {
-            Some(vtable_global) => {
-                let expected = vtable_global.as_pointer_value();
-                // A runtime null (e.g. `null is Handler`) must not load a
-                // vtable from address zero: read through the expected vtable
-                // global instead and force the result false.
-                let is_null = self
+        // OR together the vtable checks for every specialization the target
+        // name matches. A runtime null (e.g. `null is Handler`) must not load a
+        // vtable from address zero: read through the expected vtable global
+        // instead and force each result false.
+        let mut combined: Option<inkwell::values::IntValue<'ctx>> = None;
+        for expected in target_vtables {
+            let is_null = self
+                .builder
+                .build_is_null(obj_ptr, "is.class.null")
+                .map_err(|e| format!("is class null check failed: {:?}", e))?;
+            let safe = self
+                .builder
+                .build_select(is_null, expected, obj_ptr, "is.class.safe")
+                .map_err(|e| format!("is class safe select failed: {:?}", e))?
+                .into_pointer_value();
+            let check = emit_is_check(self.context, &self.builder, safe, expected)?;
+            let not_null = self
+                .builder
+                .build_not(is_null, "is.class.notnull")
+                .map_err(|e| format!("is class not-null failed: {:?}", e))?;
+            let result = self
+                .builder
+                .build_and(check.into_int_value(), not_null, "is.class.result")
+                .map_err(|e| format!("is class result and failed: {:?}", e))?;
+            combined = Some(match combined {
+                Some(prev) => self
                     .builder
-                    .build_is_null(obj_ptr, "is.class.null")
-                    .map_err(|e| format!("is class null check failed: {:?}", e))?;
-                let safe = self
-                    .builder
-                    .build_select(is_null, expected, obj_ptr, "is.class.safe")
-                    .map_err(|e| format!("is class safe select failed: {:?}", e))?
-                    .into_pointer_value();
-                let check = emit_is_check(self.context, &self.builder, safe, expected)?;
-                let not_null = self
-                    .builder
-                    .build_not(is_null, "is.class.notnull")
-                    .map_err(|e| format!("is class not-null failed: {:?}", e))?;
-                self.builder
-                    .build_and(check.into_int_value(), not_null, "is.class.result")
-                    .map_err(|e| format!("is class result and failed: {:?}", e))
-                    .map(|v| v.into())
-            }
-            None => {
-                // Class has no vtable (no methods); return false.
-                let i1_ty = self.context.bool_type();
-                Ok(i1_ty.const_int(0, false).into())
-            }
+                    .build_or(prev, result, "is.class.any")
+                    .map_err(|e| format!("is class any or failed: {:?}", e))?,
+                None => result,
+            });
         }
+        Ok(match combined {
+            Some(value) => value.into(),
+            // No candidate had a vtable (e.g. a method-less class): the VM
+            // would still match by name, but there is no vtable to compare.
+            None => self.context.bool_type().const_zero().into(),
+        })
+    }
+
+    /// Class names a source-level `is <target>` matches, using the same
+    /// prefix/suffix/simple-name rule as the VM's INSTANCE_OF. Generic
+    /// specializations (`Optional__int`) match their bare base (`Optional`).
+    fn is_target_class_names(&self, target: &str) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .class_infos
+            .keys()
+            .filter(|cn| is_name_match(cn, target))
+            .cloned()
+            .collect();
+        names.sort();
+        names
     }
 
     /// Compile an `as` cast expression.
@@ -1124,6 +1224,22 @@ fn zero_of_type<'ctx>(ty: BasicTypeEnum<'ctx>) -> BasicValueEnum<'ctx> {
         BasicTypeEnum::VectorType(t) => t.const_zero().into(),
         BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
     }
+}
+
+/// Whether a runtime class name matches an `is <target>` check, using the
+/// bytecode VM's INSTANCE_OF rule: a prefix match (covers generic
+/// specializations), a module-qualified suffix match, or the simple class name
+/// with the generic suffix and module prefix stripped.
+fn is_name_match(class_name: &str, target: &str) -> bool {
+    fn simple(name: &str) -> &str {
+        let base = name.split("__").next().unwrap_or(name);
+        base.rsplit('.').next().unwrap_or(base)
+    }
+    class_name.starts_with(target)
+        || class_name
+            .strip_suffix(target)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+        || simple(class_name) == target
 }
 
 #[cfg(test)]

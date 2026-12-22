@@ -526,3 +526,35 @@ use super::*;
             other => panic!("expected updated string, got {:?}", other),
         }
     }
+
+    #[test]
+    fn compiled_object_variant_round_trips_as_object() {
+        // A compiled class object crosses as a raw pointer under
+        // TV_COMPILED_OBJECT. The runtime must remember it so the return path
+        // can restore the object tag instead of handing back a plain long
+        // (which loses the instance and makes field reads see 0).
+        let object = 0x7fff_0000_2000i64;
+        let tv = tv_scalar(TV_COMPILED_OBJECT, object);
+        let value = titrate_to_value(&tv);
+        assert!(matches!(value, Value::Long(p) if p == object));
+
+        let back = value_to_titrate(&value);
+        assert_eq!(back.tag, TV_COMPILED_OBJECT);
+        assert_eq!(unsafe { back.payload.long_val }, object);
+    }
+
+    #[test]
+    fn ordinary_long_stays_a_scalar() {
+        // Only addresses seen as compiled objects are re-tagged; an unrelated
+        // long in the same thread-local set's neighbourhood stays TV_LONG.
+        let plain = 0x7fff_0000_1000i64;
+        let value = Value::Long(plain);
+        let tv = value_to_titrate(&value);
+        assert_eq!(tv.tag, TV_LONG);
+        assert_eq!(unsafe { tv.payload.long_val }, plain);
+
+        // A null / small pointer is never recorded as an object.
+        let low = titrate_to_value(&tv_scalar(TV_COMPILED_OBJECT, 1));
+        assert!(matches!(low, Value::Long(1)));
+        assert_eq!(value_to_titrate(&low).tag, TV_LONG);
+    }

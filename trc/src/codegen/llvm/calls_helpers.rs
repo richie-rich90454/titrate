@@ -197,10 +197,18 @@ impl<'ctx> LlvmBackend<'ctx> {
         iface: &str,
     ) -> Result<BasicValueEnum<'ctx>, String> {
         let arg_ty = self.infer_expr_type(arg);
-        if arg_ty.name() == iface {
-            return self.compile_expr(arg);
-        }
         let obj_val = self.compile_expr(arg)?;
+        // An already-built interface value is a `{ object, vtable }` fat
+        // pointer: pass it through instead of re-wrapping it.
+        if let BasicValueEnum::StructValue(sv) = obj_val {
+            let st = sv.get_type();
+            if st.count_fields() == 2
+                && st.get_field_type_at_index(0).is_some_and(|t| t.is_pointer_type())
+                && st.get_field_type_at_index(1).is_some_and(|t| t.is_pointer_type())
+            {
+                return Ok(obj_val);
+            }
+        }
         if !obj_val.is_pointer_value() {
             return Err(format!(
                 "codegen: cannot pass non-object of type '{}' as interface '{}'",
@@ -208,7 +216,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 iface
             ));
         }
-        self.wrap_object_ptr_in_interface(obj_val.into_pointer_value(), iface, arg_ty.name())
+        // Resolve a generic class to its compiled specialization so its
+        // interface vtable exists under that (mangled) name.
+        let class_name = self
+            .mono_mangled_for(&arg_ty)
+            .unwrap_or_else(|| arg_ty.name().to_string());
+        self.wrap_object_ptr_in_interface(obj_val.into_pointer_value(), iface, &class_name)
     }
 
     /// Bind one function/method parameter. Container parameters alias the

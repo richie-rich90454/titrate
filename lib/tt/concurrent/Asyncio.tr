@@ -816,9 +816,19 @@ public fn shield(task: Task): Task {
 // closure is copied across when every captured value is Send-safe (mutations
 // stay inside the task, they do not reach the caller). The returned
 // TaskFuture joins the worker on first get(), which blocks the cooperative
-// loop - there is no suspension point to await it. A capture set that is not
-// Send-safe falls back to running synchronously on the loop thread and
-// returns an already-completed Future.
+// loop - there is no suspension point to await it.
+//
+// When the closure cannot cross as an isolated task (a capture set that is not
+// Send-safe), it runs synchronously on the loop thread and an already-completed
+// Future is returned.
+//
+// Native limit: a native executable has no bytecode program to rebuild a task
+// VM from. Re-entering compiled code on an OS thread is possible in principle,
+// but the result would have to be delivered through a captured cell, and the
+// native closure-capture codegen does not seed such a cell reliably when the
+// same closure site runs twice before a join. So on the native backend this
+// also falls back to synchronous execution; the work is correct but not
+// overlapped.
 public fn toThread<T>(func: fn(): T): Future<Variant> {
     var handle: long = -1;
     try {

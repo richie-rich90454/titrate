@@ -220,6 +220,19 @@ public fn test_thread_current_thread_equals(): void {
     }
 }
 
+// current_thread's ident is a positive, int-sized identity that matches
+// currentId on every backend (the native ABI truncates to a 32-bit int).
+public fn test_thread_current_ident_is_positive(): void {
+    let current: Thread.CurrentThread = Thread.currentThread();
+    let ident: int = current.getIdent();
+    if (ident > 0 && ident == Thread.currentId()) {
+        io::println("PASS: currentThread ident is a positive int");
+    } else {
+        io::println("FAIL: currentThread ident = " + Integer.toString(ident)
+            + " currentId = " + Integer.toString(Thread.currentId()));
+    }
+}
+
 // CPython rejects a daemon change once the thread has started.
 public fn test_thread_set_daemon_after_start_throws(): void {
     let t: Thread = new Thread(fn(): void { Thread.sleep(20); });
@@ -354,6 +367,7 @@ public fn run_all_thread_tests(): void {
     test_thread_capturing_falls_back();
     test_thread_current_thread_main();
     test_thread_current_thread_equals();
+    test_thread_current_ident_is_positive();
     test_thread_set_daemon_after_start_throws();
     test_thread_current_set_daemon_throws();
     test_thread_current_thread_in_task();

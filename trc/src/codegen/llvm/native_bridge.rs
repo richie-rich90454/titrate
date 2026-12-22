@@ -48,6 +48,10 @@ pub const TV_STRING: i32 = 12;
 pub const TV_ARRAY: i32 = 13;
 /// Opaque handle (JsonValue, class instances registered by the native runtime).
 pub const TV_CLASS_INSTANCE: i32 = 14;
+/// A compiled class object carried as a raw pointer in payload word 0. The
+/// runtime remembers the address and returns the same tag, so the compiled
+/// caller can rebuild its `{ 0, object }` Variant slot.
+pub const TV_COMPILED_OBJECT: i32 = 23;
 /// Tuple payload: a `TitrateArray` of boxed elements (same layout as TV_ARRAY).
 pub const TV_TUPLE: i32 = 18;
 /// Runtime halves are stored as f32; LLVM lowers `half` to f16.
@@ -378,7 +382,16 @@ pub fn marshal_to_titrate<'ctx>(
                     (TV_NULL, context.i64_type().const_zero().into())
                 } else {
                     let bits = opaque_payload_bits(context, builder, value, "tv.handle.bits")?;
-                    (TV_CLASS_INSTANCE, bits)
+                    // A Variant slot holding a class object is a compiled pointer,
+                    // not a runtime handle id. Tag it distinctly so the runtime
+                    // remembers it and hands it back as an object (see
+                    // TV_COMPILED_OBJECT). Containers keep the handle tag.
+                    let tag = if type_name == "Variant" {
+                        TV_COMPILED_OBJECT
+                    } else {
+                        TV_CLASS_INSTANCE
+                    };
+                    (tag, bits)
                 }
             } else {
                 (TV_ARRAY, value)
@@ -713,6 +726,46 @@ pub fn unmarshal_from_titrate_declared<'ctx>(
 
     let mut loaded = builder.build_load(target_ty, val_ptr, "tv.result.val")
         .map_err(|e| format!("build_load result val failed: {:?}", e))?;
+    // A compiled object comes back as TV_COMPILED_OBJECT carrying its raw
+    // pointer in payload word 0. The compiled Variant slot for an object is
+    // `{ 0, object }`, not the raw `{ pointer, 0 }` the load above produces,
+    // so move the pointer into word 1 when the tag says object. Every other
+    // tag keeps the raw payload.
+    if matches!(type_name, "Variant" | "HashMap" | "ArrayList" | "array")
+        && loaded.is_struct_value()
+    {
+        let slot = loaded.into_struct_value();
+        let tag = builder
+            .build_extract_value(tv, 0, "tv.result.obj.tag")
+            .map_err(|e| format!("extract result object tag failed: {:?}", e))?
+            .into_int_value();
+        let is_object = builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag.get_type().const_int(TV_COMPILED_OBJECT as u64, false),
+                "tv.result.isobj",
+            )
+            .map_err(|e| format!("compare result object tag failed: {:?}", e))?;
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let word0 = builder
+            .build_load(context.i64_type(), val_ptr, "tv.result.obj.bits")
+            .map_err(|e| format!("load result object bits failed: {:?}", e))?
+            .into_int_value();
+        let object = builder
+            .build_int_to_ptr(word0, ptr_ty, "tv.result.obj.ptr")
+            .map_err(|e| format!("inttoptr result object failed: {:?}", e))?;
+        let object_slot = builder
+            .build_insert_value(slot.get_type().const_zero(), object, 1, "tv.result.obj.slot")
+            .map_err(|e| format!("insert result object failed: {:?}", e))?;
+        let object_slot = match object_slot {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+            _ => return Err("expected struct value for object slot".to_string()),
+        };
+        loaded = builder
+            .build_select(is_object, object_slot, slot, "tv.result.obj.select")
+            .map_err(|e| format!("select result object failed: {:?}", e))?;
+    }
     // A null result unmarshalled into an integer slot becomes the signed
     // minimum sentinel instead of 0, so `0 == null` stays false like the VM
     // (Int is never Null) while a genuine null still compares equal to null.

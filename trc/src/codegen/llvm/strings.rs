@@ -522,10 +522,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                     let w = val.into_int_value().get_type().get_bit_width();
                     if w > 32 { Type::simple("long") } else { Type::simple("int") }
                 }
-                // A raw pointer is a user-class instance. Marshal as i64 so the
-                // full pointer survives in the payload; the default "string"
-                // tag would make the runtime decode it as a bogus string.
-                _ if val.is_pointer_value() => Type::simple("long"),
+                // A raw pointer is a user-class instance (or a runtime handle
+                // kept in a long slot). Marshal it as a compiled object so the
+                // runtime remembers the address and returns it as an object;
+                // the old "long" tag made a Variant round trip come back as a
+                // plain scalar and lose the instance. Function values were
+                // handled above and keep their two-word long form.
+                _ if val.is_pointer_value() => Type::simple("Variant"),
                 _ if val.is_struct_value() => Type::simple("string"),
                 "int" | "u8" | "u16" | "u32" | "bool" | "byte" | "short" | "long" | "u64"
                 | "size" | "float" | "double" | "half" | "quad" | "char" | "void" => ty.clone(),
@@ -674,8 +677,43 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_select(is_container, as_arr, as_str, "variant.nonnumeric")
                     .map_err(|e| format!("variant nonnumeric select failed: {:?}", e))?;
+                // `{ 0, object }` is a class-backed Variant (the object word is
+                // the shape word here). Forward it as a compiled object so the
+                // runtime keeps the instance instead of decoding an empty
+                // string. A boxed zero is `{ 0, marker }` and stays numeric.
+                let payload_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        payload,
+                        i64_ty.const_zero(),
+                        "variant.payload.zero",
+                    )
+                    .map_err(|e| format!("variant payload zero compare failed: {:?}", e))?;
+                let not_container = self
+                    .builder
+                    .build_not(is_container, "variant.not.container")
+                    .map_err(|e| format!("variant not-container failed: {:?}", e))?;
+                let object_shape = self
+                    .builder
+                    .build_and(payload_zero, has_data, "variant.object.shape")
+                    .map_err(|e| format!("variant object-shape and failed: {:?}", e))?;
+                let is_object = self
+                    .builder
+                    .build_and(object_shape, not_container, "variant.is.object")
+                    .map_err(|e| format!("variant is-object and failed: {:?}", e))?;
+                let as_obj = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    shape.into(),
+                    &Type::simple("Variant"),
+                )?;
+                let non_int = self
+                    .builder
+                    .build_select(is_object, as_obj, non_numeric.into_struct_value(), "variant.nonint")
+                    .map_err(|e| format!("variant nonint select failed: {:?}", e))?;
                 self.builder
-                    .build_select(is_int, as_long, non_numeric.into_struct_value(), "variant.tv")
+                    .build_select(is_int, as_long, non_int.into_struct_value(), "variant.tv")
                     .map_err(|e| format!("variant marshal select failed: {:?}", e))?
                     .into_struct_value()
             } else {
