@@ -560,19 +560,41 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_ptr_to_int(shape, i64_ty, "variant.shape.bits")
                     .map_err(|e| format!("variant shape bits failed: {:?}", e))?;
-                let marker_bits = self
+                // A float box stores the source width code (1..=4) in the
+                // shape word and a bool stores 5; neither is a data pointer.
+                // Dereferencing them as a container would read address 1..5.
+                let (is_marker, width_code) = self.variant_shape_words(shape)?;
+                let code_nonzero = self
                     .builder
-                    .build_ptr_to_int(self.numeric_box_marker(), i64_ty, "variant.marker.bits")
-                    .map_err(|e| format!("variant marker bits failed: {:?}", e))?;
-                let is_marker = self
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        width_code,
+                        i64_ty.const_zero(),
+                        "variant.code.nonzero",
+                    )
+                    .map_err(|e| format!("variant width nonzero compare failed: {:?}", e))?;
+                let code_is_float = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::ULE,
+                        width_code,
+                        i64_ty.const_int(super::assign::FLOAT_BOX_QUAD, false),
+                        "variant.code.isfloat",
+                    )
+                    .map_err(|e| format!("variant width range compare failed: {:?}", e))?;
+                let is_float_box = self
+                    .builder
+                    .build_and(code_nonzero, code_is_float, "variant.is.floatbox")
+                    .map_err(|e| format!("variant float-box and failed: {:?}", e))?;
+                let is_bool = self
                     .builder
                     .build_int_compare(
                         inkwell::IntPredicate::EQ,
-                        shape_bits,
-                        marker_bits,
-                        "variant.is.int",
+                        width_code,
+                        i64_ty.const_int(super::assign::VARIANT_BOOL_CODE, false),
+                        "variant.is.bool",
                     )
-                    .map_err(|e| format!("variant is-int compare failed: {:?}", e))?;
+                    .map_err(|e| format!("variant is-bool compare failed: {:?}", e))?;
                 // A Variant read back from the native runtime carries a scalar
                 // payload with a null shape word (the tag is dropped on the way
                 // out), so `{ payload, null }` is a number too. `{ 0, null }`
@@ -599,10 +621,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_and(shape_null, payload_nonzero, "variant.scalar.payload")
                     .map_err(|e| format!("variant scalar payload and failed: {:?}", e))?;
-                let is_int = self
+                let is_number = self
                     .builder
                     .build_or(is_marker, scalar_payload, "variant.is.number")
                     .map_err(|e| format!("variant is-number or failed: {:?}", e))?;
+                let is_number = self
+                    .builder
+                    .build_or(is_number, is_float_box, "variant.is.number.float")
+                    .map_err(|e| format!("variant is-number float or failed: {:?}", e))?;
                 let as_str = native_bridge::marshal_to_titrate(
                     self.context,
                     &self.builder,
@@ -614,6 +640,59 @@ impl<'ctx> LlvmBackend<'ctx> {
                     &self.builder,
                     payload.into(),
                     &Type::simple("long"),
+                )?;
+                // Decode a float box to f64 using its width code. The bits live
+                // in payload; half/float are widened, quad narrowed, so the
+                // numeric value survives even though the runtime receives it
+                // as a double (the int/long marker collapses the same way).
+                let f64_ty = self.context.f64_type();
+                let as_half = self.build_unboxed_float(payload, 16, f64_ty)?;
+                let as_float = self.build_unboxed_float(payload, 32, f64_ty)?;
+                let as_double = self.build_unboxed_float(payload, 64, f64_ty)?;
+                let as_quad = self.build_unboxed_float(payload, 128, f64_ty)?;
+                let mut float_val = as_double;
+                for (code, candidate, name) in [
+                    (1u64, as_half, "variant.double.half"),
+                    (2, as_float, "variant.double.float"),
+                    (4, as_quad, "variant.double.quad"),
+                ] {
+                    float_val = self
+                        .builder
+                        .build_select(
+                            self.builder
+                                .build_int_compare(
+                                    inkwell::IntPredicate::EQ,
+                                    width_code,
+                                    i64_ty.const_int(code, false),
+                                    &format!("{}.code", name),
+                                )
+                                .map_err(|e| format!("{} compare failed: {:?}", name, e))?,
+                            candidate,
+                            float_val,
+                            name,
+                        )
+                        .map_err(|e| format!("{} select failed: {:?}", name, e))?
+                        .into_float_value();
+                }
+                let as_double_tv = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    float_val.into(),
+                    &Type::simple("double"),
+                )?;
+                let as_numeric = self
+                    .builder
+                    .build_select(is_float_box, as_double_tv, as_long, "variant.numeric")
+                    .map_err(|e| format!("variant numeric select failed: {:?}", e))?;
+                let bool_bits = self
+                    .builder
+                    .build_int_truncate(payload, self.context.bool_type(), "variant.bool.bits")
+                    .map_err(|e| format!("variant bool truncate failed: {:?}", e))?;
+                let as_bool_tv = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    bool_bits.into(),
+                    &Type::simple("bool"),
                 )?;
                 let as_arr = native_bridge::marshal_to_titrate(
                     self.context,
@@ -634,10 +713,23 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_not(is_marker, "variant.notmarker")
                     .map_err(|e| format!("variant notmarker failed: {:?}", e))?;
-                let is_ptr = self
+                let ptr_shape = self
                     .builder
                     .build_and(has_data, not_marker, "variant.isptr")
                     .map_err(|e| format!("variant isptr and failed: {:?}", e))?;
+                let code_zero = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::EQ,
+                        width_code,
+                        i64_ty.const_zero(),
+                        "variant.code.zero",
+                    )
+                    .map_err(|e| format!("variant width zero compare failed: {:?}", e))?;
+                let is_ptr = self
+                    .builder
+                    .build_and(ptr_shape, code_zero, "variant.isptr.nonfloat")
+                    .map_err(|e| format!("variant isptr nonfloat and failed: {:?}", e))?;
                 let safe = self
                     .builder
                     .build_select(is_ptr, shape, self.numeric_box_marker(), "variant.safe")
@@ -712,8 +804,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_select(is_object, as_obj, non_numeric.into_struct_value(), "variant.nonint")
                     .map_err(|e| format!("variant nonint select failed: {:?}", e))?;
+                let tagged = self
+                    .builder
+                    .build_select(is_bool, as_bool_tv.into(), non_int, "variant.tagged")
+                    .map_err(|e| format!("variant tagged select failed: {:?}", e))?;
                 self.builder
-                    .build_select(is_int, as_long, non_int.into_struct_value(), "variant.tv")
+                    .build_select(is_number, as_numeric, tagged, "variant.tv")
                     .map_err(|e| format!("variant marshal select failed: {:?}", e))?
                     .into_struct_value()
             } else {
@@ -1051,6 +1147,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         let is_float = eq(bits, 2, "boxed.is.float")?;
         let is_double = eq(bits, 3, "boxed.is.double")?;
         let is_quad = eq(bits, 4, "boxed.is.quad")?;
+        // Code 5 marks a bool Variant: its payload word is the 0/1 value and
+        // must not be read as a string or a float.
+        let is_bool = eq(bits, super::assign::VARIANT_BOOL_CODE, "boxed.is.bool")?;
         let boxed = self
             .builder
             .build_or(is_int_box, is_half, "boxed.or.half")
@@ -1067,6 +1166,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             .builder
             .build_or(boxed, is_quad, "boxed.or.quad")
             .map_err(|e| format!("boxed or quad failed: {:?}", e))?;
+        let boxed = self
+            .builder
+            .build_or(boxed, is_bool, "boxed.or.bool")
+            .map_err(|e| format!("boxed or bool failed: {:?}", e))?;
         // The runtime drops the shape word when a boxed scalar crosses the
         // native bridge: an int arrives as `{ value, null }`. A string with a
         // non-zero length always has a data pointer, so that shape can only be
@@ -1204,14 +1307,49 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_extract_value(double_sv, 1, "boxed.double.ptr")
             .map_err(|e| format!("boxed double ptr failed: {:?}", e))?
             .into_pointer_value();
-        let choose = self
+        let bool_bits = self
+            .builder
+            .build_int_truncate(len, self.context.bool_type(), "boxed.bool.bits")
+            .map_err(|e| format!("boxed bool truncate failed: {:?}", e))?;
+        let bool_sv = self
+            .compile_native_call_declared(
+                "toString",
+                &[bool_bits.into()],
+                &[Type::simple("bool")],
+                Some(&Type::simple("string")),
+            )?
+            .into_struct_value();
+        let bool_len = self
+            .builder
+            .build_extract_value(bool_sv, 0, "boxed.bool.len")
+            .map_err(|e| format!("boxed bool len failed: {:?}", e))?
+            .into_int_value();
+        let bool_ptr = self
+            .builder
+            .build_extract_value(bool_sv, 1, "boxed.bool.ptr")
+            .map_err(|e| format!("boxed bool ptr failed: {:?}", e))?
+            .into_pointer_value();
+        let numeric_len = self
             .builder
             .build_select(int_like, int_len, double_len, "boxed.len")
             .map_err(|e| format!("boxed len select failed: {:?}", e))?;
-        let choose_ptr = self
+        let numeric_ptr = self
             .builder
             .build_select(int_like, int_ptr, double_ptr, "boxed.ptr")
             .map_err(|e| format!("boxed ptr select failed: {:?}", e))?;
+        let choose = self
+            .builder
+            .build_select(is_bool, bool_len, numeric_len.into_int_value(), "boxed.bool.len.select")
+            .map_err(|e| format!("boxed bool len select failed: {:?}", e))?;
+        let choose_ptr = self
+            .builder
+            .build_select(
+                is_bool,
+                bool_ptr,
+                numeric_ptr.into_pointer_value(),
+                "boxed.bool.ptr.select",
+            )
+            .map_err(|e| format!("boxed bool ptr select failed: {:?}", e))?;
         let rendered_end = self
             .builder
             .get_insert_block()

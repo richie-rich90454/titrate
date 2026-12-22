@@ -7,7 +7,7 @@ use super::LlvmBackend;
 use crate::ast::{ClassMember, Expr, Type};
 use inkwell::AddressSpace;
 use inkwell::types::BasicTypeEnum;
-use inkwell::values::BasicValueEnum;
+use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use std::collections::HashMap;
 
 impl<'ctx> LlvmBackend<'ctx> {
@@ -604,7 +604,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             // the marker means an integer and the small width code names a
             // float width. `int` and `long` are indistinguishable there.
             if inferred.name() == "Variant"
-                && matches!(type_name, "int" | "long" | "half" | "float" | "double" | "quad")
+                && matches!(type_name, "int" | "long" | "half" | "float" | "double" | "quad" | "bool")
             {
                 let obj_val = self.compile_expr(obj)?;
                 if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
@@ -620,6 +620,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     let (is_marker, width_code) = self.variant_shape_words(shape)?;
                     let result = match type_name {
                         "int" | "long" => is_marker,
+                        "bool" => self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                width_code,
+                                self.context
+                                    .i64_type()
+                                    .const_int(super::assign::VARIANT_BOOL_CODE, false),
+                                "is.bool.code",
+                            )
+                            .map_err(|e| format!("is bool code compare failed: {:?}", e))?,
                         _ => {
                             let code = match type_name {
                                 "half" => 1,
@@ -638,6 +649,166 @@ impl<'ctx> LlvmBackend<'ctx> {
                         }
                     };
                     return Ok(result.into());
+                }
+            }
+            // A Variant slot is `{ i64, ptr }`, the same two-word shape as a
+            // string `{ len, data }`. The runtime TV tag is not stored
+            // verbatim, so it is recovered from the shape word (word 1):
+            //   - the numeric-box marker means int/long (the VM distinguishes
+            //     them, this slot cannot: they share one marker),
+            //   - a small width code (1..=4) means half/float/double/quad,
+            //     and VARIANT_BOOL_CODE means bool,
+            //   - a vtable-bearing pointer with a zero length word is a class
+            //     instance `{ 0, object }`,
+            //   - any other pointer is either a string (points at UTF-8) or a
+            //     container (points at a TitrateValue array). A container's
+            //     first element word is a valid TV tag (0..=TV_COMPILED_OBJECT)
+            //     while UTF-8 text usually is not, so that is the discriminator.
+            //
+            // shortcut: a string whose first bytes form a TV tag (a first
+            // char in the control range 0..=23) is reported false; an int
+            // Variant also satisfies `is long` (and vice versa); and an empty
+            // container whose zero-length backing store starts with a zero
+            // byte is reported as a string. The empty string is handled below
+            // by inspecting the first byte, which is the NUL terminator (0) for
+            // text but a vtable pointer for an object.
+            if inferred.name() == "Variant" && type_name == "string" {
+                let obj_val = self.compile_expr(obj)?;
+                if obj_val.is_struct_value() && self.is_string_struct(&obj_val) {
+                    let sv = obj_val.into_struct_value();
+                    let len = self
+                        .builder
+                        .build_extract_value(sv, 0, "is.string.len")
+                        .map_err(|e| format!("is string len extract failed: {:?}", e))?
+                        .into_int_value();
+                    let data = self
+                        .builder
+                        .build_extract_value(sv, 1, "is.string.data")
+                        .map_err(|e| format!("is string data extract failed: {:?}", e))?
+                        .into_pointer_value();
+                    let (is_marker, width_code) = self.variant_shape_words(data)?;
+                    let i64_ty = self.context.i64_type();
+                    let i32_ty = self.context.i32_type();
+                    let code_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            width_code,
+                            i64_ty.const_zero(),
+                            "is.string.nocode",
+                        )
+                        .map_err(|e| format!("is string code compare failed: {:?}", e))?;
+                    let not_marker = self
+                        .builder
+                        .build_not(is_marker, "is.string.notmarker")
+                        .map_err(|e| format!("is string not-marker failed: {:?}", e))?;
+                    // A numeric box (int marker or float/bool width code) is
+                    // never a string.
+                    let shaped = self
+                        .builder
+                        .build_and(code_zero, not_marker, "is.string.shaped")
+                        .map_err(|e| format!("is string shaped and failed: {:?}", e))?;
+                    let data_null = self
+                        .builder
+                        .build_is_null(data, "is.string.data.null")
+                        .map_err(|e| format!("is string data null check failed: {:?}", e))?;
+                    let data_nonnull = self
+                        .builder
+                        .build_not(data_null, "is.string.data.nonnull")
+                        .map_err(|e| format!("is string data non-null failed: {:?}", e))?;
+                    // Only dereference a real, non-numeric pointer; a null slot
+                    // reads through the box marker instead.
+                    let deref = self
+                        .builder
+                        .build_and(data_nonnull, shaped, "is.string.deref")
+                        .map_err(|e| format!("is string deref and failed: {:?}", e))?;
+                    let safe = self
+                        .builder
+                        .build_select(deref, data, self.numeric_box_marker(), "is.string.safe")
+                        .map_err(|e| format!("is string safe select failed: {:?}", e))?
+                        .into_pointer_value();
+                    let first_tag = self
+                        .builder
+                        .build_load(i32_ty, safe, "is.string.first")
+                        .map_err(|e| format!("is string first load failed: {:?}", e))?
+                        .into_int_value();
+                    let is_tag = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::ULE,
+                            first_tag,
+                            i32_ty.const_int(native_bridge::TV_COMPILED_OBJECT as u64, false),
+                            "is.string.istag",
+                        )
+                        .map_err(|e| format!("is string tag compare failed: {:?}", e))?;
+                    let not_tag = self
+                        .builder
+                        .build_not(is_tag, "is.string.nottag")
+                        .map_err(|e| format!("is string not-tag failed: {:?}", e))?;
+                    // One byte is always in bounds for both a string buffer and
+                    // an object: text starts with its first byte, an object
+                    // with its vtable pointer.
+                    let first_byte = self
+                        .builder
+                        .build_load(self.context.i8_type(), safe, "is.string.firstbyte")
+                        .map_err(|e| format!("is string first-byte load failed: {:?}", e))?
+                        .into_int_value();
+                    let first_byte_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            first_byte,
+                            self.context.i8_type().const_zero(),
+                            "is.string.firstbyte.zero",
+                        )
+                        .map_err(|e| format!("is string first-byte compare failed: {:?}", e))?;
+                    let len_zero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::EQ,
+                            len,
+                            i64_ty.const_zero(),
+                            "is.string.len.zero",
+                        )
+                        .map_err(|e| format!("is string len compare failed: {:?}", e))?;
+                    let len_nonzero = self
+                        .builder
+                        .build_not(len_zero, "is.string.len.nonzero")
+                        .map_err(|e| format!("is string len not failed: {:?}", e))?;
+                    // Empty-length slot: an empty string is `{ 0, buf }` whose
+                    // buffer starts with the NUL terminator; a class instance is
+                    // `{ 0, object }` whose first word is a vtable pointer.
+                    let empty_candidate = self
+                        .builder
+                        .build_and(len_zero, data_nonnull, "is.string.empty.candidate")
+                        .map_err(|e| format!("is string empty and failed: {:?}", e))?;
+                    let empty_candidate = self
+                        .builder
+                        .build_and(empty_candidate, shaped, "is.string.empty.shaped")
+                        .map_err(|e| format!("is string empty shaped and failed: {:?}", e))?;
+                    let empty_string = self
+                        .builder
+                        .build_and(empty_candidate, first_byte_zero, "is.string.empty")
+                        .map_err(|e| format!("is string empty final and failed: {:?}", e))?;
+                    // Non-empty slot: a string unless its first element word is
+                    // a container's TV tag.
+                    let nonempty_candidate = self
+                        .builder
+                        .build_and(len_nonzero, data_nonnull, "is.string.nonempty.candidate")
+                        .map_err(|e| format!("is string nonempty and failed: {:?}", e))?;
+                    let nonempty_candidate = self
+                        .builder
+                        .build_and(nonempty_candidate, shaped, "is.string.nonempty.shaped")
+                        .map_err(|e| format!("is string nonempty shaped and failed: {:?}", e))?;
+                    let nonempty_string = self
+                        .builder
+                        .build_and(nonempty_candidate, not_tag, "is.string.nonempty")
+                        .map_err(|e| format!("is string nonempty final and failed: {:?}", e))?;
+                    return Ok(self
+                        .builder
+                        .build_or(empty_string, nonempty_string, "is.string")
+                        .map_err(|e| format!("is string final or failed: {:?}", e))?
+                        .into());
                 }
             }
             // A `Variant` parameter holding a container is the raw
@@ -1133,6 +1304,48 @@ impl<'ctx> LlvmBackend<'ctx> {
         names
     }
 
+    /// Decode a Variant payload (`bits` + shape word) into a float target.
+    /// The shape word carries the numeric identity: the marker means the bits
+    /// are an integer, a small width code means the bits are IEEE-754 bits of
+    /// that width, and anything else is a legacy untagged box whose bits are
+    /// read as a double (the shape a computed `double` Variant keeps).
+    fn cast_variant_to_float(
+        &self,
+        bits: IntValue<'ctx>,
+        shape: PointerValue<'ctx>,
+        to_ty: inkwell::types::FloatType<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let i64_ty = self.context.i64_type();
+        let (is_marker, width_code) = self.variant_shape_words(shape)?;
+        let as_int = self
+            .builder
+            .build_signed_int_to_float(bits, to_ty, "cast.variant.itof")
+            .map_err(|e| format!("cast variant int-to-float failed: {:?}", e))?;
+        let mut as_float = self.build_unboxed_float(bits, 64, to_ty)?;
+        for (code, width, name) in [(1u64, 16u32, "half"), (2, 32, "float"), (3, 64, "double"), (4, 128, "quad")] {
+            let candidate = self.build_unboxed_float(bits, width, to_ty)?;
+            let matches = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    width_code,
+                    i64_ty.const_int(code, false),
+                    &format!("cast.variant.{}.code", name),
+                )
+                .map_err(|e| format!("cast variant {} code failed: {:?}", name, e))?;
+            as_float = self
+                .builder
+                .build_select(matches, candidate, as_float, &format!("cast.variant.{}.pick", name))
+                .map_err(|e| format!("cast variant {} pick failed: {:?}", name, e))?
+                .into_float_value();
+        }
+        let result = self
+            .builder
+            .build_select(is_marker, as_int, as_float, "cast.variant.num.pick")
+            .map_err(|e| format!("cast variant numeric pick failed: {:?}", e))?;
+        Ok(result)
+    }
+
     /// Compile an `as` cast expression.
     pub(super) fn compile_cast(
         &mut self,
@@ -1234,18 +1447,32 @@ impl<'ctx> LlvmBackend<'ctx> {
                 return self.cast_value_to_type(bits.into(), target_ty);
             }
             // A Variant payload has the same `{ i64, ptr }` shape as a string
-            // but field 1 is a null tag word, not UTF-8 data. Extract field 0
-            // directly so `variant_element as long` never dereferences it.
+            // but field 1 is a shape word (marker / width code / TV data), not
+            // UTF-8 data. Decode field 0 by that shape instead of handing the
+            // struct to the generic struct cast, which reinterprets an int
+            // payload as IEEE bits (`max as double` returned a denormal).
             let source_ty = self.infer_expr_type(obj);
             let source_name = source_ty.name();
             if obj_val.is_struct_value()
-                && target_ty.is_int_type()
                 && matches!(source_name, "Variant" | "unknown")
                 && self.is_string_struct(&obj_val)
             {
                 if let BasicValueEnum::StructValue(sv) = obj_val {
-                    if let Ok(f0) = self.builder.build_extract_value(sv, 0, "cast.variant.num") {
-                        return self.cast_value_to_type(f0, target_ty);
+                    let bits = self
+                        .builder
+                        .build_extract_value(sv, 0, "cast.variant.num")
+                        .map_err(|e| format!("cast variant payload failed: {:?}", e))?
+                        .into_int_value();
+                    if target_ty.is_int_type() {
+                        return self.cast_value_to_type(bits.into(), target_ty);
+                    }
+                    if target_ty.is_float_type() {
+                        let shape = self
+                            .builder
+                            .build_extract_value(sv, 1, "cast.variant.shape")
+                            .map_err(|e| format!("cast variant shape failed: {:?}", e))?
+                            .into_pointer_value();
+                        return self.cast_variant_to_float(bits, shape, target_ty.into_float_type());
                     }
                 }
             }

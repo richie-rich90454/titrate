@@ -20,6 +20,50 @@ fn map_get_double_tags_its_shape_word_with_the_width_code() {
     assert!(ir.contains("map.get.variant.tagged"), "{}", ir);
 }
 
+/// Bool and string Variants must keep enough shape information to survive a
+/// native round trip: a bool is not an int, and a string is not a container.
+#[test]
+fn bool_and_string_variants_keep_their_identity_across_native_calls() {
+    let ir = compile_program_to_ir(
+        r#"
+        import tt::util::HashMap;
+        public fn main(): void {
+            let m: HashMap<string, Variant> = new HashMap<string, Variant>();
+            m.put("b", true);
+            m.put("s", "hi");
+            let b: Variant = m.get("b");
+            let s: Variant = m.get("s");
+            io::println(((b is bool) ? "y" : "n") + ((s is string) ? "y" : "n"));
+        }
+        "#,
+    )
+    .expect("compile bool and string variants");
+    assert!(ir.contains("numshape.bool.code"), "{}", ir);
+    assert!(ir.contains("is.bool.code"), "{}", ir);
+    assert!(ir.contains("is.string"), "{}", ir);
+}
+
+/// A Variant holding a boxed float must be classified as a number when it is
+/// marshalled into a native call: the width code in its shape word is not a
+/// data pointer and must never be dereferenced.
+#[test]
+fn native_variant_arg_treats_a_width_code_as_numeric() {
+    let ir = compile_program_to_ir(
+        r#"
+        import tt::util::HashMap;
+        public fn main(): void {
+            let m: HashMap<string, Variant> = new HashMap<string, Variant>();
+            m.put("d", 1.5);
+            let v: Variant = m.get("d");
+            m.put("copy", v);
+        }
+        "#,
+    )
+    .expect("compile native variant arg");
+    assert!(ir.contains("variant.is.floatbox"), "{}", ir);
+    assert!(ir.contains("variant.numeric"), "{}", ir);
+}
+
 /// An integer Variant keeps the shared numeric marker, which both `int` and
 /// `long` reads understand.
 #[test]

@@ -128,6 +128,32 @@ fn main_body(ir: &str) -> &str {
     &rest[..end]
 }
 
+/// A list `set` whose value argument grows the same list must reload the
+/// receiver header after the argument. A header loaded first still points at
+/// the pre-growth backing buffer, so the write lands in the discarded buffer
+/// (AvlTree's `this.right.set(n, this.insertNode(...))` silently lost the
+/// child and lookups returned null).
+#[test]
+fn arraylist_set_reloads_receiver_after_growing_argument() {
+    let source = r#"
+        public fn main(): void {
+            let l: ArrayList<int> = new ArrayList<int>();
+            l.add(1);
+            let grow = fn(): int { l.add(9); return 5; };
+            l.set(0, grow());
+        }
+    "#;
+    let ir = compile_to_ir(source).expect("compile set with growing argument");
+    let main = main_body(&ir);
+    let grow = main.find("grow").expect("grow call");
+    let reload = main.find("container.reload").expect("receiver reload");
+    assert!(
+        grow < reload,
+        "the receiver must be reloaded after the argument grows it:\n{}",
+        main
+    );
+}
+
 /// An index remove lowers through the native index path, never through the
 /// element overload.
 #[test]

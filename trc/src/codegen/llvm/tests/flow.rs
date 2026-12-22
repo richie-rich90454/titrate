@@ -729,3 +729,102 @@ use super::{analyzer, compile_program_to_ir, compile_to_ir, lexer, parser, Conte
             ir
         );
     }
+
+    // ---- switch/case lowering ----
+
+    /// A float scrutinee cannot feed LLVM's integer `switch`; each float case
+    /// is compared with `fcmp oeq` so the IR verifies and first-match wins.
+    #[test]
+    fn switch_on_float_compares_with_fcmp() {
+        let ir = compile_program_verified(
+            r#"
+            fn half(n: int): double { return (n as double) + 0.5; }
+            public fn main(): void {
+                var out: string = "";
+                switch (half(2)) {
+                    case 1.5 => out = "a";
+                    case 2.5 => out = "b";
+                    case _ => out = "c";
+                }
+            }
+        "#,
+        );
+        assert!(ir.contains("switch.fcmp"), "expected fcmp for float switch:\n{}", ir);
+        assert!(ir.contains("fcmp oeq double"), "expected ordered float equality:\n{}", ir);
+    }
+
+    /// Duplicate literal cases are legal in the VM (first match wins) but
+    /// LLVM rejects duplicate switch values, so only the first is emitted.
+    #[test]
+    fn switch_deduplicates_repeated_int_cases() {
+        let ir = compile_program_verified(
+            r#"
+            public fn main(): void {
+                var n: int = 0;
+                switch (2) {
+                    case 2 => n = 1;
+                    case 2 => n = 2;
+                    case _ => n = 3;
+                }
+            }
+        "#,
+        );
+        let case_entries = ir
+            .lines()
+            .filter(|l| l.trim_start().starts_with("i32 2, label"))
+            .count();
+        assert_eq!(
+            case_entries,
+            1,
+            "duplicate int case must be emitted once:\n{}",
+            ir
+        );
+    }
+
+    /// bool scrutinees are i1 and char scrutinees i32; their literal cases were
+    /// dropped before, so every case fell through to the default.
+    #[test]
+    fn switch_matches_bool_and_char_literals() {
+        let ir = compile_program_verified(
+            r#"
+            public fn main(): void {
+                var b: int = 0;
+                switch (true) {
+                    case true => b = 1;
+                    case false => b = 2;
+                }
+                var c: int = 0;
+                switch ('b') {
+                    case 'a' => c = 1;
+                    case 'b' => c = 2;
+                }
+            }
+        "#,
+        );
+        assert!(ir.contains("switch i1"), "bool switch must use i1:\n{}", ir);
+        assert!(ir.contains("i1 true, label"), "true case must be emitted:\n{}", ir);
+        assert!(ir.contains("i32 98, label"), "char case must be emitted:\n{}", ir);
+    }
+
+    /// `case null` on a string must use the null-sentinel comparison, not the
+    /// text comparison that treats null as "".
+    #[test]
+    fn switch_matches_null_string_case() {
+        let ir = compile_program_verified(
+            r#"
+            public fn main(): void {
+                let maybe: string = null;
+                var out: string = "";
+                switch (maybe) {
+                    case null => out = "null";
+                    case _ => out = "other";
+                }
+            }
+        "#,
+        );
+        assert!(
+            ir.contains("switch.null.or.sentinel"),
+            "null case must use the null comparison:\n{}",
+            ir
+        );
+    }

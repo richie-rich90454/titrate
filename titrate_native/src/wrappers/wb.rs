@@ -382,8 +382,6 @@ pub unsafe extern "C" fn titrate_Thread_detach(args: *const TitrateValue, arg_co
 }
 
 #[no_mangle]
-
-#[no_mangle]
 pub unsafe extern "C" fn titrate_Thread_currentHandle(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Thread_currentHandle", args, arg_count) }
 }

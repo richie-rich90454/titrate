@@ -551,6 +551,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let is_float = eq(native_bridge::TV_FLOAT, "numshape.float")?;
         let is_double = eq(native_bridge::TV_DOUBLE, "numshape.double")?;
         let is_quad = eq(native_bridge::TV_QUAD, "numshape.quad")?;
+        let is_bool = eq(native_bridge::TV_BOOL, "numshape.bool")?;
         let or = |a, b, name| {
             self.builder
                 .build_or(a, b, name)
@@ -583,13 +584,24 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_select(int_like, marker, shape, "numshape.int.code")
             .map_err(|e| format!("numshape int code failed: {:?}", e))?
             .into_int_value();
+        shape = self
+            .builder
+            .build_select(
+                is_bool,
+                i64_ty.const_int(super::assign::VARIANT_BOOL_CODE, false),
+                shape,
+                "numshape.bool.code",
+            )
+            .map_err(|e| format!("numshape bool code failed: {:?}", e))?
+            .into_int_value();
         Ok((is_numeric, shape))
     }
 
     /// Split a `Variant` slot's shape word into `(is_marker, width_code)`:
     /// `is_marker` is the numeric int/long marker pointer and `width_code` is
-    /// 1..=4 for a boxed half/float/double/quad, 0 otherwise. A null shape is
-    /// not numeric here; callers treat `{ payload, null }` as a legacy number.
+    /// 1..=4 for a boxed half/float/double/quad, 5 for a bool, 0 otherwise. A
+    /// null shape is not numeric here; callers treat `{ payload, null }` as a
+    /// legacy number.
     pub(super) fn variant_shape_words(
         &self,
         shape: PointerValue<'ctx>,
@@ -608,7 +620,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_int_compare(inkwell::IntPredicate::EQ, bits, marker, "variant.shape.ismarker")
             .map_err(|e| format!("variant shape marker compare failed: {:?}", e))?;
         let mut code = i64_ty.const_zero();
-        for (n, name) in [(1u64, "half"), (2, "float"), (3, "double"), (4, "quad")] {
+        for (n, name) in [(1u64, "half"), (2, "float"), (3, "double"), (4, "quad"), (5, "bool")] {
             let eq = self
                 .builder
                 .build_int_compare(
@@ -756,8 +768,22 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map_err(|e| format!("map get variant select failed: {:?}", e))?;
             // A numeric payload keeps its identity in the shape word so later
             // marshalling, `is` and toString treat it as a number, not as a
-            // {length, data} string (10 == 10 compared 10 bytes of null).
+            // {length, data} string (10 == 10 compared 10 bytes of null). A
+            // bool uses its own shape code so it survives as bool, not int.
             let (is_numeric, shape_bits) = self.numeric_shape_for_tag(tag)?;
+            let is_bool = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    tag,
+                    i32_ty.const_int(native_bridge::TV_BOOL as u64, false),
+                    "map.get.variant.isbool",
+                )
+                .map_err(|e| format!("map get variant is-bool cmp failed: {:?}", e))?;
+            let has_shape = self
+                .builder
+                .build_or(is_numeric, is_bool, "map.get.variant.hasshape")
+                .map_err(|e| format!("map get variant has-shape or failed: {:?}", e))?;
             let shape = self
                 .builder
                 .build_int_to_ptr(
@@ -778,7 +804,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .into_struct_value();
             return self
                 .builder
-                .build_select(is_numeric, marked, selected.into_struct_value(), "map.get.variant.tagged")
+                .build_select(has_shape, marked, selected.into_struct_value(), "map.get.variant.tagged")
                 .map_err(|e| format!("map get variant tagged select failed: {:?}", e));
         }
         // Class instances (e.g. JsonValue) are stored in the container as a
@@ -2249,11 +2275,13 @@ impl<'ctx> LlvmBackend<'ctx> {
         index: &Expr,
         value: &Expr,
     ) -> Result<BasicValueEnum<'ctx>, String> {
-        let obj_val = self.compile_expr(obj)?;
         let obj_ty = self.infer_expr_type(obj);
+        let val_ty = self.infer_expr_type(value);
         let idx_val = self.compile_expr(index)?;
         let val_val = self.compile_expr(value)?;
-        let val_ty = self.infer_expr_type(value);
+        // The receiver header is loaded after the arguments: `value` may grow
+        // this same list, and an earlier header points at the old buffer.
+        let obj_val = self.compile_expr(obj)?;
         let elem_ty = self.array_element_type(obj).unwrap_or(val_ty.clone());
         let i32_ty = self.context.i32_type();
 
@@ -2364,6 +2392,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(result)
     }
 
+    /// Re-read a container header from its stable slot after a call's
+    /// arguments have been compiled. An argument may grow the same list
+    /// (`this.list.set(0, this.grow())`); a header loaded before it would
+    /// still point at the old backing buffer. The VM shares the container
+    /// reference and sees the growth, so reloading matches it. A receiver
+    /// without a side-effect-free slot keeps the value already loaded.
+    fn reload_container_slot(
+        &mut self,
+        obj: &Expr,
+        slot: StructValue<'ctx>,
+    ) -> Result<StructValue<'ctx>, String> {
+        let Some(ptr) = self.pure_slot_ptr(obj)? else {
+            return Ok(slot);
+        };
+        let reloaded = self
+            .builder
+            .build_load(self.container_type(), ptr, "container.reload")
+            .map_err(|e| format!("container reload failed: {:?}", e))?;
+        Ok(match reloaded {
+            BasicValueEnum::StructValue(sv) => sv,
+            _ => slot,
+        })
+    }
+
     /// Store a two-word element (Variant, nested container) into an
     /// ArrayList slot without round-tripping through the native runtime.
     ///
@@ -2427,7 +2479,14 @@ impl<'ctx> LlvmBackend<'ctx> {
         if slot.get_type().count_fields() != 2 {
             return Ok(None);
         }
+        // Arguments run before the header is used: an argument (or index) may
+        // grow this same list, so the header loaded above can be stale.
+        let index_val = match index_expr {
+            Some(index_expr) => Some(self.compile_expr(index_expr)?),
+            None => None,
+        };
         let raw = self.compile_expr(value_expr)?;
+        let slot = self.reload_container_slot(obj, slot)?;
         let (value, tag) = if two_word {
             let slot_ty = super::types::llvm_type(self.context, &Type::simple(elem_ty.name()))?;
             let value = if raw.is_struct_value() {
@@ -2580,9 +2639,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         let i64_ty = self.context.i64_type();
         let i8_ptr = self.context.ptr_type(inkwell::AddressSpace::default());
 
-        let container = match index_expr {
-            Some(index_expr) => {
-                let index = self.compile_expr(index_expr)?;
+        let container = match index_val {
+            Some(index) => {
                 let index = self.cast_value_to_type(index, i64_ty.into())?.into_int_value();
                 let len = self
                     .builder
@@ -2968,6 +3026,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         let i64_ty = self.context.i64_type();
         let byte_ty = self.context.i8_type();
+        let index = self.slot_index(index_expr)?;
+        let value = self.coerce_slot_value(&elem_ty, value_expr)?;
+        let slot = self.reload_container_slot(obj, slot)?;
         let old_len = self
             .builder
             .build_extract_value(slot, 0, "slot.ins.len")
@@ -2978,9 +3039,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_extract_value(slot, 1, "slot.ins.data")
             .map_err(|e| format!("slot insert data failed: {:?}", e))?
             .into_pointer_value();
-        let index = self.slot_index(index_expr)?;
         let index = self.clamp_index(index, i64_ty.const_zero(), old_len, "slot.ins.idx")?;
-        let value = self.coerce_slot_value(&elem_ty, value_expr)?;
         let stride = i64_ty.const_int(24, false);
         let new_len = self
             .builder
@@ -4969,18 +5028,21 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if native_bridge::is_native_function(&full_native)
                     && self.module.get_function(&full_native).is_none()
                 {
+                    let obj_ty = self.infer_expr_type(obj);
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     let mut arg_types: Vec<Type> = Vec::new();
-                    let obj_val = self.compile_expr(obj)?;
-                    let obj_ty = self.infer_expr_type(obj);
-                    arg_vals.push(obj_val);
-                    arg_types.push(obj_ty);
                     for arg in args {
                         let arg_ty = self.infer_expr_type(arg);
                         let val = self.compile_expr(arg)?;
                         arg_vals.push(val);
                         arg_types.push(arg_ty);
                     }
+                    // Load the receiver after the arguments: an argument may
+                    // grow this same container, leaving an earlier header
+                    // pointing at the old backing buffer.
+                    let obj_val = self.compile_expr(obj)?;
+                    arg_vals.insert(0, obj_val);
+                    arg_types.insert(0, obj_ty);
                     return (self.compile_native_call_declared(
                         &full_native,
                         &arg_vals,
@@ -5122,12 +5184,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                     && !self.class_declares_method(type_name, method)
                     && (builtin_container || self.module.get_function(&native_name).is_none())
                 {
+                    let obj_ty = self.infer_expr_type(obj);
                     let mut arg_vals: Vec<BasicValueEnum> = Vec::new();
                     let mut arg_types: Vec<Type> = Vec::new();
-                    let obj_val = self.compile_expr(obj)?;
-                    let obj_ty = self.infer_expr_type(obj);
-                    arg_vals.push(obj_val);
-                    arg_types.push(obj_ty);
                     for arg in args {
                         let arg_ty = self.infer_expr_type(arg);
                         let mut val = self.compile_expr(arg)?;
@@ -5150,6 +5209,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                         arg_vals.push(val);
                         arg_types.push(arg_ty);
                     }
+                    // Load the receiver after the arguments: an argument may
+                    // grow this same container, leaving an earlier header
+                    // pointing at the old backing buffer.
+                    let obj_val = self.compile_expr(obj)?;
+                    arg_vals.insert(0, obj_val);
+                    arg_types.insert(0, obj_ty);
                     let mutator = Self::is_container_mutator(&native_name);
                     let wrapper_ret = self.resolve_method_return(type_name, method);
                     // Do not shape the result by the wrapper's declared type: it

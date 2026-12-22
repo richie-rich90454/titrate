@@ -5,6 +5,7 @@ use super::{LlvmBackend, LocalVar, LoopContext};
 use crate::ast::{Expr, Literal, Type};
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum};
+use inkwell::FloatPredicate;
 use inkwell::values::{BasicValueEnum, IntValue, PointerValue};
 use inkwell::AddressSpace;
 
@@ -589,11 +590,15 @@ impl<'ctx> LlvmBackend<'ctx> {
             && matches!(type_name, "string" | "String")
             && val.is_struct_value();
 
+        // A float scrutinee cannot feed LLVM's integer `switch`: match each
+        // float case with `fcmp oeq` (the VM compares with `==`) in order.
+        let is_float_subject = !is_result && enum_info.is_none() && val.is_float_value();
+
         // Compute the i32 discriminator:
         // - int: used directly
         // - Result { i32 tag, ptr payload }: extract tag
         // - enum pointer -> { i32 tag, ptr payload }: load struct, extract tag
-        let disc: Option<IntValue<'ctx>> = if is_string_subject {
+        let disc: Option<IntValue<'ctx>> = if is_string_subject || is_float_subject {
             None
         } else if void_result {
             // The VM does not treat these native returns as Result values, so
@@ -691,6 +696,55 @@ impl<'ctx> LlvmBackend<'ctx> {
                         check_block = next;
                         self.builder.position_at_end(check_block);
                     }
+                    // `case null` matches the null string sentinel (or a zero
+                    // { len, ptr }) exactly like `== null`, not empty text.
+                    Pattern::Literal(Literal::Null) => {
+                        let len = self
+                            .builder
+                            .build_extract_value(subject, 0, "switch.null.len")
+                            .map_err(|e| format!("switch null len failed: {:?}", e))?
+                            .into_int_value();
+                        let ptr = self
+                            .builder
+                            .build_extract_value(subject, 1, "switch.null.ptr")
+                            .map_err(|e| format!("switch null ptr failed: {:?}", e))?
+                            .into_pointer_value();
+                        let zero_len = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                len,
+                                len.get_type().const_zero(),
+                                "switch.null.zero.len",
+                            )
+                            .map_err(|e| format!("switch null len cmp failed: {:?}", e))?;
+                        let null_ptr = self
+                            .builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::EQ,
+                                ptr,
+                                ptr.get_type().const_null(),
+                                "switch.null.null.ptr",
+                            )
+                            .map_err(|e| format!("switch null ptr cmp failed: {:?}", e))?;
+                        let empty_null = self
+                            .builder
+                            .build_and(zero_len, null_ptr, "switch.null.is.null")
+                            .map_err(|e| format!("switch null and failed: {:?}", e))?;
+                        let sentinel = self.is_null_string_sentinel(ptr)?;
+                        let is_null = self
+                            .builder
+                            .build_or(empty_null, sentinel, "switch.null.or.sentinel")
+                            .map_err(|e| format!("switch null or failed: {:?}", e))?;
+                        let next = self
+                            .context
+                            .insert_basic_block_after(check_block, "switch.check");
+                        self.builder
+                            .build_conditional_branch(is_null, *cb, next)
+                            .map_err(|e| format!("build_cond_br switch.null failed: {:?}", e))?;
+                        check_block = next;
+                        self.builder.position_at_end(check_block);
+                    }
                     _ => {}
                 }
             }
@@ -699,18 +753,82 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_unconditional_branch(default_target)
                     .map_err(|e| format!("build_br switch.string.end failed: {:?}", e))?;
             }
-        } else {
-            // Build the switch instruction: collect (value, block) pairs.
-            let disc = disc.ok_or("codegen: switch discriminator missing")?;
-            let mut cases_vec: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
-                Vec::new();
+        } else if is_float_subject {
+            // Float scrutinee: exact `==` against each float literal in case
+            // order, so first-match wins and `case _` is the fallback like the VM.
+            let subject = val.into_float_value();
+            let float_ty = subject.get_type();
+            let mut check_block = current_block;
+            let mut terminated = false;
             for (idx, (cb, case)) in case_blocks.iter().enumerate() {
                 if wildcard_idx.is_some_and(|w| idx > w) {
                     break;
                 }
                 match &case.pattern {
-                    Pattern::Literal(Literal::Int(v)) => {
-                        cases_vec.push((i32_ty.const_int(*v as u64, *v < 0), *cb));
+                    Pattern::Wildcard => {
+                        self.builder
+                            .build_unconditional_branch(*cb)
+                            .map_err(|e| format!("build_br switch.float.wildcard failed: {:?}", e))?;
+                        terminated = true;
+                        break;
+                    }
+                    Pattern::Literal(Literal::Float(f)) => {
+                        let lit = float_ty.const_float(*f);
+                        let eq = self
+                            .builder
+                            .build_float_compare(FloatPredicate::OEQ, subject, lit, "switch.fcmp")
+                            .map_err(|e| format!("build_fcmp switch failed: {:?}", e))?;
+                        let next = self
+                            .context
+                            .insert_basic_block_after(check_block, "switch.fcheck");
+                        self.builder
+                            .build_conditional_branch(eq, *cb, next)
+                            .map_err(|e| format!("build_cond_br switch.float failed: {:?}", e))?;
+                        check_block = next;
+                        self.builder.position_at_end(check_block);
+                    }
+                    _ => {}
+                }
+            }
+            if !terminated {
+                self.builder
+                    .build_unconditional_branch(default_target)
+                    .map_err(|e| format!("build_br switch.float.end failed: {:?}", e))?;
+            }
+        } else {
+            // Build the switch instruction: collect (value, block) pairs.
+            let disc = disc.ok_or("codegen: switch discriminator missing")?;
+            let mut cases_vec: Vec<(IntValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+                Vec::new();
+            // LLVM rejects duplicate case values; the VM takes the first match,
+            // so keep only the first occurrence of each value.
+            let mut seen_cases: std::collections::HashSet<u64> = std::collections::HashSet::new();
+            for (idx, (cb, case)) in case_blocks.iter().enumerate() {
+                if wildcard_idx.is_some_and(|w| idx > w) {
+                    break;
+                }
+                match &case.pattern {
+                    Pattern::Literal(Literal::Int(v))
+                        if !matches!(type_name, "bool" | "char") =>
+                    {
+                        let key = (*v as i32 as u32) as u64;
+                        if seen_cases.insert(key) {
+                            cases_vec.push((i32_ty.const_int(*v as u64, *v < 0), *cb));
+                        }
+                    }
+                    // bool scrutinees are i1 and char scrutinees i32; the VM
+                    // compares them against the same literal kind only.
+                    Pattern::Literal(Literal::Bool(b)) if type_name == "bool" => {
+                        let key = u64::from(*b);
+                        if seen_cases.insert(key) {
+                            cases_vec.push((disc.get_type().const_int(key, false), *cb));
+                        }
+                    }
+                    Pattern::Literal(Literal::Char(c)) if type_name == "char" => {
+                        let key = *c as u64;
+                        if seen_cases.insert(key) {
+                            cases_vec.push((i32_ty.const_int(key, false), *cb));
+                        }
                     }
                     Pattern::Constructor { name, .. } => {
                         let tag: Option<u64> = if is_result {
@@ -725,7 +843,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                             None
                         };
                         if let Some(tag) = tag {
-                            cases_vec.push((i32_ty.const_int(tag, false), *cb));
+                            if seen_cases.insert(tag) {
+                                cases_vec.push((i32_ty.const_int(tag, false), *cb));
+                            }
                         }
                     }
                     _ => {}

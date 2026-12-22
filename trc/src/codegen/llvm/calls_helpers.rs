@@ -759,13 +759,32 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.cast_value_to_type(val, target)
     }
 
+    /// Whether a char argument lands in a string parameter. The declared type
+    /// is authoritative when it says string; a scalar declaration that
+    /// disagrees with a `{ i64, ptr }` LLVM slot is an overload-resolution
+    /// mismatch, and the slot the callee actually reads is a string. Variant
+    /// and containers are excluded: they legitimately hold boxed chars.
+    fn char_targets_string(ty: &Type, param_llvm: Option<BasicTypeEnum<'ctx>>) -> bool {
+        if ty.name() == "string" {
+            return true;
+        }
+        if ty.name() == "Variant" || Self::is_shared_container_ty(ty) {
+            return false;
+        }
+        matches!(param_llvm, Some(BasicTypeEnum::StructType(st))
+            if st.count_fields() == 2
+                && st.get_field_type_at_index(0).is_some_and(|t| t.is_int_type())
+                && st.get_field_type_at_index(1).is_some_and(|t| t.is_pointer_type()))
+    }
+
     pub(super) fn coerce_user_call_arg(
         &mut self,
         arg: &Expr,
         param_ty: Option<&Type>,
         param_llvm: Option<BasicTypeEnum<'ctx>>,
     ) -> Result<inkwell::values::BasicMetadataValueEnum<'ctx>, String> {
-        let arg_is_container = Self::is_shared_container_ty(&self.infer_expr_type(arg));
+        let arg_ty = self.infer_expr_type(arg);
+        let arg_is_container = Self::is_shared_container_ty(&arg_ty);
         if let Some(ty) = param_ty {
             // Declared container params (and `&Container` refs, which alias by
             // nature) share the caller's slot; interface params wrap class
@@ -829,6 +848,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                 None
             };
             let v = self.compile_expr(arg)?;
+            // A char is an i32 code point. When the callee's parameter is a
+            // string, build the one-character string instead of boxing the
+            // code point as a numeric Variant: the VM marshals Value::Char to
+            // a string, so indexOf/charAt must see the actual character.
+            // `param_ty` can name a scalar overload while the resolved callee
+            // takes a string, so the LLVM signature counts too.
+            if arg_ty.name() == "char" && Self::char_targets_string(ty, param_llvm) {
+                return Ok(self.char_code_to_string_value(v)?.into());
+            }
             let llvm_ty = self.user_param_llvm_type(ty)?;
             let v = if v.get_type() != llvm_ty {
                 self.cast_value_to_type(v, llvm_ty)?

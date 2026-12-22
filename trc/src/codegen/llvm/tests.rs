@@ -429,3 +429,5 @@ mod is_semantics;
 mod interface_arg;
 mod variant_object;
 mod variant_numeric;
+mod variant_string;
+mod char_coerce;

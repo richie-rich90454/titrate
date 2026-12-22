@@ -20,7 +20,10 @@ use inkwell::values::AnyValue;
 const FLOAT_BOX_HALF: u64 = 1;
 const FLOAT_BOX_FLOAT: u64 = 2;
 const FLOAT_BOX_DOUBLE: u64 = 3;
-const FLOAT_BOX_QUAD: u64 = 4;
+pub(super) const FLOAT_BOX_QUAD: u64 = 4;
+// A `bool` Variant has no data word, so it stores this code in field 1 to stay
+// distinguishable from the numeric marker (int/long) and from null `{0, null}`.
+pub(super) const VARIANT_BOOL_CODE: u64 = 5;
 
 #[cfg(test)]
 const FLOAT_BOX_WIDTH_CODES: &[(u64, u32, &str)] = &[
@@ -311,7 +314,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     /// Reinterpret boxed IEEE-754 bits of a known width as `to_ty`.
-    fn build_unboxed_float(
+    pub(super) fn build_unboxed_float(
         &self,
         bits: IntValue<'ctx>,
         width: u32,
@@ -387,6 +390,37 @@ impl<'ctx> LlvmBackend<'ctx> {
                 _ => false,
             }
         })
+    }
+
+    /// Convert a char code point (an integer scalar) into its one-character
+    /// UTF-8 string, matching the VM's `Value::Char` -> string marshalling
+    /// (`String.fromCharCode`). A value that is already a string passes
+    /// through unchanged.
+    pub(super) fn char_code_to_string_value(
+        &self,
+        v: BasicValueEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        if v.is_struct_value() {
+            return Ok(v);
+        }
+        let int_ty = self.context.i32_type();
+        let arg = if v.get_type() == int_ty.into() {
+            v
+        } else {
+            self.builder
+                .build_int_z_extend(v.into_int_value(), int_ty, "cast.char.zext")
+                .map_err(|e| format!("cast char code failed: {:?}", e))?
+                .into()
+        };
+        native_bridge::emit_native_call(
+            self.context,
+            &self.builder,
+            &self.module,
+            "String_fromCharCode",
+            &[arg],
+            &[Type::simple("int")],
+            Some(&Type::simple("string")),
+        )
     }
 
     pub(super) fn cast_value_to_type(
@@ -727,24 +761,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if self.current_ret_ty.as_ref().is_some_and(|t| t.name() == "string")
                     && v.into_int_value().get_type().get_bit_width() <= 32
                 {
-                    let int_ty = self.context.i32_type();
-                    let arg = if v.get_type() == int_ty.into() {
-                        v
-                    } else {
-                        self.builder
-                            .build_int_z_extend(v.into_int_value(), int_ty, "cast.char.zext")
-                            .map_err(|e| format!("cast char code failed: {:?}", e))?
-                            .into()
-                    };
-                    return native_bridge::emit_native_call(
-                        self.context,
-                        &self.builder,
-                        &self.module,
-                        "String_fromCharCode",
-                        &[arg],
-                        &[Type::simple("int")],
-                        Some(&Type::simple("string")),
-                    );
+                    return self.char_code_to_string_value(v);
                 }
                 let field_ty = st
                     .get_field_type_at_index(0)
@@ -760,7 +777,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .into_int_value()
                     .get_zero_extended_constant()
                     .is_some_and(|bits| bits == 0);
-                let data_word = if is_zero_literal {
+                // A bool has no payload of its own: i1 cannot be told apart
+                // from int 0/1 once boxed, so mark it with its own shape code.
+                let is_bool = v.into_int_value().get_type().get_bit_width() == 1;
+                let data_word = if is_bool {
+                    self.builder
+                        .build_int_to_ptr(
+                            self.context
+                                .i64_type()
+                                .const_int(VARIANT_BOOL_CODE, false),
+                            self.context.ptr_type(AddressSpace::default()),
+                            "cast.bool.code",
+                        )
+                        .map_err(|e| format!("cast bool code failed: {:?}", e))?
+                } else if is_zero_literal {
                     self.context.ptr_type(AddressSpace::default()).const_null()
                 } else {
                     self.numeric_box_marker()
