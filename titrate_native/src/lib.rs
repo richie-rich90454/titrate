@@ -956,7 +956,7 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
             if second != 0 {
                 Value::Closure {
                     func_idx: l as usize,
-                    upvalues: vec![Rc::new(RefCell::new(Value::Long(second)))],
+                    upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(second)))]),
                 }
             } else {
                 // A handle stored in a long-typed slot (listener, socket, file)
@@ -968,7 +968,7 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
             let fn_ptr = unsafe { t.payload.long_val };
             Value::Closure {
                 func_idx: fn_ptr as usize,
-                upvalues: vec![Rc::new(RefCell::new(Value::Long(payload_second_word(t))))],
+                upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(payload_second_word(t))))]),
             }
         }
         TV_VAST | TV_UVAST => {
@@ -1743,4 +1743,5 @@ mod abi_tests {
         deserialize_value(&buf).expect("buffer within budget must decode");
     }
 }
+
 
