@@ -676,14 +676,18 @@ mod tests {
 
     #[test]
     fn window_backend_reports_the_platform() {
-        #[cfg(windows)]
-        assert!(window_backend_available());
-        #[cfg(not(windows))]
-        assert!(!window_backend_available());
+        // The host's answer is this machine's truth; never assert a specific one.
+        let available = window_backend_available();
 
-        // The bytecode VM never claims a window backend, whatever the host can do.
-        assert!(matches!(vm("Graphics_windowIsAvailable", &[]), Value::Bool(false)));
+        // The bytecode VM must report exactly the host's platform backend.
+        assert_eq!(
+            matches!(vm("Graphics_windowIsAvailable", &[]), Value::Bool(true)),
+            available,
+            "the VM must mirror the host's window availability"
+        );
 
+        // Invalid sizes are rejected identically by both layers, whatever the
+        // backend can do.
         assert_eq!(window_create(0, 240), STATUS_INVALID_ARGUMENT);
         assert_eq!(
             vm_text(&vm(
@@ -692,6 +696,36 @@ mod tests {
             )),
             "invalid window size"
         );
+
+        if !available {
+            // No backend: both layers report it with the documented error.
+            assert_eq!(window_create(48, 32), STATUS_BACKEND_UNAVAILABLE);
+            assert_eq!(
+                vm_text(&vm(
+                    "Graphics_windowCreate",
+                    &[Value::Long(48), Value::Long(32)]
+                )),
+                WINDOW_BACKEND_UNAVAILABLE
+            );
+            assert!(!window_is_open());
+            return;
+        }
+
+        // A backend is claimed: on an interactive desktop a window opens and
+        // closes, while a headless session may still fail to create one. Both
+        // are documented outcomes; neither is a panic.
+        match window_create(48, 32) {
+            STATUS_OK => {
+                assert!(window_is_open());
+                // A zero-size create is the documented release request.
+                assert_eq!(window_create(0, 0), STATUS_OK);
+                assert!(!window_is_open());
+            }
+            STATUS_BACKEND_UNAVAILABLE => {
+                assert!(!window_is_open());
+            }
+            other => panic!("unexpected window_create status: {other}"),
+        }
     }
 
     #[cfg(windows)]

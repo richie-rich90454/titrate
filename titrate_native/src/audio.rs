@@ -396,22 +396,37 @@ mod tests {
 
     #[test]
     fn device_state_matches_vm() {
-        // The bytecode VM reports no device, and this host mirrors that value.
-        assert!(!output_available());
-        assert!(matches!(vm("AudioDevice_isAvailable", &[]), Value::Bool(false)));
-        // After unification the shared VM primitive is the single source of
-        // truth and reports its backend-unavailable code (-1) directly.
-        let unavailable = vm_int(&vm("AudioDevice_status", &[]));
-        assert_eq!(output_status() as i64, unavailable);
-        assert!(unavailable < 0);
-        match vm("AudioDevice_play", &[]) {
-            Value::String(message) => assert_eq!(message.as_str(), output_reason()),
-            _ => panic!("expected a string result"),
-        }
+        // Query the host; this machine may or may not have a device.
+        let available = output_available();
+        // The host wrapper and the raw device probe share one source.
+        assert_eq!(device_available(), available);
+
+        // The VM must agree with the host on availability.
+        assert_eq!(
+            matches!(vm("AudioDevice_isAvailable", &[]), Value::Bool(true)),
+            available,
+            "the VM must mirror the host's audio availability"
+        );
+
+        // Status mirrors availability: >= 0 with a device, -1 without.
+        let status = vm_int(&vm("AudioDevice_status", &[]));
+        assert_eq!(output_status() as i64, status);
+
+        // The documented reason is stable.
         assert_eq!(output_reason(), AUDIO_OUTPUT_UNAVAILABLE);
-        // A real device may exist even while the bridge reports none.
-        if device_available() {
-            assert!(!output_available());
+
+        // An empty buffer never starts playback, so the result is a typed
+        // message; only its shape depends on the device state.
+        let play_message = match vm("AudioDevice_play", &[]) {
+            Value::String(message) => message.as_str().to_string(),
+            _ => panic!("expected a string result"),
+        };
+        if available {
+            assert!(status >= 0);
+            assert!(!play_message.is_empty(), "the VM must return a message");
+        } else {
+            assert_eq!(status, -1);
+            assert_eq!(play_message, output_reason());
         }
     }
 

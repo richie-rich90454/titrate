@@ -382,6 +382,42 @@ pub unsafe extern "C" fn titrate_Thread_detach(args: *const TitrateValue, arg_co
 }
 
 #[no_mangle]
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_currentHandle(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_currentHandle", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_identOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_identOf", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_isAliveOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_isAliveOf", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_isDaemonOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_isDaemonOf", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_nameOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_nameOf", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_setDaemonOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_setDaemonOf", args, arg_count) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn titrate_Thread_setNameOf(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
+    unsafe { native_wrapper("Thread_setNameOf", args, arg_count) }
+}
+#[no_mangle]
 pub unsafe extern "C" fn titrate_Task_spawn(args: *const TitrateValue, arg_count: usize) -> TitrateValue {
     unsafe { native_wrapper("Task_spawn", args, arg_count) }
 }
