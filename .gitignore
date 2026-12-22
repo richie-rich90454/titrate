@@ -191,3 +191,6 @@ demos/*.o
 trc/test_fastawriter_*.fasta
 
 trc/_ndarray_io_*.txt
+
+data.csv
+example_output.txt
