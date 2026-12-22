@@ -1358,6 +1358,10 @@ impl<'ctx> LlvmBackend<'ctx> {
     pub(super) fn compile_string_expr(&mut self, expr: &Expr) -> Result<StringValue<'ctx>, String> {
         match expr {
             Expr::Literal(Literal::String(s), _) => Ok(self.make_string_global(s)),
+            // A null used as a string is the null sentinel, not the text that
+            // `toString(null)` would render. Keeping it null lets `== null`
+            // succeed and printing/concat still display "null".
+            Expr::Literal(Literal::Null, _) => Ok(self.null_string_sentinel()),
             Expr::Identifier(name, _) if self.identifier_is_string_slot(name) => {
                 let ptr = if let Some(var) = self.locals.get(name) {
                     var.ptr

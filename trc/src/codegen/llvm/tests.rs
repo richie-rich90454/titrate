@@ -140,6 +140,21 @@ use crate::parser;
         let tokens = lexer::tokenize(source).map_err(|e| format!("tokenize: {}", e))?;
         let ast = parser::parse(tokens).map_err(|e| format!("parse: {}", e))?;
         let typed_ast = analyzer::analyze(&ast).map_err(|e| format!("analyze: {:?}", e))?;
+        compile_typed_program_to_ir(&typed_ast)
+    }
+
+    /// Compile while ignoring analyzer errors, mirroring `--compat` on a
+    /// program with imports: codegen then runs on the untyped AST. The strict
+    /// analyzer types `null` as `void` and rejects it in a `string` slot, so
+    /// this is the only way to exercise null-string locals.
+    fn compile_program_to_ir_compat(source: &str) -> Result<String, String> {
+        let tokens = lexer::tokenize(source).map_err(|e| format!("tokenize: {}", e))?;
+        let ast = parser::parse(tokens).map_err(|e| format!("parse: {}", e))?;
+        let typed_ast = analyzer::analyze(&ast).unwrap_or(ast);
+        compile_typed_program_to_ir(&typed_ast)
+    }
+
+    fn compile_typed_program_to_ir(typed_ast: &crate::ast::Program) -> Result<String, String> {
         let context = Context::create();
         let mut backend = LlvmBackend::new(&context, "test");
         backend.declare_natives();
@@ -392,7 +407,9 @@ use crate::parser;
     }
 
 mod vars;
+mod null_string;
 mod map_get;
+mod map_container;
 mod ops;
 mod flow;
 mod release;

@@ -537,6 +537,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     closure_sig: None,
                 },
             );
+            self.record_get_element_alias(&decl.name, init)?;
             // A shared binding may later be rebound. Keep a private, stable
             // slot initialized with the aliased value so a rebind inside a
             // loop or branch survives the scope restore, and a path that never

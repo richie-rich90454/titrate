@@ -156,7 +156,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     }
 
     /// Pointer to the 16-byte payload inside a TitrateValue slot.
-    fn index_payload_ptr(
+    pub(super) fn index_payload_ptr(
         &mut self,
         container: StructValue<'ctx>,
         idx: IntValue<'ctx>,

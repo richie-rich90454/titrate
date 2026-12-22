@@ -5,7 +5,7 @@ use super::vtable::{
     build_interface_fat_ptr_type, emit_direct_call, emit_field_access,
     emit_interface_method_call, emit_virtual_call, reshape_container_or_fat_ptr,
 };
-use super::{IfaceMethodSig, LlvmBackend, StringValue};
+use super::{ContainerAlias, IfaceMethodSig, LlvmBackend, LocalVar, StringValue};
 use super::types as llvm_types;
 use crate::ast::{ClassMember, Expr, Type};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -1819,6 +1819,35 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.store_back_container(receiver, result)
     }
 
+    /// After a native map/container mutator call: refresh or drop container
+    /// aliases so map entries holding a by-value copy stay current.
+    fn after_container_mutation(
+        &mut self,
+        native_name: &str,
+        obj: &Expr,
+        args: &[Expr],
+        arg_vals: &[BasicValueEnum<'ctx>],
+        arg_types: &[Type],
+    ) -> Result<(), String> {
+        if self.suppress_container_alias {
+            return Ok(());
+        }
+        if native_name == "HashMap_put" && args.len() == 2 && arg_vals.len() == 3 {
+            self.note_container_map_mutation(obj);
+            self.record_container_alias(obj, arg_vals[1], &arg_types[1], &args[1])?;
+        } else if matches!(
+            native_name,
+            "HashMap_remove"
+                | "HashMap_clear"
+                | "HashMap_putIfAbsent"
+                | "HashMap_replace"
+                | "HashMap_merge"
+        ) {
+            self.note_container_map_mutation(obj);
+        }
+        Ok(())
+    }
+
     /// Lower `ArrayList.add(index, value)` as an insert. The native
     /// `ArrayList_add` is append-only and treats its second argument as the
     /// element, so passing the index there silently stores the index instead
@@ -2271,7 +2300,7 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// elements use TV_INT so `compile_array_get_variant` returns the payload
     /// words unchanged instead of rebuilding them from an object pointer;
     /// primitive elements carry their real runtime tag.
-    fn store_slot_element(
+    pub(super) fn store_slot_element(
         &mut self,
         container: StructValue<'ctx>,
         index: IntValue<'ctx>,
@@ -3919,6 +3948,185 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
         }
 
+        // `map.put(key, container)`: a map stores containers by value, so the
+        // entry would go stale once the source slot is mutated (the VM shares
+        // the reference). Capture the key once into a stable slot, dispatch
+        // normally, then remember the alias so a later mutation writes the
+        // updated header back into the map.
+        if let Expr::MemberAccess(obj, method, _) = callee {
+            if method == "put"
+                && args.len() == 2
+                && !self.suppress_container_alias
+                && Self::is_shared_container_ty(&self.infer_expr_type(&args[1]))
+                && self.container_slot_key(obj).is_some()
+                && self.container_slot_key(&args[1]).is_some()
+                && !matches!(&args[0], Expr::Identifier(n, _) if n.starts_with("__trc_alias_key_"))
+            {
+                let key_ty = self.infer_expr_type(&args[0]);
+                let key_val = self.compile_expr(&args[0])?;
+                let key_name = format!("__trc_alias_key_{}", self.string_counter);
+                self.string_counter += 1;
+                let key_slot = self
+                    .build_entry_alloca(key_val.get_type(), &key_name)
+                    .map_err(|e| format!("alias key alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(key_slot, key_val)
+                    .map_err(|e| format!("alias key store failed: {:?}", e))?;
+                self.locals.insert(
+                    key_name.clone(),
+                    LocalVar {
+                        ptr: key_slot,
+                        ty: key_val.get_type(),
+                        titrate_type: Some(key_ty.name().to_string()),
+                        full_type: Some(key_ty.clone()),
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+                let mut new_args = args.to_vec();
+                new_args[0] = Expr::Identifier(key_name.clone(), crate::ast::Span::unknown());
+                let previous = self.suppress_container_alias;
+                self.suppress_container_alias = true;
+                let result =
+                    self.compile_call_member_with_type_args(callee, &new_args, explicit_type_args);
+                self.suppress_container_alias = previous;
+                self.locals.remove(&key_name);
+                let result = result?;
+                if let (Some(map), Some(source)) = (
+                    self.container_slot_key(obj),
+                    self.container_slot_key(&args[1]),
+                ) {
+                    if self.alias_slot_ptr(&map)?.is_some() {
+                        self.note_container_map_mutation(obj);
+                        self.container_aliases.push(ContainerAlias {
+                            source,
+                            map,
+                            key_slot,
+                            key_llvm: key_val.get_type(),
+                            map_ty: self.infer_expr_type(obj),
+                            key_ty,
+                        });
+                    }
+                }
+                return Ok(result);
+            }
+        }
+
+        // `list.add(container)` / `list.set(i, container)`: the element slot
+        // holds a by-value copy of the header too, so remember the index and
+        // refresh it when the source slot is mutated later.
+        if let Expr::MemberAccess(obj, method, _) = callee {
+            if !self.suppress_container_alias
+                && matches!(method.as_str(), "add" | "set")
+                && !args.is_empty()
+                && Self::is_shared_container_ty(
+                    &self.infer_expr_type(args.last().expect("non-empty checked")),
+                )
+                && self.container_slot_key(obj).is_some()
+                && self.container_slot_key(args.last().expect("non-empty checked")).is_some()
+            {
+                let value_expr = args.last().expect("non-empty checked").clone();
+                if method == "set" || args.len() == 2 {
+                    let index_ty = self.infer_expr_type(&args[0]);
+                    let index_val = self.compile_expr(&args[0])?;
+                    let index_name = format!("__trc_alias_idx_{}", self.string_counter);
+                    self.string_counter += 1;
+                    let index_slot = self
+                        .build_entry_alloca(index_val.get_type(), &index_name)
+                        .map_err(|e| format!("alias index alloca failed: {:?}", e))?;
+                    self.builder
+                        .build_store(index_slot, index_val)
+                        .map_err(|e| format!("alias index store failed: {:?}", e))?;
+                    self.locals.insert(
+                        index_name.clone(),
+                        LocalVar {
+                            ptr: index_slot,
+                            ty: index_val.get_type(),
+                            titrate_type: Some(index_ty.name().to_string()),
+                            full_type: Some(index_ty),
+                            shared: false,
+                            closure_sig: None,
+                        },
+                    );
+                    let mut new_args = args.to_vec();
+                    new_args[0] =
+                        Expr::Identifier(index_name.clone(), crate::ast::Span::unknown());
+                    let previous = self.suppress_container_alias;
+                    self.suppress_container_alias = true;
+                    let result = self.compile_call_member_with_type_args(
+                        callee,
+                        &new_args,
+                        explicit_type_args,
+                    );
+                    self.suppress_container_alias = previous;
+                    self.locals.remove(&index_name);
+                    let result = result?;
+                    self.note_container_list_mutation(obj);
+                    self.record_container_list_alias(
+                        obj,
+                        index_slot,
+                        index_val.get_type(),
+                        &value_expr,
+                    )?;
+                    return Ok(result);
+                }
+                // `add(value)`: the new element sits at size - 1.
+                let previous = self.suppress_container_alias;
+                self.suppress_container_alias = true;
+                let result =
+                    self.compile_call_member_with_type_args(callee, args, explicit_type_args);
+                self.suppress_container_alias = previous;
+                let result = result?;
+                if let Some(list_key) = self.container_slot_key(obj) {
+                    if let Some(list_ptr) = self.alias_slot_ptr(&list_key)? {
+                        let list_val = self
+                            .builder
+                            .build_load(self.container_type(), list_ptr, "alias.list.val")
+                            .map_err(|e| format!("alias list load failed: {:?}", e))?;
+                        let list_ty = self.infer_expr_type(obj);
+                        let size = self.compile_native_call_declared(
+                            "ArrayList_size",
+                            &[list_val],
+                            std::slice::from_ref(&list_ty),
+                            None,
+                        )?;
+                        let size = self
+                            .cast_value_to_type(size, self.context.i64_type().into())?
+                            .into_int_value();
+                        let index = self
+                            .builder
+                            .build_int_sub(
+                                size,
+                                self.context.i64_type().const_int(1, false),
+                                "alias.list.idx",
+                            )
+                            .map_err(|e| format!("alias list index failed: {:?}", e))?;
+                        let index_slot = self
+                            .build_entry_alloca(self.context.i64_type().into(), "alias.list.idx.slot")
+                            .map_err(|e| format!("alias list index alloca failed: {:?}", e))?;
+                        self.builder
+                            .build_store(index_slot, index)
+                            .map_err(|e| format!("alias list index store failed: {:?}", e))?;
+                        self.record_container_list_alias(
+                            obj,
+                            index_slot,
+                            self.context.i64_type().into(),
+                            &value_expr,
+                        )?;
+                    }
+                }
+                return Ok(result);
+            }
+            // Index-shifting mutations invalidate element aliases.
+            if matches!(
+                method.as_str(),
+                "set" | "remove" | "removeAt" | "pop" | "clear" | "addAll" | "removeAll"
+                    | "retainAll"
+            ) {
+                self.note_container_list_mutation(obj);
+            }
+        }
+
         // `this.method()` inside an interface default body: `this` is a raw
         // object pointer, so dispatch it through an interface fat pointer.
         if let Some(v) = self.try_compile_interface_this_call(callee, args)? {
@@ -4421,6 +4629,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                             return Ok(Some(self.context.i32_type().const_int(1, false).into()));
                         }
                     }
+                    // A map stores containers by value, so a container local
+                    // copied into it would go stale on the next mutation.
+                    // Record the alias (plain put) or drop stale ones (any
+                    // other map mutation).
+                    self.after_container_mutation(
+                        &native_name,
+                        obj,
+                        args,
+                        &arg_vals,
+                        &arg_types,
+                    )?;
                     return Ok(Some(result));
                 }
             }
@@ -5059,6 +5278,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if Self::is_container_mutator(&native_name) {
                     self.store_back_member_container(obj, result)?;
                 }
+                self.after_container_mutation(
+                    &native_name,
+                    obj,
+                    args,
+                    &arg_vals,
+                    &arg_types,
+                )?;
                 return Ok(Some(result));
             }
             // Last resort: compile obj as pointer and try ClassName_methodName as direct LLVM function.
@@ -5184,6 +5410,13 @@ impl<'ctx> LlvmBackend<'ctx> {
                         if Self::is_container_mutator(&native_name) {
                             self.store_back_member_container(obj, result)?;
                         }
+                        self.after_container_mutation(
+                            &native_name,
+                            obj,
+                            args,
+                            &arg_vals,
+                            &arg_types,
+                        )?;
                         return Ok(Some(result));
                     }
                 }

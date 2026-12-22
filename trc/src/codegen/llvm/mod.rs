@@ -96,6 +96,49 @@ struct LocalVar<'ctx> {
     closure_sig: Option<ClosureSig>,
 }
 
+/// Identity of a storage slot that can own a container header: a real LLVM
+/// slot (local, parameter alias, backing box) or the field of `this`.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum ContainerSlotKey<'ctx> {
+    Slot(PointerValue<'ctx>),
+    ThisField(String),
+}
+
+/// A container value copied into a map entry. The map stores a by-value copy
+/// of the `{ len, data }` header, so later mutations of the source slot must be
+/// written back into the map or the entry stays stale (the VM shares the
+/// reference instead).
+#[derive(Clone)]
+struct ContainerAlias<'ctx> {
+    /// Slot holding the container that was copied into the map.
+    source: ContainerSlotKey<'ctx>,
+    /// Slot holding the map value.
+    map: ContainerSlotKey<'ctx>,
+    /// Slot holding the key value captured when the alias was recorded.
+    key_slot: PointerValue<'ctx>,
+    /// LLVM type stored in `key_slot`, needed to load it back.
+    key_llvm: BasicTypeEnum<'ctx>,
+    /// Full map type (e.g. HashMap<int, ArrayList<int>>).
+    map_ty: Type,
+    /// Key type.
+    key_ty: Type,
+}
+
+/// A container value copied into an ArrayList element. Like a map entry, the
+/// element slot holds a by-value copy of the header, so mutations of the
+/// source slot must be written back into the element.
+#[derive(Clone)]
+struct ContainerListAlias<'ctx> {
+    /// Slot holding the container that was copied into the list element.
+    source: ContainerSlotKey<'ctx>,
+    /// Slot holding the list value.
+    list: ContainerSlotKey<'ctx>,
+    /// Slot holding the element index captured when the alias was recorded.
+    index_slot: PointerValue<'ctx>,
+    /// LLVM type stored in `index_slot`.
+    index_llvm: BasicTypeEnum<'ctx>,
+}
+
 /// A module-level (global) variable: its LLVM storage, value type, and the
 /// initializer expression to run at the start of `main`.
 #[derive(Clone)]
@@ -273,6 +316,14 @@ pub struct LlvmBackend<'ctx> {
     /// a loop-body restore does not discard the detached slot: the next
     /// iteration (and code after the loop) must read the rebound value.
     detached_slots: HashMap<String, inkwell::values::PointerValue<'ctx>>,
+    /// Map entries holding a copy of a container that is still live in a slot.
+    /// Mutating that slot writes the updated header back into the map.
+    container_aliases: Vec<ContainerAlias<'ctx>>,
+    /// List elements holding a copy of a container that is still live in a slot.
+    container_list_aliases: Vec<ContainerListAlias<'ctx>>,
+    /// True while a call is re-dispatched after its map key was captured, so
+    /// the nested dispatch does not record the alias a second time.
+    suppress_container_alias: bool,
     /// Class method return types: class name -> method name -> return type.
     /// Used by `infer_expr_type` so that `obj.method()` calls on user classes
     /// infer the correct result type (e.g. a double-returning method must not
@@ -615,6 +666,9 @@ impl<'ctx> LlvmBackend<'ctx> {
             classes_compiling: std::collections::HashSet::new(),
             default_clone_depth: 0,
             detached_slots: HashMap::new(),
+            container_aliases: Vec::new(),
+            container_list_aliases: Vec::new(),
+            suppress_container_alias: false,
             class_method_returns: HashMap::new(),
             class_decls: HashMap::new(),
             class_type_ids: HashMap::new(),
