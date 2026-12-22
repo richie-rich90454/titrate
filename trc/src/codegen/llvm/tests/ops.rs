@@ -1,4 +1,47 @@
-use super::compile_to_ir;
+use super::{compile_program_to_ir_compat, compile_to_ir};
+
+#[test]
+fn unary_not_on_string_struct_tests_truthiness() {
+    // The VM accepts `!value` on any type and negates its truthiness. A
+    // string lowers to `{ i64, ptr }`, so `!` must test that slot instead of
+    // failing with "unary '!' requires an integer operand".
+    let ir = compile_program_to_ir_compat(
+        r#"
+        public fn main(): void {
+            let s: string = "x";
+            let b: bool = !s;
+            io::println(b ? "T" : "F");
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("truthy.slot"),
+        "expected a struct truthiness test, got:\n{}",
+        ir
+    );
+}
+
+#[test]
+fn unary_not_on_non_bool_int_compares_against_zero() {
+    // `!n` on a non-bool integer is `n == 0`, not a bitwise complement of the
+    // full-width integer (which would make `!5` truthy).
+    let ir = compile_program_to_ir_compat(
+        r#"
+        public fn main(): void {
+            let n: int = 5;
+            let b: bool = !n;
+            io::println(b ? "T" : "F");
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("truthy.int"),
+        "expected an integer truthiness test, got:\n{}",
+        ir
+    );
+}
 
     #[test]
     fn string_equality_compares_content() {

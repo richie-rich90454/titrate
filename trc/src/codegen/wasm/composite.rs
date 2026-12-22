@@ -1820,6 +1820,24 @@ impl<'a> WasmBackend<'a> {
         Ok(())
     }
 
+    /// After a checked integer division host call, take the error path when
+    /// the divisor was zero: branch to the enclosing `try` handler, or trap
+    /// when there is none (the VM aborts in that case too). The host has
+    /// already stored the VM's message in the error cell.
+    pub(crate) fn emit_division_check(&mut self) -> Result<(), String> {
+        use wasm_encoder::{BlockType, Instruction::*};
+        self.call_host("div_flag")?;
+        self.labels.push(CtrlLabel::Block);
+        self.push(If(BlockType::Empty));
+        match self.current_error_label {
+            Some(label) => self.br_to(label),
+            None => self.push(Unreachable),
+        }
+        self.push(End);
+        self.labels.pop();
+        Ok(())
+    }
+
     /// Lower `throw expr` as "store error value, branch to nearest try exit".
     pub(crate) fn compile_throw(&mut self, e: &Expr) -> Result<(), String> {
         let label = self

@@ -1028,6 +1028,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                             inkwell::values::ValueKind::Basic(v) => v.into_pointer_value(),
                             _ => return Err("capture cell malloc returned non-value".to_string()),
                         };
+                        // The closure site may run more than once (a loop).
+                        // Seed the cell from the variable only the first time;
+                        // later runs keep the cell's accumulated value instead
+                        // of overwriting it with the stale stack slot.
+                        // shortcut: assignments to the variable earlier in the
+                        // same loop body still target the stack slot, so they
+                        // are not seen by the cell after the first iteration;
+                        // upgrade with a pre-pass that heap-allocates captured
+                        // locals from their declaration.
+                        let i1_ty = self.context.bool_type();
+                        let seeded = self
+                            .builder
+                            .build_alloca(i1_ty, &format!("{}.capture{}.seeded", tramp_name, i))
+                            .map_err(|e| format!("capture seeded alloca: {:?}", e))?;
                         if let Some(block) = emit_at {
                             self.builder.position_at_end(block);
                         }
@@ -1039,9 +1053,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                                 &format!("{}.capture{}.val", tramp_name, i),
                             )
                             .map_err(|e| format!("capture load: {:?}", e))?;
+                        let current = self
+                            .builder
+                            .build_load(
+                                local.ty,
+                                cell,
+                                &format!("{}.capture{}.current", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture current load: {:?}", e))?;
+                        let was_seeded = self
+                            .builder
+                            .build_load(
+                                i1_ty,
+                                seeded,
+                                &format!("{}.capture{}.was_seeded", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture seeded load: {:?}", e))?
+                            .into_int_value();
+                        let seed = self
+                            .builder
+                            .build_select(
+                                was_seeded,
+                                current,
+                                val,
+                                &format!("{}.capture{}.seed", tramp_name, i),
+                            )
+                            .map_err(|e| format!("capture seed select: {:?}", e))?;
                         self.builder
-                            .build_store(cell, val)
+                            .build_store(cell, seed)
                             .map_err(|e| format!("capture cell store: {:?}", e))?;
+                        self.builder
+                            .build_store(seeded, i1_ty.const_all_ones())
+                            .map_err(|e| format!("capture seeded store: {:?}", e))?;
                         // Repoint the enclosing frame's variable at the same
                         // cell so writes through the closure are visible to
                         // code outside it (VM reference semantics).
@@ -1049,6 +1092,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                             outer.ptr = cell;
                             outer.shared = true;
                         }
+                        // The repoint must survive the block-scope locals
+                        // restore (loops, if branches) or the next iteration
+                        // re-seeds the cell from the stale stack slot and the
+                        // closure's writes are lost.
+                        self.detached_slots.insert(var_name.clone(), cell);
                         cell
                     };
                     self.builder

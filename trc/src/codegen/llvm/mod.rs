@@ -102,6 +102,13 @@ struct LocalVar<'ctx> {
 enum ContainerSlotKey<'ctx> {
     Slot(PointerValue<'ctx>),
     ThisField(String),
+    /// A container field of a local object (`h.m`): identified by the object
+    /// slot, class and field name so separately emitted GEPs still match.
+    Field {
+        base: PointerValue<'ctx>,
+        class: String,
+        field: String,
+    },
 }
 
 /// A container value copied into a map entry. The map stores a by-value copy
@@ -118,6 +125,9 @@ struct ContainerAlias<'ctx> {
     key_slot: PointerValue<'ctx>,
     /// LLVM type stored in `key_slot`, needed to load it back.
     key_llvm: BasicTypeEnum<'ctx>,
+    /// Validity flag for the entry this alias tracks. A `put`/`remove` at the
+    /// same key clears it, so a stale alias cannot clobber the new value.
+    valid_slot: PointerValue<'ctx>,
     /// Full map type (e.g. HashMap<int, ArrayList<int>>).
     map_ty: Type,
     /// Key type.
@@ -222,6 +232,10 @@ pub struct LlvmBackend<'ctx> {
     locals: HashMap<String, LocalVar<'ctx>>,
     /// Module-level variables, initialized at the start of `main`.
     globals: HashMap<String, GlobalVar<'ctx>>,
+    /// Per-module binding of a bare global name to its key in `globals`.
+    /// Modules may declare globals with the same name (`_cache` in Linecache
+    /// and DataFile); each module's own declaration shadows the flat table.
+    global_scopes: HashMap<String, HashMap<String, String>>,
     /// Declaration order of `globals`. Initializers must run in source order:
     /// iterating the HashMap instead made a `const` run before the container
     /// global it fills, so results changed between compilations.
@@ -635,6 +649,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             builder,
             locals: HashMap::new(),
             globals: HashMap::new(),
+            global_scopes: HashMap::new(),
             global_order: Vec::new(),
             string_counter: 0,
             ref_counter: 0,

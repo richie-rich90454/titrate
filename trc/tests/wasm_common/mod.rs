@@ -88,6 +88,7 @@ pub struct Host {
     pub output: Vec<String>,
     pub objects: Vec<HObj>,
     pub error: Option<HV>,
+    pub div_error: bool,
     pub root: PathBuf,
     pub next_socket: i64,
     pub next_net: i64,
@@ -1296,6 +1297,32 @@ pub fn register_host(linker: &mut Linker<Host>) {
         c.data_mut().error = None;
     });
 
+    // --- checked integer division -------------------------------------------
+    // Wrapping semantics match the VM (INT_MIN / -1 wraps, INT_MIN % -1 is 0);
+    // a zero divisor stores the VM's message and raises `div_flag`.
+    macro_rules! div_rem {
+        ($name:expr, $ty:ty, $msg:expr, $method:ident) => {
+            reg!($name, |mut c: Caller<'_, Host>, a: i64, b: i64| -> i64 {
+                let (a, b) = (a as $ty, b as $ty);
+                if b == 0 {
+                    c.data_mut().div_error = true;
+                    c.data_mut().error = Some(HV::Str($msg.to_string()));
+                    0
+                } else {
+                    c.data_mut().div_error = false;
+                    a.$method(b) as i64
+                }
+            });
+        };
+    }
+    div_rem!("int_div", i32, "Division by zero (int)", wrapping_div);
+    div_rem!("int_rem", i32, "Remainder division by zero (int)", wrapping_rem);
+    div_rem!("long_div", i64, "Division by zero (long)", wrapping_div);
+    div_rem!("long_rem", i64, "Remainder division by zero (long)", wrapping_rem);
+    reg!("div_flag", |c: Caller<'_, Host>| -> i32 {
+        c.data().div_error as i32
+    });
+
     // --- file ---------------------------------------------------------------
     reg!("file_read", |mut c: Caller<'_, Host>, p: i32| -> i32 {
         let path = file_path(&c, p);
@@ -2193,6 +2220,38 @@ pub fn run_wasm_with_root(bytes: &[u8], root: &Path) -> Vec<String> {
 pub fn run_vm(src: &str) -> Vec<String> {
     let typed = typed_ast(src);
     trc::bytecode::execute(&typed).expect("bytecode execution")
+}
+
+/// Run a module expected to abort, returning the trap message.
+pub fn run_wasm_expect_trap(bytes: &[u8]) -> String {
+    let engine = wasmi::Engine::default();
+    let host = Host {
+        root: PathBuf::new(),
+        next_socket: 1,
+        next_net: 1,
+        next_udp: 1,
+        ..Default::default()
+    };
+    let mut store = wasmi::Store::new(&engine, host);
+    let mut linker = wasmi::Linker::new(&engine);
+    register_host(&mut linker);
+    let module = wasmi::Module::new(&engine, bytes).expect("valid wasm module");
+    let instance = linker
+        .instantiate_and_start(&mut store, &module)
+        .expect("instantiate");
+    let main = instance
+        .get_typed_func::<(), ()>(&store, "main")
+        .expect("exported main");
+    match main.call(&mut store, ()) {
+        Ok(()) => panic!("expected the WASM module to abort, but main returned"),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// Run source on the VM expected to abort, returning the error message.
+pub fn run_vm_expect_err(src: &str) -> String {
+    let typed = typed_ast(src);
+    trc::bytecode::execute(&typed).expect_err("expected the bytecode VM to abort")
 }
 
 pub fn assert_parity(src: &str) {

@@ -5,7 +5,7 @@ use super::vtable::{
     build_interface_fat_ptr_type, emit_direct_call, emit_field_access,
     emit_interface_method_call, emit_virtual_call, reshape_container_or_fat_ptr,
 };
-use super::{ContainerAlias, IfaceMethodSig, LlvmBackend, LocalVar, StringValue};
+use super::{IfaceMethodSig, LlvmBackend, LocalVar, StringValue};
 use super::types as llvm_types;
 use crate::ast::{ClassMember, Expr, Type};
 use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum};
@@ -969,6 +969,141 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_select(has, merged, val, "map.merge.ret")
                     .map_err(|e| format!("map merge ret select failed: {:?}", e))
             }
+            "compute" | "computeIfPresent" => {
+                // shortcut: the remapper runs even for an absent key in
+                // computeIfPresent (the value-copy bridge has no lazy branch
+                // here); upgrade if a remapper with observable side effects is
+                // passed.
+                let old_name = format!("__wrap_old_{}", self.string_counter);
+                self.string_counter += 1;
+                let old_slot = self
+                    .builder
+                    .build_alloca(old_ty, "wrap.compute.old")
+                    .map_err(|e| format!("compute old alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(old_slot, old)
+                    .map_err(|e| format!("compute old store failed: {:?}", e))?;
+                self.locals.insert(
+                    old_name.clone(),
+                    super::LocalVar {
+                        ptr: old_slot,
+                        ty: old_ty,
+                        titrate_type: Some(value_ty.name().to_string()),
+                        full_type: Some(value_ty.clone()),
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+                let remapped = self.invoke_closure_expr(
+                    &args[1],
+                    vec![
+                        args[0].clone(),
+                        Expr::Identifier(old_name.clone(), crate::ast::Span::unknown()),
+                    ],
+                    &value_ty,
+                )?;
+                self.locals.remove(&old_name);
+                let remapped = self.cast_value_to_type(remapped, old_ty)?;
+
+                // A null remap removes the entry, like the `.tr` method.
+                let remapped_name = format!("__wrap_new_{}", self.string_counter);
+                self.string_counter += 1;
+                let new_slot = self
+                    .builder
+                    .build_alloca(old_ty, "wrap.compute.new")
+                    .map_err(|e| format!("compute new alloca failed: {:?}", e))?;
+                self.builder
+                    .build_store(new_slot, remapped)
+                    .map_err(|e| format!("compute new store failed: {:?}", e))?;
+                self.locals.insert(
+                    remapped_name.clone(),
+                    super::LocalVar {
+                        ptr: new_slot,
+                        ty: old_ty,
+                        titrate_type: Some(value_ty.name().to_string()),
+                        full_type: Some(value_ty.clone()),
+                        shared: false,
+                        closure_sig: None,
+                    },
+                );
+                let is_null_expr = Expr::Binary(
+                    Box::new(Expr::Identifier(
+                        remapped_name.clone(),
+                        crate::ast::Span::unknown(),
+                    )),
+                    crate::ast::Operator::Eq,
+                    Box::new(Expr::Literal(
+                        crate::ast::Literal::Null,
+                        crate::ast::Span::unknown(),
+                    )),
+                    crate::ast::Span::unknown(),
+                );
+                let is_null = self.compile_expr(&is_null_expr)?;
+                self.locals.remove(&remapped_name);
+                let is_null = if is_null.is_int_value() {
+                    let iv = is_null.into_int_value();
+                    if iv.get_type().get_bit_width() == 1 {
+                        iv
+                    } else {
+                        self.builder
+                            .build_int_compare(
+                                inkwell::IntPredicate::NE,
+                                iv,
+                                iv.get_type().const_zero(),
+                                "map.compute.isnull",
+                            )
+                            .map_err(|e| format!("compute null cmp failed: {:?}", e))?
+                    }
+                } else {
+                    self.context.bool_type().const_zero()
+                };
+
+                let put = self.compile_native_call_declared(
+                    "HashMap_put",
+                    &[map_val, key_val, remapped],
+                    &[map_ty.clone(), key_ty.clone(), value_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let removed = self.compile_native_call_declared(
+                    "HashMap_remove",
+                    &[map_val, key_val],
+                    &[map_ty.clone(), key_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let updated = self
+                    .builder
+                    .build_select(is_null, removed, put, "map.compute.updated")
+                    .map_err(|e| format!("compute updated select failed: {:?}", e))?;
+                let final_map = if method == "computeIfPresent" {
+                    self.builder
+                        .build_select(has, updated, map_val, "map.compute.final")
+                        .map_err(|e| format!("compute final select failed: {:?}", e))?
+                } else {
+                    updated
+                };
+                self.store_back_member_container(obj, final_map)?;
+                if method == "computeIfPresent" {
+                    self.builder
+                        .build_select(has, remapped, old, "map.compute.ret")
+                        .map_err(|e| format!("compute ret select failed: {:?}", e))
+                } else {
+                    Ok(remapped)
+                }
+            }
+            "remove" => {
+                let removed = self.compile_native_call_declared(
+                    "HashMap_remove",
+                    &[map_val, key_val],
+                    &[map_ty.clone(), key_ty.clone()],
+                    Some(&map_ty),
+                )?;
+                let final_map = self
+                    .builder
+                    .build_select(has, removed, map_val, "map.remove")
+                    .map_err(|e| format!("map remove select failed: {:?}", e))?;
+                self.store_back_member_container(obj, final_map)?;
+                Ok(old)
+            }
             _ => Err(format!("HashMap wrapper method '{}' not lowered", method)),
         }
     }
@@ -1709,6 +1844,169 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Lower `ArrayList.remove(element: T): bool` on a native container handle:
+    /// scan for the first equal element and remove it by index. Mirrors the
+    /// `.tr` overload the VM reaches when a `remove` argument is not an index.
+    fn compile_arraylist_remove_element(
+        &mut self,
+        obj: &Expr,
+        element: &Expr,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let obj_ty = self.infer_expr_type(obj);
+        let elem_ty = self
+            .array_element_type(obj)
+            .unwrap_or_else(|| self.infer_expr_type(element));
+        let int_ty = Type::simple("int");
+        let i32_ty = self.context.i32_type();
+        let bool_ty = self.context.bool_type();
+
+        let obj_val = self.compile_expr(obj)?;
+        let list_ty = obj_val.get_type();
+        let len = self
+            .compile_native_call_declared(
+                "ArrayList_size",
+                &[obj_val],
+                std::slice::from_ref(&obj_ty),
+                None,
+            )?;
+        let len = self
+            .cast_value_to_type(len, i32_ty.into())?
+            .into_int_value();
+
+        let list_slot = self
+            .build_entry_alloca(list_ty, "al.remove.list")
+            .map_err(|e| format!("al remove list alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(list_slot, obj_val)
+            .map_err(|e| format!("al remove list store failed: {:?}", e))?;
+        let i_slot = self
+            .build_entry_alloca(i32_ty.into(), "al.remove.i")
+            .map_err(|e| format!("al remove i alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(i_slot, i32_ty.const_zero())
+            .map_err(|e| format!("al remove i store failed: {:?}", e))?;
+        let found_slot = self
+            .build_entry_alloca(bool_ty.into(), "al.remove.found")
+            .map_err(|e| format!("al remove found alloca failed: {:?}", e))?;
+        self.builder
+            .build_store(found_slot, bool_ty.const_zero())
+            .map_err(|e| format!("al remove found store failed: {:?}", e))?;
+
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "ArrayList.remove(element) outside a function".to_string())?;
+        let cond_bb = self.context.append_basic_block(parent, "al.remove.cond");
+        let body_bb = self.context.append_basic_block(parent, "al.remove.body");
+        let hit_bb = self.context.append_basic_block(parent, "al.remove.hit");
+        let next_bb = self.context.append_basic_block(parent, "al.remove.next");
+        let end_bb = self.context.append_basic_block(parent, "al.remove.end");
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|e| format!("al remove entry branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(cond_bb);
+        let i = self
+            .builder
+            .build_load(i32_ty, i_slot, "al.remove.i")
+            .map_err(|e| format!("al remove i load failed: {:?}", e))?
+            .into_int_value();
+        let more = self
+            .builder
+            .build_int_compare(inkwell::IntPredicate::SLT, i, len, "al.remove.more")
+            .map_err(|e| format!("al remove compare failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(more, body_bb, end_bb)
+            .map_err(|e| format!("al remove cond branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(body_bb);
+        let list = self
+            .builder
+            .build_load(list_ty, list_slot, "al.remove.list")
+            .map_err(|e| format!("al remove list load failed: {:?}", e))?;
+        let elem = self.compile_native_call_declared(
+            "ArrayList_get",
+            &[list, i.into()],
+            &[obj_ty.clone(), int_ty.clone()],
+            Some(&elem_ty),
+        )?;
+        let temp = self.bind_temp_local(elem, &elem_ty, "al.remove.elem")?;
+        let eq_expr = Expr::Binary(
+            Box::new(Expr::Identifier(temp.clone(), crate::ast::Span::unknown())),
+            crate::ast::Operator::Eq,
+            Box::new(element.clone()),
+            crate::ast::Span::unknown(),
+        );
+        let eq = self.compile_expr(&eq_expr)?;
+        self.locals.remove(&temp);
+        let eq_i1 = if eq.is_int_value() {
+            let iv = eq.into_int_value();
+            if iv.get_type().get_bit_width() == 1 {
+                iv
+            } else {
+                self.builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        iv,
+                        iv.get_type().const_zero(),
+                        "al.remove.eq",
+                    )
+                    .map_err(|e| format!("al remove eq failed: {:?}", e))?
+            }
+        } else {
+            bool_ty.const_zero()
+        };
+        self.builder
+            .build_conditional_branch(eq_i1, hit_bb, next_bb)
+            .map_err(|e| format!("al remove eq branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(hit_bb);
+        let list = self
+            .builder
+            .build_load(list_ty, list_slot, "al.remove.hit.list")
+            .map_err(|e| format!("al remove hit list load failed: {:?}", e))?;
+        let new_list = self.compile_native_call_declared(
+            "ArrayList_removeAt",
+            &[list, i.into()],
+            &[obj_ty.clone(), int_ty.clone()],
+            Some(&obj_ty),
+        )?;
+        self.builder
+            .build_store(list_slot, new_list)
+            .map_err(|e| format!("al remove hit list store failed: {:?}", e))?;
+        self.builder
+            .build_store(found_slot, bool_ty.const_int(1, false))
+            .map_err(|e| format!("al remove found set failed: {:?}", e))?;
+        self.builder
+            .build_unconditional_branch(end_bb)
+            .map_err(|e| format!("al remove hit branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(next_bb);
+        let next_i = self
+            .builder
+            .build_int_add(i, i32_ty.const_int(1, false), "al.remove.next")
+            .map_err(|e| format!("al remove next failed: {:?}", e))?;
+        self.builder
+            .build_store(i_slot, next_i)
+            .map_err(|e| format!("al remove next store failed: {:?}", e))?;
+        self.builder
+            .build_unconditional_branch(cond_bb)
+            .map_err(|e| format!("al remove next branch failed: {:?}", e))?;
+
+        self.builder.position_at_end(end_bb);
+        let result = self
+            .builder
+            .build_load(bool_ty, found_slot, "al.remove.result")
+            .map_err(|e| format!("al remove result load failed: {:?}", e))?;
+        let final_list = self
+            .builder
+            .build_load(list_ty, list_slot, "al.remove.final")
+            .map_err(|e| format!("al remove final load failed: {:?}", e))?;
+        self.store_back_member_container(obj, final_list)?;
+        Ok(result)
+    }
+
     /// Invoke a closure-valued expression with the given argument expressions.
     /// The closure is spilled into a temporary local so the normal
     /// `compile_closure_call` path can type the indirect call.
@@ -1833,7 +2131,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(());
         }
         if native_name == "HashMap_put" && args.len() == 2 && arg_vals.len() == 3 {
-            self.note_container_map_mutation(obj);
+            self.invalidate_map_aliases(obj, Some((arg_vals[1], &arg_types[1])), Some(&args[1]));
             self.record_container_alias(obj, arg_vals[1], &arg_types[1], &args[1])?;
         } else if matches!(
             native_name,
@@ -1843,7 +2141,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                 | "HashMap_replace"
                 | "HashMap_merge"
         ) {
-            self.note_container_map_mutation(obj);
+            if native_name == "HashMap_clear" || arg_vals.len() < 2 {
+                self.invalidate_map_aliases(obj, None, None);
+            } else {
+                self.invalidate_map_aliases(obj, Some((arg_vals[1], &arg_types[1])), args.get(1));
+            }
         }
         Ok(())
     }
@@ -2190,6 +2492,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .build_unconditional_branch(cont_bb)
                     .map_err(|e| format!("slot set cont branch failed: {:?}", e))?;
                 self.builder.position_at_end(cont_bb);
+                // The element write happened in place through this slot. Any
+                // map/list entry holding a by-value copy of this container must
+                // be refreshed with the (unchanged) header so it points at the
+                // same backing buffer; otherwise reads through the entry miss
+                // the write.
+                if let Some(key) = self.container_slot_key(obj) {
+                    self.propagate_container_aliases(&key, slot.into(), 0)?;
+                }
                 slot
             }
             None => {
@@ -3293,9 +3603,25 @@ impl<'ctx> LlvmBackend<'ctx> {
         // any class_infos lookup or field-slot search, as method dispatch does.
         let resolved = self.resolve_mono_class(&obj_ty)?;
         let class_name = self.resolve_class_name(&resolved);
-        let Some(ty) = self.fn_field_type(&class_name, field) else {
+        let Some(mut ty) = self.fn_field_type(&class_name, field) else {
             return Ok(None);
         };
+        // The field declaration may still name the class's type parameters
+        // (`fn(T, T): int`). Substitute them from the receiver so the indirect
+        // call gets the concrete parameter/return types.
+        if super::fn_sig_has_type_param(&ty) {
+            if let Some((_, decl)) = self.find_generic_class_decl(obj_ty.name()) {
+                if decl.type_params.len() == obj_ty.params().len() {
+                    let map: std::collections::HashMap<String, Type> = decl
+                        .type_params
+                        .iter()
+                        .map(|tp| tp.name.clone())
+                        .zip(obj_ty.params().iter().cloned())
+                        .collect();
+                    ty = crate::bytecode::compiler::Compiler::substitute_type(&ty, &map);
+                }
+            }
+        }
         // Ordinary methods win over a fn-valued field of the same name.
         if self.class_chain_declares_method(&class_name, field) {
             return Ok(None);
@@ -3992,20 +4318,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 self.suppress_container_alias = previous;
                 self.locals.remove(&key_name);
                 let result = result?;
-                if let (Some(map), Some(source)) = (
-                    self.container_slot_key(obj),
-                    self.container_slot_key(&args[1]),
-                ) {
+                if let Some(map) = self.container_slot_key(obj) {
                     if self.alias_slot_ptr(&map)?.is_some() {
-                        self.note_container_map_mutation(obj);
-                        self.container_aliases.push(ContainerAlias {
-                            source,
-                            map,
-                            key_slot,
-                            key_llvm: key_val.get_type(),
-                            map_ty: self.infer_expr_type(obj),
-                            key_ty,
-                        });
+                        self.invalidate_map_aliases(obj, Some((key_val, &key_ty)), Some(&args[1]));
+                        self.record_container_alias(obj, key_val, &key_ty, &args[1])?;
                     }
                 }
                 return Ok(result);
@@ -4157,6 +4473,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 if method == "clone" && args.is_empty() {
                     return self.compile_container_clone(obj).map(Some);
                 }
+                // No `ArrayList_toArray` native exists in LLVM; the VM's
+                // native returns a shallow copy, which is exactly `clone`.
+                if matches!(type_name, "ArrayList" | "array")
+                    && method == "toArray"
+                    && args.is_empty()
+                {
+                    return self.compile_container_clone(obj).map(Some);
+                }
                 if matches!(type_name, "ArrayList" | "array") {
                     let int_index = args.len() == 1
                         && matches!(
@@ -4176,6 +4500,18 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .compile_arraylist_wrapper_method(obj, method, args)
                             .map(Some);
                     }
+                    // A non-index remove reaches the `.tr` overload in the VM;
+                    // lower it on the native handle (`this` is an object, not a
+                    // container, so leave direct self-calls alone).
+                    if method == "remove"
+                        && args.len() == 1
+                        && !Self::vm_native_handles_container_method("ArrayList", method, int_index)
+                        && !matches!(obj.as_ref(), Expr::This(_))
+                    {
+                        return self
+                            .compile_arraylist_remove_element(obj, &args[0])
+                            .map(Some);
+                    }
                     if method == "addAll" {
                         return self
                             .compile_arraylist_wrapper_method(obj, method, args)
@@ -4189,6 +4525,19 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .compile_arraylist_wrapper_method(obj, method, args)
                             .map(Some);
                     }
+                }
+                // VM fallthrough wrapper methods with no matching native:
+                // lower them on the native handle instead of the class vtable.
+                // `this` inside a wrapper method is an object, not a container.
+                if type_name == "HashMap"
+                    && matches!(
+                        method.as_str(),
+                        "compute" | "computeIfPresent" | "remove"
+                    )
+                    && !args.is_empty()
+                    && !matches!(obj.as_ref(), Expr::This(_))
+                {
+                    return self.compile_hashmap_wrapper_method(obj, method, args).map(Some);
                 }
                 if type_name == "HashMap" && method == "update" {
                     if args.len() == 2 {
@@ -4507,10 +4856,11 @@ impl<'ctx> LlvmBackend<'ctx> {
                     ("Regex", "matches") => "match".to_string(),
                     _ => method.clone(),
                 };
-                if native_prefix == "ArrayList" && method == "remove" && args.len() == 1
-                    && matches!(self.infer_expr_type(&args[0]).name(),
-                        "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16")
-                {
+                let remove_arg_is_index = native_prefix == "ArrayList"
+                    && method == "remove"
+                    && args.len() == 1
+                    && Self::is_index_type(&self.infer_expr_type(&args[0]));
+                if remove_arg_is_index {
                     resolved_method = "removeAt".to_string();
                 }
                 if native_prefix == "ArrayList" {
@@ -4570,8 +4920,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // A builtin container's wrapper method (lib/tt/util/HashMap.tr)
                 // forwards to `this.map`, a field that only exists on a real
                 // wrapper object. A native-map handle cast to HashMap has no
-                // such field, so prefer the native container method whenever
-                // one exists, even if the wrapper symbol was compiled.
+                // such field, so prefer the native container method when one
+                // exists, even if the wrapper symbol was compiled.
                 let builtin_container =
                     matches!(type_name.as_str(), "ArrayList" | "array" | "HashMap");
                 if native_bridge::is_native_function(&native_name)
@@ -4983,7 +5333,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         || self.class_decls.contains_key(n.as_str())
                         || (n.starts_with(|c: char| c.is_uppercase())
                             && !self.locals.contains_key(n.as_str())
-                            && !self.globals.contains_key(n.as_str())));
+                            && self.global_key(n.as_str()).is_none()));
                 if !static_receiver {
                     self.guard_null_receiver(obj_ptr, method)?;
                 }

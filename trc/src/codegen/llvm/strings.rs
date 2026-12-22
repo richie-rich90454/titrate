@@ -1338,7 +1338,11 @@ impl<'ctx> LlvmBackend<'ctx> {
             .locals
             .get(name)
             .map(|v| v.ty)
-            .or_else(|| self.globals.get(name).map(|g| g.ty));
+            .or_else(|| {
+                self.global_key(name)
+                    .and_then(|key| self.globals.get(&key))
+                    .map(|g| g.ty)
+            });
         match ty {
             Some(BasicTypeEnum::StructType(st)) if st.count_fields() == 2 => matches!(
                 (
@@ -1365,7 +1369,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::Identifier(name, _) if self.identifier_is_string_slot(name) => {
                 let ptr = if let Some(var) = self.locals.get(name) {
                     var.ptr
-                } else if let Some(g) = self.globals.get(name) {
+                } else if let Some(g) = self
+                    .global_key(name)
+                    .and_then(|key| self.globals.get(&key))
+                {
                     g.ptr
                 } else {
                     return Err(format!("codegen: unknown string variable '{}'", name));

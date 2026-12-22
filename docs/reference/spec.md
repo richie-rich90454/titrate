@@ -1018,13 +1018,22 @@ backend applies the same guard on both the AST path
 
 ### 25.6 Division-by-zero mechanism
 
-The normative outcome is §19.4: integer division or remainder by zero is a
-runtime error that aborts the program or task. The bytecode VM raises it as a
-catchable error (`"Division by zero"`), and the LLVM native backend lowers it
-to the same catchable error instead of a hardware trap. WASM has no exception
-support in this backend, so it still lowers to a WebAssembly trap
-(`i32.div_s`/`i64.div_s`), which aborts likewise; making it raise the VM's
-catchable error would require WASM exception handling.
+Resolved for the AST lowering path. The normative outcome is §19.4: integer
+division or remainder by zero is a runtime error that aborts the program or
+task. The bytecode VM raises it as a catchable error (`"Division by zero"`),
+and the LLVM native backend lowers it to the same catchable error instead of a
+hardware trap.
+
+The WASM backend no longer lowers integer `/` and `%` to `i32.div_s`/
+`i64.div_s` (which trap without a catchable value). It calls checked host
+imports (`int_div`, `int_rem`, `long_div`, `long_rem`) that compute with the
+VM's wrapping semantics and, on a zero divisor, store the VM's message in the
+error cell and raise a `div_flag`. The lowering then takes the same error path
+as `throw`: it branches to the enclosing `try` handler when there is one, so
+`try { 1 / 0 } catch (e) { ... }` yields the VM's message and control flow, and
+otherwise aborts (`unreachable`) like the VM. The TIR lowering path uses the
+same imports but has no error cell (`try`/`catch` is desugared to a flag and a
+break), so a zero divisor there still aborts.
 
 ### 25.7 `char`/`string` comparison
 

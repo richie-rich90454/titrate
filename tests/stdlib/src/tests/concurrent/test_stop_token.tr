@@ -2,6 +2,7 @@
 // Exercises StopState, StopSource, StopToken, StopCallback, and module-level
 // convenience functions (stopSource, stopToken, stopRequested, stopPossible).
 import tt::concurrent::StopToken;
+import tt::util::ArrayList;
 
 public fn test_stop_state_init(): void {
     let ss: StopState = new StopState();
@@ -368,6 +369,48 @@ public fn test_stop_source_with_callback_fires_on_request(): void {
     }
 }
 
+// Regression: a closure held in a class field must be callable as obj.f(args)
+// and must keep the captures made where it was created.
+class FnFieldHolder {
+    public fn(int): int f;
+
+    public fn init(base: int) {
+        this.f = fn(x: int): int { return base + x; };
+    }
+}
+
+public fn test_fn_field_closure_dispatch(): void {
+    let h: FnFieldHolder = new FnFieldHolder(40);
+    if (h.f(2) == 42) {
+        io::println("PASS: fn field closure dispatch");
+    } else {
+        io::println("FAIL: fn field closure dispatch");
+    }
+}
+
+// Regression: closures created inside a loop share their capture cell with the
+// enclosing variable, so mutations accumulate instead of being overwritten.
+public fn test_loop_closure_capture(): void {
+    var total: int = 0;
+    let callbacks: ArrayList<fn(): void> = new ArrayList<fn(): void>();
+    var i: int = 0;
+    while (i < 3) {
+        callbacks.add(fn(): void { total = total + 1; });
+        i = i + 1;
+    }
+    var j: int = 0;
+    while (j < callbacks.size()) {
+        let cb: fn(): void = callbacks.get(j);
+        cb();
+        j = j + 1;
+    }
+    if (total == 3) {
+        io::println("PASS: loop closure capture");
+    } else {
+        io::println("FAIL: loop closure capture (total=" + total + ")");
+    }
+}
+
 public fn run_all_stop_token_tests(): void {
     io::println("=== StopToken.tr Tests ===");
     test_stop_state_init();
@@ -402,4 +445,6 @@ public fn run_all_stop_token_tests(): void {
     test_stop_possible_func();
     test_stop_possible_null();
     test_stop_source_with_callback_fires_on_request();
+    test_fn_field_closure_dispatch();
+    test_loop_closure_capture();
 }

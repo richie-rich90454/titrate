@@ -300,9 +300,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         // field access on variables is unaffected.
         if let Expr::Identifier(obj_name, _) = object {
             if !self.locals.contains_key(obj_name.as_str())
-                && !self.globals.contains_key(obj_name.as_str())
+                && self.global_key(obj_name.as_str()).is_none()
             {
-                if let Some(g) = self.globals.get(field) {
+                if let Some(g) = self
+                    .global_key(field)
+                    .and_then(|key| self.globals.get(&key))
+                {
                     let (ptr, ty) = (g.ptr, g.ty);
                     return self
                         .builder

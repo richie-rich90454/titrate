@@ -357,6 +357,12 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::MemberAccess(obj, field, _) if matches!(obj.as_ref(), Expr::This(_)) => {
                 self.container_field_slot(obj, field)
             }
+            // A field of a local object (`h.m`) is also a stable slot: the base
+            // is a plain local load with no side effects. Without this, `let m
+            // = h.m` snapshots the header and later mutations of `m` are lost.
+            Expr::MemberAccess(obj, field, _) if matches!(obj.as_ref(), Expr::Identifier(..)) => {
+                self.container_field_slot(obj, field)
+            }
             Expr::Call(callee, call_args, _, _) => {
                 let mut visited = std::collections::HashSet::new();
                 match self.transparent_param_index(callee, call_args, &mut visited) {
@@ -1184,6 +1190,106 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
+    /// Integer types the native container `remove`/`add` overloads accept as
+    /// an index, matching the VM's `Value::Int`/`Value::Long` check.
+    pub(super) fn is_index_type(ty: &Type) -> bool {
+        matches!(
+            ty.name(),
+            "int" | "long" | "u32" | "u64" | "size" | "byte" | "short" | "u8" | "u16"
+        )
+    }
+
+    /// Whether the bytecode VM's builtin dispatcher handles
+    /// `container.method` natively. Mirrors the method match arms in
+    /// `bytecode/vm/call_arraylist.rs`, `call_hashmap.rs` and
+    /// `call_iterator.rs`: a method missing there makes the VM fall through to
+    /// the `.tr` class vtable, so LLVM codegen must dispatch to the compiled
+    /// class method instead of the native bridge.
+    pub(super) fn vm_native_handles_container_method(
+        container: &str,
+        method: &str,
+        arg_is_index: bool,
+    ) -> bool {
+        match container {
+            "ArrayList" | "array" => {
+                // `remove` is overloaded: the native only accepts an index.
+                if method == "remove" {
+                    return arg_is_index;
+                }
+                matches!(
+                    method,
+                    "add" | "get" | "size" | "set" | "length" | "forEach" | "toString"
+                        | "indexOf" | "lastIndexOf" | "filter" | "map" | "contains"
+                        | "clear" | "removeAt" | "max" | "min" | "addAll" | "toArray"
+                        | "subList" | "slice" | "clone" | "shallowCopy" | "reverse"
+                        | "sort" | "isEmpty" | "pop" | "reduce" | "iterator"
+                        | "combinations" | "heapify" | "abs"
+                )
+            }
+            "HashMap" => matches!(
+                method,
+                "put" | "get" | "containsKey" | "keys" | "values" | "entries" | "size"
+                    | "remove" | "toString" | "isEmpty" | "clear" | "getOrDefault"
+                    | "setDefault" | "putIfAbsent" | "replace" | "containsValue"
+                    | "clone" | "update" | "pop" | "popItem" | "computeIfAbsent"
+                    | "merge" | "forEach" | "map" | "filter" | "loadFactor" | "rehash"
+                    | "reserve" | "equalRange" | "iterator"
+            ),
+            "Iterator" => matches!(
+                method,
+                "hasNext" | "next" | "reset" | "forEach" | "forEachRemaining" | "count"
+                    | "collect" | "reduce" | "map" | "filter" | "take" | "skip"
+                    | "chain" | "any" | "all" | "find" | "position" | "max" | "min"
+                    | "nth" | "last" | "sum" | "product"
+            ),
+            _ => false,
+        }
+    }
+
+    /// The compiled specialization of a builtin container's `.tr` wrapper
+    /// (`ArrayList<string>` -> `ArrayList__string`), or `None` when there is
+    /// nothing to instantiate. Wrapper methods live on the specialization; the
+    /// bare container name has no class layout or vtable.
+    ///
+    /// Test-only: calling the wrapper method on a native container handle is
+    /// unsafe (its `this` would be the element buffer), so codegen lowers the
+    /// wrapper bodies instead. The rule stays here to keep native and VM
+    /// dispatch decisions checked in one place.
+    #[cfg(test)]
+    pub(super) fn container_specialization(&mut self, ty: &Type) -> Option<String> {
+        let base = ty.name();
+        if !matches!(base, "ArrayList" | "HashMap") || ty.params().is_empty() {
+            return None;
+        }
+        self.find_generic_class_decl(base)?;
+        self.instantiate_llvm_class(base, ty.params()).ok()
+    }
+
+    /// True when a builtin container call must dispatch to the `.tr` class
+    /// method instead of the native: the VM's native dispatcher does not
+    /// handle this overload and the specialization exposes the method.
+    #[cfg(test)]
+    pub(super) fn container_prefers_class_method(
+        &mut self,
+        ty: &Type,
+        method: &str,
+        arg_is_index: bool,
+    ) -> bool {
+        let base = ty.name();
+        if !matches!(base, "ArrayList" | "HashMap" | "array") {
+            return false;
+        }
+        if Self::vm_native_handles_container_method(base, method, arg_is_index) {
+            return false;
+        }
+        let Some(mangled) = self.container_specialization(ty) else {
+            return false;
+        };
+        self.class_infos
+            .get(&mangled)
+            .is_some_and(|info| info.method_names.iter().any(|m| m == method))
+    }
+
     pub(super) fn is_container_mutator(native_name: &str) -> bool {
         matches!(
             native_name,
@@ -1208,6 +1314,21 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::MemberAccess(base, field, _) if matches!(base.as_ref(), Expr::This(_)) => {
                 Some(ContainerSlotKey::ThisField(field.clone()))
             }
+            // A field of a local object (`h.m`) is a stable slot too: same
+            // object alloca, class and field name identify it across GEPs.
+            Expr::MemberAccess(base, field, _) => match base.as_ref() {
+                Expr::Identifier(name, _) => {
+                    let ptr = self.locals.get(name.as_str())?.ptr;
+                    let class = self
+                        .resolve_class_name(self.infer_expr_type(base).name());
+                    Some(ContainerSlotKey::Field {
+                        base: ptr,
+                        class,
+                        field: field.clone(),
+                    })
+                }
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -1224,7 +1345,55 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let this = Expr::This(crate::ast::Span::unknown());
                 self.container_field_slot(&this, field)
             }
+            ContainerSlotKey::Field { base, class, field } => {
+                let Some(info) = self.class_infos.get(class).cloned() else {
+                    return Ok(None);
+                };
+                let obj = self
+                    .builder
+                    .build_load(
+                        self.context.ptr_type(AddressSpace::default()),
+                        *base,
+                        "alias.field.base",
+                    )
+                    .map_err(|e| format!("alias field base load failed: {:?}", e))?
+                    .into_pointer_value();
+                emit_field_slot_ptr(
+                    self.context,
+                    &self.builder,
+                    &info,
+                    obj,
+                    field,
+                )
+                .map(Some)
+            }
         }
+    }
+
+    /// Store `val` into `ptr` right after `ptr`'s alloca in the entry block,
+    /// so the store dominates every use regardless of the current position.
+    fn entry_init_store(
+        &self,
+        ptr: PointerValue<'ctx>,
+        val: BasicValueEnum<'ctx>,
+    ) -> Result<(), String> {
+        let Some(instr) = ptr.as_instruction() else {
+            return Ok(());
+        };
+        let saved = self.builder.get_insert_block();
+        if let Some(block) = instr.get_parent() {
+            match instr.get_next_instruction() {
+                Some(next) => self.builder.position_at(block, &next),
+                None => self.builder.position_at_end(block),
+            }
+        }
+        self.builder
+            .build_store(ptr, val)
+            .map_err(|e| format!("entry init store failed: {:?}", e))?;
+        if let Some(saved) = saved {
+            self.builder.position_at_end(saved);
+        }
+        Ok(())
     }
 
     /// Remember that `value_expr` (a container held in a slot) was copied into
@@ -1247,21 +1416,51 @@ impl<'ctx> LlvmBackend<'ctx> {
             return Ok(());
         };
         // Only a real container slot can be read back and updated later.
+        if self.alias_slot_ptr(&source)?.is_none() {
+            return Ok(());
+        }
         if self.alias_slot_ptr(&map)?.is_none() {
             return Ok(());
         }
         let key_slot = self
             .build_entry_alloca(key_val.get_type(), "alias.key")
             .map_err(|e| format!("alias key alloca failed: {:?}", e))?;
+        // Entry-zero the key so a branchless comparison at a mutation site can
+        // read it on paths where this alias was never recorded (the validity
+        // flag is false there, so the result is discarded anyway).
+        let key_zero: BasicValueEnum<'ctx> = match key_val.get_type() {
+            BasicTypeEnum::IntType(t) => t.const_zero().into(),
+            BasicTypeEnum::FloatType(t) => t.const_zero().into(),
+            BasicTypeEnum::PointerType(t) => t.const_null().into(),
+            BasicTypeEnum::StructType(t) => t.const_zero().into(),
+            BasicTypeEnum::ArrayType(t) => t.const_zero().into(),
+            BasicTypeEnum::VectorType(t) => t.const_zero().into(),
+            BasicTypeEnum::ScalableVectorType(t) => t.const_zero().into(),
+        };
+        self.entry_init_store(key_slot, key_zero)?;
         self.builder
             .build_store(key_slot, key_val)
             .map_err(|e| format!("alias key store failed: {:?}", e))?;
+        let valid_slot = self
+            .build_entry_alloca(self.context.bool_type().into(), "alias.valid")
+            .map_err(|e| format!("alias valid alloca failed: {:?}", e))?;
+        // Entry-initialize false so a load on a path that never recorded this
+        // alias is defined (and skips the write-back) instead of reading
+        // garbage. The record point below sets it true.
+        self.entry_init_store(
+            valid_slot,
+            self.context.bool_type().const_int(0, false).into(),
+        )?;
+        self.builder
+            .build_store(valid_slot, self.context.bool_type().const_int(1, false))
+            .map_err(|e| format!("alias valid init failed: {:?}", e))?;
         let map_ty = self.infer_expr_type(map_expr);
         self.container_aliases.push(ContainerAlias {
             source,
             map,
             key_slot,
             key_llvm: key_val.get_type(),
+            valid_slot,
             map_ty,
             key_ty: key_ty.clone(),
         });
@@ -1272,17 +1471,28 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// body or block. Aliases capture an index/key slot that is only
     /// initialized on the path that recorded them, so they must not leak into
     /// a sibling path or the next loop iteration.
-    pub(super) fn alias_scope_mark(&self) -> (usize, usize) {
+    ///
+    /// The snapshot is a full copy, not a length: compiling the scope may
+    /// *remove* aliases (map mutations, rebinding), and truncating to the old
+    /// length afterwards would then keep an alias recorded after the removal
+    /// (its index lands inside the old length) and leak it to sibling paths.
+    pub(super) fn alias_scope_mark(
+        &self,
+    ) -> (Vec<ContainerAlias<'ctx>>, Vec<ContainerListAlias<'ctx>>) {
         (
-            self.container_aliases.len(),
-            self.container_list_aliases.len(),
+            self.container_aliases.clone(),
+            self.container_list_aliases.clone(),
         )
     }
 
-    /// Drop every alias recorded since `mark`.
-    pub(super) fn alias_scope_restore(&mut self, mark: (usize, usize)) {
-        self.container_aliases.truncate(mark.0);
-        self.container_list_aliases.truncate(mark.1);
+    /// Restore the alias tables to `mark`, dropping every alias recorded (or
+    /// removing those dropped) while the scope was compiled.
+    pub(super) fn alias_scope_restore(
+        &mut self,
+        mark: (Vec<ContainerAlias<'ctx>>, Vec<ContainerListAlias<'ctx>>),
+    ) {
+        self.container_aliases = mark.0;
+        self.container_list_aliases = mark.1;
     }
 
     /// Compile a statement list in its own alias scope: aliases recorded while
@@ -1299,14 +1509,103 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
-    /// A map slot is being mutated through the normal path: any container
-    /// alias into it is stale (the entry may be removed or replaced), so
-    /// forget it. The write-back path itself calls this only around user
-    /// mutations, never while propagating.
-    pub(super) fn note_container_map_mutation(&mut self, map_expr: &Expr) {
-        if let Some(key) = self.container_slot_key(map_expr) {
-            self.container_aliases.retain(|alias| alias.map != key);
+    /// A map slot is being mutated at `key` (`None` = every key, e.g. clear).
+    /// Aliases into that map at the same key are invalidated: a later
+    /// write-back would otherwise clobber the replaced/removed entry. Integer
+    /// keys are compared exactly at runtime; other key types keep the
+    /// conservative "drop every alias into this map" behavior. Keys of aliases
+    /// recorded on a sibling path are never read: their validity flag is false
+    /// there (it is entry-initialized false and set true only where recorded).
+    pub(super) fn invalidate_map_aliases(
+        &mut self,
+        map_expr: &Expr,
+        key: Option<(BasicValueEnum<'ctx>, &Type)>,
+        value: Option<&Expr>,
+    ) {
+        let Some(map) = self.container_slot_key(map_expr) else {
+            return;
+        };
+        let value_source = value.and_then(|v| self.container_slot_key(v));
+        let int_key = match &key {
+            Some((k, t)) if k.is_int_value() && Self::is_index_type(t) => *k,
+            _ => {
+                self.container_aliases.retain(|alias| alias.map != map);
+                return;
+            }
+        };
+        let aliases: Vec<ContainerAlias<'ctx>> = self
+            .container_aliases
+            .iter()
+            .filter(|alias| alias.map == map)
+            .cloned()
+            .collect();
+        for alias in aliases {
+            if !alias.key_llvm.is_int_type() {
+                continue;
+            }
+            // Storing the alias' own source at its key keeps it valid.
+            if value_source.as_ref() == Some(&alias.source) {
+                continue;
+            }
+            let cur_valid = match self.builder.build_load(
+                self.context.bool_type(),
+                alias.valid_slot,
+                "inval.valid",
+            ) {
+                Ok(v) => v.into_int_value(),
+                Err(_) => continue,
+            };
+            let old_key = match self.builder.build_load(
+                alias.key_llvm,
+                alias.key_slot,
+                "inval.key",
+            ) {
+                Ok(v) => v.into_int_value(),
+                Err(_) => continue,
+            };
+            let new_key = int_key.into_int_value();
+            let i64_ty = self.context.i64_type();
+            let old_w = match self.builder.build_int_cast(old_key, i64_ty, "inval.key.old") {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let new_w = match self.builder.build_int_cast(new_key, i64_ty, "inval.key.new") {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let same_key = match self.builder.build_int_compare(
+                inkwell::IntPredicate::EQ,
+                old_w,
+                new_w,
+                "inval.key.eq",
+            ) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let not_same = match self.builder.build_not(same_key, "inval.key.not") {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let next_valid = match self
+                .builder
+                .build_and(cur_valid, not_same, "inval.key.next")
+            {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let _ = self.builder.build_store(alias.valid_slot, next_valid);
         }
+    }
+
+    /// A container slot was rebound (assigned a different container in
+    /// place): every alias that references it, as source or as owner, is
+    /// stale. Keeping one would write the new header into the old entry and
+    /// corrupt it (e.g. `groupby` reusing `currentGroup` for the next group).
+    pub(super) fn note_container_rebind(&mut self, key: &ContainerSlotKey<'ctx>) {
+        self.container_aliases
+            .retain(|alias| &alias.source != key && &alias.map != key);
+        self.container_list_aliases
+            .retain(|alias| &alias.source != key && &alias.list != key);
     }
 
     /// A list slot is being mutated through the normal path (any operation
@@ -1392,9 +1691,22 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(())
     }
 
+    /// Runtime check that this alias was not invalidated at its key. Cleared by
+    /// a `put`/`remove` at the same key (see `invalidate_map_aliases`).
+    fn alias_is_valid(
+        &mut self,
+        alias: &ContainerAlias<'ctx>,
+    ) -> Result<inkwell::values::IntValue<'ctx>, String> {
+        self.builder
+            .build_load(self.context.bool_type(), alias.valid_slot, "guard.valid")
+            .map_err(|e| format!("guard valid load failed: {:?}", e))
+            .map(|v| v.into_int_value())
+    }
+
     /// Write a mutated container header back into every map entry aliasing
     /// `source`, then cascade: the map slot may itself be stored in another
-    /// map. `depth` bounds cycles (`m.put(k, m)` style aliases).
+    /// map. `depth` bounds cycles (`m.put(k, m)` style aliases). Each write is
+    /// guarded so an entry since replaced or removed at that key is skipped.
     pub(super) fn propagate_container_aliases(
         &mut self,
         source: &ContainerSlotKey<'ctx>,
@@ -1415,6 +1727,29 @@ impl<'ctx> LlvmBackend<'ctx> {
             let Some(map_ptr) = self.alias_slot_ptr(&alias.map)? else {
                 continue;
             };
+            let value_ty = alias
+                .map_ty
+                .params()
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| Type::simple("Variant"));
+            let Some(cur_fn) = self
+                .builder
+                .get_insert_block()
+                .and_then(|b| b.get_parent())
+            else {
+                continue;
+            };
+            // Only touch the map/key on a path where the record ran: its
+            // alloca may be uninitialized elsewhere.
+            let valid = self.alias_is_valid(&alias)?;
+            let check_bb = self.context.append_basic_block(cur_fn, "alias.check");
+            let write_bb = self.context.append_basic_block(cur_fn, "alias.writeback");
+            let merge_bb = self.context.append_basic_block(cur_fn, "alias.merge");
+            self.builder
+                .build_conditional_branch(valid, check_bb, merge_bb)
+                .map_err(|e| format!("alias guard branch failed: {:?}", e))?;
+            self.builder.position_at_end(check_bb);
             let map = self
                 .builder
                 .build_load(self.container_type(), map_ptr, "alias.map.val")
@@ -1423,12 +1758,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .builder
                 .build_load(alias.key_llvm, alias.key_slot, "alias.key.val")
                 .map_err(|e| format!("alias key load failed: {:?}", e))?;
-            let value_ty = alias
-                .map_ty
-                .params()
-                .get(1)
-                .cloned()
-                .unwrap_or_else(|| Type::simple("Variant"));
+            // `get` cannot tell a missing key from a stored empty/null
+            // container (both carry TV_NULL), so ask containsKey for presence.
+            let present = self
+                .compile_native_call_declared(
+                    "HashMap_containsKey",
+                    &[map, key],
+                    &[alias.map_ty.clone(), alias.key_ty.clone()],
+                    None,
+                )?
+                .into_int_value();
+            self.builder
+                .build_conditional_branch(present, write_bb, merge_bb)
+                .map_err(|e| format!("alias present branch failed: {:?}", e))?;
+            self.builder.position_at_end(write_bb);
             let updated = self.compile_native_call_declared(
                 "HashMap_put",
                 &[map, key, value],
@@ -1439,6 +1782,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_store(map_ptr, updated)
                 .map_err(|e| format!("alias map store failed: {:?}", e))?;
             self.propagate_container_aliases(&alias.map, updated, depth + 1)?;
+            if self
+                .builder
+                .get_insert_block()
+                .and_then(|b| b.get_terminator())
+                .is_none()
+            {
+                self.builder
+                    .build_unconditional_branch(merge_bb)
+                    .map_err(|e| format!("alias writeback branch failed: {:?}", e))?;
+            }
+            self.builder.position_at_end(merge_bb);
         }
         let list_aliases: Vec<ContainerListAlias<'ctx>> = self
             .container_list_aliases
@@ -1506,7 +1860,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // Module-level containers (e.g. DataFile's `_cache`) are
                 // identifiers too; mutators such as `put` return a new handle
                 // that must be written back to the global slot.
-                if let Some(g) = self.globals.get(name.as_str()) {
+                if let Some(g) = self
+                    .global_key(name.as_str())
+                    .and_then(|key| self.globals.get(&key))
+                {
                     let global_ptr = g.ptr;
                     self.builder
                         .build_store(global_ptr, result)

@@ -745,6 +745,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Save locals and current_this.
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_detached = std::mem::take(&mut self.detached_slots);
+        // Alias slots belong to this method's entry block; never carry them
+        // into the next function compiled.
+        let saved_container_aliases = std::mem::take(&mut self.container_aliases);
+        let saved_list_aliases = std::mem::take(&mut self.container_list_aliases);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -826,6 +830,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Restore locals and this.
         self.locals = saved_locals;
         self.detached_slots = saved_detached;
+        self.container_aliases = saved_container_aliases;
+        self.container_list_aliases = saved_list_aliases;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -895,6 +901,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_detached = std::mem::take(&mut self.detached_slots);
+        let saved_container_aliases = std::mem::take(&mut self.container_aliases);
+        let saved_list_aliases = std::mem::take(&mut self.container_list_aliases);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -956,6 +964,8 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.locals = saved_locals;
         self.detached_slots = saved_detached;
+        self.container_aliases = saved_container_aliases;
+        self.container_list_aliases = saved_list_aliases;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;
@@ -987,6 +997,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.builder.position_at_end(entry);
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_detached = std::mem::take(&mut self.detached_slots);
+        let saved_container_aliases = std::mem::take(&mut self.container_aliases);
+        let saved_list_aliases = std::mem::take(&mut self.container_list_aliases);
         let saved_this = self.current_this;
         let saved_class_name = self.current_class_name.clone();
         let saved_ret_ty = self.current_ret_ty.clone();
@@ -1038,6 +1050,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         self.locals = saved_locals;
         self.detached_slots = saved_detached;
+        self.container_aliases = saved_container_aliases;
+        self.container_list_aliases = saved_list_aliases;
         self.current_this = saved_this;
         self.current_class_name = saved_class_name;
         self.current_ret_ty = saved_ret_ty;

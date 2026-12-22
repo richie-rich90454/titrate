@@ -92,7 +92,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .or_else(|| {
                         // Globals use the declared type: containers share the
                         // string LLVM layout but need a different marshalling tag.
-                        self.globals.get(name).map(|g| g.titrate_ty.clone())
+                        self.global_key(name)
+                            .and_then(|key| self.globals.get(&key))
+                            .map(|g| g.titrate_ty.clone())
                     })
                     .unwrap_or_else(|| Type::simple("unknown"))
             }
@@ -792,7 +794,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .build_load(var.ty, var.ptr, name)
                 .map_err(|e| format!("build_load '{}' failed: {:?}", name, e));
         }
-        if let Some(g) = self.globals.get(name) {
+        if let Some(g) = self
+            .global_key(name)
+            .and_then(|key| self.globals.get(&key).cloned())
+        {
             return self
                 .builder
                 .build_load(g.ty, g.ptr, name)

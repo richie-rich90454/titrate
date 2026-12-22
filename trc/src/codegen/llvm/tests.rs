@@ -415,3 +415,6 @@ mod ops;
 mod flow;
 mod release;
 mod on_demand_classes;
+mod container_dispatch;
+mod closures;
+mod globals;

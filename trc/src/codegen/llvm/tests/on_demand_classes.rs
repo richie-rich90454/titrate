@@ -232,3 +232,31 @@ fn skeleton_method_order_matches_final_vtable() {
         );
     }
 }
+
+/// A container read out of a field of a local object (`h.m.get(0)`) must track
+/// the field slot, not a detached snapshot.
+#[test]
+fn field_container_get_alias_writes_back_to_field() {
+    let ir = compile_with_class_passes(
+        r#"
+        public class Holder {
+            public HashMap<int, ArrayList<int>> m;
+            public fn init() {
+                this.m = new HashMap<int, ArrayList<int>>();
+            }
+        }
+        public fn main(): void {
+            let h = new Holder();
+            h.m.put(0, new ArrayList<int>());
+            let kids: ArrayList<int> = h.m.get(0);
+            kids.add(5);
+        }
+        "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("alias.map.val"),
+        "field-held map lost its write-back alias:\n{}",
+        ir
+    );
+}

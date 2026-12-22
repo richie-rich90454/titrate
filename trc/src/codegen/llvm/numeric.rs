@@ -656,6 +656,108 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(phi.as_basic_value())
     }
 
+    /// Lower a value to an `i1` truthiness test, mirroring the VM's
+    /// `Value::is_truthy`: numbers are true when non-zero, strings and
+    /// containers are true when their `{ i64, ptr }` slot is non-empty /
+    /// non-null, and a null pointer is false.
+    pub(super) fn compile_truthiness(
+        &mut self,
+        v: BasicValueEnum<'ctx>,
+    ) -> Result<IntValue<'ctx>, String> {
+        if v.is_int_value() {
+            let i = v.into_int_value();
+            if i.get_type() == self.context.bool_type() {
+                return Ok(i);
+            }
+            let zero = i.get_type().const_zero();
+            return self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::NE, i, zero, "truthy.int")
+                .map_err(|e| format!("build_int_compare truthiness failed: {:?}", e));
+        }
+        if v.is_float_value() {
+            // `x != 0.0` is true for NaN, so use the unordered predicate to
+            // match the VM's `*v != 0.0`.
+            let f = v.into_float_value();
+            let zero = f.get_type().const_zero();
+            return self
+                .builder
+                .build_float_compare(inkwell::FloatPredicate::UNE, f, zero, "truthy.float")
+                .map_err(|e| format!("build_float_compare truthiness failed: {:?}", e));
+        }
+        if v.is_struct_value() {
+            let sv = v.into_struct_value();
+            let st = sv.get_type();
+            if st.count_fields() == 2 {
+                let field0 = st.get_field_type_at_index(0).unwrap();
+                let field1 = st.get_field_type_at_index(1).unwrap();
+                if let (BasicTypeEnum::IntType(_), BasicTypeEnum::PointerType(_)) = (field0, field1)
+                {
+                    // A `{ i64, ptr }` slot is null only when BOTH words are
+                    // zero; a boxed scalar is `{ value, 0 }`.
+                    let len = self
+                        .builder
+                        .build_extract_value(sv, 0, "truthy.len")
+                        .map_err(|e| format!("extract truthy.len failed: {:?}", e))?
+                        .into_int_value();
+                    let ptr = self
+                        .builder
+                        .build_extract_value(sv, 1, "truthy.ptr")
+                        .map_err(|e| format!("extract truthy.ptr failed: {:?}", e))?
+                        .into_pointer_value();
+                    let len_nonzero = self
+                        .builder
+                        .build_int_compare(
+                            inkwell::IntPredicate::NE,
+                            len,
+                            len.get_type().const_zero(),
+                            "truthy.len.nz",
+                        )
+                        .map_err(|e| format!("icmp truthy.len failed: {:?}", e))?;
+                    let null_ptr = self.context.ptr_type(AddressSpace::default()).const_null();
+                    let ptr_nonnull = self
+                        .builder
+                        .build_int_compare(inkwell::IntPredicate::NE, ptr, null_ptr, "truthy.ptr.nn")
+                        .map_err(|e| format!("icmp truthy.ptr failed: {:?}", e))?;
+                    return self
+                        .builder
+                        .build_or(len_nonzero, ptr_nonnull, "truthy.slot")
+                        .map_err(|e| format!("build_or truthiness failed: {:?}", e));
+                }
+                // Interface fat pointer `{ ptr, ptr }`: the object word is
+                // the handle, so a non-null first field is truthy.
+                if let (BasicTypeEnum::PointerType(_), _) = (field0, field1) {
+                    let obj = self
+                        .builder
+                        .build_extract_value(sv, 0, "truthy.obj")
+                        .map_err(|e| format!("extract truthy.obj failed: {:?}", e))?
+                        .into_pointer_value();
+                    let null_ptr = self.context.ptr_type(AddressSpace::default()).const_null();
+                    return self
+                        .builder
+                        .build_int_compare(inkwell::IntPredicate::NE, obj, null_ptr, "truthy.obj.nn")
+                        .map_err(|e| format!("icmp truthy.obj failed: {:?}", e));
+                }
+            }
+            return Err(format!(
+                "codegen: unary '!' cannot test truthiness of {}",
+                st.print_to_string()
+            ));
+        }
+        if v.is_pointer_value() {
+            let p = v.into_pointer_value();
+            let null_ptr = self.context.ptr_type(AddressSpace::default()).const_null();
+            return self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::NE, p, null_ptr, "truthy.ptr")
+                .map_err(|e| format!("icmp truthy.ptr failed: {:?}", e));
+        }
+        Err(format!(
+            "codegen: unary '!' cannot test truthiness of {}",
+            v.get_type().print_to_string()
+        ))
+    }
+
     /// Compile a unary expression.
     pub(super) fn compile_unary(&mut self, op: &UnOp, operand: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
         let v = self.compile_expr(operand)?;
@@ -684,16 +786,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
             UnOp::Not => {
-                if !v.is_int_value() {
-                    return Err(format!(
-                        "codegen: unary '!' requires an integer operand, got {}",
-                        v.get_type().print_to_string()
-                    ));
-                }
-                let i = v.into_int_value();
+                // `!x` is `!truthiness(x)`, matching the VM, which applies
+                // `Value::is_truthy` to every non-bool operand.
+                let truthy = self.compile_truthiness(v)?;
                 let not = self
                     .builder
-                    .build_not(i, "lnot")
+                    .build_not(truthy, "lnot")
                     .map_err(|e| format!("build_not failed: {:?}", e))?;
                 Ok(not.into())
             }
@@ -760,15 +858,17 @@ mod tests {
     }
 
     #[test]
-    fn unary_not_rejects_string_struct_operand() {
+    fn unary_not_lowers_string_struct_operand_by_truthiness() {
         let context = Context::create();
         let mut backend = backend_with_block(&context);
         let operand = Expr::Literal(Literal::String("x".into()), Span::unknown());
 
-        let err = backend
+        // `!string` is legal in the VM (empty string is falsy), so lowering
+        // must produce an i1 truthiness test instead of rejecting the struct.
+        let value = backend
             .compile_unary(&UnOp::Not, &operand)
-            .expect_err("logical-not on a string struct must be an error, not a panic");
-        assert!(err.contains("integer"), "{}", err);
+            .expect("logical-not on a string struct must lower, not error");
+        assert_eq!(value.into_int_value().get_type(), context.bool_type());
     }
 
     #[test]

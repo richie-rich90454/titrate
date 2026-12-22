@@ -344,6 +344,16 @@ imports! {
     ("http_set_timeout", [I64], None),
     ("http_set_follow_redirects", [I64], None),
 
+    // --- checked integer division -------------------------------------------
+    // `*_div`/`*_rem` compute with wrapping semantics (INT_MIN / -1 wraps) and
+    // record a zero divisor; `div_flag` reports it so the lowering can take the
+    // same error path as `throw`. The error cell holds the VM's message.
+    ("int_div", [I64, I64], Some(I64)),
+    ("int_rem", [I64, I64], Some(I64)),
+    ("long_div", [I64, I64], Some(I64)),
+    ("long_rem", [I64, I64], Some(I64)),
+    ("div_flag", [], Some(I32)),
+
     // --- iterators ----------------------------------------------------------
     ("iterator_new", [I32], Some(I32)),
     ("iterator_from_list", [I32], Some(I32)),

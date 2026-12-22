@@ -4,7 +4,7 @@ use super::types as llvm_types;
 use super::vtable::{
     emit_field_store, field_index, is_container_or_fat_ptr_shape, reshape_container_or_fat_ptr,
 };
-use super::{native_bridge, ClosureSig, LlvmBackend};
+use super::{native_bridge, ClosureSig, ContainerSlotKey, LlvmBackend};
 use crate::ast::{Expr, Type};
 use inkwell::context::Context;
 use inkwell::AddressSpace;
@@ -98,7 +98,10 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Expr::Identifier(name, _) = target {
             // Module-level global: store into its LLVM global slot.
             if !self.locals.contains_key(name) {
-                if let Some(g) = self.globals.get(name).cloned() {
+                if let Some(g) = self
+                    .global_key(name)
+                    .and_then(|key| self.globals.get(&key).cloned())
+                {
                     let v = self.compile_expr(value)?;
                     let v = if v.get_type() != g.ty {
                         self.cast_value_to_type(v, g.ty)?
@@ -184,6 +187,13 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 // Cast to the variable's type if needed.
                 let v = self.cast_value_to_type(v, var.ty)?;
+                // Reusing the slot for a different container invalidates the
+                // aliases recorded for the old one (see note_container_rebind).
+                // A shared slot is only detached, never overwritten, so its
+                // aliases stay valid for the other owner.
+                if var_is_container && !var.shared {
+                    self.note_container_rebind(&ContainerSlotKey::Slot(var.ptr));
+                }
                 // Rebinding a shared container detaches to a private copy so
                 // the previous owner keeps the old list (VM ref semantics).
                 // Do this after the RHS is compiled: `x = f(x)` passes the old

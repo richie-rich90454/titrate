@@ -118,10 +118,18 @@ public class EventLoop {
             ready.get(r).fire();
             r = r + 1;
         }
-        // Run ready tasks
-        let toRun: ArrayList<Task> = this._ready;
-        this._ready = new ArrayList<Task>();
+        // Run ready tasks. Copy into a fresh list first: `let toRun =
+        // this._ready` aliases the field slot on the native backend, so the
+        // reassignment of `_ready` below would also empty `toRun` and no task
+        // would ever step (the loop then spins forever).
+        let toRun: ArrayList<Task> = new ArrayList<Task>();
         var j: int = 0;
+        while (j < this._ready.size()) {
+            toRun.add(this._ready.get(j));
+            j = j + 1;
+        }
+        this._ready.clear();
+        j = 0;
         while (j < toRun.size()) {
             let task: Task = toRun.get(j);
             task._step();
@@ -138,7 +146,12 @@ public class EventLoop {
     public fn createTask<T>(coro: fn(): T): Task {
         let id: long = this._nextTaskId;
         this._nextTaskId = this._nextTaskId + 1;
-        let task: Task = new Task(id, coro);
+        // Task stores its coroutine as `fn(): Variant`. Wrap it so the stored
+        // closure's real return type matches the field: a `fn(): int` called
+        // through a `fn(): Variant` slot returns garbage on the native
+        // backend, which leaves the task pending forever.
+        let wrapped: fn(): Variant = fn(): Variant { return coro(); };
+        let task: Task = new Task(id, wrapped);
         this._tasks.put(id, task);
         this._ready.add(task);
         return task;
@@ -774,7 +787,7 @@ public fn createTask<T>(coro: fn(): T): Task {
 // Protect a task from cancellation by its awaiter (asyncio.shield).
 // Returns a wrapper task: cancelling the wrapper does not cancel the inner
 // task, which still runs to completion when the wrapper is stepped.
-public fn shield<T>(task: Task): Task {
+public fn shield(task: Task): Task {
     if (task.isDone()) {
         let completed: Task = new Task(0, fn(): Variant { return null; });
         completed.state = TASK_DONE;

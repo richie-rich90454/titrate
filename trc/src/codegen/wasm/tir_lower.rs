@@ -1556,9 +1556,16 @@ impl<'a> Emitter<'a> {
                     Ok(WTy::F64)
                 } else {
                     if matches!(op, Operator::Div | Operator::Mod) {
-                        // INT_MIN / -1 would trap in WASM but wraps to
-                        // INT_MIN in the VM; INT_MIN % -1 is 0. Division by
-                        // zero is left to trap (it aborts in the VM too).
+                        // The host imports wrap INT_MIN / -1 to INT_MIN (and
+                        // INT_MIN % -1 to 0) like the VM, and report a zero
+                        // divisor so the check below traps with a clean
+                        // message instead of a hardware div trap. TIR has no
+                        // error cell: `try`/`catch` is desugared to a flag and
+                        // a break in `tir::lower`, so a zero divisor cannot be
+                        // caught on this path.
+                        // shortcut: division by zero traps on the TIR path,
+                        // teach tir::lower to route it to the handler loop if
+                        // catchable TIR division is required.
                         let a = self.emit_expr(left)?;
                         self.coerce(a, WTy::I64)?;
                         let al = self.add_local(WTy::I64);
@@ -1567,20 +1574,20 @@ impl<'a> Emitter<'a> {
                         self.coerce(b, WTy::I64)?;
                         let bl = self.add_local(WTy::I64);
                         self.push(LocalSet(bl));
-                        self.push(LocalGet(bl));
-                        self.i64c(-1);
-                        self.push(I64Eq);
-                        self.push(If(BlockType::Result(ValType::I64)));
-                        self.i64c(0);
-                        if *op == Operator::Div {
-                            self.push(LocalGet(al));
-                            self.push(I64Sub);
-                        }
-                        self.push(Else);
                         self.push(LocalGet(al));
                         self.push(LocalGet(bl));
-                        self.push(if *op == Operator::Div { I64DivS } else { I64RemS });
-                        self.push(End);
+                        let host = match (narrow, op) {
+                            (true, Operator::Div) => "int_div",
+                            (true, Operator::Mod) => "int_rem",
+                            (false, Operator::Div) => "long_div",
+                            (false, Operator::Mod) => "long_rem",
+                            _ => unreachable!(),
+                        };
+                        self.call_host(host)?;
+                        self.call_host("div_flag")?;
+                        self.push(Instruction::If(BlockType::Empty));
+                        self.push(Instruction::Unreachable);
+                        self.push(Instruction::End);
                         if narrow {
                             self.push(I32WrapI64);
                             self.push(I64ExtendI32S);

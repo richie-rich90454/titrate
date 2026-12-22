@@ -1307,7 +1307,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         if let Some(target) = flatten_call_target(callee) {
             let instance_receiver = target.modules.first().is_some_and(|m| {
                 self.locals.contains_key(m.as_str())
-                    || self.globals.contains_key(m.as_str())
+                    || self.global_key(m.as_str()).is_some()
                     // A class name is a namespace for top-level module
                     // functions (e.g. `Regex.fullMatch`) unless the class
                     // itself declares that method.

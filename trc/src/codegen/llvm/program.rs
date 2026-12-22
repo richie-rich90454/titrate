@@ -286,6 +286,11 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Save and clear locals.
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_detached = std::mem::take(&mut self.detached_slots);
+        // Container aliases belong to the function being compiled: their slots
+        // live in its entry block. Carrying them into the next function would
+        // reference another function's values.
+        let saved_container_aliases = std::mem::take(&mut self.container_aliases);
+        let saved_list_aliases = std::mem::take(&mut self.container_list_aliases);
         // Catch handlers belong to the function being compiled. A generic
         // function instantiated from inside a caller's `try` must not branch
         // to that caller's catch block: exceptions cross function boundaries
@@ -391,6 +396,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Restore locals.
         self.locals = saved_locals;
         self.detached_slots = saved_detached;
+        self.container_aliases = saved_container_aliases;
+        self.container_list_aliases = saved_list_aliases;
         self.catch_stack = saved_catch_stack;
         self.current_ret_ty = saved_ret_ty;
         self.tco_trampoline = saved_tco;
@@ -411,6 +418,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         // Reset locals for this function scope.
         let saved_locals = std::mem::take(&mut self.locals);
         let saved_detached = std::mem::take(&mut self.detached_slots);
+        let saved_container_aliases = std::mem::take(&mut self.container_aliases);
+        let saved_list_aliases = std::mem::take(&mut self.container_list_aliases);
         let saved_ret_ty = self.current_ret_ty.clone();
         self.current_ret_ty = None;
 
@@ -428,6 +437,8 @@ impl<'ctx> LlvmBackend<'ctx> {
 
         self.locals = saved_locals;
         self.detached_slots = saved_detached;
+        self.container_aliases = saved_container_aliases;
+        self.container_list_aliases = saved_list_aliases;
         self.current_ret_ty = saved_ret_ty;
 
         Ok(main_fn)
@@ -575,33 +586,95 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Create LLVM globals for module-level var/const declarations. Their
     /// initializer expressions are retained and emitted at the start of main.
-    fn register_globals(&mut self, declarations: &[Declaration]) -> Result<(), String> {
-        for decl in declarations {
+    ///
+    /// Globals are namespaced per module: the VM mangles module globals as
+    /// `<module>.<name>`, so two modules may each declare `_cache` (Linecache
+    /// and DataFile do). The first declaration keeps the bare name; later ones
+    /// get a module-qualified key recorded in `global_scopes`, and identifier
+    /// lookups resolve through `global_key`.
+    fn register_globals(
+        &mut self,
+        declarations: &[Declaration],
+        module_ids: &[String],
+    ) -> Result<(), String> {
+        for (i, decl) in declarations.iter().enumerate() {
             let (name, typ, init) = match decl {
                 Declaration::VarDecl(d) | Declaration::ConstDecl(d) => {
                     (&d.name, d.typ.clone(), d.init.clone())
                 }
                 _ => continue,
             };
-            if self.globals.contains_key(name) {
+            let module = module_ids.get(i).cloned().unwrap_or_default();
+            // A module redeclaring its own global keeps the first binding.
+            if self
+                .global_scopes
+                .get(&module)
+                .is_some_and(|scope| scope.contains_key(name))
+            {
                 continue;
             }
+            let key = if !self.globals.contains_key(name) {
+                name.clone()
+            } else {
+                let qualifier: String = module
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                let mut key = format!("{}__{}", qualifier, name);
+                while self.globals.contains_key(&key) {
+                    key.push('_');
+                }
+                key
+            };
             let titrate_ty = typ.clone().unwrap_or_else(|| Type::simple("unknown"));
             let ty = match &typ {
                 Some(t) => llvm_types::llvm_type(self.context, t)?,
                 None => self.context.i32_type().into(),
             };
-            let global = self.module.add_global(ty, None, name);
+            let global = self.module.add_global(ty, None, &key);
             global.set_initializer(&ty.const_zero());
-            self.globals.insert(name.clone(), super::GlobalVar {
+            self.globals.insert(key.clone(), super::GlobalVar {
                 ptr: global.as_pointer_value(),
                 ty,
                 titrate_ty,
                 init,
             });
-            self.global_order.push(name.clone());
+            self.global_scopes
+                .entry(module)
+                .or_default()
+                .insert(name.clone(), key.clone());
+            self.global_order.push(key);
         }
         Ok(())
+    }
+
+    /// Resolve a bare global name in the current module's scope, falling back
+    /// to its direct imports (sorted for determinism) and then the flat table.
+    pub(super) fn global_key(&self, name: &str) -> Option<String> {
+        if let Some(current) = self.current_module.as_ref() {
+            if let Some(key) = self
+                .global_scopes
+                .get(current)
+                .and_then(|scope| scope.get(name))
+            {
+                return Some(key.clone());
+            }
+            if let Some(imports) = self.module_imports.get(current) {
+                let mut imports = imports.clone();
+                imports.sort();
+                imports.dedup();
+                for module in imports {
+                    if let Some(key) = self
+                        .global_scopes
+                        .get(&module)
+                        .and_then(|scope| scope.get(name))
+                    {
+                        return Some(key.clone());
+                    }
+                }
+            }
+        }
+        self.globals.contains_key(name).then(|| name.to_string())
     }
 
     /// Emit global initializer expressions at the start of main, in
@@ -738,7 +811,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             self.load_module_declarations(program, root_dir)?;
         self.module_imports = module_imports;
 
-        self.register_globals(&all_declarations)?;
+        self.register_globals(&all_declarations, &decl_module_ids)?;
 
         // Register all function declarations first (for recursion and
         // forward references from class methods). Generic functions are
@@ -927,7 +1000,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             self.load_module_declarations(program, root_dir)?;
         self.module_imports = module_imports;
 
-        self.register_globals(&all_declarations)?;
+        self.register_globals(&all_declarations, &decl_module_ids)?;
 
         // Register all function declarations first (for recursion and
         // forward references from class methods). Generic functions are

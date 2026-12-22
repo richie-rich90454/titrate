@@ -100,3 +100,78 @@ fn same_block_alias_still_writes_back() {
         ir
     );
 }
+
+/// Rebinding a local to a new container invalidates the element alias recorded
+/// for the old one. Keeping it wrote the new header into the old entry (e.g.
+/// `groupby` reusing its current group).
+#[test]
+fn rebinding_container_local_invalidates_element_alias() {
+    let ir = compile_to_ir(
+        r#"
+        public fn main(): void {
+            let list: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+            var inner: ArrayList<int> = new ArrayList<int>();
+            list.add(inner);
+            inner = new ArrayList<int>();
+            inner.add(1);
+        }
+        "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        !ir.contains("listalias.idx"),
+        "alias into the old container survived the rebind:\n{}",
+        ir
+    );
+}
+
+/// A put at an unrelated key must not discard the write-back alias for another
+/// key: the guard compares keys at runtime and only clears the matching one.
+#[test]
+fn map_alias_survives_unrelated_key_put() {
+    let ir = compile_to_ir(
+        r#"
+        public fn main(): void {
+            let m: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+            let inner: ArrayList<int> = new ArrayList<int>();
+            m.put(0, inner);
+            m.put(1, new ArrayList<int>());
+            inner.add(1);
+        }
+        "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("alias.writeback") && ir.contains("guard.valid"),
+        "guarded write-back for the untouched key is missing:\n{}",
+        ir
+    );
+}
+
+/// The in-place element store short-circuits the native bridge, so it must
+/// refresh owning entry aliases itself; otherwise the entry keeps pointing at
+/// the old backing buffer.
+#[test]
+fn direct_element_set_refreshes_entry_alias() {
+    let ir = compile_to_ir(
+        r#"
+        public fn main(): void {
+            let m: HashMap<int, ArrayList<int>> = new HashMap<int, ArrayList<int>>();
+            m.put(0, new ArrayList<int>());
+            let kids: ArrayList<int> = m.get(0);
+            kids.add(1);
+            m.put(2, new ArrayList<int>());
+            kids.set(0, 9);
+        }
+        "#,
+    )
+    .expect("IR should succeed");
+    let set_cont = ir.find("slot.set.cont").expect("direct set path missing");
+    let last_writeback = ir.rfind("alias.map.val").expect("no alias write-back");
+    assert!(
+        last_writeback > set_cont,
+        "element set did not refresh the owning entry alias:\n{}",
+        ir
+    );
+}
+
