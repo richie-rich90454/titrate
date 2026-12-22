@@ -54,7 +54,7 @@ $domainConfig = [ordered]@{
         Name       = "Data/science"
         Reference  = "NumPy top-level + pandas-like tabular"
         Directories = @(
-            "bio", "calculus", "chem", "data", "datascience", "db", "finance", "geom",
+            "bio", "calculus", "chem", "data", "dataframe", "datascience", "db", "finance", "geom",
             "linalg", "materials", "nlp", "numeric", "physics", "sigproc",
             "sim", "statistics", "units"
         )
@@ -85,7 +85,7 @@ $domainConfig = [ordered]@{
     "ml" = @{
         Name       = "ML"
         Reference  = "scikit-learn estimator API + tensor/autograd surface"
-        Directories = @("ml")
+        Directories = @("autodiff", "ml")
     }
 }
 
@@ -571,10 +571,10 @@ $cpythonEntries = @(
     @{ Module = "subprocess"; Name = "DEVNULL";              Target = "Subprocess.DEVNULL";        Status = "implemented"; Reason = "constant matches CPython's -3 sentinel; Popen.setStdoutMode/setStderrMode/setStdinMode discard that stream" },
     @{ Module = "threading"; Name = "Thread";                Target = "Thread.Thread";             Status = "partial";     Reason = "start() runs a non-capturing task on its own OS thread in an isolated VM (the Task model); a capturing closure runs synchronously on the calling thread because its shared cells are not Send-safe" },
     @{ Module = "threading"; Name = "Thread.name";           Target = "Thread.getName";           Status = "implemented"; Reason = "get/set through the native thread registry; a name set before start is applied when the thread is registered" },
-    @{ Module = "threading"; Name = "Thread.daemon";         Target = "Thread.isDaemon";          Status = "partial";     Reason = "get/set through the registry and visible to the thread itself, but it is metadata only: the VM does not keep the process alive for non-daemon threads or kill daemon threads at exit" },
+    @{ Module = "threading"; Name = "Thread.daemon";         Target = "Thread.isDaemon";          Status = "implemented"; Reason = "registry flag decides normal-shutdown behavior: the exit hook joins non-daemon threads and detaches daemons, so a daemon never blocks process exit, and setDaemon raises RuntimeError once the thread has started; threads started from inside an isolated task VM are not tracked by the main VM's exit hook" },
     @{ Module = "threading"; Name = "Thread.is_alive";       Target = "Thread.isAlive";           Status = "implemented"; Reason = "registry-backed: true from start until the task finishes, false once joined or detached" },
     @{ Module = "threading"; Name = "Thread.ident";          Target = "Thread.getIdent";          Status = "implemented"; Reason = "OS thread identity from the registry (0 until the worker has started)" },
-    @{ Module = "threading"; Name = "current_thread";        Target = "Thread.currentThread";      Status = "partial";     Reason = "returns a CurrentThread record resolved from the registry (ident, name, daemon) that equals the started Thread; the Thread instance itself cannot cross into the isolated VM, so it is not the same object" },
+    @{ Module = "threading"; Name = "current_thread";        Target = "Thread.currentThread";      Status = "partial";     Reason = "returns a CurrentThread record with the same registry handle, ident, name and daemon as the started Thread (equals/equalsThread compare exactly those fields), but not the Thread instance itself: the instance lives in the caller's VM and cannot cross into the isolated VM where current_thread() runs" },
     @{ Module = "threading"; Name = "get_ident";             Target = "Thread.currentId";          Status = "implemented"; Reason = "same operation" },
     @{ Module = "threading"; Name = "Lock";                  Target = "Mutex.Mutex";               Status = "implemented"; Reason = "mutual-exclusion lock" },
     @{ Module = "threading"; Name = "Event";                 Target = "Event.Event";               Status = "implemented"; Reason = "same type" },
@@ -596,7 +596,7 @@ $cpythonEntries = @(
     @{ Module = "asyncio"; Name = "get_event_loop";          Target = "Asyncio.getEventLoop";      Status = "implemented"; Reason = "same operation" },
     @{ Module = "asyncio"; Name = "new_event_loop";          Target = "Asyncio.newEventLoop";      Status = "implemented"; Reason = "same operation" },
     @{ Module = "asyncio"; Name = "shield";                  Target = "Asyncio.shield";           Status = "implemented"; Reason = "returns a wrapper task: cancelling the wrapper does not cancel the inner task, which runs to completion when the wrapper is stepped" },
-    @{ Module = "asyncio"; Name = "to_thread";               Target = "Asyncio.toThread";         Status = "partial";     Reason = "runs the function on an isolated OS thread via Task_spawn only when it is a non-capturing closure with a Send-safe result; the event loop blocks in Task_join meanwhile, and a capturing closure falls back to synchronous execution" }
+    @{ Module = "asyncio"; Name = "to_thread";               Target = "Asyncio.toThread";         Status = "partial";     Reason = "runs the closure on an isolated OS thread via Task_spawn and copies a capturing closure's upvalues when they are Send-safe (captured mutations stay inside the task); the returned Future joins the task on first get(), which blocks the cooperative loop because it has no suspension point, and a non-Send-safe capture set runs synchronously on the loop thread" }
 )
 
 $cpythonModuleOrder = [System.Collections.Generic.List[string]]::new()

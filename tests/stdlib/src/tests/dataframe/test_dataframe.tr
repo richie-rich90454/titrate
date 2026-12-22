@@ -1,0 +1,277 @@
+// Tests for lib/tt/dataframe/DataFrame.tr
+import tt::dataframe::DataFrame;
+import tt::dataframe::Series;
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::io::File;
+
+fn approx(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn column(name: string, cells: ArrayList<Variant>): Series {
+    let s: Series = new Series(name);
+    var i: int = 0;
+    while (i < cells.size()) {
+        s.add(cells.get(i));
+        i = i + 1;
+    }
+    s.kind = s.inferKind();
+    return s;
+}
+
+fn sampleFrame(): DataFrame {
+    let df: DataFrame = new DataFrame();
+    let a: ArrayList<Variant> = new ArrayList<Variant>();
+    a.add(1);
+    a.add(2);
+    a.add(3);
+    let b: ArrayList<Variant> = new ArrayList<Variant>();
+    b.add("x");
+    b.add("y");
+    b.add("z");
+    df.addColumn(column("a", a));
+    df.addColumn(column("b", b));
+    return df;
+}
+
+fn aggregateLookup(df: DataFrame, key: string, col: string): Variant {
+    let keys: Series = df.column("key");
+    var i: int = 0;
+    while (i < keys.size()) {
+        if (Series.formatCell(keys.get(i)) == key) { return df.column(col).get(i); }
+        i = i + 1;
+    }
+    return null;
+}
+
+fn test_frame_empty(): void {
+    let df: DataFrame = new DataFrame();
+    let selected: DataFrame = df.select(new ArrayList<string>());
+    let dropped: DataFrame = df.drop(new ArrayList<string>());
+    let parsed: DataFrame = DataFrame.fromCSV("");
+    if (df.columnCount() == 0 && df.rowCount() == 0 && df.isEmpty()
+            && selected.columnCount() == 0 && dropped.columnCount() == 0
+            && df.head(5).rowCount() == 0 && df.tail(5).rowCount() == 0
+            && parsed.columnCount() == 0 && df.toCSV() == "") {
+        io::println("PASS: dataframe empty");
+    } else {
+        io::println("FAIL: dataframe empty");
+    }
+}
+
+fn test_frame_selection(): void {
+    let df: DataFrame = sampleFrame();
+    let names: ArrayList<string> = new ArrayList<string>();
+    names.add("b");
+    let sel: DataFrame = df.select(names);
+    let dropped: DataFrame = df.drop(names);
+    let row: HashMap<string, Variant> = df.row(1);
+    if (df.columnCount() == 2 && df.rowCount() == 3
+            && sel.columnCount() == 1 && sel.columnNames.get(0) == "b"
+            && dropped.columnCount() == 1 && dropped.columnNames.get(0) == "a"
+            && (row.get("a") as int) == 2 && (row.get("b") as string) == "y"
+            && df.column("a") == df.columnAt(0)) {
+        io::println("PASS: dataframe selection");
+    } else {
+        io::println("FAIL: dataframe selection");
+    }
+}
+
+fn test_frame_filter(): void {
+    let df: DataFrame = sampleFrame();
+    let mask: Series = df.column("a").map(fn(x: Variant): Variant {
+        return Series.toDoubleValue(x) > 1.0;
+    });
+    let filtered: DataFrame = df.filter(mask);
+    if (filtered.rowCount() == 2 && (filtered.column("a").get(0) as int) == 2
+            && (filtered.column("b").get(1) as string) == "z") {
+        io::println("PASS: dataframe filter");
+    } else {
+        io::println("FAIL: dataframe filter");
+    }
+}
+
+fn test_frame_sort(): void {
+    let df: DataFrame = sampleFrame();
+    let asc: DataFrame = df.sortBy("a", true);
+    let desc: DataFrame = df.sortBy("a", false);
+    if ((asc.column("a").get(0) as int) == 1
+            && (asc.column("b").get(0) as string) == "x"
+            && (desc.column("a").get(0) as int) == 3
+            && (desc.column("b").get(0) as string) == "z") {
+        io::println("PASS: dataframe sort");
+    } else {
+        io::println("FAIL: dataframe sort");
+    }
+}
+
+fn test_frame_group_aggregate(): void {
+    let df: DataFrame = new DataFrame();
+    let dept: ArrayList<Variant> = new ArrayList<Variant>();
+    dept.add("eng");
+    dept.add("ops");
+    dept.add("eng");
+    let amount: ArrayList<Variant> = new ArrayList<Variant>();
+    amount.add(10);
+    amount.add(20);
+    amount.add(5);
+    df.addColumn(column("dept", dept));
+    df.addColumn(column("amount", amount));
+    let groups = df.groupBy("dept");
+    let sums: DataFrame = df.groupAggregate("dept", "amount", "sum");
+    let counts: DataFrame = df.groupAggregate("dept", "amount", "count");
+    if (groups.size() == 2
+            && approx(Series.toDoubleValue(aggregateLookup(sums, "eng", "sum_amount")), 15.0)
+            && approx(Series.toDoubleValue(aggregateLookup(sums, "ops", "sum_amount")), 20.0)
+            && approx(Series.toDoubleValue(aggregateLookup(counts, "eng", "count_amount")), 2.0)) {
+        io::println("PASS: dataframe group aggregate");
+    } else {
+        io::println("FAIL: dataframe group aggregate");
+    }
+}
+
+fn test_frame_join(): void {
+    let left: DataFrame = new DataFrame();
+    let lid: ArrayList<Variant> = new ArrayList<Variant>();
+    lid.add(1);
+    lid.add(2);
+    lid.add(3);
+    let lname: ArrayList<Variant> = new ArrayList<Variant>();
+    lname.add("a");
+    lname.add("b");
+    lname.add("c");
+    left.addColumn(column("id", lid));
+    left.addColumn(column("name", lname));
+
+    let right: DataFrame = new DataFrame();
+    let rid: ArrayList<Variant> = new ArrayList<Variant>();
+    rid.add(1);
+    rid.add(3);
+    let score: ArrayList<Variant> = new ArrayList<Variant>();
+    score.add(100);
+    score.add(300);
+    right.addColumn(column("id", rid));
+    right.addColumn(column("score", score));
+
+    let inner: DataFrame = left.join(right, "id", "inner");
+    let leftJoin: DataFrame = left.join(right, "id", "left");
+    if (inner.rowCount() == 2 && inner.columnCount() == 3
+            && leftJoin.rowCount() == 3
+            && leftJoin.column("score").get(1) == null
+            && (leftJoin.column("score").get(2) as int) == 300) {
+        io::println("PASS: dataframe join");
+    } else {
+        io::println("FAIL: dataframe join");
+    }
+}
+
+fn test_frame_concat_head_tail(): void {
+    let first: DataFrame = new DataFrame();
+    let a1: ArrayList<Variant> = new ArrayList<Variant>();
+    a1.add(1);
+    a1.add(2);
+    first.addColumn(column("a", a1));
+
+    let second: DataFrame = new DataFrame();
+    let a2: ArrayList<Variant> = new ArrayList<Variant>();
+    a2.add(3);
+    let b2: ArrayList<Variant> = new ArrayList<Variant>();
+    b2.add(9);
+    second.addColumn(column("a", a2));
+    second.addColumn(column("b", b2));
+
+    let combined: DataFrame = first.concat(second);
+    if (combined.rowCount() == 3 && combined.columnCount() == 2
+            && (combined.column("a").get(2) as int) == 3
+            && combined.column("b").get(0) == null
+            && (combined.column("b").get(2) as int) == 9
+            && combined.head(2).rowCount() == 2
+            && (combined.tail(1).column("a").get(0) as int) == 3) {
+        io::println("PASS: dataframe concat/head/tail");
+    } else {
+        io::println("FAIL: dataframe concat/head/tail");
+    }
+}
+
+fn test_frame_csv_roundtrip(): void {
+    let df: DataFrame = new DataFrame();
+    let name: ArrayList<Variant> = new ArrayList<Variant>();
+    name.add("alpha");
+    name.add("b,eta");
+    name.add(null);
+    let num: ArrayList<Variant> = new ArrayList<Variant>();
+    num.add(1.5);
+    num.add(2);
+    num.add(null);
+    df.addColumn(column("name", name));
+    df.addColumn(column("num", num));
+
+    let text: string = df.toCSV();
+    let back: DataFrame = DataFrame.fromCSV(text);
+
+    df.writeCSV("dataframe_roundtrip.csv");
+    let fromFile: DataFrame = DataFrame.readCSV("dataframe_roundtrip.csv");
+    let f: File = new File("dataframe_roundtrip.csv");
+    f.delete();
+
+    if (back.columnCount() == 2 && back.rowCount() == 3
+            && (back.column("name").get(1) as string) == "b,eta"
+            && back.column("name").get(2) == null
+            && approx(Series.toDoubleValue(back.column("num").get(0)), 1.5)
+            && approx(Series.toDoubleValue(back.column("num").get(1)), 2.0)
+            && back.column("num").get(2) == null
+            && fromFile.rowCount() == 3) {
+        io::println("PASS: dataframe csv roundtrip");
+    } else {
+        io::println("FAIL: dataframe csv roundtrip");
+    }
+}
+
+fn test_frame_describe(): void {
+    let df: DataFrame = sampleFrame();
+    let d: DataFrame = df.describe();
+    if (d.columnCount() == 2 && d.rowCount() == 6
+            && d.columnNames.get(1) == "a"
+            && approx(Series.toDoubleValue(d.column("a").get(2)), 2.0)) {
+        io::println("PASS: dataframe describe");
+    } else {
+        io::println("FAIL: dataframe describe");
+    }
+}
+
+fn test_frame_missing(): void {
+    let df: DataFrame = new DataFrame();
+    let a: ArrayList<Variant> = new ArrayList<Variant>();
+    a.add(1);
+    a.add(null);
+    a.add(3);
+    df.addColumn(column("a", a));
+    let mask: Series = df.column("a").map(fn(x: Variant): Variant {
+        return x != null;
+    });
+    let kept: DataFrame = df.filter(mask);
+    if (df.column("a").missingCount() == 1 && kept.rowCount() == 2
+            && (kept.column("a").get(1) as int) == 3
+            && df.column("a").mean() == 2.0) {
+        io::println("PASS: dataframe missing");
+    } else {
+        io::println("FAIL: dataframe missing");
+    }
+}
+
+public fn run_all_dataframe_tests(): void {
+    io::println("=== dataframe/DataFrame.tr Tests ===");
+    test_frame_empty();
+    test_frame_selection();
+    test_frame_filter();
+    test_frame_sort();
+    test_frame_group_aggregate();
+    test_frame_join();
+    test_frame_concat_head_tail();
+    test_frame_csv_roundtrip();
+    test_frame_describe();
+    test_frame_missing();
+}

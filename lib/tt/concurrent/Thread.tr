@@ -7,8 +7,10 @@
 import tt::concurrent::Mutex;
 import tt::concurrent::LockGuard;
 import tt::concurrent::StopToken;
+import tt::sys::Atexit;
 import tt::time::Duration;
 import tt::time::Time;
+import tt::util::ArrayList;
 
 // ==================== ThreadId ====================
 // Distinct type representing a thread identifier (std::thread::id parity).
@@ -80,6 +82,8 @@ public class Thread {
             }
             this.started = true;
             _activeThreads = _activeThreads + 1;
+            _liveThreads.add(this);
+            _ensureExitHook();
         }
     }
 
@@ -89,6 +93,8 @@ public class Thread {
             this.handle = Thread_spawnRunnable(runnableHandle);
             this.started = true;
             _activeThreads = _activeThreads + 1;
+            _liveThreads.add(this);
+            _ensureExitHook();
         }
     }
 
@@ -97,6 +103,7 @@ public class Thread {
             Thread_join(this.handle);
             this.joined = true;
             _activeThreads = _activeThreads - 1;
+            _forget(this);
         }
     }
 
@@ -105,6 +112,7 @@ public class Thread {
             Thread_detach(this.handle);
             this.joined = true;
             _activeThreads = _activeThreads - 1;
+            _forget(this);
         }
     }
 
@@ -147,9 +155,9 @@ public class Thread {
         }
     }
 
-    // CPython Thread.daemon. The flag is registry metadata: it is reported to
-    // the thread itself and to other threads, but the VM already shuts down
-    // with running threads, so it does not change process-exit behavior.
+    // CPython Thread.daemon. The flag decides what happens at normal process
+    // exit: a daemon thread is detached, a non-daemon thread is joined (the
+    // process waits for it). It cannot be changed once the thread has started.
     public fn isDaemon(): bool {
         if (this.started) {
             return Thread_isDaemonOf(this.handle);
@@ -159,10 +167,9 @@ public class Thread {
 
     public fn setDaemon(daemon: bool): void {
         if (this.started) {
-            Thread_setDaemonOf(this.handle, daemon);
-        } else {
-            this.daemonFlag = daemon;
+            throw "RuntimeError: cannot set daemon status of active thread";
         }
+        this.daemonFlag = daemon;
     }
 
     public fn isAlive(): bool {
@@ -171,6 +178,50 @@ public class Thread {
         }
         return Thread_isAliveOf(this.handle);
     }
+}
+
+// ==================== Shutdown tracking ====================
+// Started threads that have not been joined or detached yet. The exit hook
+// walks this list at normal process exit: non-daemon threads are joined (the
+// process waits for them, like CPython), daemon threads are detached (the
+// process does not wait).
+// shortcut: the list lives in the VM globals of the VM that called start(), so
+// a thread started from inside an isolated task is not tracked by the main
+// VM's hook; upgrade by moving shutdown into the native registry.
+var _liveThreads: ArrayList<Thread> = new ArrayList<Thread>();
+var _exitHookRegistered: bool = false;
+
+// Drop a thread from the shutdown list once it was joined or detached.
+fn _forget(t: Thread): void {
+    var i: int = 0;
+    while (i < _liveThreads.size()) {
+        if (_liveThreads.get(i).getId() == t.getId()) {
+            _liveThreads.remove(i);
+            return;
+        }
+        i = i + 1;
+    }
+}
+
+fn _ensureExitHook(): void {
+    if (_exitHookRegistered) {
+        return;
+    }
+    _exitHookRegistered = true;
+    Atexit.register(fn(): void {
+        let pending: ArrayList<Thread> = _liveThreads;
+        _liveThreads = new ArrayList<Thread>();
+        var i: int = 0;
+        while (i < pending.size()) {
+            let t: Thread = pending.get(i);
+            if (t.isDaemon()) {
+                t.detach();
+            } else {
+                t.join();
+            }
+            i = i + 1;
+        }
+    });
 }
 
 // ==================== JThread ====================
@@ -315,8 +366,9 @@ public fn currentThreadId(): ThreadId {
 // The registry maps OS ident -> thread handle -> a shared record with the
 // name, ident and daemon flag. A started Thread object wraps the same handle,
 // but the object itself cannot cross into the isolated VM a task runs in, so
-// current_thread() returns this record instead: equals() compares ident, name
-// and daemon, which are exactly the identity of the started Thread.
+// current_thread() returns this record instead: equals() and equalsThread()
+// compare the registry handle, ident, name and daemon, which are exactly the
+// identity of the started Thread. It is equal to it, not the same object.
 public class CurrentThread {
     public int handle;
     public int ident;
@@ -355,25 +407,30 @@ public class CurrentThread {
         return this.daemon;
     }
 
+    // CPython raises for a started thread; the calling thread is always
+    // started, so this record's daemon flag is read-only.
     public fn setDaemon(daemon: bool): void {
-        this.daemon = daemon;
-        Thread_setDaemonOf(this.handle, daemon);
+        throw "RuntimeError: cannot set daemon status of active thread";
     }
 
-    // Same thread: ident, name and daemon agree.
+    // Same thread: same registry handle, ident, name and daemon flag.
     public fn equals(other: CurrentThread): bool {
         if (other == null) {
             return false;
         }
-        return this.ident == other.ident && this.name == other.name && this.daemon == other.daemon;
+        return this.handle == other.handle && this.ident == other.ident
+            && this.name == other.name && this.daemon == other.daemon;
     }
 
     // Same thread as a started Thread object (its handle is the registry key).
+    // This is equality, not object identity: current_thread() runs inside the
+    // isolated VM, which cannot hold the original Thread instance.
     public fn equalsThread(other: Thread): bool {
         if (other == null) {
             return false;
         }
-        return this.handle == other.getId() && this.name == other.getName() && this.daemon == other.isDaemon();
+        return this.handle == other.getId() && this.ident == other.getIdent()
+            && this.name == other.getName() && this.daemon == other.isDaemon();
     }
 }
 

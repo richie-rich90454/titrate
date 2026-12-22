@@ -183,8 +183,8 @@ pub(crate) fn native_type_name_of(args: &[Value]) -> Result<Value, String> {
         return Err("TypeName_of: expected 1 argument".to_string());
     }
     let name = match &args[0] {
-        Value::ClassInstance { class_name, .. } => class_name.clone(),
-        Value::EnumInstance { enum_name, .. } => enum_name.clone(),
+        Value::ClassInstance { class_name, .. } => class_name.to_string(),
+        Value::EnumInstance { enum_name, .. } => enum_name.to_string(),
         other => other.type_name().to_string(),
     };
     Ok(Value::String(Rc::new(name)))

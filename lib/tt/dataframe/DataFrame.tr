@@ -1,0 +1,652 @@
+// DataFrame.tr - an ordered collection of named Series columns.
+//
+// Rows are the aligned index across columns; a column may be shorter than
+// rowCount() and missing cells read back as null. Column names are unique:
+// addColumn replaces an existing name instead of duplicating it.
+//
+// Ownership: column(), columnAt() and names() return live references.
+// select() and drop() build a new frame that shares the same Series objects.
+// filter(), sortBy(), head(), tail(), join(), concat() and groupBy() copy.
+
+import tt::util::ArrayList;
+import tt::util::HashMap;
+import tt::dataframe::Series;
+import tt::lang::String;
+import tt::io::File;
+
+public class DataFrame {
+    public ArrayList<string> columnNames;
+    public ArrayList<Series> columns;
+
+    public fn init() {
+        this.columnNames = new ArrayList<string>();
+        this.columns = new ArrayList<Series>();
+    }
+
+    // ---- shape and access -------------------------------------------------
+
+    public fn columnCount(): int {
+        return this.columns.size();
+    }
+
+    public fn rowCount(): int {
+        var max: int = 0;
+        var i: int = 0;
+        while (i < this.columns.size()) {
+            if (this.columns.get(i).size() > max) { max = this.columns.get(i).size(); }
+            i = i + 1;
+        }
+        return max;
+    }
+
+    public fn isEmpty(): bool {
+        return this.columns.size() == 0 || this.rowCount() == 0;
+    }
+
+    // Live column-name list, not a copy.
+    public fn names(): ArrayList<string> {
+        return this.columnNames;
+    }
+
+    public fn columnIndex(name: string): int {
+        var i: int = 0;
+        while (i < this.columnNames.size()) {
+            if (this.columnNames.get(i) == name) { return i; }
+            i = i + 1;
+        }
+        return -1;
+    }
+
+    public fn hasColumn(name: string): bool {
+        return this.columnIndex(name) >= 0;
+    }
+
+    // Live Series reference, or null when the column is absent.
+    public fn column(name: string): Series {
+        let idx: int = this.columnIndex(name);
+        if (idx < 0) { return null; }
+        return this.columns.get(idx);
+    }
+
+    public fn columnAt(index: int): Series {
+        if (index < 0 || index >= this.columns.size()) {
+            throw "IndexError: column index out of range";
+        }
+        return this.columns.get(index);
+    }
+
+    // Stores the Series by reference; replaces a same-named column.
+    public fn addColumn(s: Series): void {
+        let idx: int = this.columnIndex(s.name);
+        if (idx >= 0) {
+            this.columns.set(idx, s);
+        } else {
+            this.columnNames.add(s.name);
+            this.columns.add(s);
+        }
+    }
+
+    public fn removeColumn(name: string): Series {
+        let idx: int = this.columnIndex(name);
+        if (idx < 0) { return null; }
+        this.columnNames.remove(idx);
+        return this.columns.remove(idx);
+    }
+
+    // Builds a fresh map per call; absent cells are null.
+    public fn row(index: int): HashMap<string, Variant> {
+        let out: HashMap<string, Variant> = new HashMap<string, Variant>();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let s: Series = this.columns.get(c);
+            let v: Variant = null;
+            if (index >= 0 && index < s.size()) { v = s.get(index); }
+            out.put(this.columnNames.get(c), v);
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // ---- selection (shares Series) ---------------------------------------
+
+    public fn select(names: ArrayList<string>): DataFrame {
+        let out: DataFrame = new DataFrame();
+        var i: int = 0;
+        while (i < names.size()) {
+            let s: Series = this.column(names.get(i));
+            if (s != null) { out.addColumn(s); }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn drop(names: ArrayList<string>): DataFrame {
+        let out: DataFrame = new DataFrame();
+        var i: int = 0;
+        while (i < this.columns.size()) {
+            let name: string = this.columnNames.get(i);
+            if (!containsName(names, name)) { out.addColumn(this.columns.get(i)); }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // ---- row selection (copies) ------------------------------------------
+
+    public fn head(n: int): DataFrame {
+        var k: int = n;
+        if (k < 0) { k = 0; }
+        if (k > this.rowCount()) { k = this.rowCount(); }
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let s: Series = this.columns.get(c);
+            out.addColumn(s.head(k));
+            c = c + 1;
+        }
+        return out;
+    }
+
+    public fn tail(n: int): DataFrame {
+        var k: int = n;
+        if (k < 0) { k = 0; }
+        if (k > this.rowCount()) { k = this.rowCount(); }
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let s: Series = this.columns.get(c);
+            out.addColumn(s.tail(k));
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // Keeps rows where the mask is truthy; mask length must equal rowCount().
+    public fn filter(mask: Series): DataFrame {
+        if (mask.size() != this.rowCount()) {
+            throw "LengthError: mask length does not match row count";
+        }
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            out.addColumn(this.columns.get(c).mask(mask));
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // Stable sort by one column; nulls last in both directions.
+    public fn sortBy(name: string, ascending: bool): DataFrame {
+        let key: Series = this.column(name);
+        if (key == null) { throw "KeyError: unknown sort column " + name; }
+        let rows: int = this.rowCount();
+        let order: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < rows) {
+            order.add(i);
+            i = i + 1;
+        }
+        var a: int = 1;
+        while (a < order.size()) {
+            let current: int = order.get(a);
+            var j: int = a - 1;
+            while (j >= 0) {
+                let prev: int = order.get(j);
+                let cmp: int = Series.orderedCompare(
+                    prev < key.size() ? key.get(prev) : null,
+                    current < key.size() ? key.get(current) : null,
+                    ascending);
+                if (cmp <= 0) { break; }
+                order.set(j + 1, prev);
+                j = j - 1;
+            }
+            order.set(j + 1, current);
+            a = a + 1;
+        }
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let src: Series = this.columns.get(c);
+            let s: Series = new Series(src.name);
+            var r: int = 0;
+            while (r < order.size()) {
+                let idx: int = order.get(r);
+                s.add(idx < src.size() ? src.get(idx) : null);
+                r = r + 1;
+            }
+            s.kind = s.inferKind();
+            out.addColumn(s);
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // ---- grouping ---------------------------------------------------------
+
+    // Groups rows by key, preserving first-seen group order. Each Group owns a
+    // copied sub-frame.
+    public fn groupBy(name: string): ArrayList<Group> {
+        let key: Series = this.column(name);
+        if (key == null) { throw "KeyError: unknown group column " + name; }
+        let groups: ArrayList<Group> = new ArrayList<Group>();
+        let index: HashMap<string, int> = new HashMap<string, int>();
+        let keyValues: ArrayList<Variant> = new ArrayList<Variant>();
+        let rowsByKey: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+        var r: int = 0;
+        while (r < this.rowCount()) {
+            let v: Variant = r < key.size() ? key.get(r) : null;
+            let k: string = Series.cellKey(v);
+            var slot: int = -1;
+            if (index.containsKey(k)) {
+                slot = index.get(k);
+            } else {
+                slot = rowsByKey.size();
+                index.put(k, slot);
+                keyValues.add(v);
+                rowsByKey.add(new ArrayList<int>());
+            }
+            rowsByKey.get(slot).add(r);
+            r = r + 1;
+        }
+        var g: int = 0;
+        while (g < rowsByKey.size()) {
+            let sub: DataFrame = this.takeRows(rowsByKey.get(g));
+            groups.add(new Group(keyValues.get(g), sub));
+            g = g + 1;
+        }
+        return groups;
+    }
+
+    // sum / mean / min / max / count of valueColumn per group.
+    public fn aggregate(groups: ArrayList<Group>, valueColumn: string, agg: string): DataFrame {
+        let keySeries: Series = new Series("key");
+        let valueSeries: Series = new Series(agg + "_" + valueColumn);
+        var i: int = 0;
+        while (i < groups.size()) {
+            let g: Group = groups.get(i);
+            keySeries.add(g.key);
+            let s: Series = g.frame.column(valueColumn);
+            if (s == null) {
+                valueSeries.add(null);
+            } else {
+                valueSeries.add(aggregateValue(s, agg));
+            }
+            i = i + 1;
+        }
+        keySeries.kind = keySeries.inferKind();
+        valueSeries.kind = valueSeries.inferKind();
+        let out: DataFrame = new DataFrame();
+        out.addColumn(keySeries);
+        out.addColumn(valueSeries);
+        return out;
+    }
+
+    public fn groupAggregate(by: string, valueColumn: string, agg: string): DataFrame {
+        return this.aggregate(this.groupBy(by), valueColumn, agg);
+    }
+
+    // ---- join -------------------------------------------------------------
+
+    // how is "inner" or "left". The key column appears once (from the left);
+    // colliding right-side names get a "_right" suffix.
+    public fn join(other: DataFrame, on: string, how: string): DataFrame {
+        if (how != "inner" && how != "left") {
+            throw "ArgumentError: join how must be inner or left";
+        }
+        let leftKey: Series = this.column(on);
+        let rightKey: Series = other.column(on);
+        if (leftKey == null || rightKey == null) {
+            throw "KeyError: join column not found: " + on;
+        }
+        let rightIndex: HashMap<string, ArrayList<int>> = new HashMap<string, ArrayList<int>>();
+        var j: int = 0;
+        while (j < other.rowCount()) {
+            let v: Variant = j < rightKey.size() ? rightKey.get(j) : null;
+            let k: string = Series.cellKey(v);
+            if (!rightIndex.containsKey(k)) {
+                rightIndex.put(k, new ArrayList<int>());
+            }
+            rightIndex.get(k).add(j);
+            j = j + 1;
+        }
+        let rightCols: ArrayList<int> = new ArrayList<int>();
+        let rightNames: ArrayList<string> = new ArrayList<string>();
+        var c: int = 0;
+        while (c < other.columns.size()) {
+            let name: string = other.columnNames.get(c);
+            if (name != on) {
+                var outName: string = name;
+                if (this.hasColumn(outName)) { outName = outName + "_right"; }
+                rightCols.add(c);
+                rightNames.add(outName);
+            }
+            c = c + 1;
+        }
+        let outNames: ArrayList<string> = new ArrayList<string>();
+        var n: int = 0;
+        while (n < this.columnNames.size()) {
+            outNames.add(this.columnNames.get(n));
+            n = n + 1;
+        }
+        n = 0;
+        while (n < rightNames.size()) {
+            outNames.add(rightNames.get(n));
+            n = n + 1;
+        }
+        let outRows: ArrayList<HashMap<string, Variant>> = new ArrayList<HashMap<string, Variant>>();
+        var r: int = 0;
+        while (r < this.rowCount()) {
+            let v: Variant = r < leftKey.size() ? leftKey.get(r) : null;
+            let k: string = Series.cellKey(v);
+            let matches: ArrayList<int> = rightIndex.get(k);
+            if (matches == null || matches.size() == 0) {
+                if (how == "left") {
+                    let row: HashMap<string, Variant> = this.row(r);
+                    var m: int = 0;
+                    while (m < rightNames.size()) {
+                        row.put(rightNames.get(m), null);
+                        m = m + 1;
+                    }
+                    outRows.add(row);
+                }
+            } else {
+                var m2: int = 0;
+                while (m2 < matches.size()) {
+                    let row: HashMap<string, Variant> = this.row(r);
+                    let ri: int = matches.get(m2);
+                    var q: int = 0;
+                    while (q < rightCols.size()) {
+                        let cs: Series = other.columns.get(rightCols.get(q));
+                        row.put(rightNames.get(q), ri < cs.size() ? cs.get(ri) : null);
+                        q = q + 1;
+                    }
+                    outRows.add(row);
+                    m2 = m2 + 1;
+                }
+            }
+            r = r + 1;
+        }
+        return rowsToFrame(outNames, outRows);
+    }
+
+    // ---- concat -----------------------------------------------------------
+
+    // Stacks rows, aligning by column name; missing sides become null.
+    public fn concat(other: DataFrame): DataFrame {
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let name: string = this.columnNames.get(c);
+            let mine: Series = this.columns.get(c);
+            let theirs: Series = other.column(name);
+            let s: Series = new Series(name);
+            var r: int = 0;
+            while (r < this.rowCount()) {
+                s.add(r < mine.size() ? mine.get(r) : null);
+                r = r + 1;
+            }
+            r = 0;
+            while (r < other.rowCount()) {
+                s.add(theirs != null && r < theirs.size() ? theirs.get(r) : null);
+                r = r + 1;
+            }
+            s.kind = s.inferKind();
+            out.addColumn(s);
+            c = c + 1;
+        }
+        c = 0;
+        while (c < other.columns.size()) {
+            let name: string = other.columnNames.get(c);
+            if (!this.hasColumn(name)) {
+                let theirs: Series = other.columns.get(c);
+                let s: Series = new Series(name);
+                var r: int = 0;
+                while (r < this.rowCount()) {
+                    s.add(null);
+                    r = r + 1;
+                }
+                r = 0;
+                while (r < other.rowCount()) {
+                    s.add(r < theirs.size() ? theirs.get(r) : null);
+                    r = r + 1;
+                }
+                s.kind = s.inferKind();
+                out.addColumn(s);
+            }
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // ---- describe ---------------------------------------------------------
+
+    public fn describe(): DataFrame {
+        let stats: ArrayList<string> = new ArrayList<string>();
+        stats.add("count");
+        stats.add("missing");
+        stats.add("mean");
+        stats.add("min");
+        stats.add("max");
+        stats.add("std");
+        let out: DataFrame = new DataFrame();
+        let statColumn: Series = new Series("stat");
+        var i: int = 0;
+        while (i < stats.size()) {
+            statColumn.add(stats.get(i));
+            i = i + 1;
+        }
+        out.addColumn(statColumn);
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let s: Series = this.columns.get(c);
+            let kind: string = s.dtype();
+            if (kind == "int" || kind == "double") {
+                let d: HashMap<string, Variant> = s.describe();
+                let col: Series = new Series(s.name);
+                var q: int = 0;
+                while (q < stats.size()) {
+                    col.add(d.get(stats.get(q)));
+                    q = q + 1;
+                }
+                col.kind = col.inferKind();
+                out.addColumn(col);
+            }
+            c = c + 1;
+        }
+        return out;
+    }
+
+    // ---- CSV --------------------------------------------------------------
+
+    public fn toCSV(): string {
+        let lines: ArrayList<string> = new ArrayList<string>();
+        let header: ArrayList<string> = new ArrayList<string>();
+        var c: int = 0;
+        while (c < this.columnNames.size()) {
+            header.add(csvField(this.columnNames.get(c)));
+            c = c + 1;
+        }
+        lines.add(String.join(header, ","));
+        var r: int = 0;
+        while (r < this.rowCount()) {
+            let fields: ArrayList<string> = new ArrayList<string>();
+            c = 0;
+            while (c < this.columns.size()) {
+                let s: Series = this.columns.get(c);
+                let v: Variant = r < s.size() ? s.get(r) : null;
+                fields.add(csvField(Series.formatCell(v)));
+                c = c + 1;
+            }
+            lines.add(String.join(fields, ","));
+            r = r + 1;
+        }
+        return String.join(lines, "\n");
+    }
+
+    // Writes toCSV() through tt::io.
+    public fn writeCSV(path: string): void {
+        let f: File = new File(path);
+        f.write(this.toCSV());
+    }
+
+    // ---- internals --------------------------------------------------------
+
+    // Copies the given row indices into a new frame.
+    private fn takeRows(indices: ArrayList<int>): DataFrame {
+        let out: DataFrame = new DataFrame();
+        var c: int = 0;
+        while (c < this.columns.size()) {
+            let src: Series = this.columns.get(c);
+            let s: Series = new Series(src.name);
+            var i: int = 0;
+            while (i < indices.size()) {
+                let idx: int = indices.get(i);
+                s.add(idx < src.size() ? src.get(idx) : null);
+                i = i + 1;
+            }
+            s.kind = s.inferKind();
+            out.addColumn(s);
+            c = c + 1;
+        }
+        return out;
+    }
+}
+
+public class Group {
+    public Variant key;
+    public DataFrame frame;
+
+    public fn init(key: Variant, frame: DataFrame) {
+        this.key = key;
+        this.frame = frame;
+    }
+}
+
+// ---- module helpers -------------------------------------------------------
+
+fn aggregateValue(s: Series, agg: string): Variant {
+    if (agg == "sum") { return s.sum(); }
+    if (agg == "mean") { return s.mean(); }
+    if (agg == "min") { return s.min(); }
+    if (agg == "max") { return s.max(); }
+    if (agg == "count") { return s.count(); }
+    throw "ArgumentError: unknown aggregate " + agg;
+}
+
+fn containsName(names: ArrayList<string>, name: string): bool {
+    var i: int = 0;
+    while (i < names.size()) {
+        if (names.get(i) == name) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn rowsToFrame(names: ArrayList<string>, rows: ArrayList<HashMap<string, Variant>>): DataFrame {
+    let out: DataFrame = new DataFrame();
+    var n: int = 0;
+    while (n < names.size()) {
+        let s: Series = new Series(names.get(n));
+        var r: int = 0;
+        while (r < rows.size()) {
+            s.add(rows.get(r).get(names.get(n)));
+            r = r + 1;
+        }
+        s.kind = s.inferKind();
+        out.addColumn(s);
+        n = n + 1;
+    }
+    return out;
+}
+
+fn csvField(s: string): string {
+    if (String.contains(s, ",") || String.contains(s, "\"")
+            || String.contains(s, "\n") || String.contains(s, "\r")) {
+        return "\"" + String.replace(s, "\"", "\"\"") + "\"";
+    }
+    return s;
+}
+
+// One CSV record; quoted fields may contain commas and doubled quotes.
+// Embedded newlines are not supported (the text is split into lines first).
+fn parseCsvLine(line: string): ArrayList<string> {
+    let fields: ArrayList<string> = new ArrayList<string>();
+    let field: string = "";
+    var inQuotes: bool = false;
+    var i: int = 0;
+    let n: int = String.length(line);
+    while (i < n) {
+        let c: string = String.charAt(line, i);
+        if (inQuotes) {
+            if (c == "\"") {
+                if (i + 1 < n && String.charAt(line, i + 1) == "\"") {
+                    field = field + "\"";
+                    i = i + 2;
+                } else {
+                    inQuotes = false;
+                    i = i + 1;
+                }
+            } else {
+                field = field + c;
+                i = i + 1;
+            }
+        } else {
+            if (c == "\"") {
+                inQuotes = true;
+                i = i + 1;
+            } else if (c == ",") {
+                fields.add(field);
+                field = "";
+                i = i + 1;
+            } else {
+                field = field + c;
+                i = i + 1;
+            }
+        }
+    }
+    fields.add(field);
+    return fields;
+}
+
+// Parses CSV text: first non-empty line is the header, remaining lines are
+// rows. Cells are typed by Series.parseCell (blank -> missing).
+public fn fromCSV(text: string): DataFrame {
+    let df: DataFrame = new DataFrame();
+    let lines: ArrayList<string> = String.split(text, "\n");
+    let rows: ArrayList<ArrayList<string>> = new ArrayList<ArrayList<string>>();
+    var i: int = 0;
+    while (i < lines.size()) {
+        var line: string = lines.get(i);
+        if (String.endsWith(line, "\r")) {
+            line = String.substring(line, 0, String.length(line) - 1);
+        }
+        if (String.length(line) > 0) { rows.add(parseCsvLine(line)); }
+        i = i + 1;
+    }
+    if (rows.size() == 0) { return df; }
+    let header: ArrayList<string> = rows.get(0);
+    var c: int = 0;
+    while (c < header.size()) {
+        let s: Series = new Series(String.trim(header.get(c)));
+        var r: int = 1;
+        while (r < rows.size()) {
+            let row: ArrayList<string> = rows.get(r);
+            if (c < row.size()) {
+                s.add(Series.parseCell(row.get(c)));
+            } else {
+                s.add(null);
+            }
+            r = r + 1;
+        }
+        s.kind = s.inferKind();
+        df.addColumn(s);
+        c = c + 1;
+    }
+    return df;
+}
+
+// Reads a CSV file through tt::io.
+public fn readCSV(path: string): DataFrame {
+    let f: File = new File(path);
+    return fromCSV(f.readAll());
+}

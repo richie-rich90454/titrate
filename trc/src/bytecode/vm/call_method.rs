@@ -129,7 +129,7 @@ impl Vm {
                 vtable, class_name, fields, ..
             } => {
                 // Handle built-in ArrayList/HashMap methods
-                match class_name.as_str() {
+                match &**class_name {
                     n if n.starts_with("ArrayList") => {
                         // remove(Object) must reach the .tr overload: only an
                         // Int/Long argument is an index for the native remove.
@@ -208,7 +208,7 @@ impl Vm {
                     idx
                 } else {
                     // Walk up the class hierarchy to find the method
-                    let mut search_class = class_name.clone();
+                    let mut search_class = class_name.to_string();
                     let mut found_idx = None;
                     loop {
                         let class_defs = &self.classes;
@@ -314,9 +314,9 @@ impl Vm {
                         let mut fields = HashMap::new();
                         fields.insert("_elements".to_string(), Value::Array { elements: parts });
                         let result = Value::ClassInstance {
-                            class_name: "ArrayList".to_string(),
+                            class_name: Rc::new("ArrayList".to_string()),
                             fields: Rc::new(std::cell::RefCell::new(fields)),
-                            vtable: HashMap::new(),
+                            vtable: Rc::new(HashMap::new()),
                         };
                         self.stack.drain(receiver_idx..);
                         self.push(result);
@@ -531,7 +531,7 @@ impl Vm {
                 match method_name.as_str() {
                     "toString" => {
                         let s = if fields.is_empty() {
-                            variant.clone()
+                            variant.to_string()
                         } else {
                             let items: Vec<String> = fields.iter().map(|v| v.display_string()).collect();
                             format!("{}({})", variant, items.join(", "))

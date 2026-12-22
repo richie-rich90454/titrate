@@ -1,0 +1,63 @@
+// Test file for PatriciaTrie.tr
+// Exercises put/get/contains on compressed keys, duplicate overwrite, the
+// empty key, removal, and size tracking.
+import tt::datastruct::PatriciaTrie;
+
+public fn test_patriciatrie_empty(): void {
+    let t: PatriciaTrie<int> = new PatriciaTrie<int>();
+    if (t.size() == 0 && t.get("cat") == null && !t.contains("cat")
+            && !t.remove("cat")) {
+        io::println("PASS: patriciatrie empty");
+    } else {
+        io::println("FAIL: patriciatrie empty");
+    }
+}
+
+public fn test_patriciatrie_put_overwrite(): void {
+    let t: PatriciaTrie<int> = new PatriciaTrie<int>();
+    t.put("cat", 1);
+    let singleOk: bool = t.size() == 1 && t.get("cat") == 1 && t.contains("cat");
+    t.put("cat", 2);
+    if (singleOk && t.size() == 1 && t.get("cat") == 2) {
+        io::println("PASS: patriciatrie put/overwrite");
+    } else {
+        io::println("FAIL: patriciatrie put/overwrite");
+    }
+}
+
+public fn test_patriciatrie_prefix_keys(): void {
+    let t: PatriciaTrie<int> = new PatriciaTrie<int>();
+    t.put("", 0);
+    t.put("car", 3);
+    t.put("cart", 4);
+    t.put("dog", 5);
+    if (t.size() == 4 && t.get("") == 0 && t.get("car") == 3
+            && t.get("cart") == 4 && t.get("dog") == 5 && !t.contains("ca")
+            && t.get("carpet") == null) {
+        io::println("PASS: patriciatrie prefix keys");
+    } else {
+        io::println("FAIL: patriciatrie prefix keys");
+    }
+}
+
+public fn test_patriciatrie_remove(): void {
+    let t: PatriciaTrie<int> = new PatriciaTrie<int>();
+    t.put("cat", 1);
+    t.put("car", 2);
+    let removed: bool = t.remove("cat");
+    let again: bool = t.remove("cat");
+    if (removed && !again && t.size() == 1 && !t.contains("cat")
+            && t.get("car") == 2) {
+        io::println("PASS: patriciatrie remove");
+    } else {
+        io::println("FAIL: patriciatrie remove");
+    }
+}
+
+public fn run_all_patricia_trie_tests(): void {
+    io::println("=== datastruct/PatriciaTrie.tr Tests ===");
+    test_patriciatrie_empty();
+    test_patriciatrie_put_overwrite();
+    test_patriciatrie_prefix_keys();
+    test_patriciatrie_remove();
+}

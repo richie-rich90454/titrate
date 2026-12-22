@@ -358,7 +358,7 @@ use super::vm_with_chunk;
         // .size()/.get() called on them directly from Titrate code.
         match result.unwrap() {
             Value::ClassInstance { class_name, fields, .. } => {
-                assert_eq!(class_name, "ArrayList");
+                assert_eq!(&*class_name, "ArrayList");
                 let borrowed = fields.borrow();
                 match borrowed.get("_elements") {
                     Some(Value::Array { elements }) => {
@@ -381,7 +381,7 @@ use super::vm_with_chunk;
         let result = native_json_parse(&[Value::String(Rc::new("{\"key\": \"value\"}".to_string()))]);
         match result.unwrap() {
             Value::ClassInstance { class_name, fields, .. } => {
-                assert_eq!(class_name, "HashMap");
+                assert_eq!(&*class_name, "HashMap");
                 let borrowed = fields.borrow();
                 match borrowed.get("_keys") {
                     Some(Value::Array { elements: keys }) => {

@@ -55,11 +55,116 @@ public class ZScoreScaler {
     public double mean;
     public double std;
     public bool fitted;
+    // Per-column statistics populated by fitMatrix().
+    public ArrayList<double> means;
+    public ArrayList<double> stds;
+    public int numCols;
 
     public fn init() {
         this.mean = 0.0;
         this.std = 0.0;
         this.fitted = false;
+        this.means = new ArrayList<double>();
+        this.stds = new ArrayList<double>();
+        this.numCols = 0;
+    }
+
+    // Fit per-feature statistics on a matrix (rows are samples).
+    public fn fitMatrix(data: ArrayList<ArrayList<double>>): void {
+        this.means = new ArrayList<double>();
+        this.stds = new ArrayList<double>();
+        this.numCols = 0;
+        var r: int = 0;
+        while (r < data.size()) {
+            if (data.get(r).size() > this.numCols) { this.numCols = data.get(r).size(); }
+            r = r + 1;
+        }
+        if (this.numCols == 0 || data.size() == 0) {
+            this.fitted = false;
+            return;
+        }
+        var c: int = 0;
+        while (c < this.numCols) {
+            var total: double = 0.0;
+            var count: int = 0;
+            r = 0;
+            while (r < data.size()) {
+                if (c < data.get(r).size()) {
+                    total = total + data.get(r).get(c);
+                    count = count + 1;
+                }
+                r = r + 1;
+            }
+            let m: double = count == 0 ? 0.0 : total / count as double;
+            this.means.add(m);
+            var sq: double = 0.0;
+            r = 0;
+            while (r < data.size()) {
+                if (c < data.get(r).size()) {
+                    let d: double = data.get(r).get(c) - m;
+                    sq = sq + d * d;
+                }
+                r = r + 1;
+            }
+            this.stds.add(count == 0 ? 0.0 : MathAdvanced.sqrt(sq / count as double));
+            c = c + 1;
+        }
+        this.fitted = true;
+    }
+
+    public fn transformMatrix(data: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+        let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        var r: int = 0;
+        while (r < data.size()) {
+            let row: ArrayList<double> = new ArrayList<double>();
+            var c: int = 0;
+            while (c < data.get(r).size()) {
+                if (!this.fitted || c >= this.means.size() || this.stds.get(c) == 0.0) {
+                    row.add(0.0);
+                } else {
+                    row.add((data.get(r).get(c) - this.means.get(c)) / this.stds.get(c));
+                }
+                c = c + 1;
+            }
+            out.add(row);
+            r = r + 1;
+        }
+        return out;
+    }
+
+    public fn fitTransformMatrix(data: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+        this.fitMatrix(data);
+        return this.transformMatrix(data);
+    }
+
+    public fn inverseTransform(data: ArrayList<double>): ArrayList<double> {
+        let out: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < data.size()) {
+            out.add(this.fitted ? data.get(i) * this.std + this.mean : data.get(i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn inverseTransformMatrix(data: ArrayList<ArrayList<double>>): ArrayList<ArrayList<double>> {
+        let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        var r: int = 0;
+        while (r < data.size()) {
+            let row: ArrayList<double> = new ArrayList<double>();
+            var c: int = 0;
+            while (c < data.get(r).size()) {
+                if (this.fitted && c < this.means.size()) {
+                    row.add(data.get(r).get(c) * this.stds.get(c) + this.means.get(c));
+                } else {
+                    row.add(data.get(r).get(c));
+                }
+                c = c + 1;
+            }
+            out.add(row);
+            r = r + 1;
+        }
+        return out;
     }
 
     public fn fit(data: ArrayList<double>): void {
@@ -192,6 +297,63 @@ public class OneHotEncoder {
             i = i + 1;
         }
         return best;
+    }
+}
+
+// String label encoder, equivalent to scikit-learn's LabelEncoder.
+// Classes are the sorted unique labels seen during fit().
+public class LabelEncoder {
+    public ArrayList<string> classes;
+    public bool fitted;
+
+    public fn init() {
+        this.classes = new ArrayList<string>();
+        this.fitted = false;
+    }
+
+    public fn fit(labels: ArrayList<string>): void {
+        this.classes = new ArrayList<string>();
+        var i: int = 0;
+        while (i < labels.size()) {
+            if (!this.classes.contains(labels.get(i))) {
+                this.classes.add(labels.get(i));
+            }
+            i = i + 1;
+        }
+        this.classes.sort();
+        this.fitted = this.classes.size() > 0;
+    }
+
+    // Unknown labels map to -1.
+    public fn transform(labels: ArrayList<string>): ArrayList<int> {
+        let out: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < labels.size()) {
+            out.add(this.classes.indexOf(labels.get(i)));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // Out-of-range indices map to the empty string.
+    public fn inverseTransform(encoded: ArrayList<int>): ArrayList<string> {
+        let out: ArrayList<string> = new ArrayList<string>();
+        var i: int = 0;
+        while (i < encoded.size()) {
+            let index: int = encoded.get(i);
+            if (index >= 0 && index < this.classes.size()) {
+                out.add(this.classes.get(index));
+            } else {
+                out.add("");
+            }
+            i = i + 1;
+        }
+        return out;
+    }
+
+    public fn fitTransform(labels: ArrayList<string>): ArrayList<int> {
+        this.fit(labels);
+        return this.transform(labels);
     }
 }
 

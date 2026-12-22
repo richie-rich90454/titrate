@@ -525,9 +525,9 @@ mod zstd_native_tests {
             let mut fields = std::collections::HashMap::new();
             fields.insert("_elements".to_string(), Value::Array { elements: items });
             let list = Value::ClassInstance {
-                class_name: "ArrayList".to_string(),
+                class_name: Rc::new("ArrayList".to_string()),
                 fields: Rc::new(std::cell::RefCell::new(fields)),
-                vtable: std::collections::HashMap::new(),
+                vtable: Rc::new(std::collections::HashMap::new()),
             };
             native_zstd_train_dictionary(&[list, Value::Int(8192)])
         };

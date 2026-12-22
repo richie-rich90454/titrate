@@ -535,8 +535,8 @@ use super::vm_with_chunk;
 
         match vm.stack.last() {
             Some(Value::EnumInstance { enum_name, variant, fields }) => {
-                assert_eq!(enum_name, "Color");
-                assert_eq!(variant, "Red");
+                assert_eq!(&**enum_name, "Color");
+                assert_eq!(&**variant, "Red");
                 assert_eq!(fields.len(), 1);
                 assert_eq!(fields[0], Value::Int(255));
             }

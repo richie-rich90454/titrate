@@ -5,8 +5,8 @@
   "summary": {
     "modules": 16,
     "compared": 183,
-    "implemented": 178,
-    "partial": 5,
+    "implemented": 179,
+    "partial": 4,
     "missing": 0
   },
   "modules": [
@@ -111,8 +111,8 @@
     {
       "name": "threading",
       "compared": 13,
-      "implemented": 10,
-      "partial": 3,
+      "implemented": 11,
+      "partial": 2,
       "missing": 0
     },
     {
@@ -1383,10 +1383,10 @@
     {
       "module": "threading",
       "name": "Thread.daemon",
-      "status": "partial",
+      "status": "implemented",
       "target": "Thread.isDaemon",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "get/set through the registry and visible to the thread itself, but it is metadata only: the VM does not keep the process alive for non-daemon threads or kill daemon threads at exit"
+      "reason": "registry flag decides normal-shutdown behavior: the exit hook joins non-daemon threads and detaches daemons, so a daemon never blocks process exit, and setDaemon raises RuntimeError once the thread has started; threads started from inside an isolated task VM are not tracked by the main VM's exit hook"
     },
     {
       "module": "threading",
@@ -1410,7 +1410,7 @@
       "status": "partial",
       "target": "Thread.currentThread",
       "file": "lib/tt/concurrent/Thread.tr",
-      "reason": "returns a CurrentThread record resolved from the registry (ident, name, daemon) that equals the started Thread; the Thread instance itself cannot cross into the isolated VM, so it is not the same object"
+      "reason": "returns a CurrentThread record with the same registry handle, ident, name and daemon as the started Thread (equals/equalsThread compare exactly those fields), but not the Thread instance itself: the instance lives in the caller's VM and cannot cross into the isolated VM where current_thread() runs"
     },
     {
       "module": "threading",
@@ -1586,7 +1586,7 @@
       "status": "partial",
       "target": "Asyncio.toThread",
       "file": "lib/tt/concurrent/Asyncio.tr",
-      "reason": "runs the function on an isolated OS thread via Task_spawn only when it is a non-capturing closure with a Send-safe result; the event loop blocks in Task_join meanwhile, and a capturing closure falls back to synchronous execution"
+      "reason": "runs the closure on an isolated OS thread via Task_spawn and copies a capturing closure's upvalues when they are Send-safe (captured mutations stay inside the task); the returned Future joins the task on first get(), which blocks the cooperative loop because it has no suspension point, and a non-Send-safe capture set runs synchronously on the loop thread"
     }
   ]
 }

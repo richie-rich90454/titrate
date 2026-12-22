@@ -1,0 +1,83 @@
+// Test file for IntervalTree.tr
+// Exercises stabbing queries over half-open intervals, overlap checks,
+// removal by id, and id replacement.
+import tt::datastruct::IntervalTree;
+import tt::util::ArrayList;
+
+fn intervalIdsContain(ids: ArrayList<int>, id: int): bool {
+    var i: int = 0;
+    while (i < ids.size()) {
+        if (ids.get(i) == id) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+public fn test_intervaltree_empty(): void {
+    let tree: IntervalTree = new IntervalTree();
+    if (tree.isEmpty() && tree.size() == 0 && !tree.overlaps(0, 10)
+            && tree.query(0, 10).size() == 0 && !tree.remove(1)) {
+        io::println("PASS: intervaltree empty");
+    } else {
+        io::println("FAIL: intervaltree empty");
+    }
+}
+
+public fn test_intervaltree_query_overlap(): void {
+    let tree: IntervalTree = new IntervalTree();
+    tree.insert(1, 5, 10);
+    tree.insert(3, 7, 20);
+    tree.insert(8, 12, 30);
+    tree.insert(2, 4, 40);
+    let hit: ArrayList<int> = tree.query(4, 6);
+    let missed: ArrayList<int> = tree.query(13, 20);
+    if (tree.size() == 4 && tree.overlaps(4, 6) && !tree.overlaps(13, 20)
+            && hit.size() == 3 && intervalIdsContain(hit, 10)
+            && intervalIdsContain(hit, 20) && intervalIdsContain(hit, 40)
+            && missed.size() == 0) {
+        io::println("PASS: intervaltree query/overlap");
+    } else {
+        io::println("FAIL: intervaltree query/overlap");
+    }
+}
+
+public fn test_intervaltree_remove(): void {
+    let tree: IntervalTree = new IntervalTree();
+    tree.insert(1, 5, 10);
+    tree.insert(3, 7, 20);
+    tree.insert(8, 12, 30);
+    tree.insert(2, 4, 40);
+    let removed: bool = tree.remove(20);
+    let missing: bool = tree.remove(999);
+    let hit: ArrayList<int> = tree.query(4, 6);
+    if (removed && !missing && tree.size() == 3 && !tree.overlaps(6, 7)
+            && hit.size() == 2 && intervalIdsContain(hit, 10)
+            && intervalIdsContain(hit, 40) && tree.overlaps(8, 9)) {
+        io::println("PASS: intervaltree remove");
+    } else {
+        io::println("FAIL: intervaltree remove");
+    }
+}
+
+public fn test_intervaltree_replace_id(): void {
+    let tree: IntervalTree = new IntervalTree();
+    tree.insert(0, 10, 7);
+    tree.insert(20, 30, 8);
+    tree.insert(5, 6, 7);
+    let hit: ArrayList<int> = tree.query(0, 5);
+    let stale: ArrayList<int> = tree.query(20, 30);
+    if (tree.size() == 2 && hit.size() == 1 && hit.get(0) == 7
+            && stale.size() == 1 && stale.get(0) == 8 && !tree.overlaps(7, 19)) {
+        io::println("PASS: intervaltree replace id");
+    } else {
+        io::println("FAIL: intervaltree replace id");
+    }
+}
+
+public fn run_all_interval_tree_tests(): void {
+    io::println("=== datastruct/IntervalTree.tr Tests ===");
+    test_intervaltree_empty();
+    test_intervaltree_query_overlap();
+    test_intervaltree_remove();
+    test_intervaltree_replace_id();
+}

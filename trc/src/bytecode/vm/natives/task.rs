@@ -357,7 +357,32 @@ pub(crate) fn run_function(vm: &mut Vm, func_idx: usize, args: &[Value]) -> Resu
         vm.stack.push(arg.clone());
     }
     vm.call_function(func_idx as u16, args.len() as u8)?;
+    drive_frames(vm)
+}
 
+/// Run a closure with its captured upvalues on `vm`. The upvalues are rebuilt
+/// in this thread from Send-safe copies, so the closure's cells are private to
+/// the task and mutations do not reach the caller.
+pub(crate) fn run_closure(
+    vm: &mut Vm,
+    func_idx: usize,
+    upvalues: Vec<Rc<RefCell<Value>>>,
+    args: &[Value],
+) -> Result<Value, String> {
+    if func_idx >= vm.functions.len() {
+        return Err(format!("task function index {} out of range", func_idx));
+    }
+    vm.stack.push(Value::Closure { func_idx, upvalues: Box::new(upvalues) });
+    for arg in args {
+        vm.stack.push(arg.clone());
+    }
+    vm.call_closure_from_stack(args.len() as u8)?;
+    drive_frames(vm)
+}
+
+/// Step `vm` until the current call stack unwinds, handling exceptions the
+/// same way `Vm::run` does. Returns the value left on top of the stack.
+fn drive_frames(vm: &mut Vm) -> Result<Value, String> {
     while !vm.frames.is_empty() {
         if let Err(e) = vm.step() {
             if let Some(fatal) = vm.fatal_error.take() {
@@ -460,31 +485,56 @@ pub(crate) fn handle_arg(value: Option<&Value>, what: &str) -> Result<i64, Strin
     }
 }
 
-/// Resolve the function index from a closure/function argument. Capturing
-/// closures are rejected because their `Rc` upvalues cannot cross threads.
-fn task_function_index(value: Option<&Value>) -> Result<usize, String> {
+/// Resolve the function index and captured upvalues from a closure/function
+/// argument. Upvalues are copied across the boundary as Send-safe values when
+/// the task starts (see `native_task_spawn`); a capture set that is not
+/// Send-safe makes the spawn fail instead of silently sharing `Rc` state.
+type CapturedUpvalues = Option<Vec<Rc<RefCell<Value>>>>;
+
+fn task_callable(value: Option<&Value>) -> Result<(usize, CapturedUpvalues), String> {
     match value {
-        Some(Value::Closure { func_idx, upvalues }) => {
-            if !upvalues.is_empty() {
-                return Err(
-                    "Task_spawn: capturing closures are not Send-safe; pass a plain function reference and explicit arguments"
-                        .to_string(),
-                );
-            }
-            Ok(*func_idx)
-        }
-        Some(Value::Function(idx)) => Ok(*idx as usize),
-        Some(Value::Cell(cell)) => task_function_index(Some(&cell.borrow())),
-        _ => Err("Task_spawn: expected a function or non-capturing closure".to_string()),
+        Some(Value::Closure { func_idx, upvalues }) => Ok((
+            *func_idx,
+            if upvalues.is_empty() {
+                None
+            } else {
+                Some(upvalues.as_ref().clone())
+            },
+        )),
+        Some(Value::Function(idx)) => Ok((*idx as usize, None)),
+        Some(Value::Cell(cell)) => task_callable(Some(&cell.borrow())),
+        _ => Err("Task_spawn: expected a function or closure".to_string()),
     }
+}
+
+/// Convert a capture set into Send-only values, or fail with the reason the
+/// first captured value cannot cross a task boundary.
+fn captured_send_values(
+    captures: CapturedUpvalues,
+) -> Result<Option<Vec<SendValue>>, String> {
+    let Some(upvalues) = captures else {
+        return Ok(None);
+    };
+    let mut converted = Vec::with_capacity(upvalues.len());
+    for upvalue in &upvalues {
+        let value = upvalue.borrow().clone();
+        converted.push(
+            to_send_value(&value)
+                .map_err(|reason| format!("Task_spawn: captured value is {}", reason))?,
+        );
+    }
+    Ok(Some(converted))
 }
 
 /// Task_spawn(task: fn, args...) -> long
 ///
 /// Runs `task` on a new OS thread in its own isolated VM. Arguments must be
-/// Send-safe values; the returned handle is joined with Task_join.
+/// Send-safe values; the returned handle is joined with Task_join. A closure's
+/// captured upvalues are copied across as Send-safe values, so mutations the
+/// task makes to them stay inside the task.
 pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
-    let func_idx = task_function_index(args.first())?;
+    let (func_idx, captures) = task_callable(args.first())?;
+    let capture_values = captured_send_values(captures)?;
     let program = current_program().ok_or_else(|| {
         "Task_spawn: no program code is installed for this VM (load a program first)".to_string()
     })?;
@@ -508,7 +558,16 @@ pub(crate) fn native_task_spawn(args: &[Value]) -> Result<Value, String> {
             let mut vm = build_vm(&program);
             vm.set_policy(policy.to_policy());
             let vm_args: Vec<Value> = task_args.iter().map(from_send_value).collect();
-            let result = run_function(&mut vm, func_idx, &vm_args)?;
+            let result = match capture_values {
+                Some(captures) => {
+                    let upvalues: Vec<Rc<RefCell<Value>>> = captures
+                        .iter()
+                        .map(|value| Rc::new(RefCell::new(from_send_value(value))))
+                        .collect();
+                    run_closure(&mut vm, func_idx, upvalues, &vm_args)
+                }
+                None => run_function(&mut vm, func_idx, &vm_args),
+            }?;
             to_send_value(&result)
         })
         .map_err(|e| format!("Task_spawn: failed to start thread: {}", e))?;
@@ -565,31 +624,79 @@ mod tests {
     #[test]
     fn class_instances_are_rejected() {
         let value = Value::ClassInstance {
-            class_name: "Point".to_string(),
+            class_name: Rc::new("Point".to_string()),
             fields: Rc::new(RefCell::new(HashMap::new())),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         let err = to_send_value(&value).expect_err("class instance is not Send-safe");
         assert!(err.contains("class instance"), "unexpected error: {}", err);
     }
 
     #[test]
-    fn capturing_closures_are_rejected() {
+    fn capturing_closure_keeps_its_upvalues() {
         let closure = Value::Closure {
             func_idx: 1,
-            upvalues: vec![Rc::new(RefCell::new(Value::Int(1)))],
+            upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Int(1)))]),
         };
-        let err = task_function_index(Some(&closure)).expect_err("captures must be rejected");
-        assert!(err.contains("capturing closures"), "unexpected error: {}", err);
+        let (idx, captures) = task_callable(Some(&closure)).expect("captures are resolved");
+        assert_eq!(idx, 1);
+        assert_eq!(captures.expect("one upvalue").len(), 1);
     }
 
     #[test]
     fn non_capturing_closure_yields_index() {
         let closure = Value::Closure {
             func_idx: 42,
-            upvalues: Vec::new(),
+            upvalues: Box::new(Vec::new()),
         };
-        assert_eq!(task_function_index(Some(&closure)).unwrap(), 42);
+        let (idx, captures) = task_callable(Some(&closure)).unwrap();
+        assert_eq!(idx, 42);
+        assert!(captures.is_none());
+    }
+
+    #[test]
+    fn non_sendable_capture_is_rejected_with_a_reason() {
+        let closure = Value::Closure {
+            func_idx: 1,
+            upvalues: Box::new(vec![Rc::new(RefCell::new(Value::ClassInstance {
+                class_name: Rc::new("Point".to_string()),
+                fields: Rc::new(RefCell::new(HashMap::new())),
+                vtable: Rc::new(HashMap::new()),
+            }))]),
+        };
+        let (_, captures) = task_callable(Some(&closure)).unwrap();
+        let err = captured_send_values(captures).expect_err("a class instance is not Send-safe");
+        assert!(err.contains("class instance"), "unexpected error: {}", err);
+    }
+
+    #[test]
+    fn capturing_closure_runs_in_isolated_task() {
+        let source = r#"
+public fn makeAdder(base: int): fn(int): int {
+    return fn(x: int): int { return base + x; };
+}
+
+public fn main(): void {
+}
+"#;
+        let tokens = crate::lexer::tokenize(source).expect("tokens");
+        let ast = crate::parser::parse(tokens).expect("ast");
+        let mut compiler = crate::bytecode::Compiler::new();
+        let compiled = compiler.compile(&ast).expect("compile");
+        let mut vm = Vm::new();
+        vm.load_program(compiled);
+        let make_adder = vm
+            .functions
+            .iter()
+            .position(|f| f.name == "makeAdder")
+            .expect("makeAdder function");
+
+        let closure = run_function(&mut vm, make_adder, &[Value::Int(40)]).expect("build closure");
+        assert!(matches!(closure, Value::Closure { .. }));
+
+        let handle = native_task_spawn(&[closure, Value::Int(2)]).expect("spawn capturing task");
+        let result = native_task_join(&[handle]).expect("join");
+        assert_eq!(result, Value::Int(42));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Titrate — Comprehensive Roadmap to Full Completion
 
-**Status:** living document. Last updated 2026-12-21.
+**Status:** living document. Last updated 2026-12-22.
 **Branch this work was performed on:** `feat/full-productization-g0` (historical); the current tree is on `main`.
 **Related documents:** `HANDOFF.md` (verified current state), `AGENTS.md` (authoritative syntax spec), `README.md` (public claims).
 
@@ -90,13 +90,13 @@ Completed in the first implementation pass on `feat/full-productization-g0`:
 - Native robustness: bounded reads, UTF-8-safe hex, decompression caps, JSON depth/cycle limits, symlink-safe walks, poison-safe locks, process/socket timeouts, OS-seeded randomness.
 - WASM parity: string relational ops, `null`, substring, heterogeneous tuple indexing.
 - LLVM: half marshalling, generic interface default bodies, stdin natives (`IO_readLine`/`IO_readAll`), JSON fallback preserved.
-- Build: honest LLVM requirement, generated header (607 wrappers + 16 helpers = 623 declarations), tracked `AGENTS.md`.
+- Build: honest LLVM requirement, generated header (608 wrappers + 16 helpers = 624 declarations), tracked `AGENTS.md`.
 - Tests: native suites un-ignored with capability detection; 139/139 native sample parity; 102 WASM tests; 11 native gaps; registry 1:1:1 check passes (HANDOFF §0).
 - Docs: evidence-based `HANDOFF.md`, corrected counts and toolchain version everywhere.
 
 Verified gates: `cargo build --all`, `cargo clippy --all -- -D warnings`, `cargo test --all` (1,527 passed, 0 failed at the time; the 2026-12-20 run reports 2,072 passed, 0 failed).
 
-**Known gap:** `stdlib_runtest_native` was 207/598 at the first baseline. It now runs as a sharded CI job over a 650-file corpus; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6).
+**Known gap:** `stdlib_runtest_native` was 207/598 at the first baseline. It now runs as a sharded CI job over a 658-file corpus; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6).
 
 **Status now:** phases 2-14 are written out and wired in; Phase 15 types landed.
 G1 PASSED on `feat/g1-no-p0-defects` (2026-11-28): native hard crashes 65 → 0,
@@ -334,7 +334,7 @@ Failure categories observed:
 
 ## 14. Phase 8 — JIT tier
 
-**Status: first tier landed; background compilation landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset (declarations, integer/boolean/double arithmetic, `if`/`while`/range `for`, recursion, string equality and concatenation, and `io::println` of int/bool/double/string); otherwise it logs the reason and runs the VM, so the fallback is never silent. `trc/src/jit/` profiles hot functions and enqueues them for compilation on a background worker while execution continues (`tiering.rs`, `profile.rs`, `orc.rs`). Still open:
+**Status: first tier landed; background compilation landed; int-width parity landed.** `trc --jit` (the `jit` Cargo feature, on by default) compiles `main` for x86/x86_64 through LLVM ORC and runs it natively when the program is in the supported subset (declarations, integer/boolean/double arithmetic, `if`/`while`/range `for`, recursion, string equality and concatenation, and `io::println` of int/bool/double/string); otherwise it logs the reason and runs the VM, so the fallback is never silent. `trc/src/jit/` profiles hot functions and enqueues them for compilation on a background worker while execution continues (`tiering.rs`, `profile.rs`, `orc.rs`). JIT `int` arithmetic now wraps at 32 bits like the VM (32-bit shifts masked, `long` stays 64-bit), covered by JIT parity tests. Still open:
 
 - Mid-run deopt back to the VM from a tiered native entry.
 - Combination of sub-50 ms startup with near-native steady state.
@@ -367,7 +367,7 @@ Built on the existing `NDArray` core (11 files) and `Matrix`/linalg:
 
 - Async/await as language syntax; structured concurrency; `parallel_for`.
 
-  **Landed:** `async`/`await` syntax with the eager `Future.awaitResult()` protocol, isolated tasks (`Task_spawn`/`Task_join`) and cross-task channels (`Channel_new`/`send`/`receive`/`close`) that run on real OS threads with a `Send`-safe boundary, a `Future<T>` value model in `tt.concurrent`, and policy budgets (steps, output, allocation, wall-clock, call depth) with a script-dir sandbox under `--untrusted`. A thread registry tracks spawned threads for introspection. `tt.concurrent.Thread.start()` runs non-capturing closures on a real OS thread (an isolated VM) and falls back to the calling thread with a logged reason for capturing ones; `tt.concurrent.async` remains synchronous because VM values are not `Send`-safe.
+  **Landed:** `async`/`await` syntax with the eager `Future.awaitResult()` protocol, isolated tasks (`Task_spawn`/`Task_join`) and cross-task channels (`Channel_new`/`send`/`receive`/`close`) that run on real OS threads with a `Send`-safe boundary, a `Future<T>` value model in `tt.concurrent`, and policy budgets (steps, output, allocation, wall-clock, call depth) with a script-dir sandbox under `--untrusted`. A thread registry tracks spawned threads for introspection, and `Thread`/`CurrentThread` expose identity (`getIdent`, `getName`/`setName`, `isDaemon`/`setDaemon`). `tt.concurrent.Thread.start()` runs non-capturing closures on a real OS thread (an isolated VM) and falls back to the calling thread with a logged reason for capturing ones; `tt.concurrent.async` remains synchronous because VM values are not `Send`-safe. `Subprocess`/`Popen` is a live process handle with `poll`/`wait`/`kill`, stdin/stdout/stderr stream modes, and an `ExitStatus` (exit code or signal).
 
 - `urllib`, HTTP client/server completion, selectors, DNS/URL utilities.
 - Files, processes, logging, serialization, concurrency, compression/archive completeness.
@@ -421,8 +421,12 @@ Separate, multi-year program:
 ## 21. Phase 15 — Data types and ergonomic efficiency
 
 **Status:** Phase 15 types landed; the "no issues" sub-gate G1 PASSED 2026-11-28
-on `feat/g1-no-p0-defects`. Verified counts are in `HANDOFF.md` §9-§10 and the
-per-entry reference-list inventory is in `docs/collection-coverage.json`.
+on `feat/g1-no-p0-defects`. Current reference-list coverage (source-derived
+datasets under `docs/`): Java SE **287/288** implemented (1 partial, 0 missing),
+CPython **178/183** (5 partial, 0 missing), NumPy top-level **112/112**
+(0 missing). Verified counts are in `HANDOFF.md` §9-§10; the per-entry
+inventories are `docs/java-coverage.json`, `docs/reference/cpython-coverage.json`,
+`docs/numpy-coverage.json`, and `docs/collection-coverage.json`.
 
 **Goal:** make Titrate's data types a superset of the collection and data-structure
 surface of the Java, C++, and Python standard libraries taken together, and make
@@ -567,6 +571,8 @@ Status vocabulary: `implemented`, `partial`, `missing`, `explicitly-excluded` wi
 
 Levels: L0 current → L1 verified → L2 correct & safe → L3 fast VM → L4 fast native + DX → L5 stdlib complete → L6 media & ML complete → L7 platform. "Everything fully reached" = L7 plus the exit contract.
 
+**Gate status (2026-12-22, source-derived; unverified gates marked).** G0 recorded (HANDOFF §0). G1 passed 2026-11-28. G2 not met: sample parity is 139/139 but full stdlib native parity is unconfirmed on the 658-file corpus. G3 partial: `RuntimePolicy` and isolation tests exist, but no external security review or clean fuzz campaign. G4/G5 unverified: no published criterion benchmark table or Rust comparison. G7 not met: the stdlib inventory (1148 modules, 17521 APIs) is source-presence only, and reference lists are not 100% (Java 287/288, CPython 178/183, NumPy 112/112). G8 partial: Windows window/audio backends exist, Linux cross-platform is open. G9 unverified: scikit-learn coverage is 7 implemented / 24 partial / 5 missing and no ML benchmark result is recorded. G10 unverified: the freestanding target builds but no QEMU boot is recorded. G11 not met: Phase 15 reference-list coverage is incomplete and exclusions are not finalized.
+
 ---
 
 ## 24. Risk register
@@ -619,7 +625,7 @@ See `HANDOFF.md` §0–§5 for the verified list. Summary: 12 correctness defect
 
 ## 28. Appendix B — known gaps at time of writing
 
-1. **Native stdlib parity:** the corpus is 650 files; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6). Runs in sharded CI. Gating requires every file to pass.
+1. **Native stdlib parity:** the corpus is 658 files; the last full 4-shard run on the then-610-file corpus reported 610/610 (`HANDOFF.md` §6). Runs in sharded CI. Gating requires every file to pass.
 2. **TIR, JIT, stdlib expansion, graphics/audio, ML, OS:** phases 8-14 written
    out and wired in; Phase 15 code landed and G1 PASSED (see `HANDOFF.md` §9-§10).
    Published benchmark targets and full native stdlib parity remain G2+ gaps.

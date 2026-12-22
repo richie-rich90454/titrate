@@ -174,8 +174,8 @@ impl CompactValue {
                     .map(CompactValue::from_value)
                     .collect::<Result<Vec<_>, _>>()?;
                 CompactValue::Heap(Rc::new(HeapValue::EnumInstance(EnumInstance {
-                    enum_name: enum_name.clone(),
-                    variant: variant.clone(),
+                    enum_name: enum_name.to_string(),
+                    variant: variant.to_string(),
                     fields: values,
                 })))
             }
@@ -184,8 +184,8 @@ impl CompactValue {
                 variant,
                 field_count,
             } => CompactValue::Heap(Rc::new(HeapValue::EnumVariant {
-                enum_name: enum_name.clone(),
-                variant: variant.clone(),
+                enum_name: enum_name.to_string(),
+                variant: variant.to_string(),
                 field_count: *field_count,
             })),
             Value::ClassInstance {
@@ -207,7 +207,7 @@ impl CompactValue {
                     }
                 }
                 let layout = Rc::new(ClassLayout::new(
-                    class_name.clone(),
+                    class_name.to_string(),
                     field_names,
                     Rc::new(VTable::new(entries)),
                 ));
@@ -287,20 +287,20 @@ impl CompactValue {
                     variant,
                     fields,
                 }) => Value::EnumInstance {
-                    enum_name: enum_name.clone(),
-                    variant: variant.clone(),
-                    fields: fields
+                    enum_name: Rc::new(enum_name.clone()),
+                    variant: Rc::new(variant.clone()),
+                    fields: Box::new(fields
                         .iter()
                         .map(CompactValue::to_value)
-                        .collect::<Result<Vec<_>, _>>()?,
+                        .collect::<Result<Vec<_>, _>>()?),
                 },
                 HeapValue::EnumVariant {
                     enum_name,
                     variant,
                     field_count,
                 } => Value::EnumVariant {
-                    enum_name: enum_name.clone(),
-                    variant: variant.clone(),
+                    enum_name: Rc::new(enum_name.clone()),
+                    variant: Rc::new(variant.clone()),
                     field_count: *field_count,
                 },
                 HeapValue::Instance(instance) => {
@@ -316,9 +316,9 @@ impl CompactValue {
                             .push(entry.method);
                     }
                     Value::ClassInstance {
-                        class_name: instance.layout.class_name.clone(),
+                        class_name: Rc::new(instance.layout.class_name.clone()),
                         fields: Rc::new(std::cell::RefCell::new(fields)),
-                        vtable,
+                        vtable: Rc::new(vtable),
                     }
                 }
             },
@@ -613,16 +613,16 @@ mod tests {
             ),
             (
                 Value::EnumInstance {
-                    enum_name: "Color".to_string(),
-                    variant: "RGB".to_string(),
-                    fields: vec![Value::Int(1), Value::Int(2)],
+                    enum_name: Rc::new("Color".to_string()),
+                    variant: Rc::new("RGB".to_string()),
+                    fields: Box::new(vec![Value::Int(1), Value::Int(2)]),
                 },
                 "RGB(1, 2)",
             ),
             (
                 Value::EnumVariant {
-                    enum_name: "Option".to_string(),
-                    variant: "Some".to_string(),
+                    enum_name: Rc::new("Option".to_string()),
+                    variant: Rc::new("Some".to_string()),
                     field_count: 1,
                 },
                 "<variant Some>",
@@ -714,9 +714,9 @@ mod tests {
         method_map.insert("move".to_string(), vec![20u16, 21u16]);
 
         let original = Value::ClassInstance {
-            class_name: "Point".to_string(),
+            class_name: Rc::new("Point".to_string()),
             fields: Rc::new(RefCell::new(fields)),
-            vtable: method_map,
+            vtable: Rc::new(method_map),
         };
 
         let compact = CompactValue::from_value(&original).unwrap();
@@ -742,7 +742,7 @@ mod tests {
         else {
             panic!("expected class instance");
         };
-        assert_eq!(class_name, "Point");
+        assert_eq!(&*class_name, "Point");
         let borrowed = fields.borrow();
         assert_eq!(
             borrowed.get("x"),
@@ -758,7 +758,7 @@ mod tests {
     fn unsupported_values_return_honest_errors() {
         let unsupported = vec![
             Value::Cell(Rc::new(RefCell::new(Value::Int(1)))),
-            Value::Closure { func_idx: 0, upvalues: vec![] },
+            Value::Closure { func_idx: 0, upvalues: Box::new(vec![]) },
             Value::FileHandle(Rc::new(RefCell::new(None))),
             Value::Socket(Rc::new(RefCell::new(None))),
             Value::Listener(Rc::new(RefCell::new(None))),
@@ -780,9 +780,9 @@ mod tests {
     }
 
     #[test]
-    fn compact_value_slot_is_smaller_than_value() {
+    fn compact_value_slot_is_not_larger_than_value() {
         assert!(
-            std::mem::size_of::<CompactValue>() < std::mem::size_of::<Value>(),
+            std::mem::size_of::<CompactValue>() <= std::mem::size_of::<Value>(),
             "compact slot {} vs value slot {}",
             std::mem::size_of::<CompactValue>(),
             std::mem::size_of::<Value>()

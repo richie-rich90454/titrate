@@ -1,0 +1,69 @@
+// Test file for Treap.tr
+// Exercises caller-supplied priorities, ordered lookups, overwrite, removal,
+// and empty behavior.
+import tt::datastruct::Treap;
+
+public fn test_treap_empty(): void {
+    let tree: Treap<int, string> = new Treap<int, string>();
+    if (tree.isEmpty() && tree.size() == 0 && tree.get(1) == null
+            && !tree.contains(1) && !tree.remove(1)) {
+        io::println("PASS: treap empty");
+    } else {
+        io::println("FAIL: treap empty");
+    }
+}
+
+public fn test_treap_put_get_priorities(): void {
+    let tree: Treap<int, string> = new Treap<int, string>();
+    tree.put(3, "three", 5);
+    tree.put(1, "one", 1);
+    tree.put(2, "two", 3);
+    tree.put(4, "four", 2);
+    if (tree.size() == 4 && tree.get(1) == "one" && tree.get(2) == "two"
+            && tree.get(3) == "three" && tree.get(4) == "four"
+            && tree.get(5) == null && tree.contains(2) && !tree.contains(5)) {
+        io::println("PASS: treap put/get priorities");
+    } else {
+        io::println("FAIL: treap put/get priorities");
+    }
+}
+
+public fn test_treap_overwrite_remove(): void {
+    let tree: Treap<int, int> = new Treap<int, int>();
+    tree.put(4, 40, 8);
+    tree.put(2, 20, 2);
+    tree.put(6, 60, 1);
+    tree.put(5, 50, 4);
+    tree.put(2, 99, 0);
+    let overwriteOk: bool = tree.size() == 4 && tree.get(2) == 99;
+    let removed: bool = tree.remove(6);
+    let missing: bool = tree.remove(100);
+    if (overwriteOk && removed && !missing && tree.size() == 3
+            && tree.get(6) == null && tree.get(4) == 40 && tree.get(5) == 50) {
+        io::println("PASS: treap overwrite/remove");
+    } else {
+        io::println("FAIL: treap overwrite/remove");
+    }
+}
+
+public fn test_treap_string_keys(): void {
+    let tree: Treap<string, int> = new Treap<string, int>();
+    tree.put("c", 3, 3);
+    tree.put("b", 2, 2);
+    tree.put("a", 1, 1);
+    tree.remove("b");
+    if (tree.size() == 2 && tree.get("a") == 1 && tree.get("c") == 3
+            && !tree.contains("b") && tree.get("b") == null) {
+        io::println("PASS: treap string keys");
+    } else {
+        io::println("FAIL: treap string keys");
+    }
+}
+
+public fn run_all_treap_tests(): void {
+    io::println("=== datastruct/Treap.tr Tests ===");
+    test_treap_empty();
+    test_treap_put_get_priorities();
+    test_treap_overwrite_remove();
+    test_treap_string_keys();
+}

@@ -224,7 +224,7 @@ mod tests {
         let c = cell(Value::Null);
         *c.borrow_mut() = Value::Closure {
             func_idx: 0,
-            upvalues: vec![c.clone()],
+            upvalues: Box::new(vec![c.clone()]),
         };
         let weak = Rc::downgrade(&c);
         let mut tracked = TrackedNodes::default();
@@ -248,9 +248,9 @@ mod tests {
     fn self_referential_instance_is_broken() {
         let fields: FieldMap = Rc::new(RefCell::new(HashMap::new()));
         let instance = Value::ClassInstance {
-            class_name: "Node".to_string(),
+            class_name: Rc::new("Node".to_string()),
             fields: fields.clone(),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         fields.borrow_mut().insert("next".to_string(), instance);
         let weak = Rc::downgrade(&fields);
@@ -268,17 +268,17 @@ mod tests {
         p.borrow_mut().insert(
             "child".to_string(),
             Value::ClassInstance {
-                class_name: "Node".to_string(),
+                class_name: Rc::new("Node".to_string()),
                 fields: c.clone(),
-                vtable: HashMap::new(),
+                vtable: Rc::new(HashMap::new()),
             },
         );
         c.borrow_mut().insert(
             "parent".to_string(),
             Value::ClassInstance {
-                class_name: "Node".to_string(),
+                class_name: Rc::new("Node".to_string()),
                 fields: p.clone(),
-                vtable: HashMap::new(),
+                vtable: Rc::new(HashMap::new()),
             },
         );
         let (wp, wc) = (Rc::downgrade(&p), Rc::downgrade(&c));

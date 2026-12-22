@@ -1,0 +1,44 @@
+// Tests for ml/KMeans.tr k-means++ seeding with n_init.
+import tt::ml::KMeans;
+import tt::util::ArrayList;
+
+fn point(v: double): ArrayList<double> {
+    let p: ArrayList<double> = new ArrayList<double>();
+    p.add(v);
+    return p;
+}
+
+public fn test_kmeans_plusplus(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < 5) { x.add(point(i as double)); i = i + 1; }
+    i = 0;
+    while (i < 5) { x.add(point(100.0 + i as double)); i = i + 1; }
+    let model: KMeans = new KMeans(2, 50);
+    model.fitPlusPlus(x, 8);
+    let c0: double = model.centroids.get(0).get(0);
+    let c1: double = model.centroids.get(1).get(0);
+    let separated: bool = (c0 < 10.0 && c1 > 90.0) || (c1 < 10.0 && c0 > 90.0);
+    if (model.centroids.size() == 2 && separated && model.inertia(x) < 25.0) {
+        io::println("PASS: KMeans++ finds two clusters");
+    } else {
+        io::println("FAIL: KMeans++ clustering");
+    }
+}
+
+public fn test_kmeans_plusplus_empty(): void {
+    let empty: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let model: KMeans = new KMeans(2, 10);
+    model.fitPlusPlus(empty, 3);
+    if (model.centroids.size() == 0) {
+        io::println("PASS: KMeans++ empty input");
+    } else {
+        io::println("FAIL: KMeans++ empty input");
+    }
+}
+
+public fn run_all_kmeans_plusplus_tests(): void {
+    io::println("=== ml/test_kmeans_plusplus.tr Tests ===");
+    test_kmeans_plusplus();
+    test_kmeans_plusplus_empty();
+}

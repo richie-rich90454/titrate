@@ -6,6 +6,7 @@
 // task runs synchronously on the calling thread (Rc<> is not Send-safe).
 import tt::concurrent::Thread;
 import tt::lang::Integer;
+import tt::sys::Os;
 import tt::time::Time;
 
 public fn test_thread_init(): void {
@@ -207,35 +208,83 @@ public fn test_thread_current_thread_main(): void {
     }
 }
 
+// current_thread snapshots agree with each other: same handle, ident, name and
+// daemon (the registry entry is the identity, not the object address).
+public fn test_thread_current_thread_equals(): void {
+    let first: Thread.CurrentThread = Thread.currentThread();
+    let second: Thread.CurrentThread = Thread.currentThread();
+    if (first.equals(second) && first.getId() == second.getId()) {
+        io::println("PASS: currentThread snapshots are equal");
+    } else {
+        io::println("FAIL: currentThread snapshots differ");
+    }
+}
+
+// CPython rejects a daemon change once the thread has started.
+public fn test_thread_set_daemon_after_start_throws(): void {
+    let t: Thread = new Thread(fn(): void { Thread.sleep(20); });
+    t.start();
+    var caught: bool = false;
+    try {
+        t.setDaemon(true);
+    } catch (e: string) {
+        caught = true;
+    }
+    t.join();
+    if (caught) {
+        io::println("PASS: setDaemon after start is rejected");
+    } else {
+        io::println("FAIL: setDaemon after start was accepted");
+    }
+}
+
+// current_thread's setDaemon is rejected too: the calling thread is running.
+public fn test_thread_current_set_daemon_throws(): void {
+    let current: Thread.CurrentThread = Thread.currentThread();
+    var caught: bool = false;
+    try {
+        current.setDaemon(true);
+    } catch (e: string) {
+        caught = true;
+    }
+    if (caught) {
+        io::println("PASS: currentThread.setDaemon is rejected");
+    } else {
+        io::println("FAIL: currentThread.setDaemon was accepted");
+    }
+}
+
 // Inside a spawned non-capturing task, current_thread resolves through the
-// registry to that thread's record: same name, ident and daemon flag as the
-// started Thread object.
+// registry to that thread's record. The worker publishes its view through the
+// process environment (its own VM output is captured, not printed) and the
+// starter compares it with the Thread object: same handle, name and daemon
+// flag, and the ident is the worker's own currentId.
 public fn test_thread_current_thread_in_task(): void {
     let t: Thread = new Thread(fn(): void {
         let current: Thread.CurrentThread = Thread.currentThread();
-        if (current.getName() == "MainThread") {
-            io::println("FAIL: currentThread inside task named MainThread");
-        } else {
-            io::println("PASS: currentThread inside task names its thread");
-        }
-        if (current.ident == Thread.currentId()) {
-            io::println("PASS: currentThread inside task ident matches currentId");
-        } else {
-            io::println("FAIL: currentThread ident " + Integer.toString(current.ident) + " != currentId " + Integer.toString(Thread.currentId()));
-        }
-        if (current.getName() == "Thread-" + Integer.toString(current.handle)) {
-            io::println("PASS: currentThread name matches its registry handle");
-        } else {
-            io::println("FAIL: currentThread name " + current.getName());
-        }
-        if (!current.isDaemon()) {
-            io::println("PASS: currentThread daemon defaults false");
-        } else {
-            io::println("FAIL: currentThread daemon should default false");
-        }
+        let report: string = Integer.toString(current.handle) + "|"
+            + current.getName() + "|"
+            + (current.isDaemon() ? "1" : "0") + "|"
+            + (current.ident == Thread.currentId() ? "1" : "0");
+        Os.setEnv("TITRATE_THREAD_IDENTITY", report);
     });
+    t.setName("identity");
+    t.setDaemon(true);
     t.start();
+    let expectedHandle: int = t.getId();
+    let expectedName: string = t.getName();
+    let expectedDaemon: bool = t.isDaemon();
     t.join();
+    let report: string = Os.getEnv("TITRATE_THREAD_IDENTITY");
+    Os.unsetEnv("TITRATE_THREAD_IDENTITY");
+    let expected: string = Integer.toString(expectedHandle) + "|"
+        + expectedName + "|"
+        + (expectedDaemon ? "1" : "0") + "|1";
+    if (report == expected) {
+        io::println("PASS: currentThread inside task matches the Thread object");
+    } else {
+        io::println("FAIL: currentThread inside task = " + report + ", expected " + expected);
+    }
 }
 
 // active_count counts a started Thread until it is joined.
@@ -304,6 +353,9 @@ public fn run_all_thread_tests(): void {
     test_thread_runs_concurrently();
     test_thread_capturing_falls_back();
     test_thread_current_thread_main();
+    test_thread_current_thread_equals();
+    test_thread_set_daemon_after_start_throws();
+    test_thread_current_set_daemon_throws();
     test_thread_current_thread_in_task();
     test_thread_active_count_tracks_start_and_join();
     test_thread_name_and_daemon();

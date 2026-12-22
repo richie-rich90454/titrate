@@ -49,14 +49,14 @@ pub enum Value {
     Char(char),
     String(Rc<String>),
     ClassInstance {
-        class_name: String,
+        class_name: Rc<String>,
         fields: Rc<RefCell<HashMap<String, Value>>>,
-        vtable: HashMap<String, Vec<u16>>,
+        vtable: Rc<HashMap<String, Vec<u16>>>,
     },
     EnumInstance {
-        enum_name: String,
-        variant: String,
-        fields: Vec<Value>,
+        enum_name: Rc<String>,
+        variant: Rc<String>,
+        fields: Box<Vec<Value>>,
     },
     Array {
         elements: Vec<Value>,
@@ -72,8 +72,8 @@ pub enum Value {
     ResultOk(Box<Value>),
     ResultErr(Box<Value>),
     EnumVariant {
-        enum_name: String,
-        variant: String,
+        enum_name: Rc<String>,
+        variant: Rc<String>,
         field_count: usize,
     },
     FileHandle(Rc<RefCell<Option<File>>>),
@@ -81,7 +81,7 @@ pub enum Value {
     Listener(Rc<RefCell<Option<std::net::TcpListener>>>),
     Closure {
         func_idx: usize,
-        upvalues: Vec<Rc<RefCell<Value>>>,
+        upvalues: Box<Vec<Rc<RefCell<Value>>>>,
     },
     /// A shared cell wrapping a value. Used for closure capture: when a
     /// local variable is captured by a closure, its stack slot is replaced
@@ -262,7 +262,7 @@ impl Value {
                 variant, fields, ..
             } => {
                 if fields.is_empty() {
-                    variant.clone()
+                    variant.to_string()
                 } else {
                     let items: Vec<String> =
                         fields.iter().map(|v| v.display_string()).collect();
@@ -377,5 +377,17 @@ pub fn values_eq(a: &Value, b: &Value) -> bool {
             values_eq(&rc.borrow(), other)
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn value_fits_in_two_cache_half_words() {
+        let size = std::mem::size_of::<Value>();
+        println!("Value = {}", size);
+        assert!(size <= 32, "Value grew to {} bytes", size);
     }
 }

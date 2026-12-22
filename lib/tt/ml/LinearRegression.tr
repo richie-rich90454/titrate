@@ -149,6 +149,217 @@ public class LinearRegression {
     }
 }
 
+// Ridge regression: L2-penalized least squares via the normal equations.
+// The intercept is left unpenalized, matching scikit-learn.
+public class Ridge {
+    public int numFeatures;
+    public ArrayList<double> weights;
+    public double intercept;
+    public double alpha;
+    public bool fitted;
+
+    public fn init(inputSize: int, alpha: double) {
+        this.numFeatures = inputSize < 0 ? 0 : inputSize;
+        this.alpha = alpha < 0.0 ? 0.0 : alpha;
+        this.weights = _lrZeroVector(this.numFeatures);
+        this.intercept = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(x: ArrayList<ArrayList<double>>, y: ArrayList<double>): void {
+        this.weights = _lrZeroVector(this.numFeatures);
+        this.intercept = 0.0;
+        this.fitted = false;
+        let p: int = this.numFeatures + 1;
+        let a: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        var r: int = 0;
+        while (r < p) {
+            a.add(_lrZeroVector(p));
+            r = r + 1;
+        }
+        let b: ArrayList<double> = _lrZeroVector(p);
+        var samples: int = 0;
+        var i: int = 0;
+        while (i < x.size() && i < y.size()) {
+            let row: ArrayList<double> = x.get(i);
+            if (row.size() >= this.numFeatures) {
+                r = 0;
+                while (r < p) {
+                    let rv: double = r == 0 ? 1.0 : row.get(r - 1);
+                    b.set(r, b.get(r) + rv * y.get(i));
+                    var c: int = 0;
+                    while (c <= r) {
+                        let cv: double = c == 0 ? 1.0 : row.get(c - 1);
+                        a.get(r).set(c, a.get(r).get(c) + rv * cv);
+                        c = c + 1;
+                    }
+                    r = r + 1;
+                }
+                samples = samples + 1;
+            }
+            i = i + 1;
+        }
+        if (samples == 0) { return; }
+        // Penalize every coefficient except the intercept.
+        r = 1;
+        while (r < p) {
+            a.get(r).set(r, a.get(r).get(r) + this.alpha);
+            r = r + 1;
+        }
+        r = 0;
+        while (r < p) {
+            var mirror: int = 0;
+            while (mirror < r) {
+                a.get(mirror).set(r, a.get(r).get(mirror));
+                mirror = mirror + 1;
+            }
+            r = r + 1;
+        }
+        let solution: ArrayList<double> = _lrSolve(a, b);
+        this.intercept = solution.get(0);
+        var d: int = 0;
+        while (d < this.numFeatures) {
+            this.weights.set(d, solution.get(d + 1));
+            d = d + 1;
+        }
+        this.fitted = true;
+    }
+
+    public fn predict(row: ArrayList<double>): double {
+        if (!this.fitted) { return 0.0; }
+        var value: double = this.intercept;
+        var d: int = 0;
+        while (d < this.numFeatures && d < row.size()) {
+            value = value + this.weights.get(d) * row.get(d);
+            d = d + 1;
+        }
+        return value;
+    }
+}
+
+fn _lassoSoft(value: double, threshold: double): double {
+    if (value > threshold) { return value - threshold; }
+    if (value < -threshold) { return value + threshold; }
+    return 0.0;
+}
+
+// Lasso regression: L1-penalized least squares by cyclic coordinate descent.
+// Features and target are centered; the intercept is not penalized.
+public class Lasso {
+    public int numFeatures;
+    public ArrayList<double> weights;
+    public double intercept;
+    public double alpha;
+    public int maxIterations;
+    public double tolerance;
+    public bool fitted;
+
+    public fn init(inputSize: int, alpha: double, maxIterations: int) {
+        this.numFeatures = inputSize < 0 ? 0 : inputSize;
+        this.alpha = alpha < 0.0 ? 0.0 : alpha;
+        this.maxIterations = maxIterations < 1 ? 1 : maxIterations;
+        this.tolerance = 1.0e-6;
+        this.weights = _lrZeroVector(this.numFeatures);
+        this.intercept = 0.0;
+        this.fitted = false;
+    }
+
+    public fn fit(x: ArrayList<ArrayList<double>>, y: ArrayList<double>): void {
+        this.weights = _lrZeroVector(this.numFeatures);
+        this.intercept = 0.0;
+        this.fitted = false;
+        let rows: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        let targets: ArrayList<double> = new ArrayList<double>();
+        var i: int = 0;
+        while (i < x.size() && i < y.size()) {
+            if (x.get(i).size() >= this.numFeatures) {
+                rows.add(x.get(i));
+                targets.add(y.get(i));
+            }
+            i = i + 1;
+        }
+        let n: int = rows.size();
+        if (n == 0) { return; }
+        let xMean: ArrayList<double> = _lrZeroVector(this.numFeatures);
+        var yMean: double = 0.0;
+        i = 0;
+        while (i < n) {
+            yMean = yMean + targets.get(i);
+            var j: int = 0;
+            while (j < this.numFeatures) {
+                xMean.set(j, xMean.get(j) + rows.get(i).get(j));
+                j = j + 1;
+            }
+            i = i + 1;
+        }
+        yMean = yMean / n as double;
+        var j: int = 0;
+        while (j < this.numFeatures) {
+            xMean.set(j, xMean.get(j) / n as double);
+            j = j + 1;
+        }
+        // Residual of the centered target after the current weights.
+        let residual: ArrayList<double> = new ArrayList<double>();
+        i = 0;
+        while (i < n) {
+            residual.add(targets.get(i) - yMean);
+            i = i + 1;
+        }
+        var iter: int = 0;
+        while (iter < this.maxIterations) {
+            var maxChange: double = 0.0;
+            j = 0;
+            while (j < this.numFeatures) {
+                var rho: double = 0.0;
+                var denom: double = 0.0;
+                let wj: double = this.weights.get(j);
+                i = 0;
+                while (i < n) {
+                    let xc: double = rows.get(i).get(j) - xMean.get(j);
+                    rho = rho + xc * (residual.get(i) + wj * xc);
+                    denom = denom + xc * xc;
+                    i = i + 1;
+                }
+                let newW: double = denom == 0.0 ? 0.0 : _lassoSoft(rho, this.alpha) / denom;
+                let delta: double = newW - wj;
+                if (delta != 0.0) {
+                    i = 0;
+                    while (i < n) {
+                        let xc: double = rows.get(i).get(j) - xMean.get(j);
+                        residual.set(i, residual.get(i) - delta * xc);
+                        i = i + 1;
+                    }
+                    this.weights.set(j, newW);
+                    let mag: double = delta < 0.0 ? -delta : delta;
+                    if (mag > maxChange) { maxChange = mag; }
+                }
+                j = j + 1;
+            }
+            if (maxChange < this.tolerance) { break; }
+            iter = iter + 1;
+        }
+        var intercept: double = yMean;
+        j = 0;
+        while (j < this.numFeatures) {
+            intercept = intercept - this.weights.get(j) * xMean.get(j);
+            j = j + 1;
+        }
+        this.intercept = intercept;
+        this.fitted = true;
+    }
+
+    public fn predict(row: ArrayList<double>): double {
+        if (!this.fitted) { return 0.0; }
+        var value: double = this.intercept;
+        var d: int = 0;
+        while (d < this.numFeatures && d < row.size()) {
+            value = value + this.weights.get(d) * row.get(d);
+            d = d + 1;
+        }
+        return value;
+    }
+}
+
 public fn test_linearregression(): void {
     let emptyX: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
     let emptyY: ArrayList<double> = new ArrayList<double>();

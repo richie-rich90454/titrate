@@ -1,6 +1,7 @@
 // KMeans.tr — Lloyd's algorithm with deterministic initial centroids.
 // Initial centroids are the points at indices floor(i * n / k).
 import tt::util::ArrayList;
+import tt::math::Math;
 import tt::math::MathAdvanced;
 
 fn _kmDist2(a: ArrayList<double>, b: ArrayList<double>): double {
@@ -29,6 +30,50 @@ fn _kmNearest(centroids: ArrayList<ArrayList<double>>, row: ArrayList<double>): 
     return best;
 }
 
+// k-means++ seeding: first center uniformly at random, each next center with
+// probability proportional to its squared distance from the nearest center.
+fn _kmPlusPlusInit(x: ArrayList<ArrayList<double>>, k: int): ArrayList<ArrayList<double>> {
+    let centroids: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    if (x.size() == 0 || k <= 0) { return centroids; }
+    let pick: int = (Math.random() * x.size() as double) as int;
+    let first: int = pick < 0 ? 0 : (pick >= x.size() ? x.size() - 1 : pick);
+    centroids.add(x.get(first).clone());
+    while (centroids.size() < k) {
+        let dists: ArrayList<double> = new ArrayList<double>();
+        var total: double = 0.0;
+        var i: int = 0;
+        while (i < x.size()) {
+            var best: double = -1.0;
+            var c: int = 0;
+            while (c < centroids.size()) {
+                let d: double = _kmDist2(x.get(i), centroids.get(c));
+                if (best < 0.0 || d < best) { best = d; }
+                c = c + 1;
+            }
+            dists.add(best);
+            total = total + best;
+            i = i + 1;
+        }
+        if (total <= 0.0) {
+            centroids.add(x.get(0).clone());
+        } else {
+            var target: double = Math.random() * total;
+            var chosen: int = x.size() - 1;
+            i = 0;
+            while (i < dists.size()) {
+                target = target - dists.get(i);
+                if (target <= 0.0) {
+                    chosen = i;
+                    break;
+                }
+                i = i + 1;
+            }
+            centroids.add(x.get(chosen).clone());
+        }
+    }
+    return centroids;
+}
+
 public class KMeans {
     public int k;
     public int maxIterations;
@@ -55,6 +100,45 @@ public class KMeans {
             this.centroids.add(x.get(c * x.size() / k).clone());
             c = c + 1;
         }
+        this._kmLloyd(x, k);
+    }
+
+    // k-means++ seeding with n_init restarts, keeping the lowest-inertia run.
+    public fn fitPlusPlus(x: ArrayList<ArrayList<double>>, nInit: int): void {
+        if (x.size() == 0 || this.k <= 0) { return; }
+        let k: int = this.k < x.size() ? this.k : x.size();
+        let runs: int = nInit < 1 ? 1 : nInit;
+        var bestInertia: double = -1.0;
+        var bestCentroids: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        var bestLabels: ArrayList<int> = new ArrayList<int>();
+        var bestIterations: int = 0;
+        var bestConverged: bool = false;
+        var run: int = 0;
+        while (run < runs) {
+            this.centroids = _kmPlusPlusInit(x, k);
+            this._kmLloyd(x, k);
+            let score: double = this.inertia(x);
+            if (bestInertia < 0.0 || score < bestInertia) {
+                bestInertia = score;
+                bestCentroids = new ArrayList<ArrayList<double>>();
+                var c: int = 0;
+                while (c < this.centroids.size()) {
+                    bestCentroids.add(this.centroids.get(c).clone());
+                    c = c + 1;
+                }
+                bestLabels = this.labels.clone();
+                bestIterations = this.iterations;
+                bestConverged = this.converged;
+            }
+            run = run + 1;
+        }
+        this.centroids = bestCentroids;
+        this.labels = bestLabels;
+        this.iterations = bestIterations;
+        this.converged = bestConverged;
+    }
+
+    fn _kmLloyd(x: ArrayList<ArrayList<double>>, k: int): void {
         this.labels = new ArrayList<int>();
         var i: int = 0;
         while (i < x.size()) {
@@ -74,7 +158,7 @@ public class KMeans {
 
             let sums: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
             let counts: ArrayList<int> = new ArrayList<int>();
-            c = 0;
+            var c: int = 0;
             while (c < k) {
                 let row: ArrayList<double> = new ArrayList<double>();
                 let old: ArrayList<double> = this.centroids.get(c);

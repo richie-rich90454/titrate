@@ -391,9 +391,9 @@ fn array_to_class_instance(elements: Vec<Value>) -> Value {
     let mut al_fields = HashMap::new();
     al_fields.insert("_elements".to_string(), Value::Array { elements });
     Value::ClassInstance {
-        class_name: "ArrayList".to_string(),
+        class_name: Rc::new("ArrayList".to_string()),
         fields: Rc::new(std::cell::RefCell::new(al_fields)),
-        vtable: HashMap::new(),
+        vtable: Rc::new(HashMap::new()),
     }
 }
 
@@ -406,9 +406,9 @@ fn json_parse_object_at_depth(input: &str, depth: usize) -> Result<(Value, &str)
         fields.insert("_keys".to_string(), Value::Array { elements: keys });
         fields.insert("_values".to_string(), Value::Array { elements: values });
         return Ok((Value::ClassInstance {
-            class_name: "HashMap".to_string(),
+            class_name: Rc::new("HashMap".to_string()),
             fields: Rc::new(std::cell::RefCell::new(fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         }, stripped));
     }
     loop {
@@ -433,9 +433,9 @@ fn json_parse_object_at_depth(input: &str, depth: usize) -> Result<(Value, &str)
             fields.insert("_keys".to_string(), Value::Array { elements: keys });
             fields.insert("_values".to_string(), Value::Array { elements: values });
             return Ok((Value::ClassInstance {
-                class_name: "HashMap".to_string(),
+                class_name: Rc::new("HashMap".to_string()),
                 fields: Rc::new(std::cell::RefCell::new(fields)),
-                vtable: HashMap::new(),
+                vtable: Rc::new(HashMap::new()),
             }, stripped));
         }
         if !rest.starts_with(',') {

@@ -96,10 +96,10 @@ foreach ($item in $inventory) {
 $reference = @(
     # Estimators / classifiers / regressors
     @{ name = "LinearRegression"; category = "estimator"; target = "LinearRegression"; status = "partial"; reason = "closed-form fit and predict only; no regularization, score, or sample weights" }
-    @{ name = "Ridge"; category = "estimator"; target = ""; status = "missing"; reason = "L2-regularized regression solver is absent (regularization helpers exist, but no Ridge estimator)" }
-    @{ name = "Lasso"; category = "estimator"; target = ""; status = "missing"; reason = "L1-regularized regression solver is absent" }
-    @{ name = "LogisticRegression"; category = "estimator"; target = "LogisticRegression"; status = "partial"; reason = "binary classification with batch gradient descent; no multinomial, regularization options, or predict_proba" }
-    @{ name = "KMeans"; category = "estimator"; target = "KMeans"; status = "partial"; reason = "Lloyd iterations with deterministic initial centroids; no k-means++ or n_init" }
+    @{ name = "Ridge"; category = "estimator"; target = "Ridge"; status = "implemented"; reason = "closed-form L2-penalized normal equations; intercept unpenalized" }
+    @{ name = "Lasso"; category = "estimator"; target = "Lasso"; status = "implemented"; reason = "coordinate descent with L1 soft-thresholding; intercept unpenalized" }
+    @{ name = "LogisticRegression"; category = "estimator"; target = "LogisticRegression"; status = "partial"; reason = "binary and multinomial (softmax) training with class probabilities; no regularization options or class weights" }
+    @{ name = "KMeans"; category = "estimator"; target = "KMeans"; status = "partial"; reason = "Lloyd iterations plus k-means++ seeding with n_init; no other init modes or sample weights" }
     @{ name = "PCA"; category = "estimator"; target = "PCA"; status = "partial"; reason = "power-iteration components and explained variance; no whitening or inverse_transform" }
     @{ name = "DecisionTreeClassifier"; category = "estimator"; target = "DecisionTree"; status = "partial"; reason = "classification with Gini impurity; no entropy, pruning, or regression trees" }
     @{ name = "RandomForestClassifier"; category = "estimator"; target = "RandomForest"; status = "partial"; reason = "bagged decision trees with feature subsampling; classification only" }
@@ -108,15 +108,15 @@ $reference = @(
     @{ name = "LinearDiscriminantAnalysis"; category = "estimator"; target = "LDA"; status = "partial"; reason = "binary linear discriminant; no multiclass or solver options" }
     @{ name = "DBSCAN"; category = "estimator"; target = "DBSCAN"; status = "partial"; reason = "eps/minPoints clustering; no metric or algorithm options" }
     @{ name = "GradientBoostingRegressor"; category = "estimator"; target = "GradientBoosting"; status = "partial"; reason = "regression stumps; no classifier, subsample, or loss options" }
-    @{ name = "SGDClassifier"; category = "estimator"; target = "SVM"; status = "partial"; reason = "linear SVM trained by SGD; no kernel, multiclass, or loss selection" }
+    @{ name = "SGDClassifier"; category = "estimator"; target = "SVM"; status = "partial"; reason = "linear primal hinge descent plus kernelized training (linear/RBF kernels); no multiclass or loss selection" }
     @{ name = "MLPClassifier"; category = "estimator"; target = "Sequential"; status = "partial"; reason = "dense layers with manual forward/backward; no automatic solver or validation" }
 
     # Preprocessing
-    @{ name = "StandardScaler"; category = "preprocessing"; target = "ZScoreScaler"; status = "partial"; reason = "1-D vectors only, population std; no per-feature 2-D fit or inverse_transform" }
+    @{ name = "StandardScaler"; category = "preprocessing"; target = "ZScoreScaler"; status = "implemented"; reason = "1-D and per-feature 2-D fit/transform with inverse_transform; population std" }
     @{ name = "MinMaxScaler"; category = "preprocessing"; target = "MinMaxScaler"; status = "partial"; reason = "1-D vectors only; no feature_range or 2-D support" }
     @{ name = "RobustScaler"; category = "preprocessing"; target = "RobustScaler"; status = "implemented"; reason = "median/IQR scaling on 1-D vectors" }
     @{ name = "OneHotEncoder"; category = "preprocessing"; target = "OneHotEncoder"; status = "partial"; reason = "integer labels only; no unknown-category policy or sparse output" }
-    @{ name = "LabelEncoder"; category = "preprocessing"; target = ""; status = "missing"; reason = "no string label encoder" }
+    @{ name = "LabelEncoder"; category = "preprocessing"; target = "LabelEncoder"; status = "implemented"; reason = "sorted unique string classes with fit/transform/inverseTransform" }
     @{ name = "train_test_split"; category = "model_selection"; target = "DataLoader.trainValTestSplit"; status = "partial"; reason = "splits a Dataset into train/val/test ratios; no stratify, shuffle control, or raw arrays" }
 
     # Metrics
@@ -130,8 +130,8 @@ $reference = @(
     @{ name = "root_mean_squared_error"; category = "metrics"; target = "MetricsExt.rmse"; status = "implemented"; reason = "root mean squared error" }
     @{ name = "r2_score"; category = "metrics"; target = "MetricsExt.r2Score"; status = "implemented"; reason = "coefficient of determination" }
     @{ name = "silhouette_score"; category = "metrics"; target = "KMeans.silhouette"; status = "partial"; reason = "method on a fitted KMeans, Euclidean distance; not a standalone metric function" }
-    @{ name = "roc_auc_score"; category = "metrics"; target = ""; status = "missing"; reason = "no ROC/AUC helper" }
-    @{ name = "log_loss"; category = "metrics"; target = ""; status = "missing"; reason = "cross-entropy exists as a loss, not as a probability-calibration metric" }
+    @{ name = "roc_auc_score"; category = "metrics"; target = "MetricsExt.rocAuc"; status = "implemented"; reason = "binary pairwise ROC AUC with tie handling" }
+    @{ name = "log_loss"; category = "metrics"; target = "MetricsExt.logLoss"; status = "implemented"; reason = "binary cross-entropy over predicted probabilities" }
 
     # Model selection
     @{ name = "GridSearchCV"; category = "model_selection"; target = "GridSearchExt"; status = "partial"; reason = "scores string candidates with a callback; no cross-validation or parameter grids" }

@@ -521,9 +521,9 @@ mod safety_tests {
     fn json_stringify_rejects_cycles_and_escapes_controls() {
         let fields = Rc::new(RefCell::new(HashMap::new()));
         let node = Value::ClassInstance {
-            class_name: "Node".to_string(),
+            class_name: Rc::new("Node".to_string()),
             fields: fields.clone(),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         fields.borrow_mut().insert("self".to_string(), node.clone());
         assert!(super::json::native_json_stringify(&[node]).is_err());

@@ -246,8 +246,8 @@ the CPython API, the resolved Titrate target, the declaring file, and a status
 (`implemented`, `partial`, or `missing`) with a reason naming any semantic
 difference.
 
-At the time of writing it covers 16 modules and 183 compared APIs: 177
-`implemented`, 6 `partial`, 0 `missing`. The counts are a snapshot;
+At the time of writing it covers 16 modules and 183 compared APIs: 179
+`implemented`, 4 `partial`, 0 `missing`. The counts are a snapshot;
 regenerate the file rather than editing it by hand.
 
 Recent closers: `itertools.accumulate` (integer addition default),
@@ -270,9 +270,11 @@ ctime is the creation time),
 `subprocess.run` via `Subprocess.runResult` (a `SubprocessResult` with stdout
 and the exit code; stderr is empty because no native captures it), the
 `subprocess.PIPE`/`DEVNULL` constants, `threading.active_count`,
-`threading.Thread.name`/`ident`/`is_alive` (registry-backed get/set: the name
-set before `start` is applied at registration, the ident is the OS identity,
-and liveness clears when the task finishes),
+`threading.Thread.name`/`ident`/`is_alive`/`daemon` (registry-backed get/set:
+the name set before `start` is applied at registration, the ident is the OS
+identity, liveness clears when the task finishes, and the daemon flag decides
+shutdown: the exit hook joins non-daemon threads and detaches daemons, with
+`setDaemon` rejected after start),
 `json.loads`/`json.dumps` (`Json.loadsNative`/`Json.dumpsNative` convert between
 JSON and native values: object <-> `HashMap<string, Variant>`, array <->
 `ArrayList<Variant>`, number -> `int` when integral else `double`; the
@@ -291,29 +293,31 @@ through `registerFnMeta`, since a function value carries no intrinsic
 `natives/lookup.rs`): `libc::clock() / libc::CLOCKS_PER_SEC` on Unix and
 `GetProcessTimes` (kernel + user time) through the `winapi` crate on Windows.
 
-The remaining 6 `partial` entries are representation, platform, or language
+The remaining 4 `partial` entries are representation, platform, or language
 limits:
 
 - `string.Formatter` handles positional, numbered and named fields,
   conversions and most specs, but not attribute/index field access or nested
   fields inside a spec.
-- `subprocess.Popen` is a live handle (pid, signals, wait) whose stdout/stderr
-  are captured through shell redirection after exit; stdin cannot be sent to
-  the child.
 - `threading.Thread` runs a non-capturing task on its own OS thread in an
   isolated VM (the `Task` model); a capturing closure still runs synchronously
-  because its shared cells are not Send-safe.
-- `threading.Thread.daemon` is registry metadata: `Thread.isDaemon`/`setDaemon`
-  read and write the flag, and the thread itself sees it through
-  `current_thread().isDaemon()`. It does not change process-exit behavior, so
-  it is not full CPython daemon semantics.
-- `threading.current_thread` returns a `CurrentThread` record resolved from the
-  native registry (ident, name, daemon). `equals` compares exactly those three
-  fields, so the record equals the started `Thread`, but it is not the same
-  object: the `.tr` instance cannot cross into the isolated VM a task runs in.
-- `asyncio.to_thread` runs the function on an isolated OS thread only for a
-  non-capturing closure with a Send-safe result, and the loop blocks while
-  joining it.
+  on the calling thread because its shared cells cannot cross a thread
+  boundary.
+- `threading.current_thread` returns a `CurrentThread` record carrying the
+  same registry handle, ident, name and daemon as the started `Thread`
+  (`equals`/`equalsThread` compare exactly those), but not the instance
+  itself: the `.tr` object cannot cross into the isolated VM a task runs in.
+- `asyncio.to_thread` runs the closure on an isolated OS thread and copies a
+  capturing closure's upvalues when they are Send-safe; the returned `Future`
+  joins the task on first `get()`, which blocks the cooperative loop, and a
+  capture set that is not Send-safe runs synchronously on the loop thread.
+
+`threading.Thread.daemon` is now `implemented`: the registry flag decides what
+normal shutdown does. The `Atexit` exit hook joins non-daemon threads and
+detaches daemons, so a daemon thread never blocks process exit, and
+`setDaemon` raises `RuntimeError` once the thread has started. The hook tracks
+the `Thread` objects started from the main VM; a thread started from inside an
+isolated task VM is outside its list.
 
 The dataset is generated, never hand-edited, by the same command:
 
@@ -326,4 +330,62 @@ of every public declaration under `lib/tt`. A target that no longer exists is
 reported as `missing` rather than silently dropped. To compare another API, add
 it to the `$cpythonEntries` table in the generator and rerun; do not add an
 entry whose target you have not checked.
+
+## C17/C23 and POSIX reference coverage
+
+`docs/reference/c-coverage.json` is a curated, per-API comparison of the
+C-facing surface of `lib/tt` against the C17/C23 standard library headers
+(`assert`, `complex`, `ctype`, `errno`, `fenv`, `float`, `inttypes`, `limits`,
+`locale`, `math`, `setjmp`, `signal`, `stdalign`, `stdarg`, `stdatomic`,
+`stdbit`, `stddef`, `stdint`, `stdio`, `stdlib`, `string`, `time`, `wchar`,
+`threads`) plus the POSIX/system facilities the stdlib claims (files and file
+descriptors, `mmap`, processes, pipes, signals, sockets, termios, poll/select,
+`dlopen`, mutexes and threads, clocks, environment, resource limits).
+
+The dataset is generated, never hand-edited, by:
+
+```
+pwsh scripts/gen-c-coverage.ps1
+```
+
+The generator scans `lib/tt/**/*.tr` for public declarations (functions,
+classes, interfaces, enums, and public consts), then resolves each entry of the
+curated reference table to a `<file-stem>.<declaration>` target. Only APIs that
+were actually compared are listed, so the report is a curated subset, not a
+full C or POSIX surface audit.
+
+Statuses use the shared vocabulary above:
+
+| Status | Meaning here |
+|---|---|
+| `implemented` | A counterpart was located and compared; behavior matches for the compared use. |
+| `partial` | A counterpart exists but differs in the way named in `reason` (for example a C string function mapped to an immutable Titrate string operation, or a full-width type mapped to a `CType` descriptor). |
+| `missing` | No counterpart was located. |
+
+At the time of writing the table covers 37 categories and 568 API entries:
+354 `implemented`, 112 `partial`, 102 `missing`. Per-category counts live in
+the JSON `summary` and `categories` fields; treat them as a snapshot and
+regenerate the file rather than editing it by hand.
+
+The ten most recent closers were `math.h` `fdim`, `logb`, `ilogb`, `lround`,
+`llround`, and `nan` in `Math`, plus `ctype.h` `iscntrl`, `isgraph`, `ispunct`,
+and `isxdigit` in `String` (`isCntrl`, `isGraph`, `isPunct`, `isXdigit`). Each is
+covered by the module's `run_all_*_tests` aggregator.
+
+What remains is mostly structural, not a missing module:
+
+- `fenv.h` is entirely `missing`: the VM exposes no rounding-mode or
+  floating-point exception-flag control.
+- `stdatomic.h` has the atomic classes but no `memory_order` parameter.
+- `stdio.h` lacks the `scanf`/`vprintf` families, `FILE` error indicators
+  (`feof`, `ferror`, `clearerr`), `setvbuf`, `ungetc`, and descriptor access
+  (`fileno`, `fdopen`).
+- `string.h` has the string operations but no raw-memory forms (`memcpy`,
+  `memmove`, `memset`, `memchr`), and Titrate strings are immutable so the
+  pointer-writing functions (`strcpy`, `strncpy`, `strdup`) do not apply.
+- POSIX descriptors are not exposed, so `dup`/`dup2` and `fstat` are absent;
+  `shutdown`, `sigaction`/`sigprocmask`, `alarm`, `pclose`, `clock_settime`, and
+  `dlerror` are also missing.
+- `mbstate_t` and the wide/multibyte conversion-state model are approximated by
+  stateless UTF-8 helpers in `Character`.
 

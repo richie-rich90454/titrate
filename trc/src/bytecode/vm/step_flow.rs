@@ -627,9 +627,9 @@ impl Vm {
                 }
                 fields.reverse();
                 self.push(Value::EnumInstance {
-                    enum_name,
-                    variant,
-                    fields,
+                    enum_name: enum_name.into(),
+                    variant: variant.into(),
+                    fields: Box::new(fields),
                 });
             }
 
@@ -717,9 +717,9 @@ impl Vm {
                 match &val {
                     Value::EnumInstance { variant, fields, .. } => {
                         let expected_variant = self.chunk_string(variant_name_idx)?;
-                        if variant == &expected_variant {
+                        if variant.as_ref() == expected_variant.as_str() {
                             // Match: push the fields as individual values, then true
-                            for f in fields {
+                            for f in fields.iter() {
                                 self.push(f.clone());
                             }
                             self.push(Value::Bool(true));
@@ -803,8 +803,8 @@ impl Vm {
                     }
                     Value::EnumInstance { enum_name: en, .. } |
                     Value::EnumVariant { enum_name: en, .. } => {
-                        en == &class_name
-                            || en.starts_with(&class_name)
+                        en.as_ref() == class_name.as_str()
+                            || en.starts_with(class_name.as_str())
                             || en.strip_suffix(class_name.as_str())
                                 .is_some_and(|prefix| prefix.ends_with('.'))
                     }
@@ -906,7 +906,7 @@ impl Vm {
                 }
                 self.push(Value::Closure {
                     func_idx,
-                    upvalues: shared,
+                    upvalues: Box::new(shared),
                 });
             }
             OpCode::GET_UPVALUE => {
@@ -968,7 +968,7 @@ impl Vm {
                 }
                 self.push(Value::Closure {
                     func_idx,
-                    upvalues: shared,
+                    upvalues: Box::new(shared),
                 });
             }
             OpCode::CLOSURE_CAPTURE => {

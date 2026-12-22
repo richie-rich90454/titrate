@@ -1,0 +1,155 @@
+// Reverse-mode autodiff tests: every op's backward gradient is compared with
+// the analytic derivative and a central finite difference.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+import tt::lang::Double;
+import tt::autodiff::Tape;
+import tt::autodiff::Ops;
+
+fn close(a: double, b: double): bool {
+    let diff: double = Math.abs(a - b);
+    let scale: double = Math.max(1.0, Math.max(Math.abs(a), Math.abs(b)));
+    return diff <= 1e-6 * scale;
+}
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: reverse " + name);
+    } else {
+        io::println("FAIL: reverse " + name);
+    }
+}
+
+fn vec3(a: double, b: double, c: double): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(a);
+    v.add(b);
+    v.add(c);
+    return v;
+}
+
+// Unary op: backward grad vs analytic vs finite difference.
+fn checkRev(name: string, f: fn(Tape, Node): Node, df: fn(double): double, x: double): void {
+    let t: Tape = new Tape();
+    let a: Node = t.scalar(x);
+    let out: Node = f(t, a);
+    t.backward(out);
+    let got: double = a.grad.get(0);
+    let want: double = df(x);
+    let h: double = 1e-6;
+    let tp: Tape = new Tape();
+    let vp: double = f(tp, tp.scalar(x + h)).value.get(0);
+    let tm: Tape = new Tape();
+    let vm: double = f(tm, tm.scalar(x - h)).value.get(0);
+    let fd: double = (vp - vm) / (2.0 * h);
+    let ok: bool = close(got, want) && close(got, fd);
+    if (!ok) {
+        io::println("  got=" + Double.toString(got) + " analytic=" + Double.toString(want)
+            + " fd=" + Double.toString(fd));
+    }
+    report(name, ok);
+}
+
+// Binary op: both parent grads vs analytic vs finite difference.
+fn checkRev2(name: string, f: fn(Tape, Node, Node): Node,
+             dfa: fn(double, double): double, dfb: fn(double, double): double,
+             x: double, y: double): void {
+    let t: Tape = new Tape();
+    let a: Node = t.scalar(x);
+    let b: Node = t.scalar(y);
+    let out: Node = f(t, a, b);
+    t.backward(out);
+    let ga: double = a.grad.get(0);
+    let gb: double = b.grad.get(0);
+    let wa: double = dfa(x, y);
+    let wb: double = dfb(x, y);
+    let h: double = 1e-6;
+    let t1: Tape = new Tape();
+    let vpx: double = f(t1, t1.scalar(x + h), t1.scalar(y)).value.get(0);
+    let t2: Tape = new Tape();
+    let vmx: double = f(t2, t2.scalar(x - h), t2.scalar(y)).value.get(0);
+    let fdx: double = (vpx - vmx) / (2.0 * h);
+    let t3: Tape = new Tape();
+    let vpy: double = f(t3, t3.scalar(x), t3.scalar(y + h)).value.get(0);
+    let t4: Tape = new Tape();
+    let vmy: double = f(t4, t4.scalar(x), t4.scalar(y - h)).value.get(0);
+    let fdy: double = (vpy - vmy) / (2.0 * h);
+    let ok: bool = close(ga, wa) && close(ga, fdx) && close(gb, wb) && close(gb, fdy);
+    if (!ok) {
+        io::println("  ga=" + Double.toString(ga) + " wa=" + Double.toString(wa)
+            + " fdx=" + Double.toString(fdx) + " gb=" + Double.toString(gb)
+            + " wb=" + Double.toString(wb) + " fdy=" + Double.toString(fdy));
+    }
+    report(name, ok);
+}
+
+public fn test_reverse_unary(): void {
+    checkRev("exp", fn(t: Tape, a: Node): Node { return Ops.exp(t, a); },
+        fn(x: double): double { return Math.exp(x); }, 0.5);
+    checkRev("log", fn(t: Tape, a: Node): Node { return Ops.log(t, a); },
+        fn(x: double): double { return 1.0 / x; }, 1.7);
+    checkRev("sqrt", fn(t: Tape, a: Node): Node { return Ops.sqrt(t, a); },
+        fn(x: double): double { return 1.0 / (2.0 * Math.sqrt(x)); }, 2.0);
+    checkRev("sin", fn(t: Tape, a: Node): Node { return Ops.sin(t, a); },
+        fn(x: double): double { return MathTrig.cos(x); }, 0.6);
+    checkRev("cos", fn(t: Tape, a: Node): Node { return Ops.cos(t, a); },
+        fn(x: double): double { return -MathTrig.sin(x); }, 0.6);
+    checkRev("tanh", fn(t: Tape, a: Node): Node { return Ops.tanh(t, a); },
+        fn(x: double): double { let th: double = MathTrig.tanh(x); return 1.0 - th * th; }, 0.4);
+    checkRev("relu", fn(t: Tape, a: Node): Node { return Ops.relu(t, a); },
+        fn(x: double): double { return 1.0; }, 0.7);
+    checkRev("neg", fn(t: Tape, a: Node): Node { return Ops.neg(t, a); },
+        fn(x: double): double { return -1.0; }, 1.2);
+}
+
+public fn test_reverse_binary(): void {
+    checkRev2("add", fn(t: Tape, a: Node, b: Node): Node { return Ops.add(t, a, b); },
+        fn(x: double, y: double): double { return 1.0; },
+        fn(x: double, y: double): double { return 1.0; }, 1.3, -0.4);
+    checkRev2("sub", fn(t: Tape, a: Node, b: Node): Node { return Ops.sub(t, a, b); },
+        fn(x: double, y: double): double { return 1.0; },
+        fn(x: double, y: double): double { return -1.0; }, 1.3, -0.4);
+    checkRev2("mul", fn(t: Tape, a: Node, b: Node): Node { return Ops.mul(t, a, b); },
+        fn(x: double, y: double): double { return y; },
+        fn(x: double, y: double): double { return x; }, 2.0, 3.0);
+    checkRev2("div", fn(t: Tape, a: Node, b: Node): Node { return Ops.div(t, a, b); },
+        fn(x: double, y: double): double { return 1.0 / y; },
+        fn(x: double, y: double): double { return -x / (y * y); }, 3.0, 2.0);
+    checkRev2("pow", fn(t: Tape, a: Node, b: Node): Node { return Ops.pow(t, a, b); },
+        fn(x: double, y: double): double { return y * Math.pow(x, y - 1.0); },
+        fn(x: double, y: double): double { return Math.pow(x, y) * Math.ln(x); }, 2.3, 1.7);
+}
+
+public fn test_reverse_reductions(): void {
+    let t: Tape = new Tape();
+    let x: Node = t.vector(vec3(1.0, 2.0, 3.0));
+    let s: Node = Ops.sum(t, x);
+    t.backward(s);
+    let sumOk: bool = close(s.value.get(0), 6.0)
+        && close(x.grad.get(0), 1.0) && close(x.grad.get(1), 1.0) && close(x.grad.get(2), 1.0);
+    report("sum", sumOk);
+
+    let t2: Tape = new Tape();
+    let y: Node = t2.vector(vec3(1.0, 2.0, 3.0));
+    let m: Node = Ops.mean(t2, y);
+    t2.backward(m);
+    let third: double = 1.0 / 3.0;
+    let meanOk: bool = close(m.value.get(0), 2.0)
+        && close(y.grad.get(0), third) && close(y.grad.get(1), third) && close(y.grad.get(2), third);
+    report("mean", meanOk);
+}
+
+public fn test_reverse_chained(): void {
+    checkRev("sin(x*x)+exp(x)",
+        fn(t: Tape, a: Node): Node {
+            let x2: Node = Ops.mul(t, a, a);
+            let s: Node = Ops.sin(t, x2);
+            let e: Node = Ops.exp(t, a);
+            return Ops.add(t, s, e);
+        },
+        fn(x: double): double {
+            return MathTrig.cos(x * x) * 2.0 * x + Math.exp(x);
+        },
+        0.3);
+}

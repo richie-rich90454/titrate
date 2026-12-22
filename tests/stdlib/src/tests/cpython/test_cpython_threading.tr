@@ -15,7 +15,38 @@ public fn test_thread_active_count(): void {
     }
 }
 
+// Daemon is a pre-start flag that cannot be changed once the thread runs
+// (CPython raises RuntimeError).
+public fn test_thread_daemon_flag(): void {
+    let t: Thread = new Thread(fn(): void { });
+    if (t.isDaemon()) {
+        io::println("FAIL: thread daemon should default false");
+    } else {
+        io::println("PASS: thread daemon defaults false");
+    }
+    t.setDaemon(true);
+    if (!t.isDaemon()) {
+        io::println("FAIL: thread daemon was not set before start");
+    } else {
+        io::println("PASS: thread daemon is set before start");
+    }
+    t.start();
+    var caught: bool = false;
+    try {
+        t.setDaemon(false);
+    } catch (e: string) {
+        caught = true;
+    }
+    if (caught) {
+        io::println("PASS: thread daemon is rejected after start");
+    } else {
+        io::println("FAIL: thread daemon changed after start");
+    }
+    t.join();
+}
+
 public fn run_all_cpython_threading_tests(): void {
     io::println("=== CPython threading parity tests ===");
     test_thread_active_count();
+    test_thread_daemon_flag();
 }

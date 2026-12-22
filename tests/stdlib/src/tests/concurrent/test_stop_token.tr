@@ -35,11 +35,12 @@ public fn test_stop_state_register_callback(): void {
     let ss: StopState = new StopState();
     var called: bool = false;
     let id: int = ss.register(fn(): void { called = true; });
-    // Due to AtomicBool semantics, the state may appear pre-stopped,
-    // causing register to fire immediately and return -1 instead of adding.
-    // Verify the callback was invoked either way.
-    if (called) {
-        io::println("PASS: StopState register callback fired");
+    // A fresh state is not stopped: register stores the callback and returns
+    // its id. The callback fires only when stop is requested.
+    let stored: bool = id >= 0 && ss.callbackCount() == 1 && !called;
+    ss.requestStop();
+    if (stored && called) {
+        io::println("PASS: StopState register callback fires on stop");
     } else {
         io::println("FAIL: StopState register callback did not fire");
     }

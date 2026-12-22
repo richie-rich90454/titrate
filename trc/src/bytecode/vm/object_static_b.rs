@@ -375,9 +375,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: result });
                 self.push(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 });
             }
             // StructExt::packInto(buffer, offset, packed: string) -> void
@@ -533,9 +533,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: result });
                 self.push(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 });
             }
             ("Tar", "build") => {

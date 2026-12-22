@@ -594,9 +594,9 @@ impl Vm {
                         let mut al_fields = HashMap::new();
                         al_fields.insert("_elements".to_string(), Value::Array { elements: parts });
                         self.push(Value::ClassInstance {
-                            class_name: "ArrayList".to_string(),
+                            class_name: Rc::new("ArrayList".to_string()),
                             fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                            vtable: HashMap::new(),
+                            vtable: Rc::new(HashMap::new()),
                         });
                     }
                     (Value::String(str_val), Value::Char(d)) => {
@@ -606,9 +606,9 @@ impl Vm {
                         let mut al_fields = HashMap::new();
                         al_fields.insert("_elements".to_string(), Value::Array { elements: parts });
                         self.push(Value::ClassInstance {
-                            class_name: "ArrayList".to_string(),
+                            class_name: Rc::new("ArrayList".to_string()),
                             fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                            vtable: HashMap::new(),
+                            vtable: Rc::new(HashMap::new()),
                         });
                     }
                     _ => return Err("String.split: expected (String, String) or (String, Char)".to_string()),

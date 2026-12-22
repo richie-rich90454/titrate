@@ -1,0 +1,248 @@
+// Forward.tr - forward-mode automatic differentiation with dual numbers.
+//
+// A Dual carries both the value and the derivative in one seed direction, so
+// every op can propagate the derivative alongside the value. Same op set as
+// the reverse-mode Ops module, including array reductions.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+
+public class Dual {
+    public ArrayList<double> value;
+    public ArrayList<double> deriv;
+
+    public fn init(v: ArrayList<double>, d: ArrayList<double>) {
+        this.value = v;
+        this.deriv = d;
+    }
+
+    public fn size(): int {
+        return this.value.size();
+    }
+}
+
+// Scalar dual seeded with derivative 1.
+public fn dual(v: double): Dual {
+    let vals: ArrayList<double> = new ArrayList<double>();
+    vals.add(v);
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(1.0);
+    return new Dual(vals, d);
+}
+
+// Scalar constant: no derivative.
+public fn constant(v: double): Dual {
+    let vals: ArrayList<double> = new ArrayList<double>();
+    vals.add(v);
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(0.0);
+    return new Dual(vals, d);
+}
+
+public fn dualVector(v: ArrayList<double>, d: ArrayList<double>): Dual {
+    return new Dual(v, d);
+}
+
+public fn add(a: Dual, b: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) + b.value.get(i));
+        d.add(a.deriv.get(i) + b.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn sub(a: Dual, b: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) - b.value.get(i));
+        d.add(a.deriv.get(i) - b.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn mul(a: Dual, b: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) * b.value.get(i));
+        d.add(b.value.get(i) * a.deriv.get(i) + a.value.get(i) * b.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn div(a: Dual, b: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let den: double = b.value.get(i);
+        v.add(a.value.get(i) / den);
+        d.add((a.deriv.get(i) * den - a.value.get(i) * b.deriv.get(i)) / (den * den));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn neg(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(-a.value.get(i));
+        d.add(-a.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn pow(a: Dual, b: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let base: double = a.value.get(i);
+        let e: double = b.value.get(i);
+        let out: double = Math.pow(base, e);
+        v.add(out);
+        let pa: double = e * Math.pow(base, e - 1.0);
+        let pb: double = out * Math.ln(base);
+        d.add(pa * a.deriv.get(i) + pb * b.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn exp(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let e: double = Math.exp(a.value.get(i));
+        v.add(e);
+        d.add(e * a.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn log(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(Math.ln(a.value.get(i)));
+        d.add(a.deriv.get(i) / a.value.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn sqrt(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let s: double = Math.sqrt(a.value.get(i));
+        v.add(s);
+        d.add(a.deriv.get(i) / (2.0 * s));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn sin(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(MathTrig.sin(a.value.get(i)));
+        d.add(MathTrig.cos(a.value.get(i)) * a.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn cos(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(MathTrig.cos(a.value.get(i)));
+        d.add(-MathTrig.sin(a.value.get(i)) * a.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn tanh(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let t: double = MathTrig.tanh(a.value.get(i));
+        v.add(t);
+        d.add((1.0 - t * t) * a.deriv.get(i));
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn relu(a: Dual): Dual {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let d: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let x: double = a.value.get(i);
+        if (x > 0.0) {
+            v.add(x);
+            d.add(a.deriv.get(i));
+        } else {
+            v.add(0.0);
+            d.add(0.0);
+        }
+        i = i + 1;
+    }
+    return new Dual(v, d);
+}
+
+public fn sum(a: Dual): Dual {
+    var total: double = 0.0;
+    var dtotal: double = 0.0;
+    var i: int = 0;
+    while (i < a.value.size()) {
+        total = total + a.value.get(i);
+        dtotal = dtotal + a.deriv.get(i);
+        i = i + 1;
+    }
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(total);
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(dtotal);
+    return new Dual(v, d);
+}
+
+public fn mean(a: Dual): Dual {
+    let n: int = a.value.size();
+    var total: double = 0.0;
+    var dtotal: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + a.value.get(i);
+        dtotal = dtotal + a.deriv.get(i);
+        i = i + 1;
+    }
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(total / (n as double));
+    let d: ArrayList<double> = new ArrayList<double>();
+    d.add(dtotal / (n as double));
+    return new Dual(v, d);
+}

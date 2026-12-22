@@ -1,9 +1,10 @@
 # Grammar
 
-Formal grammar of Titrate in EBNF. It is derived from the language specification
-(`AGENTS.md`) and checked against the recursive-descent parser in
-`trc/src/parser/`. Where the two disagree, the parser wins for what actually
-compiles; see [Spec vs. implementation](#spec-vs-implementation).
+Formal grammar of Titrate in EBNF. Together with the normative
+[language specification](./spec), it is checked against the recursive-descent
+parser in `trc/src/parser/`. Where this grammar and the parser disagree, the
+parser wins for what actually compiles; see
+[Spec vs. implementation](#spec-vs-implementation).
 
 Notation: `::=` defines a production, `|` is alternation, `(...)` groups,
 `?` marks an optional item, `*` repeats zero or more times, `+` repeats one or
@@ -36,7 +37,8 @@ string_literal ::= '"' (string_char | escape | interpolation)* '"'
 interpolation   ::= '${' expression '}'
 escape          ::= '\' ( 'n' | 't' | 'r' | '\' | '"' | "'" | '0' | 'b' | 'f'
                         | 'x' hex_digit+
-                        | 'u' hex_digit hex_digit hex_digit hex_digit )
+                        | 'u' hex_digit hex_digit hex_digit hex_digit
+                        | 'u' '{' hex_digit+ '}' )
 
 (* Raw strings: no escapes, no interpolation, may span lines. The number of
    '#' after the opening quote must match the closing delimiter. *)
@@ -435,47 +437,48 @@ without a return type defaults to `void`. `&mut T` may be written as the single
 
 ## Spec vs. implementation
 
-The parser accepts more than `AGENTS.md` documents. The full list below is
-grouped by kind; everything marked *parser only* is valid input that the
-specification does not describe.
+The parser is the arbiter of what compiles. The inventory below records
+constructs the parser accepts (the normative [language specification](./spec)
+and this grammar describe them), and the one keyword that has no production.
 
-### Accepted by the parser, not documented
+### Accepted by the parser
 
 | Construct | Parser behavior |
 |---|---|
-| `\|>` pipe operator | Lowest precedence; desugars to a call. Listed as an operator in the spec but absent from its precedence table. |
-| `in` membership | Sits between `?:` and `..`. Listed as an operator, absent from the precedence table. |
-| `>>>` and `>>>=` | Unsigned right shift and its compound assignment; missing from the spec's bitwise list. |
-| Index and slice | `x[i]`, `x[a:b]`, `x[a:b:c]`, `x[:b]`, `x[a:]`; slices desugar to `Slice_slice`. Indexing is not described at all. |
-| `try { } finally { }` and `catch` + `finally` | The spec documents only `try`/`catch`. |
-| Optional parentheses | `if`, `while`, `for` conditions may omit the parentheses the spec calls required. |
-| `async fn` / `await` | `async fn` is a top-level declaration; `await` is a unary prefix operator (missing from the spec's unary list). |
-| `where` clauses | Accepted on free functions, methods and sugar methods; the spec only lists `where` as a keyword. |
-| `interface I extends A, B` | Interface inheritance; the spec's interface production has no `extends`. |
-| Generic enums and named variant fields | `enum E<T> { V(name: Type, Type) }`; the spec shows only bare variant types. |
-| Fields without access modifiers | `Type name;`, `name: Type;`, `var name: Type;` all default to private; the spec says fields must be `public` or `private`. |
+| `\|>` pipe operator | Lowest precedence; desugars to a call (spec §4). |
+| `in` membership | Between `?:` and `..`; desugars to a `contains` call or a range test (spec §4). |
+| `>>>` and `>>>=` | Unsigned right shift and its compound assignment (spec §19.5). |
+| Index and slice | `x[i]`, `x[a:b]`, `x[a:b:c]`, `x[:b]`, `x[a:]`; slices desugar to `Slice_slice`. |
+| `try { } finally { }` and `catch` + `finally` | Accepted, but `finally` is currently discarded (spec §25.12). |
+| Optional parentheses | `if`, `while`, `for` conditions may omit them (spec §3.1). |
+| `async fn` / `await` | `async fn` is a top-level declaration; `await` is a unary prefix operator (spec §20.3). |
+| `where` clauses | Accepted on free functions, methods and sugar methods. |
+| `interface I extends A, B` | Interface inheritance. |
+| Generic enums and named variant fields | `enum E<T> { V(name: Type, Type) }`. |
+| Fields without access modifiers | `Type name;`, `name: Type;`, `var name: Type;` all default to private (spec §6.2). |
 | `self` without a type | Defaults to type `Self`. |
 | C-family declarations | `int x = 1;`, `void main() { }`, `const int N = 3;` at the top level, and `int x = 1;` in statement position. |
-| Numeric literal forms | `L`/`l` integer suffix, `h`/`q` float suffixes, scientific notation (`1e5`, `1.5e-3`). The spec's literal grammar shows only a decimal point and `h`/`q`. |
-| String escapes | `\uXXXX` and `\xNN` in addition to the escapes the spec lists. |
-| String interpolation | `${expr}` inside ordinary strings is implemented and desugared to `+`; the spec text says it is planned, while its example says it is available. Raw strings never interpolate. |
+| Numeric literal forms | `L`/`l` integer suffix, `h`/`q` float suffixes, scientific notation (`1e5`, `1.5e-3`). |
+| String escapes | `\uXXXX`, `\u{...}` and `\xNN`. |
+| String interpolation | `${expr}` inside ordinary strings, desugared at parse time; raw strings never interpolate. |
 | Call-site generics | `f<int>(x)` and `Result<int, string>::ok(v)`. |
 | Tuple field access | `pair.0` (numeric member name). |
 | `Owned<T>(expr)` | Expression form of an owned box. |
 | `unsafe` / `region` as expressions | Both blocks are also primary expressions, not only statements. |
-| Missing return types | The parser allows `fn f() { }` (defaults to `void`); the spec says return types must always be declared. |
-| `const X = expr;` | Type annotation is optional; the spec's production requires `const X: type = ...`. |
-| Optional trailing `;` after `do { } while (c)` | The parser accepts it with or without the semicolon. |
-| `private` on top-level declarations | Parsed, though the spec's examples mostly use `public`. |
+| Missing return types | `fn f() { }` is accepted and defaults to `void` (spec §9.1). |
+| `const X = expr;` | The type annotation is optional (spec §5.3). |
+| Optional trailing `;` after `do { } while (c)` | Accepted with or without the semicolon. |
+| `private` on top-level declarations | Parsed. |
 
-### Documented by the spec, not implemented by the parser
+### Not implemented by the parser
 
 | Construct | Reality |
 |---|---|
 | `module` declarations | `module` is a lexer keyword but the parser has no production for it; a `module` statement is a parse error. |
-| Parentheses as mandatory | The spec calls `if (x)`, `while (x)`, `for (x in y)` required; the parser treats them as optional. |
-| `const` requiring `: type` | The parser accepts untyped `const X = ...`. |
-| "Return types must always be explicitly declared" | The parser accepts functions without one. |
+
+The specification no longer requires parentheses around conditions, a type on
+`const`, or an explicit return type: the parser accepts their omission, so
+they are documented as optional (see [spec §3.1, §5.3, §9.1](./spec)).
 
 The spec's `case Ok(v) => ...` pattern form, the `with (let f: T = ...)`
 resource form, tuple destructuring, and both canonical and sugar function

@@ -1,0 +1,73 @@
+// Test file for HyperLogLog.tr
+// Exercises register sizing, bounds checks, leading-zero tracking, the
+// estimate formula for a known register pattern, and sketch merging.
+import tt::datastruct::HyperLogLog;
+
+public fn test_hll_empty(): void {
+    let h: HyperLogLog = new HyperLogLog(4);
+    if (h.size() == 16 && Math_abs(h.estimate()) < 1e-9
+            && h.registerAt(-1) == -1 && h.registerAt(16) == -1
+            && h.registerAt(0) == 0) {
+        io::println("PASS: hll empty");
+    } else {
+        io::println("FAIL: hll empty");
+    }
+}
+
+public fn test_hll_all_registers_one(): void {
+    let h: HyperLogLog = new HyperLogLog(4);
+    var i: int = 0;
+    while (i < 16) {
+        h.add((1 << 30) + i);
+        i = i + 1;
+    }
+    // Every register ends at rho=1, so Z = 8 and E = 0.673 * 256 / 8.
+    var ok: bool = true;
+    i = 0;
+    while (i < 16) {
+        if (h.registerAt(i) != 1) { ok = false; }
+        i = i + 1;
+    }
+    if (ok && Math_abs(h.estimate() - 21.536) < 0.001) {
+        io::println("PASS: hll estimate all registers one");
+    } else {
+        io::println("FAIL: hll estimate all registers one");
+    }
+}
+
+public fn test_hll_max_rho(): void {
+    let h: HyperLogLog = new HyperLogLog(4);
+    h.add(3);
+    h.add((1 << 30) + 3);
+    if (h.registerAt(3) == 28 && h.size() == 16) {
+        io::println("PASS: hll keeps maximum rho");
+    } else {
+        io::println("FAIL: hll keeps maximum rho");
+    }
+}
+
+public fn test_hll_merge(): void {
+    let a: HyperLogLog = new HyperLogLog(4);
+    let b: HyperLogLog = new HyperLogLog(4);
+    var i: int = 0;
+    while (i < 16) {
+        a.add((1 << 30) + i);
+        i = i + 1;
+    }
+    b.add(5);
+    a.merge(b);
+    if (a.registerAt(5) == 28 && a.registerAt(0) == 1 && a.size() == 16
+            && a.estimate() > 21.536 && a.estimate() < 23.0) {
+        io::println("PASS: hll merge");
+    } else {
+        io::println("FAIL: hll merge");
+    }
+}
+
+public fn run_all_hyperloglog_tests(): void {
+    io::println("=== datastruct/HyperLogLog.tr Tests ===");
+    test_hll_empty();
+    test_hll_all_registers_one();
+    test_hll_max_rho();
+    test_hll_merge();
+}

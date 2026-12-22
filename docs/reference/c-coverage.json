@@ -1,0 +1,4821 @@
+{
+  "schemaVersion": 1,
+  "generated": "scripts/gen-c-coverage.ps1",
+  "source": "C17/C23 standard library headers plus the POSIX/system facilities the stdlib claims",
+  "scope": "Curated subset: only APIs that were actually compared against lib/tt. Not a full C or POSIX surface audit.",
+  "disclaimer": "Source-presence comparison with per-entry semantic notes. 'implemented' does not imply tests, backend parity, or byte-for-byte C equivalence; 'partial' and 'missing' name the difference.",
+  "summary": {
+    "categories": 37,
+    "compared": 568,
+    "implemented": 354,
+    "partial": 112,
+    "missing": 102
+  },
+  "categories": [
+    {
+      "id": "assert.h",
+      "compared": 2,
+      "implemented": 0,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "id": "complex.h",
+      "compared": 24,
+      "implemented": 20,
+      "partial": 3,
+      "missing": 1
+    },
+    {
+      "id": "ctype.h",
+      "compared": 15,
+      "implemented": 14,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "errno.h",
+      "compared": 8,
+      "implemented": 8,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "fenv.h",
+      "compared": 17,
+      "implemented": 0,
+      "partial": 0,
+      "missing": 17
+    },
+    {
+      "id": "float.h",
+      "compared": 16,
+      "implemented": 6,
+      "partial": 3,
+      "missing": 7
+    },
+    {
+      "id": "inttypes.h",
+      "compared": 7,
+      "implemented": 0,
+      "partial": 5,
+      "missing": 2
+    },
+    {
+      "id": "limits.h",
+      "compared": 20,
+      "implemented": 10,
+      "partial": 4,
+      "missing": 6
+    },
+    {
+      "id": "locale.h",
+      "compared": 5,
+      "implemented": 0,
+      "partial": 1,
+      "missing": 4
+    },
+    {
+      "id": "math.h",
+      "compared": 74,
+      "implemented": 56,
+      "partial": 11,
+      "missing": 7
+    },
+    {
+      "id": "setjmp.h",
+      "compared": 5,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 2
+    },
+    {
+      "id": "signal.h",
+      "compared": 22,
+      "implemented": 17,
+      "partial": 1,
+      "missing": 4
+    },
+    {
+      "id": "stdalign.h",
+      "compared": 3,
+      "implemented": 0,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "stdarg.h",
+      "compared": 5,
+      "implemented": 5,
+      "partial": 0,
+      "missing": 0
+    },
+    {
+      "id": "stdatomic.h",
+      "compared": 10,
+      "implemented": 7,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "stdbit.h",
+      "compared": 7,
+      "implemented": 4,
+      "partial": 0,
+      "missing": 3
+    },
+    {
+      "id": "stddef.h",
+      "compared": 8,
+      "implemented": 2,
+      "partial": 6,
+      "missing": 0
+    },
+    {
+      "id": "stdint.h",
+      "compared": 30,
+      "implemented": 16,
+      "partial": 13,
+      "missing": 1
+    },
+    {
+      "id": "stdio.h",
+      "compared": 37,
+      "implemented": 15,
+      "partial": 10,
+      "missing": 12
+    },
+    {
+      "id": "stdlib.h",
+      "compared": 39,
+      "implemented": 25,
+      "partial": 12,
+      "missing": 2
+    },
+    {
+      "id": "string.h",
+      "compared": 23,
+      "implemented": 5,
+      "partial": 9,
+      "missing": 9
+    },
+    {
+      "id": "time.h",
+      "compared": 17,
+      "implemented": 5,
+      "partial": 5,
+      "missing": 7
+    },
+    {
+      "id": "wchar.h",
+      "compared": 25,
+      "implemented": 20,
+      "partial": 4,
+      "missing": 1
+    },
+    {
+      "id": "threads.h",
+      "compared": 21,
+      "implemented": 18,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "POSIX files",
+      "compared": 27,
+      "implemented": 20,
+      "partial": 5,
+      "missing": 2
+    },
+    {
+      "id": "POSIX mmap",
+      "compared": 4,
+      "implemented": 2,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "id": "POSIX processes",
+      "compared": 21,
+      "implemented": 19,
+      "partial": 2,
+      "missing": 0
+    },
+    {
+      "id": "POSIX pipes",
+      "compared": 4,
+      "implemented": 1,
+      "partial": 2,
+      "missing": 1
+    },
+    {
+      "id": "POSIX signals",
+      "compared": 6,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 3
+    },
+    {
+      "id": "POSIX sockets",
+      "compared": 15,
+      "implemented": 13,
+      "partial": 1,
+      "missing": 1
+    },
+    {
+      "id": "POSIX termios",
+      "compared": 10,
+      "implemented": 9,
+      "partial": 0,
+      "missing": 1
+    },
+    {
+      "id": "POSIX poll",
+      "compared": 6,
+      "implemented": 5,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "POSIX dlopen",
+      "compared": 4,
+      "implemented": 3,
+      "partial": 0,
+      "missing": 1
+    },
+    {
+      "id": "POSIX mutexes",
+      "compared": 14,
+      "implemented": 13,
+      "partial": 1,
+      "missing": 0
+    },
+    {
+      "id": "POSIX clocks",
+      "compared": 7,
+      "implemented": 2,
+      "partial": 4,
+      "missing": 1
+    },
+    {
+      "id": "POSIX environment",
+      "compared": 6,
+      "implemented": 4,
+      "partial": 0,
+      "missing": 2
+    },
+    {
+      "id": "POSIX rlimits",
+      "compared": 4,
+      "implemented": 4,
+      "partial": 0,
+      "missing": 0
+    }
+  ],
+  "entries": [
+    {
+      "category": "assert.h",
+      "reference": "assert.h:assert",
+      "titrate": "tt::assert::Assert.assertTrue",
+      "status": "partial",
+      "file": "lib/tt/assert/Assert.tr",
+      "reason": "runtime assertion helper; no NDEBUG compile-time removal"
+    },
+    {
+      "category": "assert.h",
+      "reference": "assert.h:static_assert",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no compile-time assertion declaration"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:complex",
+      "titrate": "tt::math::complex::Complex.Complex",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "complex number class with real/imag fields"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:creal",
+      "titrate": "tt::math::complex::Complex.Complex",
+      "status": "partial",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "real/imag are public fields on Complex, not accessor functions"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cimag",
+      "titrate": "tt::math::complex::Complex.Complex",
+      "status": "partial",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "real/imag are public fields on Complex, not accessor functions"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cabs",
+      "titrate": "tt::math::complex::Complex.abs",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:carg",
+      "titrate": "tt::math::complex::Complex.arg",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:conj",
+      "titrate": "tt::math::complex::Complex.conj",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cproj",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no Riemann-sphere projection"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cexp",
+      "titrate": "tt::math::complex::Complex.exp",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:clog",
+      "titrate": "tt::math::complex::Complex.log",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "principal log"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:csqrt",
+      "titrate": "tt::math::complex::Complex.sqrt",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cpow",
+      "titrate": "tt::math::complex::Complex.pow",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:csin",
+      "titrate": "tt::math::complex::Complex.sin",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:ccos",
+      "titrate": "tt::math::complex::Complex.cos",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:ctan",
+      "titrate": "tt::math::complex::Complex.tan",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:csinh",
+      "titrate": "tt::math::complex::Complex.sinh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:ccosh",
+      "titrate": "tt::math::complex::Complex.cosh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:ctanh",
+      "titrate": "tt::math::complex::Complex.tanh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:casin",
+      "titrate": "tt::math::complex::Complex.asin",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cacos",
+      "titrate": "tt::math::complex::Complex.acos",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:catan",
+      "titrate": "tt::math::complex::Complex.atan",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:casinh",
+      "titrate": "tt::math::complex::Complex.asinh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:cacosh",
+      "titrate": "tt::math::complex::Complex.acosh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:catanh",
+      "titrate": "tt::math::complex::Complex.atanh",
+      "status": "implemented",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "complex.h",
+      "reference": "complex.h:CMPLX",
+      "titrate": "tt::math::complex::Complex.Complex",
+      "status": "partial",
+      "file": "lib/tt/math/complex/Complex.tr",
+      "reason": "constructed with new Complex(real, imag) instead of a macro"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isalnum",
+      "titrate": "tt::lang::String.isAlnum",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "whole-string predicate over every character"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isalpha",
+      "titrate": "tt::lang::String.isAlpha",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "whole-string predicate over every character"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isblank",
+      "titrate": "tt::lang::String.isBlank",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "isBlank accepts any whitespace; C isblank is only space and tab"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:iscntrl",
+      "titrate": "tt::lang::String.isCntrl",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "C0 controls and DEL"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isdigit",
+      "titrate": "tt::lang::String.isDigit",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "ASCII digits"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isgraph",
+      "titrate": "tt::lang::String.isGraph",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "ASCII printable, excluding space"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:islower",
+      "titrate": "tt::lang::String.isLower",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "whole-string predicate"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isprint",
+      "titrate": "tt::lang::String.isPrintable",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "printable characters"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:ispunct",
+      "titrate": "tt::lang::String.isPunct",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "ASCII printable, non-alnum, non-space"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isspace",
+      "titrate": "tt::lang::String.isSpace",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "same whitespace set"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isupper",
+      "titrate": "tt::lang::String.isUpper",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "whole-string predicate"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isxdigit",
+      "titrate": "tt::lang::String.isXdigit",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "ASCII hexadecimal digits"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:tolower",
+      "titrate": "tt::lang::Character.toLowerCase",
+      "status": "implemented",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "single char conversion"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:toupper",
+      "titrate": "tt::lang::Character.toUpperCase",
+      "status": "implemented",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "single char conversion"
+    },
+    {
+      "category": "ctype.h",
+      "reference": "ctype.h:isascii",
+      "titrate": "tt::lang::String.isAscii",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "ASCII range test"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:errno",
+      "titrate": "tt::lang::Errno.errno",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "module-level errno read; setErrno is the write side"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:strerror",
+      "titrate": "tt::lang::Errno.strerror",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:perror",
+      "titrate": "tt::lang::Errno.perror",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "prints prefix plus strerror(errno)"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:EDOM",
+      "titrate": "tt::lang::Errno.EDOM",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "constant loaded from data/lang/errno.json"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:ERANGE",
+      "titrate": "tt::lang::Errno.ERANGE",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:EINVAL",
+      "titrate": "tt::lang::Errno.EINVAL",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:ENOENT",
+      "titrate": "tt::lang::Errno.ENOENT",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "errno.h",
+      "reference": "errno.h:EEXIST",
+      "titrate": "tt::lang::Errno.EEXIST",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:feclearexcept",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point exception-flag control"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fetestexcept",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point exception-flag control"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fegetexceptflag",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point exception-flag control"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:feraiseexcept",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point exception-flag control"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fesetexceptflag",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point exception-flag control"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fegetround",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no rounding-mode access"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fesetround",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no rounding-mode access"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fegetenv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point environment object"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:fesetenv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point environment object"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:feholdexcept",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point environment object"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:feupdateenv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no floating-point environment object"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_INVALID",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exception-flag constants"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_DIVBYZERO",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exception-flag constants"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_OVERFLOW",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exception-flag constants"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_UNDERFLOW",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exception-flag constants"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_INEXACT",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exception-flag constants"
+    },
+    {
+      "category": "fenv.h",
+      "reference": "fenv.h:FE_TONEAREST",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no rounding-mode constants"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_MAX",
+      "titrate": "tt::lang::NumericLimits.FLOAT_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "largest float"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_MIN",
+      "titrate": "tt::lang::NumericLimits.FLOAT_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "smallest normalized float"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_EPSILON",
+      "titrate": "tt::lang::NumericLimits.FLOAT_EPSILON",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "float epsilon"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_MAX",
+      "titrate": "tt::lang::NumericLimits.DOUBLE_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "largest double"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_MIN",
+      "titrate": "tt::lang::NumericLimits.DOUBLE_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "smallest normalized double"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_EPSILON",
+      "titrate": "tt::lang::NumericLimits.DOUBLE_EPSILON",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "double epsilon"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:LDBL_MAX",
+      "titrate": "tt::lang::NumericLimits.QUAD_MAX",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "quad is the 128-bit float; long double is not a distinct type"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:LDBL_MIN",
+      "titrate": "tt::lang::NumericLimits.QUAD_MIN",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "quad is the 128-bit float; long double is not a distinct type"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:LDBL_EPSILON",
+      "titrate": "tt::lang::NumericLimits.QUAD_EPSILON",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "quad is the 128-bit float; long double is not a distinct type"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_RADIX",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no radix constant (binary floating point is implicit)"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_MANT_DIG",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no mantissa-width constant"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_MANT_DIG",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no mantissa-width constant"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_DIG",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no decimal-precision constant"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_DIG",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no decimal-precision constant"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:FLT_MIN_EXP",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exponent-range constants"
+    },
+    {
+      "category": "float.h",
+      "reference": "float.h:DBL_MIN_EXP",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no exponent-range constants"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:intmax_t",
+      "titrate": "tt::ffi::Ctypes.c_long",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no intmax_t alias; Ctypes exposes a 64-bit CType descriptor and long is 64-bit"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:uintmax_t",
+      "titrate": "tt::ffi::Ctypes.c_ulong",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no uintmax_t alias; Ctypes exposes a 64-bit CType descriptor"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:imaxabs",
+      "titrate": "tt::math::Math.absInt",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "int argument only; no intmax_t type"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:imaxdiv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no imaxdiv_t result type"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:strtoimax",
+      "titrate": "tt::lang::StdLib.strtol",
+      "status": "partial",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "long result; no intmax_t alias"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:strtoumax",
+      "titrate": "tt::lang::StdLib.strtoul",
+      "status": "partial",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "long result; no uintmax_t alias"
+    },
+    {
+      "category": "inttypes.h",
+      "reference": "inttypes.h:PRId64",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "format macros are not needed; Format.sprintf takes a %d-style spec"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:CHAR_BIT",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no constant; a Titrate byte is 8 bits by construction"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:SCHAR_MAX",
+      "titrate": "tt::lang::NumericLimits.BYTE_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "byte is the 8-bit signed type"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:SCHAR_MIN",
+      "titrate": "tt::lang::NumericLimits.BYTE_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "byte is the 8-bit signed type"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:UCHAR_MAX",
+      "titrate": "tt::lang::NumericLimits.U8_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "u8 is the 8-bit unsigned type"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:SHRT_MAX",
+      "titrate": "tt::lang::NumericLimits.SHORT_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "short is 16-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:SHRT_MIN",
+      "titrate": "tt::lang::NumericLimits.SHORT_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "short is 16-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:USHRT_MAX",
+      "titrate": "tt::lang::NumericLimits.U16_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "u16 is 16-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:INT_MAX",
+      "titrate": "tt::lang::NumericLimits.INT_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "int is 32-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:INT_MIN",
+      "titrate": "tt::lang::NumericLimits.INT_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "int is 32-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:UINT_MAX",
+      "titrate": "tt::lang::NumericLimits.U32_MAX",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "u32 max is exposed as a long-typed constant"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:LONG_MAX",
+      "titrate": "tt::lang::NumericLimits.LONG_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "long is 64-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:LONG_MIN",
+      "titrate": "tt::lang::NumericLimits.LONG_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "long is 64-bit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:ULONG_MAX",
+      "titrate": "tt::lang::NumericLimits.U64_MAX",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "u64 max is exposed as a long-typed constant"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:LLONG_MAX",
+      "titrate": "tt::lang::NumericLimits.LONG_MAX",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "long is already 64-bit, so longlong is not a distinct type"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:LLONG_MIN",
+      "titrate": "tt::lang::NumericLimits.LONG_MIN",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "long is already 64-bit, so longlong is not a distinct type"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:CHAR_MAX",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "char is a string of one code point; no narrow integer limit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:CHAR_MIN",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "char is a string of one code point; no narrow integer limit"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:PATH_MAX",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no path-length constant"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:NAME_MAX",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no filename-length constant"
+    },
+    {
+      "category": "limits.h",
+      "reference": "limits.h:MB_LEN_MAX",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no multibyte-length constant"
+    },
+    {
+      "category": "locale.h",
+      "reference": "locale.h:setlocale",
+      "titrate": "tt::i18n::Locale.global",
+      "status": "partial",
+      "file": "lib/tt/i18n/Locale.tr",
+      "reason": "Locale exposes process locale facets but does not mutate the C runtime locale"
+    },
+    {
+      "category": "locale.h",
+      "reference": "locale.h:localeconv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no localeconv struct; Locale has per-facet getters (NumGet, MoneyGet)"
+    },
+    {
+      "category": "locale.h",
+      "reference": "locale.h:LC_ALL",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no LC_* category constants"
+    },
+    {
+      "category": "locale.h",
+      "reference": "locale.h:LC_NUMERIC",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no LC_* category constants"
+    },
+    {
+      "category": "locale.h",
+      "reference": "locale.h:lconv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no lconv struct"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:acos",
+      "titrate": "tt::math::MathTrig.acos",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:asin",
+      "titrate": "tt::math::MathTrig.asin",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:atan",
+      "titrate": "tt::math::MathTrig.atan",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:atan2",
+      "titrate": "tt::math::MathTrig.atan2",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:cos",
+      "titrate": "tt::math::MathTrig.cos",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:sin",
+      "titrate": "tt::math::MathTrig.sin",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:tan",
+      "titrate": "tt::math::MathTrig.tan",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:acosh",
+      "titrate": "tt::math::MathTrig.acosh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:asinh",
+      "titrate": "tt::math::MathTrig.asinh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:atanh",
+      "titrate": "tt::math::MathTrig.atanh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:cosh",
+      "titrate": "tt::math::MathTrig.cosh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:sinh",
+      "titrate": "tt::math::MathTrig.sinh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:tanh",
+      "titrate": "tt::math::MathTrig.tanh",
+      "status": "implemented",
+      "file": "lib/tt/math/MathTrig.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:exp",
+      "titrate": "tt::math::MathAdvanced.exp",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:exp2",
+      "titrate": "tt::math::Math.exp2",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:expm1",
+      "titrate": "tt::math::Math.expm1",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:frexp",
+      "titrate": "tt::math::Math.frexp",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:ldexp",
+      "titrate": "tt::math::Math.ldexp",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:log",
+      "titrate": "tt::math::MathAdvanced.ln",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "natural log"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:log10",
+      "titrate": "tt::math::MathAdvanced.log10",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:log1p",
+      "titrate": "tt::math::Math.log1p",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:log2",
+      "titrate": "tt::math::MathAdvanced.log2",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:logb",
+      "titrate": "tt::math::Math.logb",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "exponent of |x| as a double"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:ilogb",
+      "titrate": "tt::math::Math.ilogb",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "exponent of |x| as an int"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:modf",
+      "titrate": "tt::math::Math.modf",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "returns a Pair of fractional and integral parts"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:scalbn",
+      "titrate": "tt::math::Math.scalb",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "scalb scales by a power of two with an int exponent"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:scalbln",
+      "titrate": "tt::math::Math.scalb",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "scalb scales by a power of two with an int exponent"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:cbrt",
+      "titrate": "tt::math::MathAdvanced.cbrt",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fabs",
+      "titrate": "tt::math::Math.fabs",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:hypot",
+      "titrate": "tt::math::MathAdvanced.hypot",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:pow",
+      "titrate": "tt::math::MathAdvanced.pow",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:sqrt",
+      "titrate": "tt::math::MathAdvanced.sqrt",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:erf",
+      "titrate": "tt::math::Math.erf",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:erfc",
+      "titrate": "tt::math::Math.erfc",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:lgamma",
+      "titrate": "tt::math::Math.lgamma",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:tgamma",
+      "titrate": "tt::math::Math.gamma",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "gamma is a Lanczos approximation; pole and negative-argument handling differs from tgamma"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:ceil",
+      "titrate": "tt::math::Math.ceil",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:floor",
+      "titrate": "tt::math::Math.floor",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:nearbyint",
+      "titrate": "tt::math::Math.round",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "round returns long and always rounds half up; nearbyint honors the rounding mode"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:rint",
+      "titrate": "tt::math::Math.round",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "round returns long and always rounds half up; rint honors the rounding mode"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:lrint",
+      "titrate": "tt::math::Math.lround",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "lround rounds half away from zero; lrint honors the rounding mode"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:llrint",
+      "titrate": "tt::math::Math.llround",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "llround rounds half away from zero; llrint honors the rounding mode"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:round",
+      "titrate": "tt::math::Math.round",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "returns long; C round returns double with halfway away from zero"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:lround",
+      "titrate": "tt::math::Math.lround",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "halfway cases away from zero"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:llround",
+      "titrate": "tt::math::Math.llround",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "long is 64-bit"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:trunc",
+      "titrate": "tt::math::Math.trunc",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fmod",
+      "titrate": "tt::math::Math.fmod",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:remainder",
+      "titrate": "tt::math::Math.remainder",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "IEEE 754 remainder"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:remquo",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no function returning the remainder plus quotient bits"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:copysign",
+      "titrate": "tt::math::Math.copysign",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:nan",
+      "titrate": "tt::math::Math.nan",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "quiet NaN; the tag is accepted but not encoded in the payload"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:nextafter",
+      "titrate": "tt::math::Math.nextafter",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:nexttoward",
+      "titrate": "tt::math::Math.nextafter",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "nextafter takes a double direction, not a long-double target"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fdim",
+      "titrate": "tt::math::Math.fdim",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "positive difference"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fmax",
+      "titrate": "tt::math::Math.fmax",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fmin",
+      "titrate": "tt::math::Math.fmin",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fma",
+      "titrate": "tt::math::MathAdvanced.fma",
+      "status": "implemented",
+      "file": "lib/tt/math/MathAdvanced.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:fpclassify",
+      "titrate": "tt::lang::NumericLimits.isFinite",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "classification is split across isFinite/isNaN/isInfinite/isSubnormal instead of one FP_* result"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isfinite",
+      "titrate": "tt::math::Math.isfinite",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isinf",
+      "titrate": "tt::math::Math.isinf",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isnan",
+      "titrate": "tt::math::Math.isnan",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isnormal",
+      "titrate": "tt::lang::NumericLimits.isSubnormal",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "inverse test only; no isnormal"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:signbit",
+      "titrate": "tt::lang::NumericLimits.signbit",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isgreater",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the > operator covers ordered values; there is no macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isgreaterequal",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the >= operator covers ordered values; there is no macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isless",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the < operator covers ordered values; there is no macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:islessequal",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the <= operator covers ordered values; there is no macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:islessgreater",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:isunordered",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no isnan-ordered macro form"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:INFINITY",
+      "titrate": "tt::math::Math.INF",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "infinity constant"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:NAN",
+      "titrate": "tt::math::Math.NAN",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "quiet NaN constant"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:HUGE_VAL",
+      "titrate": "tt::math::Math.INF",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "positive infinity"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:M_PI",
+      "titrate": "tt::math::Math.PI",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "pi constant"
+    },
+    {
+      "category": "math.h",
+      "reference": "math.h:M_E",
+      "titrate": "tt::math::Math.E",
+      "status": "implemented",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "e constant"
+    },
+    {
+      "category": "setjmp.h",
+      "reference": "setjmp.h:jmp_buf",
+      "titrate": "tt::lang::SetJmp.SetJmpBuffer",
+      "status": "implemented",
+      "file": "lib/tt/lang/SetJmp.tr",
+      "reason": "buffer object"
+    },
+    {
+      "category": "setjmp.h",
+      "reference": "setjmp.h:setjmp",
+      "titrate": "tt::lang::SetJmp.setjmp",
+      "status": "implemented",
+      "file": "lib/tt/lang/SetJmp.tr",
+      "reason": "marks the buffer"
+    },
+    {
+      "category": "setjmp.h",
+      "reference": "setjmp.h:longjmp",
+      "titrate": "tt::lang::SetJmp.longjmp",
+      "status": "implemented",
+      "file": "lib/tt/lang/SetJmp.tr",
+      "reason": "throws a tagged exception the buffer recognizes"
+    },
+    {
+      "category": "setjmp.h",
+      "reference": "setjmp.h:sigsetjmp",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal-mask-aware jump buffer"
+    },
+    {
+      "category": "setjmp.h",
+      "reference": "setjmp.h:siglongjmp",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal-mask-aware jump buffer"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:signal",
+      "titrate": "tt::sys::Signal.signal",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "registers a handler"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:raise",
+      "titrate": "tt::sys::Signal.raise",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "dispatches to the registered handler"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:kill",
+      "titrate": "tt::sys::Os.kill",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "sends a signal to a pid"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIG_DFL",
+      "titrate": "tt::sys::Signal.SIG_DFL",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "default handler"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIG_IGN",
+      "titrate": "tt::sys::Signal.SIG_IGN",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "ignore handler"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIG_ERR",
+      "titrate": "tt::sys::Signal.SIG_ERR",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "error handler sentinel"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGINT",
+      "titrate": "tt::sys::Signal.SIGINT",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGTERM",
+      "titrate": "tt::sys::Signal.SIGTERM",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGKILL",
+      "titrate": "tt::sys::Signal.SIGKILL",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGSEGV",
+      "titrate": "tt::sys::Signal.SIGSEGV",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGABRT",
+      "titrate": "tt::sys::Signal.SIGABRT",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGFPE",
+      "titrate": "tt::sys::Signal.SIGFPE",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGILL",
+      "titrate": "tt::sys::Signal.SIGILL",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGALRM",
+      "titrate": "tt::sys::Signal.SIGALRM",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGCHLD",
+      "titrate": "tt::sys::Signal.SIGCHLD",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGPIPE",
+      "titrate": "tt::sys::Signal.SIGPIPE",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:SIGSTOP",
+      "titrate": "tt::sys::Signal.SIGSTOP",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:sig_atomic_t",
+      "titrate": "tt::sys::Signal.sig_atomic_t",
+      "status": "partial",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "returns an int; there is no distinct type alias"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:sigaction",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no sigaction struct or syscall wrapper"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:sigemptyset",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal-set type"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:sigaddset",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal-set type"
+    },
+    {
+      "category": "signal.h",
+      "reference": "signal.h:sigprocmask",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal mask control"
+    },
+    {
+      "category": "stdalign.h",
+      "reference": "stdalign.h:alignof",
+      "titrate": "tt::lang::CStdDef.alignof",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "runtime layout registry keyed by type name, not a compile-time operator"
+    },
+    {
+      "category": "stdalign.h",
+      "reference": "stdalign.h:alignas",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no alignment specifier"
+    },
+    {
+      "category": "stdalign.h",
+      "reference": "stdalign.h:max_align_t",
+      "titrate": "tt::lang::CStdDef.max_align_t_alignment",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "alignment value only; no max_align_t type"
+    },
+    {
+      "category": "stdarg.h",
+      "reference": "stdarg.h:va_list",
+      "titrate": "tt::lang::StdArg.VaList",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdArg.tr",
+      "reason": "argument cursor over an ArrayList of values"
+    },
+    {
+      "category": "stdarg.h",
+      "reference": "stdarg.h:va_start",
+      "titrate": "tt::lang::StdArg.va_start",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdArg.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdarg.h",
+      "reference": "stdarg.h:va_arg",
+      "titrate": "tt::lang::StdArg.va_arg",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdArg.tr",
+      "reason": "takes a type-name string"
+    },
+    {
+      "category": "stdarg.h",
+      "reference": "stdarg.h:va_end",
+      "titrate": "tt::lang::StdArg.va_end",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdArg.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdarg.h",
+      "reference": "stdarg.h:va_copy",
+      "titrate": "tt::lang::StdArg.va_copy",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdArg.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_int",
+      "titrate": "tt::concurrent::Atomic.AtomicInt",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic integer class"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_long",
+      "titrate": "tt::concurrent::Atomic.AtomicLong",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "atomic long class"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_load",
+      "titrate": "tt::concurrent::Atomic.get",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_store",
+      "titrate": "tt::concurrent::Atomic.set",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_fetch_add",
+      "titrate": "tt::concurrent::Atomic.fetchAdd",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "returns the previous value"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_fetch_sub",
+      "titrate": "tt::concurrent::Atomic.fetchSub",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "returns the previous value"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_exchange",
+      "titrate": "tt::concurrent::Atomic.exchange",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "returns the previous value"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_compare_exchange_strong",
+      "titrate": "tt::concurrent::Atomic.compareAndSwap",
+      "status": "partial",
+      "file": "lib/tt/concurrent/Atomic.tr",
+      "reason": "returns bool instead of writing the old value into expected"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:atomic_flag",
+      "titrate": "tt::concurrent::AtomicBool.AtomicBool",
+      "status": "partial",
+      "file": "lib/tt/concurrent/AtomicBool.tr",
+      "reason": "AtomicBool has get/set/compareAndSwap; no atomic_flag_test_and_set/clear pair"
+    },
+    {
+      "category": "stdatomic.h",
+      "reference": "stdatomic.h:memory_order",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no memory-order enum; atomics expose no ordering parameter"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_count_ones",
+      "titrate": "tt::lang::Integer.bitCount",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "population count"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_leading_zeros",
+      "titrate": "tt::lang::Integer.numberOfLeadingZeros",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_trailing_zeros",
+      "titrate": "tt::lang::Integer.numberOfTrailingZeros",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_bit_floor",
+      "titrate": "tt::lang::Integer.highestOneBit",
+      "status": "implemented",
+      "file": "lib/tt/lang/Integer.tr",
+      "reason": "largest power of two not above the value"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_bit_ceil",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no smallest power of two not below the value"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_bit_width",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no bit-width helper"
+    },
+    {
+      "category": "stdbit.h",
+      "reference": "stdbit.h:stdc_has_single_bit",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no power-of-two predicate"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:size_t",
+      "titrate": "tt::lang::CStdDef.size_t_size",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "reports the size as an int; there is no distinct unsigned size type"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:ptrdiff_t",
+      "titrate": "tt::lang::CStdDef.ptrdiff_t_size",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "reports the size as an int; there is no distinct pointer-difference type"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:max_align_t",
+      "titrate": "tt::lang::CStdDef.max_align_t_alignment",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "alignment value only; no max_align_t type"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:offsetof",
+      "titrate": "tt::lang::CStdDef.offsetof",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "runtime layout registry keyed by type name, not a compile-time operator"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:NULL",
+      "titrate": "tt::lang::CStdDef.nullptr_value",
+      "status": "partial",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "the language null literal is the null value; nullptr_value exposes a NullptrT"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:nullptr_t",
+      "titrate": "tt::lang::CStdDef.NullptrT",
+      "status": "implemented",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "null pointer type"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:wchar_t",
+      "titrate": "tt::lang::WChar.WChar",
+      "status": "partial",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "WChar wraps an int code point; wide values are not a distinct primitive"
+    },
+    {
+      "category": "stddef.h",
+      "reference": "stddef.h:SIZE_MAX",
+      "titrate": "tt::lang::CStdDef.size_t_max",
+      "status": "implemented",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "size_t maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:int8_t",
+      "titrate": "tt::ffi::Ctypes.c_byte",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; byte is the actual 8-bit signed primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:int16_t",
+      "titrate": "tt::ffi::Ctypes.c_short",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; short is the actual 16-bit signed primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:int32_t",
+      "titrate": "tt::ffi::Ctypes.c_int",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; int is the actual 32-bit signed primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:int64_t",
+      "titrate": "tt::ffi::Ctypes.c_long",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; long is the actual 64-bit signed primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uint8_t",
+      "titrate": "tt::ffi::Ctypes.c_ubyte",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; u8 is the actual 8-bit unsigned primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uint16_t",
+      "titrate": "tt::ffi::Ctypes.c_ushort",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; u16 is the actual 16-bit unsigned primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uint32_t",
+      "titrate": "tt::ffi::Ctypes.c_uint",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; u32 is the actual 32-bit unsigned primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uint64_t",
+      "titrate": "tt::ffi::Ctypes.c_ulong",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "CType descriptors expose the width; u64 is the actual 64-bit unsigned primitive"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:intptr_t",
+      "titrate": "tt::ffi::Ctypes.c_long",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no intptr_t alias; Ctypes exposes a 64-bit descriptor"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uintptr_t",
+      "titrate": "tt::ffi::Ctypes.c_ulong",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no uintptr_t alias; Ctypes exposes a 64-bit descriptor"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:intmax_t",
+      "titrate": "tt::ffi::Ctypes.c_long",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no intmax_t alias; long is already 64-bit"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:uintmax_t",
+      "titrate": "tt::ffi::Ctypes.c_ulong",
+      "status": "partial",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "no uintmax_t alias; Ctypes exposes a 64-bit descriptor"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT8_MAX",
+      "titrate": "tt::lang::NumericLimits.BYTE_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "8-bit signed maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT8_MIN",
+      "titrate": "tt::lang::NumericLimits.BYTE_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "8-bit signed minimum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT16_MAX",
+      "titrate": "tt::lang::NumericLimits.SHORT_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "16-bit signed maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT16_MIN",
+      "titrate": "tt::lang::NumericLimits.SHORT_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "16-bit signed minimum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT32_MAX",
+      "titrate": "tt::lang::NumericLimits.INT_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "32-bit signed maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT32_MIN",
+      "titrate": "tt::lang::NumericLimits.INT_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "32-bit signed minimum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT64_MAX",
+      "titrate": "tt::lang::NumericLimits.LONG_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "64-bit signed maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT64_MIN",
+      "titrate": "tt::lang::NumericLimits.LONG_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "64-bit signed minimum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:UINT8_MAX",
+      "titrate": "tt::lang::NumericLimits.U8_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "8-bit unsigned maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:UINT16_MAX",
+      "titrate": "tt::lang::NumericLimits.U16_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "16-bit unsigned maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:UINT32_MAX",
+      "titrate": "tt::lang::NumericLimits.U32_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "32-bit unsigned maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:UINT64_MAX",
+      "titrate": "tt::lang::NumericLimits.U64_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "64-bit unsigned maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:SIZE_MAX",
+      "titrate": "tt::lang::CStdDef.size_t_max",
+      "status": "implemented",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "size_t maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:PTRDIFF_MAX",
+      "titrate": "tt::lang::CStdDef.ptrdiff_t_max",
+      "status": "implemented",
+      "file": "lib/tt/lang/CStdDef.tr",
+      "reason": "ptrdiff_t maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:WCHAR_MAX",
+      "titrate": "tt::lang::WChar.WCHAR_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "wide character maximum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:WCHAR_MIN",
+      "titrate": "tt::lang::WChar.WCHAR_MIN",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "wide character minimum"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INTMAX_MAX",
+      "titrate": "tt::lang::NumericLimits.LONG_MAX",
+      "status": "partial",
+      "file": "lib/tt/lang/NumericLimits.tr",
+      "reason": "no intmax_t alias; long is 64-bit"
+    },
+    {
+      "category": "stdint.h",
+      "reference": "stdint.h:INT8_C",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no typed-literal macros; integer literals are the language form"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:remove",
+      "titrate": "tt::sys::Os.remove",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of an int code"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:rename",
+      "titrate": "tt::sys::Os.rename",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result instead of an int code"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:tmpfile",
+      "titrate": "tt::io::Tempfile.TemporaryFile",
+      "status": "implemented",
+      "file": "lib/tt/io/Tempfile.tr",
+      "reason": "anonymous temporary file object"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:tmpnam",
+      "titrate": "tt::tempfile::Tempfile.createTempFile",
+      "status": "partial",
+      "file": "lib/tt/tempfile/Tempfile.tr",
+      "reason": "creates a temporary file instead of only generating a name"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:printf",
+      "titrate": "tt::io::Format.sprintf",
+      "status": "partial",
+      "file": "lib/tt/io/Format.tr",
+      "reason": "formatting exists; io::print writes the result"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fprintf",
+      "titrate": "tt::io::Format.sprintf",
+      "status": "partial",
+      "file": "lib/tt/io/Format.tr",
+      "reason": "formatting exists; a FILE-target overload does not"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:sprintf",
+      "titrate": "tt::io::Format.sprintf",
+      "status": "implemented",
+      "file": "lib/tt/io/Format.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:snprintf",
+      "titrate": "tt::io::Format.formatToN",
+      "status": "partial",
+      "file": "lib/tt/io/Format.tr",
+      "reason": "writes at most n characters into a StringBuilder"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:vprintf",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no va_list-driven formatting"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:scanf",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no formatted input parser"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:sscanf",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no formatted input parser"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fopen",
+      "titrate": "tt::io::File.open",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "path plus mode string"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fclose",
+      "titrate": "tt::io::File.close",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fflush",
+      "titrate": "tt::io::File.flush",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fread",
+      "titrate": "tt::io::File.readBytes",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "reads a byte string"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fwrite",
+      "titrate": "tt::io::File.writeBytes",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "writes a byte string"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fgetc",
+      "titrate": "tt::io::FileReader.read",
+      "status": "partial",
+      "file": "lib/tt/io/FileReader.tr",
+      "reason": "returns a string chunk, not one int code"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fgets",
+      "titrate": "tt::io::File.readLine",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "reads one line"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fputc",
+      "titrate": "tt::io::FileWriter.write",
+      "status": "partial",
+      "file": "lib/tt/io/FileWriter.tr",
+      "reason": "writes a string, not one int code"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fputs",
+      "titrate": "tt::io::File.write",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "writes a string"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:getchar",
+      "titrate": "tt::io::IO.readLine",
+      "status": "partial",
+      "file": "lib/tt/io/IO.tr",
+      "reason": "line-oriented, not one character"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:putchar",
+      "titrate": "tt::io::IO.print",
+      "status": "partial",
+      "file": "lib/tt/io/IO.tr",
+      "reason": "writes a string, not one int code"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:puts",
+      "titrate": "tt::io::IO.println",
+      "status": "implemented",
+      "file": "lib/tt/io/IO.tr",
+      "reason": "writes a line"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:ungetc",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no pushback buffer"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fseek",
+      "titrate": "tt::io::File.seek",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "position plus whence"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:ftell",
+      "titrate": "tt::io::File.tell",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:rewind",
+      "titrate": "tt::io::File.seek",
+      "status": "partial",
+      "file": "lib/tt/io/File.tr",
+      "reason": "seek(0) on an obtained handle; no dedicated rewind"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:feof",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no end-of-file indicator"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:ferror",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no error indicator"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:clearerr",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no error indicator"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:perror",
+      "titrate": "tt::lang::Errno.perror",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:setvbuf",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no buffering-mode control"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fileno",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "file descriptors are not exposed"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:fdopen",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "file descriptors are not exposed"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:popen",
+      "titrate": "tt::sys::Os.popen",
+      "status": "partial",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "runs the command and returns its output; no FILE handle or pclose"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:pclose",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no popen handle to close"
+    },
+    {
+      "category": "stdio.h",
+      "reference": "stdio.h:EOF",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no EOF sentinel; readers return an empty string or a null line"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:atof",
+      "titrate": "tt::lang::StdLib.atof",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:atoi",
+      "titrate": "tt::lang::StdLib.atoi",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:atol",
+      "titrate": "tt::lang::StdLib.atol",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:strtod",
+      "titrate": "tt::lang::StdLib.strtod",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "returns value plus end index"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:strtol",
+      "titrate": "tt::lang::StdLib.strtol",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "returns value plus end index"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:strtoul",
+      "titrate": "tt::lang::StdLib.strtoul",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "returns value plus end index"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:strtoll",
+      "titrate": "tt::lang::StdLib.strtol",
+      "status": "partial",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "long is already 64-bit; no separate strtoll"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:strtoull",
+      "titrate": "tt::lang::StdLib.strtoul",
+      "status": "partial",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "long is already 64-bit; no separate strtoull"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:rand",
+      "titrate": "tt::lang::StdLib.rand",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "LCG PRNG"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:srand",
+      "titrate": "tt::lang::StdLib.srand",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "seeds the LCG"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:RAND_MAX",
+      "titrate": "tt::lang::StdLib.RAND_MAX",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "constant"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:malloc",
+      "titrate": "tt::lang::StdLib.malloc",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "GC-backed byte block"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:calloc",
+      "titrate": "tt::lang::StdLib.calloc",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "zero-initialized byte block"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:realloc",
+      "titrate": "tt::lang::StdLib.realloc",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "resizes a block"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:free",
+      "titrate": "tt::lang::StdLib.free",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "marks the block freed"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:abort",
+      "titrate": "tt::lang::StdLib.abort",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "exits with failure"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:exit",
+      "titrate": "tt::lang::StdLib.exit",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "runs atexit handlers then exits"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:atexit",
+      "titrate": "tt::lang::StdLib.atexit",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "LIFO handlers"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:_Exit",
+      "titrate": "tt::sys::Os._exit",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "exits without atexit handlers"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:quick_exit",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no quick_exit / at_quick_exit pair"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:getenv",
+      "titrate": "tt::sys::Os.getEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:setenv",
+      "titrate": "tt::sys::Os.setEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:unsetenv",
+      "titrate": "tt::sys::Os.unsetEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:system",
+      "titrate": "tt::sys::Os.system",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "spawns a shell command"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:qsort",
+      "titrate": "tt::lang::StdLib.qsort",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "comparator-driven sort"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:bsearch",
+      "titrate": "tt::lang::StdLib.bsearch",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "returns an index or -1"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:abs",
+      "titrate": "tt::math::Math.absInt",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "int only; Math.abs is the double form"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:labs",
+      "titrate": "tt::math::Math.absInt",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "int argument only; no long overload"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:llabs",
+      "titrate": "tt::math::Math.absInt",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "int argument only; no longlong overload"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:div",
+      "titrate": "tt::math::Math.floorDiv",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "quotient only; no div_t struct"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:ldiv",
+      "titrate": "tt::math::Math.floorMod",
+      "status": "partial",
+      "file": "lib/tt/math/Math.tr",
+      "reason": "remainder only; no ldiv_t struct"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:mblen",
+      "titrate": "tt::lang::Character.mbrtoc32",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "UTF-8 decoding with a byte array and index; no mbstate_t"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:mbtowc",
+      "titrate": "tt::lang::Character.mbrtoc32",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "UTF-8 decoding with a byte array and index; no mbstate_t"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:wctomb",
+      "titrate": "tt::lang::Character.c32rtomb",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "encodes a Char32 to UTF-8 bytes; no mbstate_t"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:mbstowcs",
+      "titrate": "tt::lang::Character.mbrtoc32",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "single-character decode; no whole-string converter"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:wcstombs",
+      "titrate": "tt::lang::Character.c32rtomb",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "single-character encode; no whole-string converter"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:aligned_alloc",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no alignment-parameter allocator"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:EXIT_SUCCESS",
+      "titrate": "tt::lang::StdLib.EXIT_SUCCESS",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "constant 0"
+    },
+    {
+      "category": "stdlib.h",
+      "reference": "stdlib.h:EXIT_FAILURE",
+      "titrate": "tt::lang::StdLib.EXIT_FAILURE",
+      "status": "implemented",
+      "file": "lib/tt/lang/StdLib.tr",
+      "reason": "constant 1"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:memcpy",
+      "titrate": "tt::util::Array.frombytes",
+      "status": "partial",
+      "file": "lib/tt/util/Array.tr",
+      "reason": "byte string to Array<int>; no overlapping raw memory copy"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:memmove",
+      "titrate": "tt::util::Array.frombytes",
+      "status": "partial",
+      "file": "lib/tt/util/Array.tr",
+      "reason": "byte string to Array<int>; no overlapping raw memory copy"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:memset",
+      "titrate": "tt::util::Array.fill",
+      "status": "partial",
+      "file": "lib/tt/util/Array.tr",
+      "reason": "typed element fill on Array<T>; no raw byte buffer"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:memcmp",
+      "titrate": "tt::lang::String.compareTo",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "lexicographic string compare; no length-bounded byte compare"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:memchr",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no raw byte search"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strlen",
+      "titrate": "tt::lang::String.length",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "character count"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strcat",
+      "titrate": "tt::lang::String.concat",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "concatenation"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strncat",
+      "titrate": "tt::lang::String.concat",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "no length bound"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strcmp",
+      "titrate": "tt::lang::String.compareTo",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "lexicographic comparison"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strncmp",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no length-bounded comparison; substring first"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strcpy",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "strings are immutable values; assignment copies"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strncpy",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "strings are immutable values; assignment copies"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strchr",
+      "titrate": "tt::lang::String.indexOfChar",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "takes a char code and returns an index, not a pointer"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strrchr",
+      "titrate": "tt::lang::String.lastIndexOf",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "takes a string and returns an index, not a pointer"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strstr",
+      "titrate": "tt::lang::String.indexOf",
+      "status": "implemented",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "substring search returning an index"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strtok",
+      "titrate": "tt::lang::String.split",
+      "status": "partial",
+      "file": "lib/tt/lang/String.tr",
+      "reason": "eager split on a delimiter set; no stateful token cursor (WChar.wcstokNext is the wide equivalent)"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strerror",
+      "titrate": "tt::lang::Errno.strerror",
+      "status": "implemented",
+      "file": "lib/tt/lang/Errno.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strspn",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no span-of-set search"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strcspn",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no span-of-set search"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strpbrk",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no any-of-set search"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strcoll",
+      "titrate": "tt::i18n::Locale.compare",
+      "status": "partial",
+      "file": "lib/tt/i18n/Locale.tr",
+      "reason": "locale-aware comparison through the Locale module, not a C collation function"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strxfrm",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no collation transform"
+    },
+    {
+      "category": "string.h",
+      "reference": "string.h:strdup",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "strings are values; assignment already copies"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:time",
+      "titrate": "tt::time::Time.epochSeconds",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "returns double seconds, not time_t"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:clock",
+      "titrate": "tt::time::Time.processTime",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "process CPU time"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:difftime",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "subtract two doubles instead"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:mktime",
+      "titrate": "tt::time::DateTime.timestamp",
+      "status": "partial",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "DateTime keeps calendar fields; no struct tm normalization"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:strftime",
+      "titrate": "tt::time::DateTime.strftime",
+      "status": "implemented",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "pattern formatting"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:localtime",
+      "titrate": "tt::time::Time.localtime",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "returns a StructTime"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:gmtime",
+      "titrate": "tt::time::DateTime.utc",
+      "status": "partial",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "returns a DateTime, not struct tm"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:asctime",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no fixed-format struct tm renderer; DateTime.format covers patterns"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:ctime",
+      "titrate": "tt::time::DateTime.toString",
+      "status": "partial",
+      "file": "lib/tt/time/DateTime.tr",
+      "reason": "DateTime rendering, not the fixed C ctime format"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:clock_gettime",
+      "titrate": "tt::time::Time.monotonic",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "monotonic clock only; no clockid selection"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:clock_settime",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the clock is not settable"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:nanosleep",
+      "titrate": "tt::time::Time.sleepSeconds",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "sleep for a duration"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:timespec",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no timespec struct; Duration covers most uses"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:tm",
+      "titrate": "tt::time::Time.StructTime",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "struct tm-shaped record"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:CLOCKS_PER_SEC",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "process time is already in seconds"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:CLOCK_MONOTONIC",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no clockid constants"
+    },
+    {
+      "category": "time.h",
+      "reference": "time.h:CLOCK_REALTIME",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no clockid constants"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wchar_t",
+      "titrate": "tt::lang::WChar.WChar",
+      "status": "partial",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "WChar wraps an int code point; wide values are not a distinct primitive"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcslen",
+      "titrate": "tt::lang::WChar.wcslen",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcscpy",
+      "titrate": "tt::lang::WChar.wcscpy",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "returns the destination string"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcsncpy",
+      "titrate": "tt::lang::WChar.wcsncpy",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "count-bounded copy"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcscat",
+      "titrate": "tt::lang::WChar.wcscat",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "concatenation"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcsncat",
+      "titrate": "tt::lang::WChar.wcsncat",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "count-bounded concatenation"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcscmp",
+      "titrate": "tt::lang::WChar.wcscmp",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "code-point comparison"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcsncmp",
+      "titrate": "tt::lang::WChar.wcsncmp",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "count-bounded comparison"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcschr",
+      "titrate": "tt::lang::WChar.wcschr",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "returns an index"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcsrchr",
+      "titrate": "tt::lang::WChar.wcsrchr",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "returns an index"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcsstr",
+      "titrate": "tt::lang::WChar.wcsstr",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "returns an index"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcstof",
+      "titrate": "tt::lang::WChar.wcstof",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "parses a prefix"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcstol",
+      "titrate": "tt::lang::WChar.wcstol",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "parses a prefix"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcstoul",
+      "titrate": "tt::lang::WChar.wcstoul",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "parses a prefix"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcstok",
+      "titrate": "tt::lang::WChar.wcstokNext",
+      "status": "partial",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "explicit state object instead of the hidden static cursor"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wprintf",
+      "titrate": "tt::lang::WChar.wprintf",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "writes to stdout"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:getwchar",
+      "titrate": "tt::lang::WChar.getwchar",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "reads stdin"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:putwchar",
+      "titrate": "tt::lang::WChar.putwchar",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "writes stdout"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:fgetwc",
+      "titrate": "tt::lang::WChar.fgetwc",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "reads stdin"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:fputwc",
+      "titrate": "tt::lang::WChar.fputwc",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "writes stdout"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:ungetwc",
+      "titrate": "tt::lang::WChar.ungetwc",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "pushback helper"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wscanf",
+      "titrate": "tt::lang::WChar.wscanf",
+      "status": "implemented",
+      "file": "lib/tt/lang/WChar.tr",
+      "reason": "reads a line"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:mbrtowc",
+      "titrate": "tt::lang::Character.mbrtoc32",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "UTF-8 byte decoding; no mbstate_t"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:wcrtomb",
+      "titrate": "tt::lang::Character.c32rtomb",
+      "status": "partial",
+      "file": "lib/tt/lang/Character.tr",
+      "reason": "UTF-8 encoding; no mbstate_t"
+    },
+    {
+      "category": "wchar.h",
+      "reference": "wchar.h:mbstate_t",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no conversion-state type"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_t",
+      "titrate": "tt::concurrent::Thread.Thread",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "thread handle class"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_create",
+      "titrate": "tt::concurrent::Thread.startWithRunnable",
+      "status": "partial",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "starts an isolated task; a capturing closure is not Send-safe"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_join",
+      "titrate": "tt::concurrent::Thread.join",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "waits for completion"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_detach",
+      "titrate": "tt::concurrent::Thread.detach",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_yield",
+      "titrate": "tt::concurrent::Thread.yield",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_sleep",
+      "titrate": "tt::concurrent::Thread.sleep",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "sleep for milliseconds"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:thrd_exit",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no thread-local exit"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:mtx_t",
+      "titrate": "tt::concurrent::Mutex.Mutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "mutex class"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:mtx_lock",
+      "titrate": "tt::concurrent::Mutex.lock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:mtx_unlock",
+      "titrate": "tt::concurrent::Mutex.unlock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:mtx_trylock",
+      "titrate": "tt::concurrent::Mutex.tryLock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:mtx_timedlock",
+      "titrate": "tt::concurrent::Mutex.tryLockFor",
+      "status": "partial",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "bounded wait instead of an absolute deadline"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:cnd_t",
+      "titrate": "tt::concurrent::ConditionVariable.ConditionVariable",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "condition variable class"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:cnd_wait",
+      "titrate": "tt::concurrent::ConditionVariable.wait",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:cnd_signal",
+      "titrate": "tt::concurrent::ConditionVariable.notifyOne",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:cnd_broadcast",
+      "titrate": "tt::concurrent::ConditionVariable.notifyAll",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:tss_t",
+      "titrate": "tt::concurrent::ThreadLocal.ThreadLocal",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "thread-local storage"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:tss_get",
+      "titrate": "tt::concurrent::ThreadLocal.get",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:tss_set",
+      "titrate": "tt::concurrent::ThreadLocal.set",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:once_flag",
+      "titrate": "tt::concurrent::OnceFlag.OnceFlag",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/OnceFlag.tr",
+      "reason": "one-time init flag"
+    },
+    {
+      "category": "threads.h",
+      "reference": "threads.h:call_once",
+      "titrate": "tt::concurrent::OnceFlag.callOnce",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/OnceFlag.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX open",
+      "titrate": "tt::io::File.open",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "path plus mode string"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX close",
+      "titrate": "tt::io::File.close",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX read",
+      "titrate": "tt::io::FileReader.read",
+      "status": "partial",
+      "file": "lib/tt/io/FileReader.tr",
+      "reason": "returns a string chunk; descriptors are not exposed"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX write",
+      "titrate": "tt::io::FileWriter.write",
+      "status": "partial",
+      "file": "lib/tt/io/FileWriter.tr",
+      "reason": "writes a string; descriptors are not exposed"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX lseek",
+      "titrate": "tt::io::File.seek",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "position plus whence"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX stat",
+      "titrate": "tt::sys::Os.stat",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "stat_result-shaped map"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX lstat",
+      "titrate": "tt::sys::Os.lstat",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same shape"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX fstat",
+      "titrate": "tt::file::Path.fileSize",
+      "status": "partial",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "size only; no fd-based stat"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX access",
+      "titrate": "tt::sys::Os.access",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "mode bits"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX chmod",
+      "titrate": "tt::sys::Os.chmod",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "mode bits"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX mkdir",
+      "titrate": "tt::sys::Os.mkdir",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX rmdir",
+      "titrate": "tt::sys::Os.rmdir",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX unlink",
+      "titrate": "tt::file::Path.unlink",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "removes a file"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX rename",
+      "titrate": "tt::sys::Os.rename",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX opendir",
+      "titrate": "tt::file::Directory.Directory",
+      "status": "partial",
+      "file": "lib/tt/file/Directory.tr",
+      "reason": "directory handle class; listing is the main use"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX readdir",
+      "titrate": "tt::file::Directory.list",
+      "status": "implemented",
+      "file": "lib/tt/file/Directory.tr",
+      "reason": "returns names"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX realpath",
+      "titrate": "tt::file::Path.realPath",
+      "status": "implemented",
+      "file": "lib/tt/file/Path.tr",
+      "reason": "canonical path"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX umask",
+      "titrate": "tt::sys::Os.umask",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX chdir",
+      "titrate": "tt::sys::Os.chdir",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX getcwd",
+      "titrate": "tt::sys::Os.getcwd",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX symlink",
+      "titrate": "tt::sys::Os.symlink",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX readlink",
+      "titrate": "tt::sys::Os.readlink",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns Result"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX link",
+      "titrate": "tt::sys::Os.link",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "hard link"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX truncate",
+      "titrate": "tt::io::File.truncate",
+      "status": "implemented",
+      "file": "lib/tt/io/File.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX fsync",
+      "titrate": "tt::io::File.flush",
+      "status": "partial",
+      "file": "lib/tt/io/File.tr",
+      "reason": "flush only; no durability guarantee"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX dup",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "file descriptors are not exposed"
+    },
+    {
+      "category": "POSIX files",
+      "reference": "POSIX dup2",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "file descriptors are not exposed"
+    },
+    {
+      "category": "POSIX mmap",
+      "reference": "POSIX mmap",
+      "titrate": "tt::io::Mmap.Mmap",
+      "status": "partial",
+      "file": "lib/tt/io/Mmap.tr",
+      "reason": "file-backed mapping of a whole file; no address/length/protection args"
+    },
+    {
+      "category": "POSIX mmap",
+      "reference": "POSIX munmap",
+      "titrate": "tt::io::Mmap.close",
+      "status": "implemented",
+      "file": "lib/tt/io/Mmap.tr",
+      "reason": "releases the mapping"
+    },
+    {
+      "category": "POSIX mmap",
+      "reference": "POSIX msync",
+      "titrate": "tt::io::Mmap.flush",
+      "status": "implemented",
+      "file": "lib/tt/io/Mmap.tr",
+      "reason": "flushes the mapping"
+    },
+    {
+      "category": "POSIX mmap",
+      "reference": "POSIX mprotect",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no protection control"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX fork",
+      "titrate": "tt::sys::Os.fork",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX execv",
+      "titrate": "tt::sys::Os.execv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "path plus argument list"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX execve",
+      "titrate": "tt::sys::Os.execve",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "path, arguments, environment"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX waitpid",
+      "titrate": "tt::sys::Os.waitpid",
+      "status": "partial",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns a (pid, status) tuple instead of writing status"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getpid",
+      "titrate": "tt::sys::Os.getpid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getppid",
+      "titrate": "tt::sys::Os.getppid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX _exit",
+      "titrate": "tt::sys::Os._exit",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX kill",
+      "titrate": "tt::sys::Os.kill",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "sends a signal"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getuid",
+      "titrate": "tt::sys::Os.getuid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getgid",
+      "titrate": "tt::sys::Os.getgid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX geteuid",
+      "titrate": "tt::sys::Os.geteuid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getegid",
+      "titrate": "tt::sys::Os.getegid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX setuid",
+      "titrate": "tt::sys::Os.setuid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns int status"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX setgid",
+      "titrate": "tt::sys::Os.setgid",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "returns int status"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX nice",
+      "titrate": "tt::sys::Os.nice",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX system",
+      "titrate": "tt::sys::Os.system",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "spawns a shell command"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX popen",
+      "titrate": "tt::sys::Os.popen",
+      "status": "partial",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "runs the command and returns output; no FILE handle"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX uname",
+      "titrate": "tt::sys::Os.uname",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "system identification"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX getpgrp",
+      "titrate": "tt::sys::Os.getpgrp",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX killpg",
+      "titrate": "tt::sys::Os.killpg",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX processes",
+      "reference": "POSIX chroot",
+      "titrate": "tt::sys::Os.chroot",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX pipes",
+      "reference": "POSIX pipe",
+      "titrate": "tt::io::Pipe.createPipe",
+      "status": "implemented",
+      "file": "lib/tt/io/Pipe.tr",
+      "reason": "in-process reader/writer pair"
+    },
+    {
+      "category": "POSIX pipes",
+      "reference": "POSIX mkfifo",
+      "titrate": "tt::io::Pipe.create",
+      "status": "partial",
+      "file": "lib/tt/io/Pipe.tr",
+      "reason": "named pipe addressed by name; platform support varies"
+    },
+    {
+      "category": "POSIX pipes",
+      "reference": "POSIX popen",
+      "titrate": "tt::sys::Os.popen",
+      "status": "partial",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "runs the command and returns output; no FILE handle"
+    },
+    {
+      "category": "POSIX pipes",
+      "reference": "POSIX pclose",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no popen handle to close"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX signal",
+      "titrate": "tt::sys::Signal.signal",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "registers a handler"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX raise",
+      "titrate": "tt::sys::Signal.raise",
+      "status": "implemented",
+      "file": "lib/tt/sys/Signal.tr",
+      "reason": "dispatches to the handler"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX kill",
+      "titrate": "tt::sys::Os.kill",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "sends a signal"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX sigaction",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no sigaction struct or syscall wrapper"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX sigprocmask",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no signal mask control"
+    },
+    {
+      "category": "POSIX signals",
+      "reference": "POSIX alarm",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no alarm timer"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX socket",
+      "titrate": "tt::net::Socket.Socket",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "socket handle class"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX bind",
+      "titrate": "tt::net::Socket.bind",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "host plus port"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX listen",
+      "titrate": "tt::net::Socket.listen",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "backlog"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX accept",
+      "titrate": "tt::net::Socket.accept",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "returns a connected socket"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX connect",
+      "titrate": "tt::net::Socket.connect",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "host plus port"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX send",
+      "titrate": "tt::net::Socket.send",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "returns the byte count"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX recv",
+      "titrate": "tt::net::Socket.recv",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "reads up to a buffer size"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX close",
+      "titrate": "tt::net::Socket.close",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX inet_pton",
+      "titrate": "tt::net::Socket.inetPton",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "address conversion"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX inet_ntop",
+      "titrate": "tt::net::Socket.inetNtop",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "address conversion"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX getaddrinfo",
+      "titrate": "tt::net::Socket.getAddrInfo",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "returns address strings"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX gethostbyname",
+      "titrate": "tt::net::Socket.getHostByName",
+      "status": "implemented",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "returns an address"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX setsockopt",
+      "titrate": "tt::net::Socket.setNoDelay",
+      "status": "partial",
+      "file": "lib/tt/net/Socket.tr",
+      "reason": "specific option helpers instead of a generic setsockopt"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX shutdown",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no half-close"
+    },
+    {
+      "category": "POSIX sockets",
+      "reference": "POSIX select",
+      "titrate": "tt::sys::Selectors.select",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "read/write/except lists"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcgetattr",
+      "titrate": "tt::os::Termios.tcgetattr",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "returns a TermiosAttr"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcsetattr",
+      "titrate": "tt::os::Termios.tcsetattr",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "when plus attribute object"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcsendbreak",
+      "titrate": "tt::os::Termios.tcsendbreak",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcdrain",
+      "titrate": "tt::os::Termios.tcdrain",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcflush",
+      "titrate": "tt::os::Termios.tcflush",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcflow",
+      "titrate": "tt::os::Termios.tcflow",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcgetpgrp",
+      "titrate": "tt::os::Termios.tcgetpgrp",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX tcsetpgrp",
+      "titrate": "tt::os::Termios.tcsetpgrp",
+      "status": "implemented",
+      "file": "lib/tt/os/Termios.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX cfmakeraw",
+      "titrate": "tt::os::Tty.setraw",
+      "status": "implemented",
+      "file": "lib/tt/os/Tty.tr",
+      "reason": "switches the terminal to raw mode"
+    },
+    {
+      "category": "POSIX termios",
+      "reference": "POSIX cfgetispeed",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "speed fields are read/written through TermiosAttr"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX poll",
+      "titrate": "tt::sys::Selectors.poll",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "registers fds and waits"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX select",
+      "titrate": "tt::sys::Selectors.select",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "read/write/except lists"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX epoll_create",
+      "titrate": "tt::sys::Selectors.createEpoll",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "epoll handle"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX epoll_ctl",
+      "titrate": "tt::sys::Selectors.register",
+      "status": "partial",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "register/unregister/modify instead of one ctl call"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX epoll_wait",
+      "titrate": "tt::sys::Selectors.poll",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "returns (fd, event) pairs"
+    },
+    {
+      "category": "POSIX poll",
+      "reference": "POSIX kqueue",
+      "titrate": "tt::sys::Selectors.createKqueue",
+      "status": "implemented",
+      "file": "lib/tt/sys/Selectors.tr",
+      "reason": "kqueue handle"
+    },
+    {
+      "category": "POSIX dlopen",
+      "reference": "POSIX dlopen",
+      "titrate": "tt::ffi::Ctypes.CDLL_load",
+      "status": "implemented",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "loads a shared library"
+    },
+    {
+      "category": "POSIX dlopen",
+      "reference": "POSIX dlsym",
+      "titrate": "tt::ffi::Ctypes.get",
+      "status": "implemented",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "resolves a symbol"
+    },
+    {
+      "category": "POSIX dlopen",
+      "reference": "POSIX dlclose",
+      "titrate": "tt::ffi::Ctypes.close",
+      "status": "implemented",
+      "file": "lib/tt/ffi/Ctypes.tr",
+      "reason": "unloads the library"
+    },
+    {
+      "category": "POSIX dlopen",
+      "reference": "POSIX dlerror",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "failures throw instead of setting a dlerror string"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_mutex_init",
+      "titrate": "tt::concurrent::Mutex.Mutex",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "mutex class"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_mutex_lock",
+      "titrate": "tt::concurrent::Mutex.lock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_mutex_unlock",
+      "titrate": "tt::concurrent::Mutex.unlock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_mutex_trylock",
+      "titrate": "tt::concurrent::Mutex.tryLock",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Mutex.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_cond_wait",
+      "titrate": "tt::concurrent::ConditionVariable.wait",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_cond_signal",
+      "titrate": "tt::concurrent::ConditionVariable.notifyOne",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_cond_broadcast",
+      "titrate": "tt::concurrent::ConditionVariable.notifyAll",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ConditionVariable.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_create",
+      "titrate": "tt::concurrent::Thread.startWithRunnable",
+      "status": "partial",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "starts an isolated task; a capturing closure is not Send-safe"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_join",
+      "titrate": "tt::concurrent::Thread.join",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_self",
+      "titrate": "tt::concurrent::Thread.currentId",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Thread.tr",
+      "reason": "current thread id"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX pthread_key_create",
+      "titrate": "tt::concurrent::ThreadLocal.ThreadLocal",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/ThreadLocal.tr",
+      "reason": "thread-local storage"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX sem_init",
+      "titrate": "tt::concurrent::Semaphore.Semaphore",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Semaphore.tr",
+      "reason": "counting semaphore"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX sem_wait",
+      "titrate": "tt::concurrent::Semaphore.acquire",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Semaphore.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX mutexes",
+      "reference": "POSIX sem_post",
+      "titrate": "tt::concurrent::Semaphore.release",
+      "status": "implemented",
+      "file": "lib/tt/concurrent/Semaphore.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX clock_gettime",
+      "titrate": "tt::time::Time.monotonic",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "monotonic clock only; no clockid selection"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX clock_settime",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "the clock is not settable"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX gettimeofday",
+      "titrate": "tt::time::Time.epochSeconds",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "returns double seconds, not timeval"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX nanosleep",
+      "titrate": "tt::time::Time.sleepSeconds",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "sleep for a duration"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX sleep",
+      "titrate": "tt::time::Time.sleepSeconds",
+      "status": "implemented",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "sleep for a duration"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX usleep",
+      "titrate": "tt::time::Time.sleepSeconds",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "takes seconds as a double, not microseconds"
+    },
+    {
+      "category": "POSIX clocks",
+      "reference": "POSIX time",
+      "titrate": "tt::time::Time.epochSeconds",
+      "status": "partial",
+      "file": "lib/tt/time/Time.tr",
+      "reason": "returns double seconds, not time_t"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX getenv",
+      "titrate": "tt::sys::Os.getEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX setenv",
+      "titrate": "tt::sys::Os.setEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX unsetenv",
+      "titrate": "tt::sys::Os.unsetEnv",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "same operation"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX environ",
+      "titrate": "tt::sys::Os.environ",
+      "status": "implemented",
+      "file": "lib/tt/sys/Os.tr",
+      "reason": "raw environment string"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX clearenv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "no whole-environment clear"
+    },
+    {
+      "category": "POSIX environment",
+      "reference": "POSIX putenv",
+      "titrate": "",
+      "status": "missing",
+      "file": "",
+      "reason": "setEnv covers the use"
+    },
+    {
+      "category": "POSIX rlimits",
+      "reference": "POSIX getrlimit",
+      "titrate": "tt::os::Resource.getrlimit",
+      "status": "implemented",
+      "file": "lib/tt/os/Resource.tr",
+      "reason": "returns an Rlimit"
+    },
+    {
+      "category": "POSIX rlimits",
+      "reference": "POSIX setrlimit",
+      "titrate": "tt::os::Resource.setrlimit",
+      "status": "implemented",
+      "file": "lib/tt/os/Resource.tr",
+      "reason": "soft and hard limits"
+    },
+    {
+      "category": "POSIX rlimits",
+      "reference": "POSIX getrusage",
+      "titrate": "tt::os::Resource.getrusage",
+      "status": "implemented",
+      "file": "lib/tt/os/Resource.tr",
+      "reason": "returns a Rusage"
+    },
+    {
+      "category": "POSIX rlimits",
+      "reference": "POSIX RLIMIT_NOFILE",
+      "titrate": "tt::os::Resource.RLIMIT_NOFILE",
+      "status": "implemented",
+      "file": "lib/tt/os/Resource.tr",
+      "reason": "constant"
+    }
+  ]
+}

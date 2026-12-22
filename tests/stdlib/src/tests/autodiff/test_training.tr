@@ -1,0 +1,106 @@
+// The tape drives a real training loop: Dense layer, MSE loss and SGD steps.
+// Each step builds a fresh tape so the recorded graph stays small.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::lang::Double;
+import tt::autodiff::Tape;
+import tt::autodiff::Ops;
+import tt::autodiff::Dense;
+
+fn vec1(x: double): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(x);
+    return v;
+}
+
+fn data2(): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(1.0);
+    v.add(2.0);
+    return v;
+}
+
+fn labels2(): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(3.0);
+    v.add(5.0);
+    return v;
+}
+
+// Sum of squared errors over the samples: y = 2x + 1.
+fn totalLoss(t: Tape, dense: Dense, xs: ArrayList<double>, ys: ArrayList<double>): Node {
+    var total: Node = t.scalar(0.0);
+    var i: int = 0;
+    while (i < xs.size()) {
+        let x: Node = t.vector(vec1(xs.get(i)));
+        let pred: Node = dense.forward(t, x);
+        let l: Node = mseLoss(t, pred, ys.get(i));
+        total = Ops.add(t, total, l);
+        i = i + 1;
+    }
+    return total;
+}
+
+public fn test_one_sgd_step_decreases_loss(): void {
+    let t0: Tape = new Tape();
+    let d0: Dense = new Dense(t0, vec1(0.5), 0.0);
+    let xs: ArrayList<double> = data2();
+    let ys: ArrayList<double> = labels2();
+
+    let loss0: Node = totalLoss(t0, d0, xs, ys);
+    t0.backward(loss0);
+    let before: double = loss0.value.get(0);
+    let wGrad: double = d0.weights.grad.get(0);
+    let bGrad: double = d0.bias.grad.get(0);
+    d0.sgdStep(0.05);
+
+    let t1: Tape = new Tape();
+    let d1: Dense = new Dense(t1, d0.weights.value, d0.bias.value.get(0));
+    let loss1: Node = totalLoss(t1, d1, xs, ys);
+    let after: double = loss1.value.get(0);
+    let w: double = d1.weights.value.get(0);
+    let ok: bool = after < before && w > 0.5 && wGrad < 0.0 && bGrad < 0.0;
+    if (ok) {
+        io::println("PASS: one SGD step lowers loss " + Double.toString(before)
+            + " -> " + Double.toString(after) + " (w=" + Double.toString(w) + ")");
+    } else {
+        io::println("FAIL: one SGD step before=" + Double.toString(before)
+            + " after=" + Double.toString(after) + " w=" + Double.toString(w));
+    }
+}
+
+public fn test_training_converges(): void {
+    var w: ArrayList<double> = vec1(0.2);
+    var b: double = -0.5;
+    let xs: ArrayList<double> = data2();
+    let ys: ArrayList<double> = labels2();
+    var step: int = 0;
+    while (step < 60) {
+        let idx: int = step % 2;
+        let sx: ArrayList<double> = vec1(xs.get(idx));
+        let sy: ArrayList<double> = vec1(ys.get(idx));
+        let t: Tape = new Tape();
+        let dense: Dense = new Dense(t, w, b);
+        let loss: Node = totalLoss(t, dense, sx, sy);
+        t.backward(loss);
+        dense.sgdStep(0.05);
+        w = dense.weights.value;
+        b = dense.bias.value.get(0);
+        step = step + 1;
+    }
+
+    let tf: Tape = new Tape();
+    let df: Dense = new Dense(tf, w, b);
+    let finalLoss: Node = totalLoss(tf, df, xs, ys);
+    let ok: bool = finalLoss.value.get(0) < 0.01
+        && Math.abs(w.get(0) - 2.0) < 0.1 && Math.abs(b - 1.0) < 0.2;
+    if (ok) {
+        io::println("PASS: training converges (w=" + Double.toString(w.get(0))
+            + ", b=" + Double.toString(b) + ", loss="
+            + Double.toString(finalLoss.value.get(0)) + ")");
+    } else {
+        io::println("FAIL: training did not converge (w=" + Double.toString(w.get(0))
+            + ", b=" + Double.toString(b) + ", loss="
+            + Double.toString(finalLoss.value.get(0)) + ")");
+    }
+}

@@ -256,7 +256,7 @@ fn test_json_parse() {
     let result = vm.call_native_by_name("Json_parse", &[json_str]).expect("Json_parse should succeed");
     match result {
         Value::ClassInstance { class_name, .. } => {
-            assert_eq!(class_name, "HashMap", "Json_parse should return a HashMap class instance");
+            assert_eq!(&*class_name, "HashMap", "Json_parse should return a HashMap class instance");
         }
         other => panic!("Expected ClassInstance from Json_parse, got {:?}", other),
     }

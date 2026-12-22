@@ -481,9 +481,9 @@ use super::vm_with_chunk;
             elements: vec![Value::String(Rc::new("Alice".to_string()))],
         });
         let hashmap = Value::ClassInstance {
-            class_name: "HashMap".to_string(),
+            class_name: Rc::new("HashMap".to_string()),
             fields: Rc::new(RefCell::new(fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         let result = native_json_stringify(&[hashmap]).unwrap();
         match result {
@@ -501,9 +501,9 @@ use super::vm_with_chunk;
         fields.insert("x".to_string(), Value::Int(10));
         fields.insert("y".to_string(), Value::Int(20));
         let instance = Value::ClassInstance {
-            class_name: "Point".to_string(),
+            class_name: Rc::new("Point".to_string()),
             fields: Rc::new(RefCell::new(fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         let result = native_json_stringify(&[instance]).unwrap();
         match result {

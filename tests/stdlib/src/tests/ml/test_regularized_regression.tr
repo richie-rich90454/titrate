@@ -1,0 +1,115 @@
+// Tests for ml/LinearRegression.tr Ridge and Lasso.
+import tt::ml::LinearRegression;
+import tt::util::ArrayList;
+
+fn approx(a: double, b: double, eps: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) < eps;
+}
+
+fn rows1(values: ArrayList<double>): ArrayList<ArrayList<double>> {
+    let out: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < values.size()) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(values.get(i));
+        out.add(row);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn vec1(a: double, b: double, c: double, d: double): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(a); v.add(b); v.add(c); v.add(d);
+    return v;
+}
+
+public fn test_ridge_exact(): void {
+    let x: ArrayList<ArrayList<double>> = rows1(vec1(0.0, 1.0, 2.0, 3.0));
+    let y: ArrayList<double> = vec1(1.0, 3.0, 5.0, 7.0);
+    let model: Ridge = new Ridge(1, 0.0);
+    model.fit(x, y);
+    let probe: ArrayList<double> = new ArrayList<double>();
+    probe.add(10.0);
+    if (model.fitted && approx(model.intercept, 1.0, 1.0e-7)
+            && approx(model.weights.get(0), 2.0, 1.0e-7)
+            && approx(model.predict(probe), 21.0, 1.0e-6)) {
+        io::println("PASS: Ridge alpha=0 recovers OLS");
+    } else {
+        io::println("FAIL: Ridge alpha=0 recovers OLS");
+    }
+}
+
+public fn test_ridge_shrinks(): void {
+    let x: ArrayList<ArrayList<double>> = rows1(vec1(0.0, 1.0, 2.0, 3.0));
+    let y: ArrayList<double> = vec1(1.0, 3.0, 5.0, 7.0);
+    let small: Ridge = new Ridge(1, 1.0e-9);
+    let large: Ridge = new Ridge(1, 1000.0);
+    small.fit(x, y);
+    large.fit(x, y);
+    if (large.fitted && large.weights.get(0) < small.weights.get(0)
+            && approx(large.intercept, 4.0, 2.0e-2)) {
+        io::println("PASS: Ridge large alpha shrinks weights");
+    } else {
+        io::println("FAIL: Ridge large alpha shrinks weights");
+    }
+}
+
+public fn test_ridge_empty(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<double> = new ArrayList<double>();
+    let model: Ridge = new Ridge(1, 1.0);
+    model.fit(x, y);
+    let probe: ArrayList<double> = new ArrayList<double>();
+    probe.add(1.0);
+    if (!model.fitted && approx(model.predict(probe), 0.0, 1.0e-12)) {
+        io::println("PASS: Ridge empty fit");
+    } else {
+        io::println("FAIL: Ridge empty fit");
+    }
+}
+
+public fn test_lasso_sparse(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<double> = new ArrayList<double>();
+    var i: int = 1;
+    while (i <= 4) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(i as double);
+        row.add(0.0);
+        x.add(row);
+        y.add(2.0 * i as double);
+        i = i + 1;
+    }
+    let model: Lasso = new Lasso(2, 0.5, 1000);
+    model.fit(x, y);
+    if (model.fitted && model.weights.get(1) == 0.0
+            && model.weights.get(0) > 1.8 && model.weights.get(0) <= 2.0) {
+        io::println("PASS: Lasso drops constant feature and shrinks");
+    } else {
+        io::println("FAIL: Lasso sparse solution");
+    }
+}
+
+public fn test_lasso_exact(): void {
+    let x: ArrayList<ArrayList<double>> = rows1(vec1(0.0, 1.0, 2.0, 3.0));
+    let y: ArrayList<double> = vec1(1.0, 3.0, 5.0, 7.0);
+    let model: Lasso = new Lasso(1, 0.0, 1000);
+    model.fit(x, y);
+    if (model.fitted && approx(model.weights.get(0), 2.0, 1.0e-4)
+            && approx(model.intercept, 1.0, 1.0e-3)) {
+        io::println("PASS: Lasso alpha=0 recovers OLS");
+    } else {
+        io::println("FAIL: Lasso alpha=0 recovers OLS");
+    }
+}
+
+public fn run_all_regularized_regression_tests(): void {
+    io::println("=== ml/test_regularized_regression.tr Tests ===");
+    test_ridge_exact();
+    test_ridge_shrinks();
+    test_ridge_empty();
+    test_lasso_sparse();
+    test_lasso_exact();
+}

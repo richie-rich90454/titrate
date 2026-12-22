@@ -6,13 +6,13 @@
   },
   "titrate_inventory": {
     "files": 46,
-    "public_declarations": 425
+    "public_declarations": 452
   },
   "summary": {
     "total": 36,
-    "implemented": 7,
-    "partial": 24,
-    "missing": 5
+    "implemented": 13,
+    "partial": 23,
+    "missing": 0
   },
   "entries": [
     {
@@ -26,18 +26,18 @@
     {
       "name": "Ridge",
       "category": "estimator",
-      "status": "missing",
-      "target": null,
-      "file": null,
-      "reason": "L2-regularized regression solver is absent (regularization helpers exist, but no Ridge estimator)"
+      "status": "implemented",
+      "target": "Ridge",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "reason": "closed-form L2-penalized normal equations; intercept unpenalized"
     },
     {
       "name": "Lasso",
       "category": "estimator",
-      "status": "missing",
-      "target": null,
-      "file": null,
-      "reason": "L1-regularized regression solver is absent"
+      "status": "implemented",
+      "target": "Lasso",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "reason": "coordinate descent with L1 soft-thresholding; intercept unpenalized"
     },
     {
       "name": "LogisticRegression",
@@ -45,7 +45,7 @@
       "status": "partial",
       "target": "LogisticRegression",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "reason": "binary classification with batch gradient descent; no multinomial, regularization options, or predict_proba"
+      "reason": "binary and multinomial (softmax) training with class probabilities; no regularization options or class weights"
     },
     {
       "name": "KMeans",
@@ -53,7 +53,7 @@
       "status": "partial",
       "target": "KMeans",
       "file": "lib/tt/ml/KMeans.tr",
-      "reason": "Lloyd iterations with deterministic initial centroids; no k-means++ or n_init"
+      "reason": "Lloyd iterations plus k-means++ seeding with n_init; no other init modes or sample weights"
     },
     {
       "name": "PCA",
@@ -125,7 +125,7 @@
       "status": "partial",
       "target": "SVM",
       "file": "lib/tt/ml/SVM.tr",
-      "reason": "linear SVM trained by SGD; no kernel, multiclass, or loss selection"
+      "reason": "linear primal hinge descent plus kernelized training (linear/RBF kernels); no multiclass or loss selection"
     },
     {
       "name": "MLPClassifier",
@@ -138,10 +138,10 @@
     {
       "name": "StandardScaler",
       "category": "preprocessing",
-      "status": "partial",
+      "status": "implemented",
       "target": "ZScoreScaler",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "reason": "1-D vectors only, population std; no per-feature 2-D fit or inverse_transform"
+      "reason": "1-D and per-feature 2-D fit/transform with inverse_transform; population std"
     },
     {
       "name": "MinMaxScaler",
@@ -170,10 +170,10 @@
     {
       "name": "LabelEncoder",
       "category": "preprocessing",
-      "status": "missing",
-      "target": null,
-      "file": null,
-      "reason": "no string label encoder"
+      "status": "implemented",
+      "target": "LabelEncoder",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "reason": "sorted unique string classes with fit/transform/inverseTransform"
     },
     {
       "name": "train_test_split",
@@ -266,18 +266,18 @@
     {
       "name": "roc_auc_score",
       "category": "metrics",
-      "status": "missing",
-      "target": null,
-      "file": null,
-      "reason": "no ROC/AUC helper"
+      "status": "implemented",
+      "target": "MetricsExt.rocAuc",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "binary pairwise ROC AUC with tie handling"
     },
     {
       "name": "log_loss",
       "category": "metrics",
-      "status": "missing",
-      "target": null,
-      "file": null,
-      "reason": "cross-entropy exists as a loss, not as a probability-calibration metric"
+      "status": "implemented",
+      "target": "MetricsExt.logLoss",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "reason": "binary cross-entropy over predicted probabilities"
     },
     {
       "name": "GridSearchCV",
@@ -1047,85 +1047,151 @@
       "name": "ZScoreScaler.init",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 59
+      "line": 63
     },
     {
-      "name": "ZScoreScaler.fit",
+      "name": "ZScoreScaler.fitMatrix",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 65
+      "line": 73
     },
     {
-      "name": "ZScoreScaler.transform",
-      "kind": "method",
-      "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 89
-    },
-    {
-      "name": "ZScoreScaler.fitTransform",
-      "kind": "method",
-      "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 103
-    },
-    {
-      "name": "RobustScaler",
-      "kind": "class",
-      "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 110
-    },
-    {
-      "name": "RobustScaler.init",
+      "name": "ZScoreScaler.transformMatrix",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
       "line": 115
     },
     {
+      "name": "ZScoreScaler.fitTransformMatrix",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 135
+    },
+    {
+      "name": "ZScoreScaler.inverseTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 140
+    },
+    {
+      "name": "ZScoreScaler.inverseTransformMatrix",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 150
+    },
+    {
+      "name": "ZScoreScaler.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 170
+    },
+    {
+      "name": "ZScoreScaler.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 194
+    },
+    {
+      "name": "ZScoreScaler.fitTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 208
+    },
+    {
+      "name": "RobustScaler",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 215
+    },
+    {
+      "name": "RobustScaler.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 220
+    },
+    {
       "name": "RobustScaler.fit",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 121
+      "line": 226
     },
     {
       "name": "RobustScaler.transform",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 133
+      "line": 238
     },
     {
       "name": "RobustScaler.fitTransform",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 147
+      "line": 252
     },
     {
       "name": "OneHotEncoder",
       "kind": "class",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 155
+      "line": 260
     },
     {
       "name": "OneHotEncoder.init",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 158
+      "line": 263
     },
     {
       "name": "OneHotEncoder.encode",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 162
+      "line": 267
     },
     {
       "name": "OneHotEncoder.encodeBatch",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 172
+      "line": 277
     },
     {
       "name": "OneHotEncoder.decode",
       "kind": "method",
       "file": "lib/tt/ml/FeatureScaling.tr",
-      "line": 183
+      "line": 288
+    },
+    {
+      "name": "LabelEncoder",
+      "kind": "class",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 305
+    },
+    {
+      "name": "LabelEncoder.init",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 309
+    },
+    {
+      "name": "LabelEncoder.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 314
+    },
+    {
+      "name": "LabelEncoder.transform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 328
+    },
+    {
+      "name": "LabelEncoder.inverseTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 339
+    },
+    {
+      "name": "LabelEncoder.fitTransform",
+      "kind": "method",
+      "file": "lib/tt/ml/FeatureScaling.tr",
+      "line": 354
     },
     {
       "name": "GradientBoosting",
@@ -1185,37 +1251,43 @@
       "name": "KMeans",
       "kind": "class",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 32
+      "line": 77
     },
     {
       "name": "KMeans.init",
       "kind": "method",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 40
+      "line": 85
     },
     {
       "name": "KMeans.fit",
       "kind": "method",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 49
+      "line": 94
+    },
+    {
+      "name": "KMeans.fitPlusPlus",
+      "kind": "method",
+      "file": "lib/tt/ml/KMeans.tr",
+      "line": 107
     },
     {
       "name": "KMeans.predict",
       "kind": "method",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 129
+      "line": 213
     },
     {
       "name": "KMeans.inertia",
       "kind": "method",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 134
+      "line": 218
     },
     {
       "name": "KMeans.silhouette",
       "kind": "method",
       "file": "lib/tt/ml/KMeans.tr",
-      "line": 149
+      "line": 233
     },
     {
       "name": "KnnExt",
@@ -1512,34 +1584,100 @@
       "line": 140
     },
     {
+      "name": "Ridge",
+      "kind": "class",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 154
+    },
+    {
+      "name": "Ridge.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 161
+    },
+    {
+      "name": "Ridge.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 169
+    },
+    {
+      "name": "Ridge.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 228
+    },
+    {
+      "name": "Lasso",
+      "kind": "class",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 248
+    },
+    {
+      "name": "Lasso.init",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 257
+    },
+    {
+      "name": "Lasso.fit",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 267
+    },
+    {
+      "name": "Lasso.predict",
+      "kind": "method",
+      "file": "lib/tt/ml/LinearRegression.tr",
+      "line": 351
+    },
+    {
       "name": "LogisticRegression",
       "kind": "class",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "line": 24
+      "line": 50
     },
     {
       "name": "LogisticRegression.init",
       "kind": "method",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "line": 32
+      "line": 62
     },
     {
       "name": "LogisticRegression.fit",
       "kind": "method",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "line": 41
+      "line": 74
     },
     {
       "name": "LogisticRegression.probability",
       "kind": "method",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "line": 92
+      "line": 125
     },
     {
       "name": "LogisticRegression.predict",
       "kind": "method",
       "file": "lib/tt/ml/LogisticRegression.tr",
-      "line": 103
+      "line": 136
+    },
+    {
+      "name": "LogisticRegression.fitMulti",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 142
+    },
+    {
+      "name": "LogisticRegression.probabilities",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 211
+    },
+    {
+      "name": "LogisticRegression.predictMulti",
+      "kind": "method",
+      "file": "lib/tt/ml/LogisticRegression.tr",
+      "line": 234
     },
     {
       "name": "Loss.mseLoss",
@@ -1834,6 +1972,18 @@
       "kind": "function",
       "file": "lib/tt/ml/MetricsExt.tr",
       "line": 107
+    },
+    {
+      "name": "MetricsExt.rocAuc",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 136
+    },
+    {
+      "name": "MetricsExt.logLoss",
+      "kind": "function",
+      "file": "lib/tt/ml/MetricsExt.tr",
+      "line": 167
     },
     {
       "name": "SequentialModel",
@@ -2349,49 +2499,61 @@
       "name": "SVM",
       "kind": "class",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 5
+      "line": 26
     },
     {
       "name": "SVM.init",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 13
+      "line": 40
     },
     {
       "name": "SVM.setWeight",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 27
+      "line": 59
     },
     {
       "name": "SVM.decision",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 31
+      "line": 63
     },
     {
       "name": "SVM.trainStep",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 41
+      "line": 73
     },
     {
       "name": "SVM.fit",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 55
+      "line": 87
     },
     {
       "name": "SVM.predict",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 67
+      "line": 99
     },
     {
       "name": "SVM.score",
       "kind": "method",
       "file": "lib/tt/ml/SVM.tr",
-      "line": 72
+      "line": 104
+    },
+    {
+      "name": "SVM.fitKernel",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 116
+    },
+    {
+      "name": "SVM.predictKernel",
+      "kind": "method",
+      "file": "lib/tt/ml/SVM.tr",
+      "line": 151
     },
     {
       "name": "Tensor",

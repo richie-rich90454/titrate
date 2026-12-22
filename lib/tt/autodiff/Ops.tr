@@ -1,0 +1,211 @@
+// Ops.tr - differentiable operations over tape nodes (reverse mode).
+//
+// Every op pushes the local derivative(s) onto the tape, so Tape.backward can
+// propagate them. Values are 1-D vectors; scalars are length-1 vectors.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+import tt::autodiff::Tape;
+
+fn _ones(n: int): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < n) {
+        v.add(1.0);
+        i = i + 1;
+    }
+    return v;
+}
+
+fn _fill(n: int, x: double): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < n) {
+        v.add(x);
+        i = i + 1;
+    }
+    return v;
+}
+
+public fn add(t: Tape, a: Node, b: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) + b.value.get(i));
+        i = i + 1;
+    }
+    return t.recordBinary(v, a, b, _ones(v.size()), _ones(v.size()));
+}
+
+public fn sub(t: Tape, a: Node, b: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) - b.value.get(i));
+        i = i + 1;
+    }
+    return t.recordBinary(v, a, b, _ones(v.size()), _fill(v.size(), -1.0));
+}
+
+public fn mul(t: Tape, a: Node, b: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(a.value.get(i) * b.value.get(i));
+        i = i + 1;
+    }
+    return t.recordBinary(v, a, b, b.value, a.value);
+}
+
+public fn div(t: Tape, a: Node, b: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    let pb: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let den: double = b.value.get(i);
+        v.add(a.value.get(i) / den);
+        pa.add(1.0 / den);
+        pb.add(-a.value.get(i) / (den * den));
+        i = i + 1;
+    }
+    return t.recordBinary(v, a, b, pa, pb);
+}
+
+public fn neg(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(-a.value.get(i));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, _fill(v.size(), -1.0));
+}
+
+public fn pow(t: Tape, a: Node, b: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    let pb: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let base: double = a.value.get(i);
+        let e: double = b.value.get(i);
+        let out: double = Math.pow(base, e);
+        v.add(out);
+        pa.add(e * Math.pow(base, e - 1.0));
+        pb.add(out * Math.ln(base));
+        i = i + 1;
+    }
+    return t.recordBinary(v, a, b, pa, pb);
+}
+
+public fn exp(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(Math.exp(a.value.get(i)));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, v);
+}
+
+public fn log(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(Math.ln(a.value.get(i)));
+        pa.add(1.0 / a.value.get(i));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn sqrt(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let s: double = Math.sqrt(a.value.get(i));
+        v.add(s);
+        pa.add(1.0 / (2.0 * s));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn sin(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(MathTrig.sin(a.value.get(i)));
+        pa.add(MathTrig.cos(a.value.get(i)));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn cos(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        v.add(MathTrig.cos(a.value.get(i)));
+        pa.add(-MathTrig.sin(a.value.get(i)));
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn tanh(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let th: double = MathTrig.tanh(a.value.get(i));
+        v.add(th);
+        pa.add(1.0 - th * th);
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn relu(t: Tape, a: Node): Node {
+    let v: ArrayList<double> = new ArrayList<double>();
+    let pa: ArrayList<double> = new ArrayList<double>();
+    var i: int = 0;
+    while (i < a.value.size()) {
+        let x: double = a.value.get(i);
+        if (x > 0.0) {
+            v.add(x);
+            pa.add(1.0);
+        } else {
+            v.add(0.0);
+            pa.add(0.0);
+        }
+        i = i + 1;
+    }
+    return t.recordUnary(v, a, pa);
+}
+
+public fn sum(t: Tape, a: Node): Node {
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < a.value.size()) {
+        total = total + a.value.get(i);
+        i = i + 1;
+    }
+    return t.recordReduce(total, a, _ones(a.value.size()));
+}
+
+public fn mean(t: Tape, a: Node): Node {
+    let n: int = a.value.size();
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        total = total + a.value.get(i);
+        i = i + 1;
+    }
+    return t.recordReduce(total / (n as double), a, _fill(n, 1.0 / (n as double)));
+}

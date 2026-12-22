@@ -1,0 +1,210 @@
+// Tape.tr - reverse-mode automatic differentiation tape.
+//
+// A Node carries a value vector (length 1 for scalars, n for 1-D vectors), an
+// accumulated gradient of the same shape, and edges to its parents. Each Edge
+// stores the local partial derivative per parent element and the output index
+// that element feeds, so a single accumulation rule covers elementwise ops and
+// reductions alike.
+import tt::util::ArrayList;
+
+public class Edge {
+    public int parentId;
+    public ArrayList<double> partial;
+    public ArrayList<int> outIndex;
+
+    public fn init(pid: int) {
+        this.parentId = pid;
+        this.partial = new ArrayList<double>();
+        this.outIndex = new ArrayList<int>();
+    }
+}
+
+public class Node {
+    public int id;
+    public ArrayList<double> value;
+    public ArrayList<double> grad;
+    public ArrayList<Edge> edges;
+
+    public fn init(v: ArrayList<double>) {
+        this.id = 0;
+        this.value = v;
+        this.grad = new ArrayList<double>();
+        var i: int = 0;
+        while (i < v.size()) {
+            this.grad.add(0.0);
+            i = i + 1;
+        }
+        this.edges = new ArrayList<Edge>();
+    }
+
+    public fn size(): int {
+        return this.value.size();
+    }
+}
+
+public class Tape {
+    public ArrayList<Node> nodes;
+
+    public fn init() {
+        this.nodes = new ArrayList<Node>();
+    }
+
+    public fn leaf(v: ArrayList<double>): Node {
+        let n: Node = new Node(v);
+        n.id = this.nodes.size();
+        this.nodes.add(n);
+        return n;
+    }
+
+    public fn scalar(v: double): Node {
+        let vals: ArrayList<double> = new ArrayList<double>();
+        vals.add(v);
+        return this.leaf(vals);
+    }
+
+    public fn vector(v: ArrayList<double>): Node {
+        return this.leaf(v);
+    }
+
+    // Record an op result. For parent p, partials[p][i] is d(output)/d(parent_i)
+    // and maps[p][i] is the output element that parent element i affects.
+    public fn record(value: ArrayList<double>, parents: ArrayList<Node>,
+                     partials: ArrayList<ArrayList<double>>,
+                     maps: ArrayList<ArrayList<int>>): Node {
+        let out: Node = new Node(value);
+        var p: int = 0;
+        while (p < parents.size()) {
+            let e: Edge = new Edge(parents.get(p).id);
+            let part: ArrayList<double> = partials.get(p);
+            let m: ArrayList<int> = maps.get(p);
+            var i: int = 0;
+            while (i < part.size()) {
+                e.partial.add(part.get(i));
+                e.outIndex.add(m.get(i));
+                i = i + 1;
+            }
+            out.edges.add(e);
+            p = p + 1;
+        }
+        this.nodes.add(out);
+        out.id = this.nodes.size() - 1;
+        return out;
+    }
+
+    // Elementwise binary op: both parents share the output shape.
+    public fn recordBinary(value: ArrayList<double>, a: Node, b: Node,
+                           pa: ArrayList<double>, pb: ArrayList<double>): Node {
+        let parents: ArrayList<Node> = new ArrayList<Node>();
+        parents.add(a);
+        parents.add(b);
+        let partials: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        partials.add(pa);
+        partials.add(pb);
+        let maps: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+        maps.add(identityMap(value.size()));
+        maps.add(identityMap(value.size()));
+        return this.record(value, parents, partials, maps);
+    }
+
+    // Unary elementwise op.
+    public fn recordUnary(value: ArrayList<double>, a: Node, pa: ArrayList<double>): Node {
+        let parents: ArrayList<Node> = new ArrayList<Node>();
+        parents.add(a);
+        let partials: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        partials.add(pa);
+        let maps: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+        maps.add(identityMap(value.size()));
+        return this.record(value, parents, partials, maps);
+    }
+
+    // Reduction to a single output element: every parent element flows into 0.
+    public fn recordReduce(value: double, a: Node, pa: ArrayList<double>): Node {
+        let outVal: ArrayList<double> = new ArrayList<double>();
+        outVal.add(value);
+        let parents: ArrayList<Node> = new ArrayList<Node>();
+        parents.add(a);
+        let partials: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+        partials.add(pa);
+        let maps: ArrayList<ArrayList<int>> = new ArrayList<ArrayList<int>>();
+        let zeros: ArrayList<int> = new ArrayList<int>();
+        var i: int = 0;
+        while (i < pa.size()) {
+            zeros.add(0);
+            i = i + 1;
+        }
+        maps.add(zeros);
+        return this.record(outVal, parents, partials, maps);
+    }
+
+    // Reverse pass: seed root grad with ones, then accumulate in reverse
+    // topological order.
+    public fn backward(root: Node): void {
+        var i: int = 0;
+        while (i < root.grad.size()) {
+            root.grad.set(i, 1.0);
+            i = i + 1;
+        }
+        let order: ArrayList<Node> = new ArrayList<Node>();
+        let visited: ArrayList<bool> = new ArrayList<bool>();
+        var vi: int = 0;
+        while (vi < this.nodes.size()) {
+            visited.add(false);
+            vi = vi + 1;
+        }
+        collect(root, order, visited, this.nodes);
+        var k: int = order.size() - 1;
+        while (k >= 0) {
+            let node: Node = order.get(k);
+            var e: int = 0;
+            while (e < node.edges.size()) {
+                let edge: Edge = node.edges.get(e);
+                let parent: Node = this.nodes.get(edge.parentId);
+                var j: int = 0;
+                while (j < edge.partial.size()) {
+                    let oi: int = edge.outIndex.get(j);
+                    let g: double = parent.grad.get(j) + node.grad.get(oi) * edge.partial.get(j);
+                    parent.grad.set(j, g);
+                    j = j + 1;
+                }
+                e = e + 1;
+            }
+            k = k - 1;
+        }
+    }
+
+    // Reset every recorded gradient to zero for a fresh pass.
+    public fn zeroGrad(): void {
+        var n: int = 0;
+        while (n < this.nodes.size()) {
+            let node: Node = this.nodes.get(n);
+            var i: int = 0;
+            while (i < node.grad.size()) {
+                node.grad.set(i, 0.0);
+                i = i + 1;
+            }
+            n = n + 1;
+        }
+    }
+}
+
+fn collect(node: Node, order: ArrayList<Node>, visited: ArrayList<bool>,
+           nodes: ArrayList<Node>): void {
+    if (visited.get(node.id)) { return; }
+    visited.set(node.id, true);
+    var i: int = 0;
+    while (i < node.edges.size()) {
+        collect(nodes.get(node.edges.get(i).parentId), order, visited, nodes);
+        i = i + 1;
+    }
+    order.add(node);
+}
+
+fn identityMap(n: int): ArrayList<int> {
+    let m: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < n) {
+        m.add(i);
+        i = i + 1;
+    }
+    return m;
+}

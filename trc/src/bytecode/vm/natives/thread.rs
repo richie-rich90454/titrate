@@ -599,7 +599,7 @@ mod tests {
     fn native_closure(fn_ptr: usize, capture: i64) -> Value {
         Value::Closure {
             func_idx: fn_ptr,
-            upvalues: vec![Rc::new(RefCell::new(Value::Long(capture)))],
+            upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(capture)))]),
         }
     }
 
@@ -657,7 +657,7 @@ public fn main(): void {
         let nap = load_nap_program();
         let closure = Value::Closure {
             func_idx: nap,
-            upvalues: Vec::new(),
+            upvalues: Box::new(Vec::new()),
         };
 
         let before = active_thread_count();
@@ -714,7 +714,7 @@ public fn main(): void {
         let nap = load_nap_program();
         let capturing = Value::Closure {
             func_idx: nap,
-            upvalues: vec![Rc::new(RefCell::new(Value::Int(1)))],
+            upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Int(1)))]),
         };
         let result = native_thread_spawn_runnable(&[capturing]).expect("spawn");
         assert_eq!(result, Value::Long(-1), "capturing closure must fall back");
@@ -735,7 +735,7 @@ public fn main(): void {
         let nap = load_nap_program();
         let closure = Value::Closure {
             func_idx: nap,
-            upvalues: Vec::new(),
+            upvalues: Box::new(Vec::new()),
         };
         let handle = match native_thread_spawn_runnable(&[
             closure,

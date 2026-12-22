@@ -593,9 +593,9 @@ use super::vm_with_chunk;
             elements: vec![Value::Bool(true), Value::Bool(true), Value::Bool(true)],
         });
         let set = Value::ClassInstance {
-            class_name: "Set".to_string(),
+            class_name: Rc::new("Set".to_string()),
             fields: Rc::new(RefCell::new(fields_map)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
 
         // Verify the set contains its elements

@@ -131,7 +131,7 @@ Browse all six in the [demo gallery](docs/guide/gallery.md), or see the full [li
 
 The language is functional and under active development. `trc` is at version `0.3.0-alpha` and `pipette` is at `0.2.0`.
 
-- **Verified baseline (2026-12-20, `main`, Windows CI run):** `cargo build --all` pass, `TITRATE_STDLIB_SHARD=skip cargo test --all` (**2,072 passed, 0 failed** across all binaries; the stdlib shards run separately), and `cargo clippy --all -- -D warnings` clean. The G1 pass ("no known P0 defects", native hard crashes 65 → 0, each fixed with a named regression test) is recorded in [HANDOFF.md](HANDOFF.md) §10. Full native stdlib parity across the 650-file corpus is a G2 gate and is not claimed here.
+- **Verified baseline (2026-12-20, `main`, Windows CI run):** `cargo build --all` pass, `TITRATE_STDLIB_SHARD=skip cargo test --all` (**2,072 passed, 0 failed** across all binaries; the stdlib shards run separately), and `cargo clippy --all -- -D warnings` clean. The G1 pass ("no known P0 defects", native hard crashes 65 → 0, each fixed with a named regression test) is recorded in [HANDOFF.md](HANDOFF.md) §10. Full native stdlib parity across the 658-file corpus is a G2 gate and is not claimed here.
 - **Native parity:** **139 of 139** eligible programs in `examples/` and `demos/` pass exit-code and normalized stdout/stderr bytecode/native parity in `cargo test --all`.
 - **WASM tests:** the WebAssembly suite spans **17** integration test files; most compare generated modules against the bytecode VM on the supported feature set, while a few use hardcoded expectations where the VM rejects the source construct (string ordering, substring, tuple indexing). Only stdout is compared and the host shim emulates some natives with fixtures.
 

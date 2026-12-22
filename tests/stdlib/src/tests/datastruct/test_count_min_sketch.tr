@@ -1,0 +1,55 @@
+// Test file for CountMinSketch.tr
+// Exercises dimensions and clamping, frequency estimates (including unseen
+// keys), and register-wise merging of two sketches.
+import tt::datastruct::CountMinSketch;
+
+public fn test_cms_dimensions(): void {
+    let cms: CountMinSketch = new CountMinSketch(8, 2);
+    let clamped: CountMinSketch = new CountMinSketch(0, 0);
+    if (cms.width() == 8 && cms.depth() == 2
+            && clamped.width() == 1 && clamped.depth() == 1) {
+        io::println("PASS: cms width/depth");
+    } else {
+        io::println("FAIL: cms width/depth");
+    }
+}
+
+public fn test_cms_estimate(): void {
+    let cms: CountMinSketch = new CountMinSketch(8, 2);
+    var i: int = 0;
+    while (i < 3) { cms.add("a"); i = i + 1; }
+    cms.add("b");
+    // "a" hits columns 1 and 2; "b" hits 2 and 3.
+    // estimate("a") = min(3, 4) = 3, estimate("b") = min(4, 1) = 1.
+    // "c" hits 3 and 4; column 4 is untouched, so its estimate is 0.
+    if (cms.estimate("a") == 3L && cms.estimate("b") == 1L && cms.estimate("c") == 0L) {
+        io::println("PASS: cms add/estimate");
+    } else {
+        io::println("FAIL: cms add/estimate");
+    }
+}
+
+public fn test_cms_merge(): void {
+    let a: CountMinSketch = new CountMinSketch(8, 2);
+    let b: CountMinSketch = new CountMinSketch(8, 2);
+    var i: int = 0;
+    while (i < 3) { a.add("a"); i = i + 1; }
+    a.add("b");
+    i = 0;
+    while (i < 2) { b.add("a"); i = i + 1; }
+    i = 0;
+    while (i < 3) { b.add("b"); i = i + 1; }
+    a.merge(b);
+    if (a.estimate("a") == 5L && a.estimate("b") == 4L) {
+        io::println("PASS: cms merge");
+    } else {
+        io::println("FAIL: cms merge");
+    }
+}
+
+public fn run_all_count_min_sketch_tests(): void {
+    io::println("=== datastruct/CountMinSketch.tr Tests ===");
+    test_cms_dimensions();
+    test_cms_estimate();
+    test_cms_merge();
+}

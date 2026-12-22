@@ -130,6 +130,56 @@ public fn r2Score(predicted: ArrayList<double>, actual: ArrayList<double>): doub
     return 1.0 - ssRes / ssTot;
 }
 
+// Area under the ROC curve for binary labels (1 positive, 0 negative).
+// Computed pairwise, so ties in the score count one half; O(n^2).
+// Returns 0.5 when only one class is present, matching scikit-learn.
+public fn rocAuc(scores: ArrayList<double>, actual: ArrayList<int>): double {
+    let n: int = _mexMinInt(scores.size(), actual.size());
+    var positives: int = 0;
+    var negatives: int = 0;
+    var i: int = 0;
+    while (i < n) {
+        if (actual.get(i) == 1) { positives = positives + 1; }
+        else if (actual.get(i) == 0) { negatives = negatives + 1; }
+        i = i + 1;
+    }
+    if (positives == 0 || negatives == 0) { return 0.5; }
+    var wins: double = 0.0;
+    i = 0;
+    while (i < n) {
+        if (actual.get(i) == 1) {
+            var j: int = 0;
+            while (j < n) {
+                if (actual.get(j) == 0) {
+                    if (scores.get(i) > scores.get(j)) { wins = wins + 1.0; }
+                    else if (scores.get(i) == scores.get(j)) { wins = wins + 0.5; }
+                }
+                j = j + 1;
+            }
+        }
+        i = i + 1;
+    }
+    return wins / (positives * negatives) as double;
+}
+
+// Binary cross-entropy over predicted probabilities and 0/1 labels.
+// Probabilities are clamped away from 0 and 1 to keep the log finite.
+public fn logLoss(probabilities: ArrayList<double>, actual: ArrayList<int>): double {
+    let n: int = _mexMinInt(probabilities.size(), actual.size());
+    if (n == 0) { return 0.0; }
+    var total: double = 0.0;
+    var i: int = 0;
+    while (i < n) {
+        var p: double = probabilities.get(i);
+        if (p < 1.0e-15) { p = 1.0e-15; }
+        if (p > 1.0 - 1.0e-15) { p = 1.0 - 1.0e-15; }
+        let y: double = actual.get(i) as double;
+        total = total - (y * MathAdvanced.ln(p) + (1.0 - y) * MathAdvanced.ln(1.0 - p));
+        i = i + 1;
+    }
+    return total / n as double;
+}
+
 fn test_metricsext_empty(): void {
     let p: ArrayList<int> = new ArrayList<int>();
     let a: ArrayList<int> = new ArrayList<int>();

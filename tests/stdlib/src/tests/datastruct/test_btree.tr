@@ -1,0 +1,115 @@
+// Test file for BTree.tr
+// Exercises ordered keys, search, first/last, height, duplicate inserts, and
+// removal from internal and leaf nodes.
+import tt::datastruct::BTree;
+import tt::util::ArrayList;
+
+fn btreeKeysMatch(actual: ArrayList<int>, expected: ArrayList<int>): bool {
+    if (actual.size() != expected.size()) { return false; }
+    var i: int = 0;
+    while (i < actual.size()) {
+        if (actual.get(i) != expected.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn btreeExpected(values: ArrayList<int>): ArrayList<int> {
+    let out: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < values.size()) {
+        out.add(values.get(i));
+        i = i + 1;
+    }
+    return out;
+}
+
+public fn test_btree_insert_search_keys(): void {
+    let tree: BTree = new BTree(4);
+    tree.insert(5);
+    tree.insert(3);
+    tree.insert(7);
+    tree.insert(1);
+    tree.insert(9);
+    tree.insert(2);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(5);
+    expected.add(7);
+    expected.add(9);
+    if (tree.size() == 6 && tree.height() == 2 && tree.search(5) && tree.search(1)
+            && tree.search(9) && !tree.search(4) && tree.firstKey() == 1
+            && tree.lastKey() == 9 && btreeKeysMatch(tree.keys(), expected)) {
+        io::println("PASS: btree insert/search/keys");
+    } else {
+        io::println("FAIL: btree insert/search/keys");
+    }
+}
+
+public fn test_btree_remove_internal_and_leaf(): void {
+    let tree: BTree = new BTree(4);
+    tree.insert(5);
+    tree.insert(3);
+    tree.insert(7);
+    tree.insert(1);
+    tree.insert(9);
+    tree.insert(2);
+    let removedRoot: bool = tree.remove(5);
+    let missing: bool = tree.remove(100);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    expected.add(1);
+    expected.add(2);
+    expected.add(3);
+    expected.add(7);
+    expected.add(9);
+    let ok: bool = removedRoot && !missing && tree.size() == 5 && !tree.search(5)
+            && tree.firstKey() == 1 && tree.lastKey() == 9
+            && btreeKeysMatch(tree.keys(), expected);
+    tree.remove(1);
+    tree.remove(2);
+    tree.remove(3);
+    let remaining: ArrayList<int> = new ArrayList<int>();
+    remaining.add(7);
+    remaining.add(9);
+    if (ok && tree.size() == 2 && tree.height() == 1 && tree.search(7)
+            && tree.search(9) && !tree.search(3)
+            && btreeKeysMatch(tree.keys(), remaining)) {
+        io::println("PASS: btree remove internal/leaf");
+    } else {
+        io::println("FAIL: btree remove internal/leaf");
+    }
+}
+
+public fn test_btree_order_six_duplicates(): void {
+    let tree: BTree = new BTree(6);
+    var i: int = 10;
+    while (i >= 1) {
+        tree.insert(i);
+        i = i - 1;
+    }
+    tree.insert(10);
+    tree.remove(4);
+    tree.remove(7);
+    let expected: ArrayList<int> = new ArrayList<int>();
+    i = 1;
+    while (i <= 10) {
+        if (i != 4 && i != 7) { expected.add(i); }
+        i = i + 1;
+    }
+    if (tree.size() == 8 && !tree.search(4) && !tree.search(7)
+            && tree.firstKey() == 1 && tree.lastKey() == 10
+            && btreeKeysMatch(tree.keys(), expected)) {
+        io::println("PASS: btree order six/duplicates");
+    } else {
+        io::println("FAIL: btree order six/duplicates");
+    }
+}
+
+public fn run_all_btree_tests(): void {
+    io::println("=== datastruct/BTree.tr Tests ===");
+    test_btree_insert_search_keys();
+    test_btree_remove_internal_and_leaf();
+    test_btree_order_six_duplicates();
+}

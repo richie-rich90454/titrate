@@ -1,0 +1,44 @@
+// Dense.tr - a minimal dense layer, MSE loss and one SGD step, driven by the tape.
+//
+// A Dense layer is a single linear unit over a 1-D input: y = sum(w * x) + b.
+// The weights and bias are tape leaves, so backward fills their gradients and
+// sgdStep applies the update.
+import tt::util::ArrayList;
+import tt::autodiff::Tape;
+import tt::autodiff::Ops;
+
+public class Dense {
+    public int inDim;
+    public Node weights;
+    public Node bias;
+
+    public fn init(tape: Tape, w: ArrayList<double>, b: double) {
+        this.inDim = w.size();
+        this.weights = tape.vector(w);
+        this.bias = tape.scalar(b);
+    }
+
+    public fn forward(t: Tape, x: Node): Node {
+        return Ops.add(t, Ops.sum(t, Ops.mul(t, this.weights, x)), this.bias);
+    }
+
+    public fn forwardRelu(t: Tape, x: Node): Node {
+        return Ops.relu(t, this.forward(t, x));
+    }
+
+    public fn sgdStep(lr: double): void {
+        var i: int = 0;
+        while (i < this.weights.value.size()) {
+            let g: double = this.weights.grad.get(i);
+            this.weights.value.set(i, this.weights.value.get(i) - lr * g);
+            i = i + 1;
+        }
+        this.bias.value.set(0, this.bias.value.get(0) - lr * this.bias.grad.get(0));
+    }
+}
+
+// Squared error between a scalar prediction and a target.
+public fn mseLoss(t: Tape, pred: Node, target: double): Node {
+    let diff: Node = Ops.sub(t, pred, t.scalar(target));
+    return Ops.mul(t, diff, diff);
+}

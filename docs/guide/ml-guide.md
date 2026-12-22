@@ -438,6 +438,20 @@ let cm: ArrayList<ArrayList<int>> = Metrics.confusionMatrix(predictedLabels, act
 `accuracyFromScores` when you have per-sample score vectors; it calls
 `argmaxList` on each row for you.
 
+`MetricsExt` adds threshold-free and probabilistic metrics over
+`ArrayList<double>` scores and 0/1 labels:
+
+```titrate
+import tt::ml::MetricsExt;
+
+let auc: double = MetricsExt.rocAuc(scores, labels);   // ROC AUC, ties count 0.5
+let nll: double = MetricsExt.logLoss(probs, labels);    // binary cross-entropy
+```
+
+`rocAuc` is computed pairwise (`O(n^2)`) and returns `0.5` when only one class is
+present. `logLoss` clamps probabilities away from 0 and 1 so the result stays
+finite.
+
 ## Feature Scaling (`tt::ml::FeatureScaling`)
 
 All scalers are fit on a 1-D `ArrayList<double>` and keep their fitted state on
@@ -464,9 +478,79 @@ let row: ArrayList<double> = enc.encode(1);      // [0.0, 1.0, 0.0]
 let label: int = enc.decode(row);                // 1
 ```
 
+`ZScoreScaler` also fits per-feature statistics on a matrix (rows are samples)
+and can invert either form:
+
+```titrate
+let zs2: ZScoreScaler = new ZScoreScaler();
+let scaled: ArrayList<ArrayList<double>> = zs2.fitTransformMatrix(rows);
+// zs2.means / zs2.stds hold one entry per column
+let restored: ArrayList<ArrayList<double>> = zs2.inverseTransformMatrix(scaled);
+let restored1D: ArrayList<double> = zs2.inverseTransform(scaled.get(0));
+```
+
+`LabelEncoder` maps strings to `0..k-1` integer codes using the sorted unique
+labels seen during `fit` (unknown labels encode to `-1`):
+
+```titrate
+let le: LabelEncoder = new LabelEncoder();
+let codes: ArrayList<int> = le.fitTransform(labels);   // ["cat","dog","cat"] -> [1,2,1]
+let names: ArrayList<string> = le.inverseTransform(codes);
+```
+
 `trainValTestSplit(dataset, trainRatio, valRatio)` in `DataLoader` is the
 closest analogue of scikit-learn's `train_test_split`; it returns three
 `Dataset`s and does not support stratification.
+
+## Classical Estimators and Coverage
+
+The regressors, classifiers, and clusterers below share the
+`fit` / `predict` shape:
+
+```titrate
+import tt::ml::LinearRegression;
+import tt::ml::LogisticRegression;
+import tt::ml::KMeans;
+import tt::ml::SVM;
+
+let ols: LinearRegression = new LinearRegression(3);
+ols.fit(x, y);
+
+let ridge: Ridge = new Ridge(3, 0.1);          // L2 penalty
+ridge.fit(x, y);
+let lasso: Lasso = new Lasso(3, 0.01, 1000);   // L1 penalty, max sweeps
+lasso.fit(x, y);
+
+// Multinomial (softmax) logistic regression
+let clf: LogisticRegression = new LogisticRegression(3, 0.1, 500);
+clf.fitMulti(x, classLabels, 3);
+let probs: ArrayList<double> = clf.probabilities(row);
+let predicted: int = clf.predictMulti(row);
+
+// k-means++ seeding with n_init restarts
+let km: KMeans = new KMeans(3, 50);
+km.fitPlusPlus(x, 10);
+
+// Kernel SVM: "linear" or "rbf"
+let svm: SVM = new SVM(3, 0.1, 0.0, 200);
+svm.fitKernel(x, plusMinusLabels, "rbf", 0.5);
+let svmLabel: int = svm.predictKernel(row);
+```
+
+`Ridge` and `Lasso` leave the intercept unpenalized, matching scikit-learn.
+`LogisticRegression.fitMulti` trains one softmax weight vector per class and
+`probabilities` returns the class distribution (for a binary fit it returns
+`[1-p, p]`). `KMeans.fitPlusPlus(x, nInit)` keeps the lowest-inertia run, while
+the original `fit` stays deterministic. `SVM.fitKernel` trains in the dual with
+the chosen kernel.
+
+### scikit-learn coverage
+
+`docs/sklearn-coverage.json` compares 36 curated scikit-learn APIs against the
+public declarations in `lib/tt/ml`: **13 implemented, 23 partial, 0 missing**
+(regenerate with `pwsh scripts/gen-ml-coverage.ps1`). Partial entries mostly
+lack advanced options such as regularization grids, averaging modes, or
+sparse/2-D variants of the remaining preprocessing classes.
 
 ## Benchmarks
 

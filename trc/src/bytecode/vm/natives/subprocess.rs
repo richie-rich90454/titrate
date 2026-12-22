@@ -67,9 +67,9 @@ fn exit_info_value(info: ExitInfo) -> Value {
     fields.insert("signal".to_string(), Value::Int(info.signal));
     fields.insert("exitedCode".to_string(), Value::Int(info.code));
     Value::ClassInstance {
-        class_name: "ProcessStatus".to_string(),
+        class_name: Rc::new("ProcessStatus".to_string()),
         fields: Rc::new(std::cell::RefCell::new(fields)),
-        vtable: HashMap::new(),
+        vtable: Rc::new(HashMap::new()),
     }
 }
 
@@ -623,9 +623,9 @@ fn subprocess_result(stdout: String, stderr: String, code: i32, pid: i64) -> Val
     fields.insert("returnCode".to_string(), Value::Int(code));
     fields.insert("pid".to_string(), Value::Int(pid as i32));
     Value::ClassInstance {
-        class_name: "SubprocessResult".to_string(),
+        class_name: Rc::new("SubprocessResult".to_string()),
         fields: Rc::new(std::cell::RefCell::new(fields)),
-        vtable: HashMap::new(),
+        vtable: Rc::new(HashMap::new()),
     }
 }
 
@@ -906,9 +906,9 @@ mod tests {
             Value::Array { elements: vec![Value::String(Rc::new("1".to_string()))] },
         );
         let map = Value::ClassInstance {
-            class_name: "HashMap".to_string(),
+            class_name: Rc::new("HashMap".to_string()),
             fields: Rc::new(std::cell::RefCell::new(fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
         assert_eq!(env_pairs(&map).unwrap(), vec![("A".to_string(), "1".to_string())]);
     }

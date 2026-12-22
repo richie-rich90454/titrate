@@ -1,0 +1,65 @@
+// Tests for ml/LogisticRegression.tr multinomial (softmax) path.
+import tt::ml::LogisticRegression;
+import tt::util::ArrayList;
+
+fn row1(v: double): ArrayList<double> {
+    let r: ArrayList<double> = new ArrayList<double>();
+    r.add(v);
+    return r;
+}
+
+public fn test_multiclass_separable(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<int> = new ArrayList<int>();
+    x.add(row1(-2.0)); y.add(0);
+    x.add(row1(-1.5)); y.add(0);
+    x.add(row1(0.0)); y.add(1);
+    x.add(row1(0.5)); y.add(1);
+    x.add(row1(2.0)); y.add(2);
+    x.add(row1(2.5)); y.add(2);
+    let model: LogisticRegression = new LogisticRegression(1, 0.5, 500);
+    model.fitMulti(x, y, 3);
+    var correct: int = 0;
+    var i: int = 0;
+    while (i < x.size()) {
+        if (model.predictMulti(x.get(i)) == y.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    let probs: ArrayList<double> = model.probabilities(row1(2.2));
+    var total: double = 0.0;
+    i = 0;
+    while (i < probs.size()) { total = total + probs.get(i); i = i + 1; }
+    if (model.fitted && correct == 6 && probs.size() == 3
+            && (total - 1.0 < 1.0e-9 && total - 1.0 > -1.0e-9)
+            && model.predictMulti(row1(2.2)) == 2) {
+        io::println("PASS: multinomial logistic regression");
+    } else {
+        io::println("FAIL: multinomial logistic regression");
+    }
+}
+
+public fn test_binary_probabilities(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<int> = new ArrayList<int>();
+    var i: int = 0;
+    while (i < 4) {
+        x.add(row1(i as double));
+        y.add(i < 2 ? 0 : 1);
+        i = i + 1;
+    }
+    let model: LogisticRegression = new LogisticRegression(1, 0.5, 100);
+    model.fit(x, y);
+    let probs: ArrayList<double> = model.probabilities(row1(3.0));
+    if (probs.size() == 2 && probs.get(1) > 0.5
+            && (probs.get(0) + probs.get(1) - 1.0 < 1.0e-9)) {
+        io::println("PASS: binary probabilities fallback");
+    } else {
+        io::println("FAIL: binary probabilities fallback");
+    }
+}
+
+public fn run_all_logistic_multi_tests(): void {
+    io::println("=== ml/test_logistic_multi.tr Tests ===");
+    test_multiclass_separable();
+    test_binary_probabilities();
+}

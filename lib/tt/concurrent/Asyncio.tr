@@ -798,23 +798,43 @@ public fn shield<T>(task: Task): Task {
     });
 }
 
-// Run a blocking function as a loop task (asyncio.to_thread). When `func` is a
-// non-capturing closure with a Send-safe result it runs on an isolated OS
-// thread through Task_spawn; the event loop blocks while joining it, so other
-// tasks cannot progress meanwhile. A capturing closure falls back to running
-// synchronously on the loop.
-public fn toThread<T>(func: fn(): T): Task {
-    let loop: EventLoop = getEventLoop();
+// Run a blocking function as an awaitable Future (asyncio.to_thread). The
+// function runs on an isolated OS thread through Task_spawn: a capturing
+// closure is copied across when every captured value is Send-safe (mutations
+// stay inside the task, they do not reach the caller). The returned
+// TaskFuture joins the worker on first get(), which blocks the cooperative
+// loop - there is no suspension point to await it. A capture set that is not
+// Send-safe falls back to running synchronously on the loop thread and
+// returns an already-completed Future.
+public fn toThread<T>(func: fn(): T): Future<Variant> {
     var handle: long = -1;
     try {
         handle = Task_spawn(func);
     } catch (e: string) {
-        return loop.createTask(func);
+        let done: Future<Variant> = new Future<Variant>();
+        done.complete(func() as Variant);
+        return done;
     }
-    let h: long = handle;
-    return loop.createTask(fn(): Variant {
-        return Task_join(h);
-    });
+    return new _TaskFuture(handle);
+}
+
+// Future backed by an isolated task handle: the first get() joins the task
+// and completes with its Send-safe result. Private to this module.
+class _TaskFuture extends Future<Variant> {
+    private long _handle;
+
+    public fn init(handle: long) {
+        super.init();
+        this._handle = handle;
+    }
+
+    public fn get(): Variant {
+        if (!this.isDone()) {
+            let joined: Variant = Task_join(this._handle);
+            this.complete(joined);
+        }
+        return super.get();
+    }
 }
 
 // Async sleep for `seconds`. Blocks the current loop iteration.

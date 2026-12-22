@@ -1,0 +1,86 @@
+// Test file for AvlTree.tr
+// Exercises ordered put/get, height invariants, overwrite, removal, and
+// empty-tree behavior.
+import tt::datastruct::AvlTree;
+
+public fn test_avltree_empty_and_single(): void {
+    let tree: AvlTree<int, string> = new AvlTree<int, string>();
+    let emptyOk: bool = tree.isEmpty() && tree.size() == 0 && tree.height() == -1
+            && tree.get(1) == null && !tree.contains(1) && !tree.remove(1);
+    tree.put(7, "seven");
+    if (emptyOk && tree.size() == 1 && tree.height() == 0 && !tree.isEmpty()
+            && tree.get(7) == "seven" && tree.contains(7)) {
+        io::println("PASS: avltree empty/single");
+    } else {
+        io::println("FAIL: avltree empty/single");
+    }
+}
+
+public fn test_avltree_ordered_insert_balancing(): void {
+    let tree: AvlTree<int, int> = new AvlTree<int, int>();
+    var i: int = 1;
+    while (i <= 7) {
+        tree.put(i, i * 100);
+        i = i + 1;
+    }
+    // A balanced AVL tree over 7 sequential keys has height 2.
+    var ok: bool = tree.size() == 7 && tree.height() == 2;
+    i = 1;
+    while (i <= 7) {
+        if (tree.get(i) != i * 100) { ok = false; }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: avltree ordered insert balancing");
+    } else {
+        io::println("FAIL: avltree ordered insert balancing");
+    }
+}
+
+public fn test_avltree_overwrite_remove(): void {
+    let tree: AvlTree<int, int> = new AvlTree<int, int>();
+    var i: int = 1;
+    while (i <= 7) {
+        tree.put(i, i);
+        i = i + 1;
+    }
+    tree.put(4, 99);
+    let overwriteOk: bool = tree.size() == 7 && tree.get(4) == 99;
+    let removed: bool = tree.remove(4);
+    let missing: bool = tree.remove(42);
+    var ok: bool = overwriteOk && removed && !missing && tree.size() == 6
+            && tree.get(4) == null && !tree.contains(4);
+    i = 1;
+    while (i <= 7) {
+        if (i != 4 && tree.get(i) != i) { ok = false; }
+        i = i + 1;
+    }
+    if (ok) {
+        io::println("PASS: avltree overwrite/remove");
+    } else {
+        io::println("FAIL: avltree overwrite/remove");
+    }
+}
+
+public fn test_avltree_string_keys(): void {
+    let tree: AvlTree<string, int> = new AvlTree<string, int>();
+    tree.put("pear", 2);
+    tree.put("apple", 1);
+    tree.put("orange", 3);
+    let removedPear: bool = tree.remove("pear");
+    if (removedPear && tree.size() == 2 && tree.get("apple") == 1
+            && tree.get("orange") == 3 && tree.get("pear") == null
+            && tree.height() == 1) {
+        io::println("PASS: avltree string keys");
+    } else {
+        io::println("FAIL: avltree string keys");
+    }
+}
+
+public fn run_all_avl_tree_tests(): void {
+    io::println("=== datastruct/AvlTree.tr Tests ===");
+    test_avltree_empty_and_single();
+    test_avltree_ordered_insert_balancing();
+    test_avltree_overwrite_remove();
+    test_avltree_string_keys();
+}

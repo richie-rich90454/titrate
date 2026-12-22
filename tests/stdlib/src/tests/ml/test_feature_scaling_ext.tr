@@ -1,0 +1,91 @@
+// Tests for ml/FeatureScaling.tr LabelEncoder and 2-D ZScoreScaler.
+import tt::ml::FeatureScaling;
+import tt::util::ArrayList;
+
+fn approx(a: double, b: double): bool {
+    let d: double = a - b;
+    return (d < 0.0 ? -d : d) < 1.0e-9;
+}
+
+fn strList(a: string, b: string, c: string, d: string): ArrayList<string> {
+    let v: ArrayList<string> = new ArrayList<string>();
+    v.add(a); v.add(b); v.add(c); v.add(d);
+    return v;
+}
+
+fn matrix3(): ArrayList<ArrayList<double>> {
+    let m: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    var i: int = 0;
+    while (i < 3) {
+        let row: ArrayList<double> = new ArrayList<double>();
+        row.add(1.0 + 2.0 * i as double);
+        row.add(10.0 + 10.0 * i as double);
+        m.add(row);
+        i = i + 1;
+    }
+    return m;
+}
+
+public fn test_label_encoder(): void {
+    let enc: LabelEncoder = new LabelEncoder();
+    enc.fit(strList("cat", "dog", "cat", "bird"));
+    let encoded: ArrayList<int> = enc.transform(strList("dog", "bird", "cat", "cat"));
+    let decoded: ArrayList<string> = enc.inverseTransform(encoded);
+    let unknown: ArrayList<int> = enc.transform(strList("fish", "cat", "cat", "cat"));
+    if (enc.fitted && enc.classes.size() == 3
+            && enc.classes.get(0) == "bird" && enc.classes.get(1) == "cat" && enc.classes.get(2) == "dog"
+            && encoded.get(0) == 2 && encoded.get(1) == 0 && encoded.get(2) == 1
+            && decoded.get(0) == "dog" && decoded.get(1) == "bird"
+            && unknown.get(0) == -1) {
+        io::println("PASS: LabelEncoder fit/transform/inverse");
+    } else {
+        io::println("FAIL: LabelEncoder round trip");
+    }
+}
+
+public fn test_label_encoder_empty(): void {
+    let enc: LabelEncoder = new LabelEncoder();
+    let empty: ArrayList<string> = new ArrayList<string>();
+    enc.fit(empty);
+    if (!enc.fitted && enc.transform(empty).size() == 0) {
+        io::println("PASS: LabelEncoder empty");
+    } else {
+        io::println("FAIL: LabelEncoder empty");
+    }
+}
+
+public fn test_zscore_matrix(): void {
+    let data: ArrayList<ArrayList<double>> = matrix3();
+    let zs: ZScoreScaler = new ZScoreScaler();
+    let out: ArrayList<ArrayList<double>> = zs.fitTransformMatrix(data);
+    let expectedStd0: double = 1.632993161855452; // sqrt(8/3)
+    if (zs.fitted && zs.numCols == 2
+            && approx(zs.means.get(0), 3.0) && approx(zs.means.get(1), 20.0)
+            && approx(zs.stds.get(0), expectedStd0)
+            && approx(out.get(0).get(0), (1.0 - 3.0) / expectedStd0)
+            && approx(out.get(2).get(0), (5.0 - 3.0) / expectedStd0)) {
+        io::println("PASS: ZScoreScaler per-feature matrix fit");
+    } else {
+        io::println("FAIL: ZScoreScaler matrix stats");
+    }
+}
+
+public fn test_zscore_inverse(): void {
+    let data: ArrayList<ArrayList<double>> = matrix3();
+    let zs: ZScoreScaler = new ZScoreScaler();
+    let out: ArrayList<ArrayList<double>> = zs.fitTransformMatrix(data);
+    let back: ArrayList<ArrayList<double>> = zs.inverseTransformMatrix(out);
+    if (approx(back.get(1).get(0), 3.0) && approx(back.get(1).get(1), 20.0)) {
+        io::println("PASS: ZScoreScaler inverseTransformMatrix");
+    } else {
+        io::println("FAIL: ZScoreScaler inverseTransformMatrix");
+    }
+}
+
+public fn run_all_feature_scaling_ext_tests(): void {
+    io::println("=== ml/test_feature_scaling_ext.tr Tests ===");
+    test_label_encoder();
+    test_label_encoder_empty();
+    test_zscore_matrix();
+    test_zscore_inverse();
+}

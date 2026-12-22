@@ -1,6 +1,27 @@
-// SVM.tr — binary linear SVM trained with hinge-loss subgradient descent.
+// SVM.tr — binary SVM: primal linear hinge descent, plus a kernelized path.
 // Labels must be -1 or +1. Training is deterministic (no shuffling).
 import tt::util::ArrayList;
+import tt::math::Math;
+
+fn _svmDot(a: ArrayList<double>, b: ArrayList<double>): double {
+    var sum: double = 0.0;
+    var i: int = 0;
+    while (i < a.size() && i < b.size()) {
+        sum = sum + a.get(i) * b.get(i);
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Supported kernels: "linear" (default) and "rbf".
+fn _svmKernel(a: ArrayList<double>, b: ArrayList<double>, kernel: string, gamma: double): double {
+    let dot: double = _svmDot(a, b);
+    if (kernel == "rbf") {
+        let dist2: double = _svmDot(a, a) + _svmDot(b, b) - 2.0 * dot;
+        return Math.exp(-gamma * dist2);
+    }
+    return dot;
+}
 
 public class SVM {
     public int inputSize;
@@ -9,6 +30,12 @@ public class SVM {
     public int epochs;
     public ArrayList<double> weights;
     public double bias;
+    // Kernel state, populated by fitKernel().
+    public ArrayList<ArrayList<double>> kernelX;
+    public ArrayList<double> kernelAlpha;
+    public double kernelBias;
+    public string kernelType;
+    public double gamma;
 
     public fn init(inputSize: int, learningRate: double, regularization: double, epochs: int) {
         this.inputSize = inputSize;
@@ -17,6 +44,11 @@ public class SVM {
         this.epochs = epochs;
         this.weights = new ArrayList<double>();
         this.bias = 0.0;
+        this.kernelX = new ArrayList<ArrayList<double>>();
+        this.kernelAlpha = new ArrayList<double>();
+        this.kernelBias = 0.0;
+        this.kernelType = "linear";
+        this.gamma = 1.0;
         var i: int = 0;
         while (i < inputSize) {
             this.weights.add(0.0);
@@ -78,6 +110,54 @@ public class SVM {
             i = i + 1;
         }
         return correct as double / y.size() as double;
+    }
+
+    // Kernelized hinge-loss training (support vectors are all training rows).
+    public fn fitKernel(x: ArrayList<ArrayList<double>>, y: ArrayList<int>, kernel: string, gamma: double): void {
+        this.kernelType = kernel;
+        this.gamma = gamma;
+        this.kernelX = new ArrayList<ArrayList<double>>();
+        this.kernelAlpha = new ArrayList<double>();
+        this.kernelBias = 0.0;
+        var i: int = 0;
+        while (i < x.size() && i < y.size()) {
+            this.kernelX.add(x.get(i).clone());
+            this.kernelAlpha.add(0.0);
+            i = i + 1;
+        }
+        let n: int = this.kernelX.size();
+        var epoch: int = 0;
+        while (epoch < this.epochs) {
+            i = 0;
+            while (i < n) {
+                let yi: double = y.get(i) > 0 ? 1.0 : -1.0;
+                var score: double = this.kernelBias;
+                var j: int = 0;
+                while (j < n) {
+                    score = score + this.kernelAlpha.get(j)
+                        * _svmKernel(this.kernelX.get(j), this.kernelX.get(i), kernel, gamma);
+                    j = j + 1;
+                }
+                if (yi * score < 1.0) {
+                    this.kernelAlpha.set(i, this.kernelAlpha.get(i) + this.learningRate * yi);
+                    this.kernelBias = this.kernelBias + this.learningRate * yi;
+                }
+                i = i + 1;
+            }
+            epoch = epoch + 1;
+        }
+    }
+
+    public fn predictKernel(row: ArrayList<double>): int {
+        if (this.kernelX.size() == 0) { return 0; }
+        var score: double = this.kernelBias;
+        var j: int = 0;
+        while (j < this.kernelX.size()) {
+            score = score + this.kernelAlpha.get(j)
+                * _svmKernel(this.kernelX.get(j), row, this.kernelType, this.gamma);
+            j = j + 1;
+        }
+        return score >= 0.0 ? 1 : -1;
     }
 }
 

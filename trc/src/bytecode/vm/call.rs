@@ -139,7 +139,7 @@ impl Vm {
         for val in self.stack.iter().rev() {
             if let Value::Closure { func_idx: idx, upvalues } = val {
                 if *idx == func_idx as usize {
-                    return Some(upvalues.clone());
+                    return Some(upvalues.as_ref().clone());
                 }
             }
         }
@@ -160,7 +160,7 @@ impl Vm {
         // The closure is just below the arguments.
         let closure_idx = self.stack.len() - ac - 1;
         let (func_idx, upvalues) = match &self.stack[closure_idx] {
-            Value::Closure { func_idx, upvalues } => (*func_idx, upvalues.clone()),
+            Value::Closure { func_idx, upvalues } => (*func_idx, upvalues.as_ref().clone()),
             _ => {
                 return Err(format!(
                     "CALL_CLOSURE: expected closure on stack, got {:?}",
@@ -325,7 +325,7 @@ impl Vm {
             },
             Value::String(_) => match simple_param { "string" | "String" => 100, _ => 0 },
             Value::ClassInstance { class_name, .. } => {
-                let simple_class = class_name.rsplit('.').next().unwrap_or(class_name.as_str());
+                let simple_class = class_name.rsplit('.').next().unwrap_or(class_name);
                 if simple_class == simple_param {
                     100
                 } else if simple_param == "Object" || simple_param == "Variant" {
@@ -416,7 +416,7 @@ impl Vm {
                 true
             } else {
                 // Walk up the class hierarchy
-                let mut search_class = class_name.clone();
+                let mut search_class = class_name.to_string();
                 loop {
                     let class_defs = &self.classes;
                     let found = class_defs.iter().find(|c| c.name == search_class);
@@ -481,7 +481,7 @@ impl Vm {
                 if upvalues.is_empty() {
                     self.frames.push(Frame::new(fi as u16, base));
                 } else {
-                    self.frames.push(Frame::new_with_upvalues(fi as u16, base, upvalues.clone()));
+                    self.frames.push(Frame::new_with_upvalues(fi as u16, base, upvalues.as_ref().clone()));
                 }
                 // Bound closure frames by the heap budget too.
                 let local_count = self.functions[fi].local_count;
@@ -539,9 +539,9 @@ pub(super) fn generate_combinations(elements: &[Value], k: usize) -> Vec<Value> 
         let mut al_fields = HashMap::new();
         al_fields.insert("_elements".to_string(), Value::Array { elements: combo });
         result.push(Value::ClassInstance {
-            class_name: "ArrayList".to_string(),
+            class_name: Rc::new("ArrayList".to_string()),
             fields: Rc::new(std::cell::RefCell::new(al_fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         });
         // Find the rightmost index that can be incremented
         let mut i = k as isize - 1;

@@ -1,0 +1,150 @@
+// Forward-mode autodiff tests: every op's dual derivative is compared with
+// the analytic derivative and a central finite difference.
+import tt::util::ArrayList;
+import tt::math::Math;
+import tt::math::MathTrig;
+import tt::lang::Double;
+import tt::autodiff::Forward;
+
+fn close(a: double, b: double): bool {
+    let diff: double = Math.abs(a - b);
+    let scale: double = Math.max(1.0, Math.max(Math.abs(a), Math.abs(b)));
+    return diff <= 1e-6 * scale;
+}
+
+fn report(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: forward " + name);
+    } else {
+        io::println("FAIL: forward " + name);
+    }
+}
+
+fn ones3(): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(1.0);
+    v.add(1.0);
+    v.add(1.0);
+    return v;
+}
+
+fn vals3(a: double, b: double, c: double): ArrayList<double> {
+    let v: ArrayList<double> = new ArrayList<double>();
+    v.add(a);
+    v.add(b);
+    v.add(c);
+    return v;
+}
+
+fn checkFwd(name: string, f: fn(Dual): Dual, df: fn(double): double, x: double): void {
+    let out: Dual = f(Forward.dual(x));
+    let got: double = out.deriv.get(0);
+    let want: double = df(x);
+    let h: double = 1e-6;
+    let vp: double = f(Forward.dual(x + h)).value.get(0);
+    let vm: double = f(Forward.dual(x - h)).value.get(0);
+    let fd: double = (vp - vm) / (2.0 * h);
+    let ok: bool = close(got, want) && close(got, fd);
+    if (!ok) {
+        io::println("  got=" + Double.toString(got) + " analytic=" + Double.toString(want)
+            + " fd=" + Double.toString(fd));
+    }
+    report(name, ok);
+}
+
+fn checkFwd2(name: string, f: fn(Dual, Dual): Dual,
+             dfa: fn(double, double): double, dfb: fn(double, double): double,
+             x: double, y: double): void {
+    let out: Dual = f(Forward.dual(x), Forward.constant(y));
+    let got: double = out.deriv.get(0);
+    let want: double = dfa(x, y);
+    let h: double = 1e-6;
+    let vp: double = f(Forward.dual(x + h), Forward.constant(y)).value.get(0);
+    let vm: double = f(Forward.dual(x - h), Forward.constant(y)).value.get(0);
+    let fd: double = (vp - vm) / (2.0 * h);
+
+    let outb: Dual = f(Forward.constant(x), Forward.dual(y));
+    let gotb: double = outb.deriv.get(0);
+    let wantb: double = dfb(x, y);
+    let vpb: double = f(Forward.constant(x), Forward.dual(y + h)).value.get(0);
+    let vmb: double = f(Forward.constant(x), Forward.dual(y - h)).value.get(0);
+    let fdb: double = (vpb - vmb) / (2.0 * h);
+
+    let ok: bool = close(got, want) && close(got, fd) && close(gotb, wantb) && close(gotb, fdb);
+    if (!ok) {
+        io::println("  ga=" + Double.toString(got) + " wa=" + Double.toString(want)
+            + " fdx=" + Double.toString(fd) + " gb=" + Double.toString(gotb)
+            + " wb=" + Double.toString(wantb) + " fdy=" + Double.toString(fdb));
+    }
+    report(name, ok);
+}
+
+public fn test_forward_unary(): void {
+    checkFwd("exp", fn(a: Dual): Dual { return Forward.exp(a); },
+        fn(x: double): double { return Math.exp(x); }, 0.5);
+    checkFwd("log", fn(a: Dual): Dual { return Forward.log(a); },
+        fn(x: double): double { return 1.0 / x; }, 1.7);
+    checkFwd("sqrt", fn(a: Dual): Dual { return Forward.sqrt(a); },
+        fn(x: double): double { return 1.0 / (2.0 * Math.sqrt(x)); }, 2.0);
+    checkFwd("sin", fn(a: Dual): Dual { return Forward.sin(a); },
+        fn(x: double): double { return MathTrig.cos(x); }, 0.6);
+    checkFwd("cos", fn(a: Dual): Dual { return Forward.cos(a); },
+        fn(x: double): double { return -MathTrig.sin(x); }, 0.6);
+    checkFwd("tanh", fn(a: Dual): Dual { return Forward.tanh(a); },
+        fn(x: double): double { let t: double = MathTrig.tanh(x); return 1.0 - t * t; }, 0.4);
+    checkFwd("relu", fn(a: Dual): Dual { return Forward.relu(a); },
+        fn(x: double): double { return 1.0; }, 0.7);
+    checkFwd("neg", fn(a: Dual): Dual { return Forward.neg(a); },
+        fn(x: double): double { return -1.0; }, 1.2);
+}
+
+public fn test_forward_binary(): void {
+    checkFwd2("add", fn(a: Dual, b: Dual): Dual { return Forward.add(a, b); },
+        fn(x: double, y: double): double { return 1.0; },
+        fn(x: double, y: double): double { return 1.0; }, 1.3, -0.4);
+    checkFwd2("sub", fn(a: Dual, b: Dual): Dual { return Forward.sub(a, b); },
+        fn(x: double, y: double): double { return 1.0; },
+        fn(x: double, y: double): double { return -1.0; }, 1.3, -0.4);
+    checkFwd2("mul", fn(a: Dual, b: Dual): Dual { return Forward.mul(a, b); },
+        fn(x: double, y: double): double { return y; },
+        fn(x: double, y: double): double { return x; }, 2.0, 3.0);
+    checkFwd2("div", fn(a: Dual, b: Dual): Dual { return Forward.div(a, b); },
+        fn(x: double, y: double): double { return 1.0 / y; },
+        fn(x: double, y: double): double { return -x / (y * y); }, 3.0, 2.0);
+    checkFwd2("pow", fn(a: Dual, b: Dual): Dual { return Forward.pow(a, b); },
+        fn(x: double, y: double): double { return y * Math.pow(x, y - 1.0); },
+        fn(x: double, y: double): double { return Math.pow(x, y) * Math.ln(x); }, 2.3, 1.7);
+}
+
+public fn test_forward_reductions(): void {
+    let x: Dual = Forward.dualVector(vals3(1.0, 2.0, 3.0), ones3());
+    let s: Dual = Forward.sum(x);
+    report("sum", close(s.value.get(0), 6.0) && close(s.deriv.get(0), 3.0));
+
+    let y: Dual = Forward.dualVector(vals3(1.0, 2.0, 3.0), ones3());
+    let m: Dual = Forward.mean(y);
+    report("mean", close(m.value.get(0), 2.0) && close(m.deriv.get(0), 1.0));
+
+    // Elementwise mul on vectors: d(x*x)/dx = 2x per element.
+    let z: Dual = Forward.dualVector(vals3(1.0, 2.0, 3.0), ones3());
+    let sq: Dual = Forward.mul(z, z);
+    let ok: bool = close(sq.deriv.get(0), 2.0) && close(sq.deriv.get(1), 4.0)
+        && close(sq.deriv.get(2), 6.0);
+    report("mul vector", ok);
+}
+
+public fn test_forward_chained(): void {
+    checkFwd("sin(x*x)+exp(x)/(x+2)",
+        fn(a: Dual): Dual {
+            let x2: Dual = Forward.mul(a, a);
+            let s: Dual = Forward.sin(x2);
+            let e: Dual = Forward.exp(a);
+            let d: Dual = Forward.add(a, Forward.constant(2.0));
+            return Forward.add(s, Forward.div(e, d));
+        },
+        fn(x: double): double {
+            let num: double = Math.exp(x) * (x + 2.0) - Math.exp(x);
+            return MathTrig.cos(x * x) * 2.0 * x + num / ((x + 2.0) * (x + 2.0));
+        },
+        0.3);
+}

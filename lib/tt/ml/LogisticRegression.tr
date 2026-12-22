@@ -21,6 +21,32 @@ fn _logregSigmoid(z: double): double {
     return e / (1.0 + e);
 }
 
+// Numerically stable softmax over a logit vector.
+fn _logregSoftmax(logits: ArrayList<double>): ArrayList<double> {
+    let out: ArrayList<double> = new ArrayList<double>();
+    if (logits.size() == 0) { return out; }
+    var maxLogit: double = logits.get(0);
+    var i: int = 1;
+    while (i < logits.size()) {
+        if (logits.get(i) > maxLogit) { maxLogit = logits.get(i); }
+        i = i + 1;
+    }
+    var total: double = 0.0;
+    i = 0;
+    while (i < logits.size()) {
+        let e: double = Math.exp(logits.get(i) - maxLogit);
+        out.add(e);
+        total = total + e;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < out.size()) {
+        out.set(i, total == 0.0 ? 0.0 : out.get(i) / total);
+        i = i + 1;
+    }
+    return out;
+}
+
 public class LogisticRegression {
     public int numFeatures;
     public double learningRate;
@@ -28,6 +54,10 @@ public class LogisticRegression {
     public ArrayList<double> weights;
     public double bias;
     public bool fitted;
+    // Multinomial state, populated by fitMulti().
+    public int numClasses;
+    public ArrayList<ArrayList<double>> classWeights;
+    public ArrayList<double> classBias;
 
     public fn init(inputSize: int, lr: double, epochCount: int) {
         this.numFeatures = inputSize < 0 ? 0 : inputSize;
@@ -36,6 +66,9 @@ public class LogisticRegression {
         this.weights = _logregZeroVector(this.numFeatures);
         this.bias = 0.0;
         this.fitted = false;
+        this.numClasses = 0;
+        this.classWeights = new ArrayList<ArrayList<double>>();
+        this.classBias = new ArrayList<double>();
     }
 
     public fn fit(x: ArrayList<ArrayList<double>>, y: ArrayList<int>): void {
@@ -103,6 +136,111 @@ public class LogisticRegression {
     public fn predict(row: ArrayList<double>): int {
         if (!this.fitted) { return 0; }
         return this.probability(row) >= 0.5 ? 1 : 0;
+    }
+
+    // Multinomial (softmax) training over `classes` integer labels 0..classes-1.
+    public fn fitMulti(x: ArrayList<ArrayList<double>>, y: ArrayList<int>, classes: int): void {
+        let k: int = classes < 2 ? 2 : classes;
+        this.numClasses = k;
+        this.classWeights = new ArrayList<ArrayList<double>>();
+        this.classBias = new ArrayList<double>();
+        var c: int = 0;
+        while (c < k) {
+            this.classWeights.add(_logregZeroVector(this.numFeatures));
+            this.classBias.add(0.0);
+            c = c + 1;
+        }
+        this.fitted = false;
+        var count: int = 0;
+        var i: int = 0;
+        while (i < x.size() && i < y.size()) {
+            let label: int = y.get(i);
+            if (label >= 0 && label < k && x.get(i).size() >= this.numFeatures) {
+                count = count + 1;
+            }
+            i = i + 1;
+        }
+        if (count == 0) { return; }
+        this.fitted = true;
+        var epoch: int = 0;
+        while (epoch < this.epochs) {
+            let gradW: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+            let gradB: ArrayList<double> = new ArrayList<double>();
+            c = 0;
+            while (c < k) {
+                gradW.add(_logregZeroVector(this.numFeatures));
+                gradB.add(0.0);
+                c = c + 1;
+            }
+            i = 0;
+            while (i < x.size() && i < y.size()) {
+                let label: int = y.get(i);
+                let row: ArrayList<double> = x.get(i);
+                if (label >= 0 && label < k && row.size() >= this.numFeatures) {
+                    let probs: ArrayList<double> = this.probabilities(row);
+                    c = 0;
+                    while (c < k) {
+                        let diff: double = probs.get(c) - (label == c ? 1.0 : 0.0);
+                        gradB.set(c, gradB.get(c) + diff);
+                        var d: int = 0;
+                        while (d < this.numFeatures) {
+                            gradW.get(c).set(d, gradW.get(c).get(d) + diff * row.get(d));
+                            d = d + 1;
+                        }
+                        c = c + 1;
+                    }
+                }
+                i = i + 1;
+            }
+            c = 0;
+            while (c < k) {
+                var d: int = 0;
+                while (d < this.numFeatures) {
+                    this.classWeights.get(c).set(d,
+                        this.classWeights.get(c).get(d) - this.learningRate * gradW.get(c).get(d) / count as double);
+                    d = d + 1;
+                }
+                this.classBias.set(c, this.classBias.get(c) - this.learningRate * gradB.get(c) / count as double);
+                c = c + 1;
+            }
+            epoch = epoch + 1;
+        }
+    }
+
+    // Class probabilities: softmax for a multinomial fit, [1-p, p] otherwise.
+    public fn probabilities(row: ArrayList<double>): ArrayList<double> {
+        if (this.numClasses >= 2 && this.classWeights.size() == this.numClasses) {
+            let logits: ArrayList<double> = new ArrayList<double>();
+            var c: int = 0;
+            while (c < this.numClasses) {
+                var z: double = this.classBias.get(c);
+                var d: int = 0;
+                while (d < this.numFeatures && d < row.size()) {
+                    z = z + this.classWeights.get(c).get(d) * row.get(d);
+                    d = d + 1;
+                }
+                logits.add(z);
+                c = c + 1;
+            }
+            return _logregSoftmax(logits);
+        }
+        let out: ArrayList<double> = new ArrayList<double>();
+        let p: double = this.probability(row);
+        out.add(1.0 - p);
+        out.add(p);
+        return out;
+    }
+
+    public fn predictMulti(row: ArrayList<double>): int {
+        if (!this.fitted) { return 0; }
+        let probs: ArrayList<double> = this.probabilities(row);
+        var best: int = 0;
+        var i: int = 1;
+        while (i < probs.size()) {
+            if (probs.get(i) > probs.get(best)) { best = i; }
+            i = i + 1;
+        }
+        return best;
     }
 }
 

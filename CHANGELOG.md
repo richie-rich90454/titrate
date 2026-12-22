@@ -42,7 +42,18 @@ grouped by release; the language, the standard library, the `trc` CLI and the
 - WASM TIR lowering for `switch`, typed `Index` get/set, and `try`/`catch`
   with in-block `throw` (16 `wasm_tir` parity tests).
 - Reference coverage: NumPy top-level 112/112, Java SE 287/288, CPython
-  173/179, with zero `missing` entries in each dataset.
+  178/183, with zero `missing` entries in each dataset.
+- Runtime method injection: `Class_addMethod` injects methods into a live
+  instance (shared through the instance's field map), backing a real
+  `functools.total_ordering` derivation.
+- `Popen` is a live process handle (`pid`, `poll`, `wait`, `kill`, stdin) with
+  configurable stdin/stdout/stderr stream modes and an `ExitStatus` reporting
+  exit code, signal, and exit/signal state; `waitStatus(timeoutMs)` and
+  `getStatus()` cover non-blocking and blocking waits.
+- Thread identity: `Thread`/`CurrentThread` expose `getIdent`, `getName`/
+  `setName`, and `isDaemon`/`setDaemon`.
+- JIT int-width parity: JIT `int` arithmetic wraps at 32 bits like the VM
+  (32-bit shifts masked; `long` stays 64-bit), covered by JIT parity tests.
 - Runtime budgets: untrusted runs get step, output, allocation, wall-clock and
   call-depth limits, with the sandbox rooted at the script's directory.
 - Windows graphics/audio host backends (Win32 window, `winmm` wave output) and

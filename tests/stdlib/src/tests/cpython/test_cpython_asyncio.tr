@@ -1,21 +1,61 @@
 // Tests for the CPython asyncio-parity helpers in tt::concurrent::Asyncio.
 import tt::concurrent::Asyncio;
+import tt::concurrent::Thread;
+import tt::time::Time;
+import tt::util::ArrayList;
+
+fn check(name: string, ok: bool): void {
+    if (ok) {
+        io::println("PASS: " + name);
+    } else {
+        io::println("FAIL: " + name);
+    }
+}
 
 public fn test_asyncio_shield_and_to_thread(): void {
     let loop: EventLoop = getEventLoop();
-    let task: Task = toThread(fn(): int { return 7; });
+    let task: Task = loop.createTask(fn(): int { return 7; });
     loop.runForever();
-    let result: int = task.getResult() as int;
     let shielded: Task = shield(task);
+    let result: int = toThread(fn(): int { return 7; }).get() as int;
     let shieldedResult: int = shielded.getResult() as int;
-    if (result == 7 && shieldedResult == 7) {
-        io::println("PASS: asyncio shield/to_thread");
-    } else {
-        io::println("FAIL: asyncio shield/to_thread result=" + (result as string));
-    }
+    check("asyncio shield/to_thread", result == 7 && shieldedResult == 7);
+}
+
+// A capturing closure crosses the task boundary when every captured value is
+// Send-safe: the closure runs on an isolated OS thread with a copy of them.
+public fn test_asyncio_to_thread_captures(): void {
+    let base: int = 41;
+    let result: int = toThread(fn(): int { return base + 1; }).get() as int;
+    check("asyncio.to_thread sendable captures", result == 42);
+}
+
+// A capture that is not Send-safe (a class instance) falls back to running
+// synchronously on the loop thread; the result is still correct.
+public fn test_asyncio_to_thread_non_sendable_falls_back(): void {
+    let items: ArrayList<int> = new ArrayList<int>();
+    items.add(1);
+    items.add(2);
+    let result: int = toThread(fn(): int { return items.size(); }).get() as int;
+    check("asyncio.to_thread non-Send-safe fallback", result == 2);
+}
+
+// Two to_thread calls that each sleep overlap: joining them both takes one
+// sleep, not two, which proves the work runs off the loop thread.
+public fn test_asyncio_to_thread_runs_concurrently(): void {
+    let started: long = Time.millis();
+    let a = toThread(fn(): int { Thread.sleep(300); return 1; });
+    let b = toThread(fn(): int { Thread.sleep(300); return 2; });
+    let sum: int = (a.get() as int) + (b.get() as int);
+    let elapsed: long = Time.millis() - started;
+    check("asyncio.to_thread runs concurrently (" + (elapsed as string) + "ms)",
+        sum == 3 && elapsed < 550);
 }
 
 public fn run_all_cpython_asyncio_tests(): void {
     io::println("=== CPython asyncio parity tests ===");
     test_asyncio_shield_and_to_thread();
+    test_asyncio_to_thread_captures();
+    test_asyncio_to_thread_non_sendable_falls_back();
+    test_asyncio_to_thread_runs_concurrently();
 }

@@ -100,6 +100,9 @@ pub struct Vm {
     tracked: heap::TrackedNodes,
     /// Optional debugger hook, consulted before each instruction.
     debug_hook: Option<Box<dyn DebugHook>>,
+    /// Verification failure recorded by `load_program`; surfaced by `run`
+    /// before any instruction executes.
+    verify_error: Option<super::verify::VerifyError>,
 }
 
 // ---------------------------------------------------------------------------
@@ -314,6 +317,7 @@ impl Vm {
             native_ctx_fns: HashMap::new(),
             tracked: heap::TrackedNodes::default(),
             debug_hook: None,
+            verify_error: None,
         };
 
         // Register built-in native functions
@@ -831,6 +835,15 @@ impl Vm {
 
     /// Load a compiled program into the VM, replacing any previously loaded code.
     pub fn load_program(&mut self, program: super::compiler::CompiledProgram) {
+        // Verify the bytecode before it can run. Trusted internal bytecode can
+        // opt out with TITRATE_SKIP_BYTECODE_VERIFY=1; the check is on by default.
+        if super::verify::verification_enabled() {
+            if let Err(err) = super::verify::verify_program(&program) {
+                self.verify_error = Some(err);
+                return;
+            }
+        }
+        self.verify_error = None;
         self.step_count = 0;
         self.fatal_error = None;
         self.heap_used = 0;
@@ -1165,6 +1178,11 @@ impl Vm {
     // -----------------------------------------------------------------------
 
     pub fn run(&mut self) -> Result<(), String> {
+        // A program rejected at load time must never execute a single
+        // instruction; report the structured verification error instead.
+        if let Some(err) = self.verify_error.take() {
+            return Err(err.to_string());
+        }
         // Entry point is always function index 0 (main).
         if self.functions.is_empty() {
             return Err("No main function to execute".to_string());

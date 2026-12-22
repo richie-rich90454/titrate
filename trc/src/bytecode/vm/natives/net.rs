@@ -483,9 +483,9 @@ pub(crate) fn native_dns_lookup(args: &[Value]) -> Result<Value, String> {
                     fields.insert("value".to_string(), Value::String(Rc::new(ip.to_string())));
                     fields.insert("ttl".to_string(), Value::Int(0));
                     records.push(Value::ClassInstance {
-                        class_name: "DnsRecord".to_string(),
+                        class_name: Rc::new("DnsRecord".to_string()),
                         fields: Rc::new(RefCell::new(fields)),
-                        vtable: HashMap::new(),
+                        vtable: Rc::new(HashMap::new()),
                     });
                 }
             }

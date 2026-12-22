@@ -278,8 +278,8 @@ mod tests {
         assert!(Value::Array { elements: vec![] }.is_truthy());
         assert!(Value::Owned(Box::new(Value::Int(1))).is_truthy());
         assert!(Value::EnumVariant {
-            enum_name: "E".to_string(),
-            variant: "A".to_string(),
+            enum_name: Rc::new("E".to_string()),
+            variant: Rc::new("A".to_string()),
             field_count: 0,
         }.is_truthy());
     }
@@ -392,7 +392,7 @@ mod tests {
         let other = Rc::new(RefCell::new(Value::Int(1)));
         let with = |uv: Rc<RefCell<Value>>| Value::Closure {
             func_idx: 3,
-            upvalues: vec![uv],
+            upvalues: Box::new(vec![uv]),
         };
         // Same code and the same captured cell: equal.
         assert_eq!(with(cell.clone()), with(cell.clone()));
@@ -401,7 +401,7 @@ mod tests {
         // Different code: not equal even with the same cell.
         assert_ne!(
             with(cell.clone()),
-            Value::Closure { func_idx: 4, upvalues: vec![cell] }
+            Value::Closure { func_idx: 4, upvalues: Box::new(vec![cell]) }
         );
     }
 
@@ -464,8 +464,8 @@ mod tests {
         // EnumVariant
         assert_eq!(
             Value::EnumVariant {
-                enum_name: "Option".to_string(),
-                variant: "Some".to_string(),
+                enum_name: Rc::new("Option".to_string()),
+                variant: Rc::new("Some".to_string()),
                 field_count: 1,
             }
             .display_string(),
@@ -481,9 +481,9 @@ mod tests {
         let vtable = HashMap::new();
         assert_eq!(
             Value::ClassInstance {
-                class_name: "Point".to_string(),
+                class_name: Rc::new("Point".to_string()),
                 fields,
-                vtable,
+                vtable: Rc::new(vtable),
             }
             .display_string(),
             "Point(x: 10)"
@@ -492,18 +492,18 @@ mod tests {
         // EnumInstance
         assert_eq!(
             Value::EnumInstance {
-                enum_name: "Color".to_string(),
-                variant: "Red".to_string(),
-                fields: vec![],
+                enum_name: Rc::new("Color".to_string()),
+                variant: Rc::new("Red".to_string()),
+                fields: Box::new(vec![]),
             }
             .display_string(),
             "Red"
         );
         assert_eq!(
             Value::EnumInstance {
-                enum_name: "Color".to_string(),
-                variant: "RGB".to_string(),
-                fields: vec![Value::Int(255), Value::Int(128), Value::Int(0)],
+                enum_name: Rc::new("Color".to_string()),
+                variant: Rc::new("RGB".to_string()),
+                fields: Box::new(vec![Value::Int(255), Value::Int(128), Value::Int(0)]),
             }
             .display_string(),
             "RGB(255, 128, 0)"
@@ -544,26 +544,26 @@ mod tests {
         let vtable = HashMap::new();
         assert_eq!(
             Value::ClassInstance {
-                class_name: "MyClass".to_string(),
+                class_name: Rc::new("MyClass".to_string()),
                 fields,
-                vtable,
+                vtable: Rc::new(vtable),
             }
             .type_name(),
             "class_instance"
         );
         assert_eq!(
             Value::EnumInstance {
-                enum_name: "MyEnum".to_string(),
-                variant: "A".to_string(),
-                fields: vec![],
+                enum_name: Rc::new("MyEnum".to_string()),
+                variant: Rc::new("A".to_string()),
+                fields: Box::new(vec![]),
             }
             .type_name(),
             "enum_instance"
         );
         assert_eq!(
             Value::EnumVariant {
-                enum_name: "E".to_string(),
-                variant: "V".to_string(),
+                enum_name: Rc::new("E".to_string()),
+                variant: Rc::new("V".to_string()),
                 field_count: 0,
             }
             .type_name(),

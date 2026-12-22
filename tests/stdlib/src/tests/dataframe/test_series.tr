@@ -1,0 +1,175 @@
+// Tests for lib/tt/dataframe/Series.tr
+import tt::dataframe::Series;
+import tt::util::ArrayList;
+
+fn approx(a: double, b: double): bool {
+    var d: double = a - b;
+    if (d < 0.0) { d = -d; }
+    return d < 1e-9;
+}
+
+fn cells(values: ArrayList<Variant>): Series {
+    return Series.series("c", values);
+}
+
+fn intCells(): ArrayList<Variant> {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(3);
+    v.add(1);
+    v.add(2);
+    return v;
+}
+
+fn test_series_empty(): void {
+    let s: Series = new Series("x");
+    let d: ArrayList<Variant> = s.describe().values();
+    if (s.size() == 0 && s.isEmpty() && s.dtype() == "empty"
+            && s.missingCount() == 0 && s.count() == 0 && approx(s.mean(), 0.0)
+            && s.min() == null && s.max() == null && d.size() == 9) {
+        io::println("PASS: series empty");
+    } else {
+        io::println("FAIL: series empty");
+    }
+}
+
+fn test_series_missing(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(1);
+    v.add(null);
+    v.add(3);
+    let s: Series = cells(v);
+    let filled: Series = s.fillMissing(0);
+    let dropped: Series = s.dropMissing();
+    if (s.size() == 3 && s.missingCount() == 1 && s.count() == 2
+            && s.isMissingAt(1) && (filled.get(1) as int) == 0
+            && dropped.size() == 2 && (dropped.get(1) as int) == 3) {
+        io::println("PASS: series missing");
+    } else {
+        io::println("FAIL: series missing");
+    }
+}
+
+fn test_series_map_filter(): void {
+    let s: Series = cells(intCells());
+    let doubled: Series = s.map(fn(x: Variant): Variant {
+        return Series.toIntValue(x) * 2;
+    });
+    let big: Series = s.filter(fn(x: Variant): bool {
+        return Series.toIntValue(x) > 1;
+    });
+    if ((doubled.get(0) as int) == 6 && (doubled.get(1) as int) == 2
+            && big.size() == 2 && (big.get(0) as int) == 3
+            && (big.get(1) as int) == 2) {
+        io::println("PASS: series map/filter");
+    } else {
+        io::println("FAIL: series map/filter");
+    }
+}
+
+fn test_series_sort(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(3);
+    v.add(null);
+    v.add(1);
+    v.add(2);
+    let asc: Series = cells(v).sort();
+    let desc: Series = cells(v).sortDescending();
+    if ((asc.get(0) as int) == 1 && (asc.get(1) as int) == 2
+            && (asc.get(2) as int) == 3 && asc.get(3) == null
+            && (desc.get(0) as int) == 3 && (desc.get(1) as int) == 2
+            && (desc.get(2) as int) == 1 && desc.get(3) == null) {
+        io::println("PASS: series sort");
+    } else {
+        io::println("FAIL: series sort");
+    }
+}
+
+fn test_series_unique_counts(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(1);
+    v.add(2);
+    v.add(1);
+    v.add("a");
+    v.add(2);
+    v.add(2);
+    let s: Series = cells(v);
+    let u: Series = s.unique();
+    let vc = s.valueCounts();
+    var two: int = -1;
+    var i: int = 0;
+    while (i < vc.size()) {
+        if (Series.toDoubleValue(vc.get(i).value) == 2.0) { two = vc.get(i).count; }
+        i = i + 1;
+    }
+    if (u.size() == 3 && (u.get(0) as int) == 1 && (u.get(1) as int) == 2
+            && (u.get(2) as string) == "a" && vc.size() == 3 && two == 3) {
+        io::println("PASS: series unique/counts");
+    } else {
+        io::println("FAIL: series unique/counts");
+    }
+}
+
+fn test_series_arithmetic(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(1);
+    v.add(2);
+    v.add(null);
+    v.add(4);
+    let s: Series = cells(v);
+    let plus: Series = s.plus(10);
+    let other: Series = cells(intCells());
+    let pair: Series = cells(intCells()).plus(other);
+    let divZero: Series = cells(intCells()).divide(0);
+    if (approx(Series.toDoubleValue(plus.get(0)), 11.0)
+            && approx(Series.toDoubleValue(plus.get(1)), 12.0)
+            && plus.get(2) == null
+            && approx(Series.toDoubleValue(plus.get(3)), 14.0)
+            && approx(Series.toDoubleValue(pair.get(0)), 6.0)
+            && divZero.get(0) == null) {
+        io::println("PASS: series arithmetic");
+    } else {
+        io::println("FAIL: series arithmetic");
+    }
+}
+
+fn test_series_string_concat(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add("a");
+    v.add("b");
+    let s: Series = cells(v).plus("c");
+    if ((s.get(0) as string) == "ac" && (s.get(1) as string) == "bc"
+            && s.dtype() == "string") {
+        io::println("PASS: series string concat");
+    } else {
+        io::println("FAIL: series string concat");
+    }
+}
+
+fn test_series_describe(): void {
+    let v: ArrayList<Variant> = new ArrayList<Variant>();
+    v.add(1);
+    v.add(2);
+    v.add(3);
+    v.add(null);
+    let d = cells(v).describe();
+    if ((d.get("count") as int) == 3 && (d.get("missing") as int) == 1
+            && approx(d.get("sum") as double, 6.0)
+            && approx(d.get("mean") as double, 2.0)
+            && approx(d.get("max") as double, 3.0)) {
+        io::println("PASS: series describe");
+    } else {
+        io::println("FAIL: series describe");
+    }
+}
+
+public fn run_all_series_tests(): void {
+    io::println("=== dataframe/Series.tr Tests ===");
+    test_series_empty();
+    test_series_missing();
+    test_series_map_filter();
+    test_series_sort();
+    test_series_unique_counts();
+    test_series_arithmetic();
+    test_series_string_concat();
+    test_series_describe();
+}

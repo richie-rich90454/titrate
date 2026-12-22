@@ -1,0 +1,66 @@
+// Test file for RadixTree.tr
+// Exercises compressed-prefix insert/contains, longest prefix matching,
+// overwrite, removal, and sizing.
+import tt::datastruct::RadixTree;
+
+public fn test_radixtree_insert_contains(): void {
+    let tree: RadixTree<int> = new RadixTree<int>();
+    let emptyOk: bool = tree.isEmpty() && tree.size() == 0 && !tree.contains("x")
+            && tree.get("x") == null && tree.longestPrefix("x") == "";
+    tree.insert("romane", 1);
+    tree.insert("romanus", 2);
+    tree.insert("romulus", 3);
+    tree.insert("rubens", 4);
+    if (emptyOk && tree.size() == 4 && tree.contains("romane")
+            && tree.contains("romanus") && tree.contains("romulus")
+            && tree.contains("rubens") && tree.get("romulus") == 3
+            && !tree.contains("roman") && !tree.contains("romanez")
+            && tree.get("missing") == null) {
+        io::println("PASS: radixtree insert/contains");
+    } else {
+        io::println("FAIL: radixtree insert/contains");
+    }
+}
+
+public fn test_radixtree_longest_prefix(): void {
+    let tree: RadixTree<string> = new RadixTree<string>();
+    tree.insert("car", "car");
+    tree.insert("cart", "cart");
+    tree.insert("dog", "dog");
+    if (tree.longestPrefix("cartoon") == "cart"
+            && tree.longestPrefix("car!") == "car"
+            && tree.longestPrefix("doghouse") == "dog"
+            && tree.longestPrefix("cat") == "ca"
+            && tree.longestPrefix("xyz") == "") {
+        io::println("PASS: radixtree longestPrefix");
+    } else {
+        io::println("FAIL: radixtree longestPrefix");
+    }
+}
+
+public fn test_radixtree_remove_overwrite(): void {
+    let tree: RadixTree<int> = new RadixTree<int>();
+    tree.insert("rom", 5);
+    tree.insert("romane", 1);
+    tree.insert("romanus", 2);
+    tree.insert("rubens", 4);
+    tree.insert("romane", 9);
+    let overwriteOk: bool = tree.size() == 4 && tree.get("romane") == 9;
+    let removed: bool = tree.remove("rom");
+    let missing: bool = tree.remove("nope");
+    if (overwriteOk && removed && !missing && tree.size() == 3
+            && !tree.contains("rom") && tree.contains("romane")
+            && tree.get("romane") == 9 && tree.contains("romanus")
+            && tree.contains("rubens") && tree.longestPrefix("romane!") == "romane") {
+        io::println("PASS: radixtree remove/overwrite");
+    } else {
+        io::println("FAIL: radixtree remove/overwrite");
+    }
+}
+
+public fn run_all_radix_tree_tests(): void {
+    io::println("=== datastruct/RadixTree.tr Tests ===");
+    test_radixtree_insert_contains();
+    test_radixtree_longest_prefix();
+    test_radixtree_remove_overwrite();
+}

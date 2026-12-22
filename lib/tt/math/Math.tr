@@ -400,6 +400,48 @@ public fn fma(a: double, b: double, c: double): double {
     return Math_fma(a, b, c);
 }
 
+// ==================== C math.h helpers ====================
+
+// Positive difference: x - y when x > y, otherwise +0 (C fdim).
+public fn fdim(x: double, y: double): double {
+    if (isnan(x) || isnan(y)) { return NAN(); }
+    if (x > y) { return x - y; }
+    return 0.0;
+}
+
+// Unbiased exponent of |x| as a floating value (C logb).
+public fn logb(x: double): double {
+    if (x == 0.0) { return -INF(); }
+    if (isinf(x)) { return INF(); }
+    if (isnan(x)) { return NAN(); }
+    return getExponent(x) as double;
+}
+
+// Unbiased exponent of |x| as an int (C ilogb). Zero returns the most
+// negative int, matching the FP_ILOGB0 convention.
+public fn ilogb(x: double): int {
+    if (x == 0.0) { return MIN_INT() as int; }
+    if (isnan(x) || isinf(x)) { return MIN_INT() as int; }
+    return getExponent(x);
+}
+
+// Round to the nearest long, halfway cases away from zero (C lround).
+public fn lround(x: double): long {
+    if (isnan(x) || isinf(x)) { return 0L; }
+    if (x >= 0.0) { return Math_floor(x + 0.5) as long; }
+    return Math_ceil(x - 0.5) as long;
+}
+
+// Round to the nearest long (C llround; Titrate long is already 64-bit).
+public fn llround(x: double): long {
+    return lround(x);
+}
+
+// A quiet NaN carrying an implementation-defined payload (C nan).
+public fn nan(tag: string): double {
+    return NAN();
+}
+
 // ==================== Sum / product ====================
 
 // Accurate sum using Kahan summation algorithm.
@@ -1012,7 +1054,11 @@ public fn test_math_core(): void {
     let roundOk: bool = roundTo(7.0, 5.0) == 5.0 && floorTo(7.0, 5.0) == 5.0 && ceilTo(7.0, 5.0) == 10.0;
     let closeOk: bool = isclose(1.0, 1.0 + 1e-12) && !isclose(1.0, 2.0);
     let specialOk: bool = isnan(NAN()) && isfinite(1.0) && !isinf(1.0);
-    if (constOk && absOk && minMaxOk && signOk && gcdOk && combOk && factorialOk && isqrtOk && permOk && lerpOk && wrapOk && roundOk && closeOk && specialOk) {
+    let cMathOk: bool = fdim(5.0, 3.0) == 2.0 && fdim(2.0, 3.0) == 0.0
+        && logb(8.0) == 3.0 && ilogb(8.0) == 3
+        && lround(2.5) == 3L && lround(-2.5) == -3L && llround(3.5) == 4L
+        && isnan(nan("payload"));
+    if (constOk && absOk && minMaxOk && signOk && gcdOk && combOk && factorialOk && isqrtOk && permOk && lerpOk && wrapOk && roundOk && closeOk && specialOk && cMathOk) {
         io::println("PASS: math core");
     } else {
         io::println("FAIL: math core");

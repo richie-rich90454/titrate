@@ -90,7 +90,7 @@ fn class_field(val: &Value, name: &str) -> Option<Value> {
 
 fn class_name_of(val: &Value) -> Option<String> {
     match val {
-        Value::ClassInstance { class_name, .. } => Some(class_name.clone()),
+        Value::ClassInstance { class_name, .. } => Some(class_name.to_string()),
         _ => None,
     }
 }

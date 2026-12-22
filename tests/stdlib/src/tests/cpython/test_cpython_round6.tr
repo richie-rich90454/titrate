@@ -162,9 +162,8 @@ public fn test_asyncio_shield_and_to_thread(): void {
     loop.runForever();
     check("asyncio.shield inner completes", inner.isDone() && (inner.getResult() as int) == 5);
 
-    let threaded: Asyncio.Task = Asyncio.toThread(fn(): int { return 11; });
-    loop.runForever();
-    check("asyncio.to_thread result", (threaded.getResult() as int) == 11);
+    let threaded = Asyncio.toThread(fn(): int { return 11; });
+    check("asyncio.to_thread result", (threaded.get() as int) == 11);
 }
 
 public fn run_all_cpython_round6_tests(): void {

@@ -44,9 +44,9 @@ impl Vm {
                 let fields = Rc::new(std::cell::RefCell::new(fields));
                 self.tracked.track_fields(&fields);
                 let instance = Value::ClassInstance {
-                    class_name: class_name.clone(),
+                    class_name: Rc::new(class_name.clone()),
                     fields,
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 };
                 self.push(instance);
                 return Ok(());
@@ -58,9 +58,9 @@ impl Vm {
                 let fields = Rc::new(std::cell::RefCell::new(fields));
                 self.tracked.track_fields(&fields);
                 let instance = Value::ClassInstance {
-                    class_name: class_name.clone(),
+                    class_name: Rc::new(class_name.clone()),
                     fields,
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 };
                 self.push(instance);
                 return Ok(());
@@ -92,9 +92,9 @@ impl Vm {
         let fields = Rc::new(std::cell::RefCell::new(fields));
         self.tracked.track_fields(&fields);
         let instance = Value::ClassInstance {
-            class_name,
+            class_name: Rc::new(class_name.clone()),
             fields,
-            vtable,
+            vtable: Rc::new(vtable),
         };
 
         // Push instance onto the stack

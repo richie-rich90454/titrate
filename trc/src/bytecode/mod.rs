@@ -6,12 +6,14 @@ pub mod opcodes;
 pub mod chunk;
 pub mod value;
 pub mod compact;
+pub mod verify;
 mod value_impl;
 pub mod vm;
 
 pub use compiler::{CompiledProgram, Compiler};
 pub use opcodes::{CastTarget, OpCode, TypeTag};
 pub use chunk::Chunk;
+pub use verify::{verify_function, verify_program, VerifyError, VerifyErrorKind};
 pub use vm::Vm;
 
 use crate::ast;

@@ -958,6 +958,56 @@ public fn isAlnum(s: string): bool {
     return true;
 }
 
+// Check if all characters are control characters (C iscntrl: C0 and DEL).
+public fn isCntrl(s: string): bool {
+    if (String_length(s) == 0) { return false; }
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let code: int = String_charAt(s, i) as int;
+        if (code >= 32 && code != 127) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Check if all characters are printable and not a space (C isgraph).
+public fn isGraph(s: string): bool {
+    if (String_length(s) == 0) { return false; }
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let code: int = String_charAt(s, i) as int;
+        if (code <= 32 || code >= 127) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Check if all characters are printable punctuation (C ispunct).
+public fn isPunct(s: string): bool {
+    if (String_length(s) == 0) { return false; }
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let c: string = String_charAt(s, i);
+        let code: int = c as int;
+        if (code <= 32 || code >= 127 || isAlnum(c)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Check if all characters are hexadecimal digits (C isxdigit).
+public fn isXdigit(s: string): bool {
+    if (String_length(s) == 0) { return false; }
+    var i: int = 0;
+    while (i < String_length(s)) {
+        let c: string = String_charAt(s, i);
+        let hex: bool = (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
+        if (!hex) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
 // Check if all characters are whitespace.
 public fn isSpace(s: string): bool {
     if (String_length(s) == 0) { return false; }
@@ -1180,6 +1230,18 @@ public fn chunked(s: string, chunkSize: int): ArrayList<string> {
 
 // --- Self tests ---
 
+public fn test_string_ctype(): void {
+    let punctOk: bool = isPunct("!?.,") && !isPunct("abc") && !isPunct("a b");
+    let xdigitOk: bool = isXdigit("09aF") && !isXdigit("g1");
+    let graphOk: bool = isGraph("abc!") && !isGraph("a b");
+    let cntrlOk: bool = isCntrl("\t\n") && !isCntrl("a");
+    if (punctOk && xdigitOk && graphOk && cntrlOk) {
+        io::println("PASS: string ctype");
+    } else {
+        io::println("FAIL: string ctype");
+    }
+}
+
 public fn test_string_charAt(): void {
     let s: string = "hello";
     let firstOk: bool = String.charAt(s, 0) == "h";
@@ -1196,4 +1258,5 @@ public fn test_string_charAt(): void {
 public fn run_all_string_tests(): void {
     io::println("=== lang/String.tr Tests ===");
     test_string_charAt();
+    test_string_ctype();
 }

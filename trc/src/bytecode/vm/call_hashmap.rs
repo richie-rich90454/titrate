@@ -97,9 +97,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: keys });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "values" => {
@@ -110,9 +110,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: values });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "entries" => {
@@ -130,9 +130,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: entries });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "size" => {
@@ -320,9 +320,9 @@ impl Vm {
                 new_fields.insert("_keys".to_string(), Value::Array { elements: keys });
                 new_fields.insert("_values".to_string(), Value::Array { elements: values });
                 Ok(Value::ClassInstance {
-                    class_name: "HashMap".to_string(),
+                    class_name: Rc::new("HashMap".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(new_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "update" => {
@@ -546,9 +546,9 @@ impl Vm {
                 new_fields.insert("_keys".to_string(), Value::Array { elements: new_keys });
                 new_fields.insert("_values".to_string(), Value::Array { elements: new_values });
                 Ok(Value::ClassInstance {
-                    class_name: "HashMap".to_string(),
+                    class_name: Rc::new("HashMap".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(new_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "filter" => {
@@ -579,9 +579,9 @@ impl Vm {
                 new_fields.insert("_keys".to_string(), Value::Array { elements: new_keys });
                 new_fields.insert("_values".to_string(), Value::Array { elements: new_values });
                 Ok(Value::ClassInstance {
-                    class_name: "HashMap".to_string(),
+                    class_name: Rc::new("HashMap".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(new_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "loadFactor" => {
@@ -628,9 +628,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: result });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "iterator" => {
@@ -641,9 +641,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: keys });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(std::cell::RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             _ => Err(format!("Unknown HashMap method '{}'", method)),

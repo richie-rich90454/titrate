@@ -101,6 +101,29 @@ the gates are met, not merely that the version number changed.
 - [ ] Security policy and private disclosure channel published
 - [ ] 1.0 release notes approved by the maintainers
 
+## Toward 1.0
+
+Current gate status, derived from the repository on 2026-12-22. "Verified"
+means the evidence exists in the tree; "Unverified" means no recorded run or
+artifact proves it, even if the work may be partly done. Counts are
+source-derived and were not re-run in this pass.
+
+| Gate | Evidence in the repository | Status |
+|---|---|---|
+| G0 Baseline recorded | `HANDOFF.md` §0 records the 2026-12-20 Windows CI run (`.local/job_win_v_final2.log`: 87 suites, 2,072 passed, 0 failed) | Verified |
+| G1 No known P0 defects | `HANDOFF.md` §10 (passed 2026-11-28); named regression tests in `trc/tests/g1_regressions.rs` | Verified (date-stamped) |
+| G2 VM≡native≡WASM on the full corpus | `native_samples_parity` 139/139 recorded; full stdlib native parity not re-run since the corpus grew to 658 files | Unverified |
+| G3 Untrusted isolation; fuzz clean | `trc/src/runtime_policy.rs` and isolation tests exist; no external security review or clean fuzz campaign is recorded | Partial |
+| G4 VM performance targets | No published criterion benchmark table | Unverified |
+| G5 Native performance + Rust comparison | No published benchmark comparison | Unverified |
+| G7 Stdlib coverage 100% | `docs/stdlib-coverage.json` (1,148 modules, 17,521 APIs) is source-presence only; reference lists are Java 287/288, CPython 178/183, NumPy 112/112 | Not met |
+| G8 Graphics/audio cross-platform | Win32 window and `winmm` audio backends on Windows; Linux cross-platform open | Partial |
+| G9 ML benchmarks pass | `docs/sklearn-coverage.json`: 7 implemented / 24 partial / 5 missing; no ML benchmark result recorded | Unverified |
+| G10 QEMU kernel boot | `trc/targets/x86_64-unknown-none.json` and `titrate_rt` exist; no recorded QEMU boot | Unverified |
+| G11 Phase 15 coverage; exclusions documented | Phase 15 types landed and the G1 sub-gate passed; reference-list coverage incomplete and exclusions not finalized | Not met |
+
+G6 is reserved and has no condition.
+
 ## Related documents
 
 - `CHANGELOG.md` - what changed in each release

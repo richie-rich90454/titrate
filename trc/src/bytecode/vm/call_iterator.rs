@@ -67,9 +67,9 @@ impl Vm {
                 let mut al_fields = HashMap::new();
                 al_fields.insert("_elements".to_string(), Value::Array { elements: remaining });
                 Ok(Value::ClassInstance {
-                    class_name: "ArrayList".to_string(),
+                    class_name: Rc::new("ArrayList".to_string()),
                     fields: Rc::new(RefCell::new(al_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "reduce" => {
@@ -99,9 +99,9 @@ impl Vm {
                 iter_fields.insert("_elements".to_string(), Value::Array { elements: result });
                 iter_fields.insert("_index".to_string(), Value::Int(0));
                 Ok(Value::ClassInstance {
-                    class_name: "Iterator".to_string(),
+                    class_name: Rc::new("Iterator".to_string()),
                     fields: Rc::new(RefCell::new(iter_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "filter" => {
@@ -124,9 +124,9 @@ impl Vm {
                 iter_fields.insert("_elements".to_string(), Value::Array { elements: result });
                 iter_fields.insert("_index".to_string(), Value::Int(0));
                 Ok(Value::ClassInstance {
-                    class_name: "Iterator".to_string(),
+                    class_name: Rc::new("Iterator".to_string()),
                     fields: Rc::new(RefCell::new(iter_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "take" => {
@@ -139,9 +139,9 @@ impl Vm {
                 iter_fields.insert("_elements".to_string(), Value::Array { elements: taken });
                 iter_fields.insert("_index".to_string(), Value::Int(0));
                 Ok(Value::ClassInstance {
-                    class_name: "Iterator".to_string(),
+                    class_name: Rc::new("Iterator".to_string()),
                     fields: Rc::new(RefCell::new(iter_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "skip" => {
@@ -154,9 +154,9 @@ impl Vm {
                 iter_fields.insert("_elements".to_string(), Value::Array { elements: skipped });
                 iter_fields.insert("_index".to_string(), Value::Int(0));
                 Ok(Value::ClassInstance {
-                    class_name: "Iterator".to_string(),
+                    class_name: Rc::new("Iterator".to_string()),
                     fields: Rc::new(RefCell::new(iter_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "chain" => {
@@ -180,9 +180,9 @@ impl Vm {
                 iter_fields.insert("_elements".to_string(), Value::Array { elements: combined });
                 iter_fields.insert("_index".to_string(), Value::Int(0));
                 Ok(Value::ClassInstance {
-                    class_name: "Iterator".to_string(),
+                    class_name: Rc::new("Iterator".to_string()),
                     fields: Rc::new(RefCell::new(iter_fields)),
-                    vtable: HashMap::new(),
+                    vtable: Rc::new(HashMap::new()),
                 })
             }
             "any" => {

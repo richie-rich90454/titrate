@@ -1,0 +1,67 @@
+// Tests for ml/SVM.tr kernel path.
+import tt::ml::SVM;
+import tt::lang::Integer;
+import tt::util::ArrayList;
+
+fn row1(v: double): ArrayList<double> {
+    let r: ArrayList<double> = new ArrayList<double>();
+    r.add(v);
+    return r;
+}
+
+fn row2(a: double, b: double): ArrayList<double> {
+    let r: ArrayList<double> = new ArrayList<double>();
+    r.add(a);
+    r.add(b);
+    return r;
+}
+
+public fn test_linear_kernel(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<int> = new ArrayList<int>();
+    x.add(row1(-2.0)); y.add(-1);
+    x.add(row1(-1.0)); y.add(-1);
+    x.add(row1(1.0)); y.add(1);
+    x.add(row1(2.0)); y.add(1);
+    let model: SVM = new SVM(1, 0.1, 0.0, 100);
+    model.fitKernel(x, y, "linear", 1.0);
+    var correct: int = 0;
+    var i: int = 0;
+    while (i < x.size()) {
+        if (model.predictKernel(x.get(i)) == y.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    if (correct == 4) {
+        io::println("PASS: SVM linear kernel separates");
+    } else {
+        io::println("FAIL: SVM linear kernel");
+    }
+}
+
+public fn test_rbf_kernel_xor(): void {
+    let x: ArrayList<ArrayList<double>> = new ArrayList<ArrayList<double>>();
+    let y: ArrayList<int> = new ArrayList<int>();
+    x.add(row2(0.0, 0.0)); y.add(-1);
+    x.add(row2(1.0, 1.0)); y.add(-1);
+    x.add(row2(0.0, 1.0)); y.add(1);
+    x.add(row2(1.0, 0.0)); y.add(1);
+    let model: SVM = new SVM(2, 0.5, 0.0, 400);
+    model.fitKernel(x, y, "rbf", 2.0);
+    var correct: int = 0;
+    var i: int = 0;
+    while (i < x.size()) {
+        if (model.predictKernel(x.get(i)) == y.get(i)) { correct = correct + 1; }
+        i = i + 1;
+    }
+    if (correct == 4) {
+        io::println("PASS: SVM RBF kernel fits XOR");
+    } else {
+        io::println("FAIL: SVM RBF kernel fits XOR, correct = " + Integer.toString(correct));
+    }
+}
+
+public fn run_all_svm_kernel_tests(): void {
+    io::println("=== ml/test_svm_kernel.tr Tests ===");
+    test_linear_kernel();
+    test_rbf_kernel_xor();
+}

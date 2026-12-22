@@ -1,0 +1,88 @@
+// Test file for KDTree.tr
+// Exercises empty queries, nearest-neighbor search in 1D and 2D, radius
+// range queries, and rejection of undersized points.
+import tt::datastruct::KDTree;
+import tt::util::ArrayList;
+
+fn kdPoint2(x: double, y: double): ArrayList<double> {
+    let p: ArrayList<double> = new ArrayList<double>();
+    p.add(x);
+    p.add(y);
+    return p;
+}
+
+fn kdPoint1(x: double): ArrayList<double> {
+    let p: ArrayList<double> = new ArrayList<double>();
+    p.add(x);
+    return p;
+}
+
+public fn test_kdtree_empty(): void {
+    let tree: KDTree = new KDTree(2);
+    let center: ArrayList<double> = kdPoint2(0.0, 0.0);
+    if (tree.size() == 0 && tree.nearest(center) == null
+            && tree.rangeQuery(center, 1.0).size() == 0) {
+        io::println("PASS: kdtree empty");
+    } else {
+        io::println("FAIL: kdtree empty");
+    }
+}
+
+public fn test_kdtree_nearest(): void {
+    let tree: KDTree = new KDTree(2);
+    tree.insert(kdPoint2(0.0, 0.0));
+    tree.insert(kdPoint2(1.0, 1.0));
+    tree.insert(kdPoint2(3.0, 3.0));
+    tree.insert(kdPoint2(5.0, 5.0));
+    let near: ArrayList<double> = tree.nearest(kdPoint2(0.0, 0.5));
+    let far: ArrayList<double> = tree.nearest(kdPoint2(4.9, 4.8));
+    if (tree.size() == 4 && near != null
+            && Math_abs(near.get(0) - 0.0) < 1e-9
+            && Math_abs(near.get(1) - 0.0) < 1e-9
+            && far != null && Math_abs(far.get(0) - 5.0) < 1e-9
+            && Math_abs(far.get(1) - 5.0) < 1e-9) {
+        io::println("PASS: kdtree nearest");
+    } else {
+        io::println("FAIL: kdtree nearest");
+    }
+}
+
+public fn test_kdtree_range_query(): void {
+    let tree: KDTree = new KDTree(2);
+    tree.insert(kdPoint2(0.0, 0.0));
+    tree.insert(kdPoint2(1.0, 1.0));
+    tree.insert(kdPoint2(3.0, 3.0));
+    tree.insert(kdPoint2(5.0, 5.0));
+    let found: ArrayList<ArrayList<double>> = tree.rangeQuery(kdPoint2(0.0, 0.0), 1.5);
+    let none: ArrayList<ArrayList<double>> = tree.rangeQuery(kdPoint2(0.0, 0.0), 0.5);
+    if (found.size() == 2 && none.size() == 1) {
+        io::println("PASS: kdtree range query");
+    } else {
+        io::println("FAIL: kdtree range query");
+    }
+}
+
+public fn test_kdtree_one_dim_and_undersized(): void {
+    let tree: KDTree = new KDTree(1);
+    tree.insert(kdPoint1(5.0));
+    tree.insert(kdPoint1(1.0));
+    tree.insert(kdPoint1(3.0));
+    // A point with fewer coordinates than dims is ignored.
+    let short: ArrayList<double> = new ArrayList<double>();
+    tree.insert(short);
+    let nearest: ArrayList<double> = tree.nearest(kdPoint1(2.0));
+    if (tree.size() == 3 && nearest != null
+            && Math_abs(nearest.get(0) - 1.0) < 1e-9) {
+        io::println("PASS: kdtree one dim/undersized");
+    } else {
+        io::println("FAIL: kdtree one dim/undersized");
+    }
+}
+
+public fn run_all_kd_tree_tests(): void {
+    io::println("=== datastruct/KDTree.tr Tests ===");
+    test_kdtree_empty();
+    test_kdtree_nearest();
+    test_kdtree_range_query();
+    test_kdtree_one_dim_and_undersized();
+}

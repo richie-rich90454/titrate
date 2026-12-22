@@ -55,14 +55,14 @@
         atom_fields.insert("z".to_string(), Value::Double(0.0));
 
         let atom = Value::ClassInstance {
-            class_name: "Atom".to_string(),
+            class_name: Rc::new("Atom".to_string()),
             fields: Rc::new(RefCell::new(atom_fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
 
         match &atom {
             Value::ClassInstance { class_name, fields, .. } => {
-                assert_eq!(class_name, "Atom");
+                assert_eq!(&**class_name, "Atom");
                 let borrowed = fields.borrow();
                 assert_eq!(borrowed.get("element"), Some(&Value::String(Rc::new("C".to_string()))));
                 assert_eq!(borrowed.get("x"), Some(&Value::Double(0.0)));
@@ -102,9 +102,9 @@
         }
 
         let molecule = Value::ClassInstance {
-            class_name: "Molecule".to_string(),
+            class_name: Rc::new("Molecule".to_string()),
             fields: Rc::new(RefCell::new(mol_fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
 
         match &molecule {
@@ -138,14 +138,14 @@
         client_fields.insert("connected".to_string(), Value::Bool(false));
 
         let client = Value::ClassInstance {
-            class_name: "TcpClient".to_string(),
+            class_name: Rc::new("TcpClient".to_string()),
             fields: Rc::new(RefCell::new(client_fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
 
         match &client {
             Value::ClassInstance { class_name, fields, .. } => {
-                assert_eq!(class_name, "TcpClient");
+                assert_eq!(&**class_name, "TcpClient");
                 let borrowed = fields.borrow();
                 assert_eq!(borrowed.get("host"), Some(&Value::String(Rc::new("127.0.0.1".to_string()))));
                 assert_eq!(borrowed.get("port"), Some(&Value::Int(8080)));
@@ -165,14 +165,14 @@
         client_fields.insert("timeout".to_string(), Value::Long(30000));
 
         let client = Value::ClassInstance {
-            class_name: "HttpClient".to_string(),
+            class_name: Rc::new("HttpClient".to_string()),
             fields: Rc::new(RefCell::new(client_fields)),
-            vtable: HashMap::new(),
+            vtable: Rc::new(HashMap::new()),
         };
 
         match &client {
             Value::ClassInstance { class_name, fields, .. } => {
-                assert_eq!(class_name, "HttpClient");
+                assert_eq!(&**class_name, "HttpClient");
                 let borrowed = fields.borrow();
                 assert_eq!(borrowed.get("base_url"), Some(&Value::String(Rc::new("https://api.example.com".to_string()))));
                 assert_eq!(borrowed.get("timeout"), Some(&Value::Long(30000)));
