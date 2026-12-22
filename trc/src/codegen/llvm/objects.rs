@@ -1113,7 +1113,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 self.class_decls
                     .get(&name)
                     .and_then(|d| d.parent.as_ref())
-                    .map(|t| self.resolve_class_name(&t.name()))
+                    .map(|t| self.resolve_class_name(t.name()))
             });
         }
         false
@@ -1687,4 +1687,5 @@ mod tests {
         assert!(backend.subclass_declaring_field("Base", "missing").is_none());
     }
 }
+
 

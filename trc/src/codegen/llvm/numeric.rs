@@ -275,7 +275,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     // arbitrary-precision constant so widths above 64 (i128
                     // for vast) do not overflow a Rust u64 shift.
                     let sign_bit = width - 1;
-                    let mut words = vec![0u64; ((width as usize) + 63) / 64];
+                    let mut words = vec![0u64; (width as usize).div_ceil(64)];
                     words[(sign_bit / 64) as usize] = 1u64 << (sign_bit % 64);
                     let min = r.get_type().const_int_arbitrary_precision(&words);
                     let is_minus_one = self
@@ -1063,3 +1063,4 @@ mod tests {
         assert!(err.contains("matching types"), "{}", err);
     }
 }
+

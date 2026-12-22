@@ -70,6 +70,11 @@ pub fn serialize_compiled_program(program: &CompiledProgram) -> Vec<u8> {
     for class in &program.classes {
         write_str(&mut buf, &class.name);
         write_u32(&mut buf, class.parent.map(|p| p as u32).unwrap_or(u32::MAX));
+        // Interfaces implemented (expanded transitively by the compiler).
+        write_u32(&mut buf, class.interfaces.len() as u32);
+        for iface in &class.interfaces {
+            write_str(&mut buf, iface);
+        }
         // Fields
         write_u32(&mut buf, class.fields.len() as u32);
         for field in &class.fields {
@@ -241,6 +246,11 @@ pub fn deserialize_compiled_program(data: &[u8]) -> Result<CompiledProgram, Stri
         let name = read_str_at(data, &mut pos)?;
         let parent_val = read_u32_at(data, &mut pos)?;
         let parent = if parent_val == u32::MAX { None } else { Some(parent_val as u16) };
+        let interface_count = read_u32_at(data, &mut pos)? as usize;
+        let mut interfaces = Vec::with_capacity(interface_count);
+        for _ in 0..interface_count {
+            interfaces.push(read_str_at(data, &mut pos)?);
+        }
 
         let field_count = read_u32_at(data, &mut pos)? as usize;
         let mut fields = Vec::with_capacity(field_count);
@@ -280,6 +290,7 @@ pub fn deserialize_compiled_program(data: &[u8]) -> Result<CompiledProgram, Stri
         classes.push(trc::bytecode::frame::ClassDef {
             name,
             parent,
+            interfaces,
             fields,
             methods,
             constructor,
