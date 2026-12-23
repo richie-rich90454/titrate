@@ -245,32 +245,220 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
     }
 
-    /// Class info of the unique subclass of `base` that declares `field`.
-    /// Used when a base-typed receiver actually holds a subclass instance.
-    fn subclass_declaring_field(&self, base: &str, field: &str) -> Option<super::vtable::ClassInfo<'ctx>> {
-        let mut found: Option<&super::vtable::ClassInfo<'ctx>> = None;
-        for info in self.class_infos.values() {
-            if info.name == base || !info.fields.iter().any(|(n, _)| n == field) {
-                continue;
+    /// Whether `class` is `base` or inherits from it (walking the parent chain
+    /// through compiled infos, falling back to declarations for a parent that
+    /// has not been compiled yet).
+    fn is_descendant_class(&self, class: &str, base: &str) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut cur = self.class_infos.get(class).and_then(|i| i.parent.clone());
+        while let Some(parent) = cur {
+            if parent == base {
+                return true;
             }
-            let mut cur = info.parent.clone();
-            let mut is_descendant = false;
-            while let Some(parent) = cur {
-                if parent == base {
-                    is_descendant = true;
-                    break;
-                }
-                cur = self.class_infos.get(&parent).and_then(|p| p.parent.clone());
+            if !seen.insert(parent.clone()) {
+                break;
             }
-            if !is_descendant {
-                continue;
-            }
-            if found.is_some() {
-                return None;
-            }
-            found = Some(info);
+            cur = self
+                .class_infos
+                .get(&parent)
+                .and_then(|p| p.parent.clone())
+                .or_else(|| {
+                    self.class_decls
+                        .get(&parent)
+                        .and_then(|d| d.parent.as_ref())
+                        .map(|t| self.resolve_class_name(t.name()))
+                });
         }
-        found.cloned()
+        false
+    }
+
+    /// Every compiled subclass of `base` that declares `field`, sorted by name.
+    /// Mirrors the VM, which resolves a field by name on the runtime instance
+    /// regardless of the receiver's static type.
+    fn subclass_field_candidates(
+        &self,
+        base: &str,
+        field: &str,
+    ) -> Vec<super::vtable::ClassInfo<'ctx>> {
+        let mut out: Vec<super::vtable::ClassInfo<'ctx>> = self
+            .class_infos
+            .values()
+            .filter(|info| {
+                info.name != base
+                    && info.fields.iter().any(|(n, _)| n == field)
+                    && self.is_descendant_class(&info.name, base)
+            })
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
+
+    /// Whether two class infos place `field` at the same byte offset: same GEP
+    /// index and an identical struct prefix up to and including that index.
+    fn same_field_slot(
+        a: &super::vtable::ClassInfo<'ctx>,
+        ia: u32,
+        b: &super::vtable::ClassInfo<'ctx>,
+        ib: u32,
+    ) -> bool {
+        if ia != ib {
+            return false;
+        }
+        let fa = a.struct_type.get_field_types();
+        let fb = b.struct_type.get_field_types();
+        let end = ia as usize + 1;
+        fa.len() >= end && fb.len() >= end && fa[..end] == fb[..end]
+    }
+
+    /// Resolve a field access that the static receiver class does not declare
+    /// by looking at its subclasses, like the VM's dynamic field map.
+    ///
+    /// When every candidate places the field at the same slot, emit one GEP.
+    /// Otherwise dispatch on the object's vtable at runtime so each subclass
+    /// loads the field from its own layout.
+    fn emit_subclass_field_access(
+        &self,
+        obj_ptr: PointerValue<'ctx>,
+        base: &str,
+        field: &str,
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let candidates = self.subclass_field_candidates(base, field);
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let first = &candidates[0];
+        let first_idx = match super::vtable::field_index(first, field) {
+            Some(idx) => idx,
+            None => return Ok(None),
+        };
+        let same_slot = candidates.iter().all(|c| {
+            super::vtable::field_index(c, field)
+                .is_some_and(|idx| Self::same_field_slot(first, first_idx, c, idx))
+        });
+        if same_slot {
+            eprintln!(
+                "codegen: field '{}' not found in class '{}'; resolving through subclass '{}'",
+                field, base, first.name
+            );
+            return emit_field_access(self.context, &self.builder, first, obj_ptr, field)
+                .map(Some);
+        }
+        eprintln!(
+            "codegen: field '{}' not found in class '{}'; dispatching at runtime across {} subclasses",
+            field,
+            base,
+            candidates.len()
+        );
+        self.emit_vtable_field_dispatch(obj_ptr, field, &candidates)
+            .map(Some)
+    }
+
+    /// Runtime field load: compare the object's vtable against each candidate
+    /// subclass and load from the matching layout, with a zero fallback (the VM
+    /// returns Null for a field absent from the runtime class).
+    fn emit_vtable_field_dispatch(
+        &self,
+        obj_ptr: PointerValue<'ctx>,
+        field: &str,
+        candidates: &[super::vtable::ClassInfo<'ctx>],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        // The phi needs one result type, so every candidate must agree on the
+        // field's LLVM type.
+        let mut result_ty: Option<BasicTypeEnum<'ctx>> = None;
+        for c in candidates {
+            let idx = super::vtable::field_index(c, field).ok_or_else(|| {
+                format!("codegen: field '{}' missing from candidate '{}'", field, c.name)
+            })?;
+            let ty = c
+                .struct_type
+                .get_field_type_at_index(idx)
+                .ok_or_else(|| format!("codegen: field '{}.{}' has no type slot", c.name, field))?;
+            match result_ty {
+                None => result_ty = Some(ty),
+                Some(t) if t == ty => {}
+                Some(t) => {
+                    return Err(format!(
+                        "codegen: field '{}' has conflicting types across subclasses ('{}' vs '{}')",
+                        field,
+                        t.print_to_string().to_string(),
+                        ty.print_to_string().to_string()
+                    ))
+                }
+            }
+        }
+        let result_ty = result_ty
+            .ok_or_else(|| format!("codegen: no type for dispatched field '{}'", field))?;
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: field dispatch outside a function".to_string())?;
+
+        let merge = self.context.insert_basic_block_after(current, "field.dyn.merge");
+        let vtable = self
+            .builder
+            .build_load(i8_ptr, obj_ptr, "field.dyn.vtable")
+            .map_err(|e| format!("field dispatch vtable load failed: {:?}", e))?
+            .into_pointer_value();
+
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        let mut cur = current;
+        for (i, c) in candidates.iter().enumerate() {
+            let vt = c.vtable_global.ok_or_else(|| {
+                format!(
+                    "codegen: cannot dispatch field '{}' at runtime: class '{}' has no vtable",
+                    field, c.name
+                )
+            })?;
+            let vt_ptr = vt.as_pointer_value().const_cast(i8_ptr);
+            self.builder.position_at_end(cur);
+            let cmp = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    vtable,
+                    vt_ptr,
+                    &format!("field.dyn.is.{}", c.name),
+                )
+                .map_err(|e| format!("field dispatch vtable compare failed: {:?}", e))?;
+            let match_bb = self
+                .context
+                .insert_basic_block_after(cur, &format!("field.dyn.match.{}", i));
+            let next_bb = self
+                .context
+                .insert_basic_block_after(match_bb, &format!("field.dyn.next.{}", i));
+            self.builder
+                .build_conditional_branch(cmp, match_bb, next_bb)
+                .map_err(|e| format!("field dispatch branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            let val = emit_field_access(self.context, &self.builder, c, obj_ptr, field)?;
+            self.builder
+                .build_unconditional_branch(merge)
+                .map_err(|e| format!("field dispatch branch to merge failed: {:?}", e))?;
+            incoming.push((val, match_bb));
+            cur = next_bb;
+        }
+        self.builder.position_at_end(cur);
+        let zero = zero_of_type(result_ty);
+        self.builder
+            .build_unconditional_branch(merge)
+            .map_err(|e| format!("field dispatch fallback branch failed: {:?}", e))?;
+        incoming.push((zero, cur));
+
+        self.builder.position_at_end(merge);
+        let phi = self
+            .builder
+            .build_phi(result_ty, "field.dyn")
+            .map_err(|e| format!("field dispatch phi failed: {:?}", e))?;
+        let refs: Vec<(&dyn inkwell::values::BasicValue<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            incoming
+                .iter()
+                .map(|(v, bb)| (v as &dyn inkwell::values::BasicValue<'ctx>, *bb))
+                .collect();
+        phi.add_incoming(&refs);
+        Ok(phi.as_basic_value())
     }
 
     /// LLVM type of `field` as declared by `class_name` in `class_decls`, even
@@ -351,21 +539,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                     Err(e) => {
                         // A base-typed receiver can hold a subclass at runtime
                         // (`body: MimeBase` is really a MimeMultipart, guarded
-                        // by `isMultipart()`). The subclass embeds the base
-                        // layout, so a field declared there is at a valid
-                        // offset whenever the runtime object is that subclass.
-                        if let Some(sub_info) = self.subclass_declaring_field(&class_name, field) {
-                            eprintln!(
-                                "codegen: {}; dispatching field '{}.{}' through subclass '{}'",
-                                e, class_name, field, sub_info.name
-                            );
-                            return emit_field_access(
-                                self.context,
-                                &self.builder,
-                                &sub_info,
-                                obj_ptr,
-                                field,
-                            );
+                        // by `isMultipart()`). The VM resolves the field by
+                        // name on the runtime instance; native mirrors that by
+                        // walking the subclasses (same slot: one GEP; otherwise
+                        // a vtable dispatch).
+                        if let Some(v) =
+                            self.emit_subclass_field_access(obj_ptr, &class_name, field)?
+                        {
+                            return Ok(v);
                         }
                         // Two modules can declare the same class name; only one
                         // ClassInfo survives, but `class_decls` may still hold
@@ -392,7 +573,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                 self.builder.position_at_end(block);
             }
             if let Some(class_info) = self.class_infos.get(&class_name).cloned() {
-                return emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field);
+                match emit_field_access(self.context, &self.builder, &class_info, obj_ptr, field) {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        if let Some(v) =
+                            self.emit_subclass_field_access(obj_ptr, &class_name, field)?
+                        {
+                            return Ok(v);
+                        }
+                        return Err(e);
+                    }
+                }
             }
             // A referenced type may come from a module that was never imported
             // (Model.evaluate mentions Tensor without importing it), so the
@@ -1871,7 +2062,7 @@ mod tests {
     }
 
     #[test]
-    fn base_typed_receiver_dispatches_to_unique_subclass_field() {
+    fn subclass_field_candidates_lists_descendants_declaring_the_field() {
         let context = inkwell::context::Context::create();
         let mut backend = LlvmBackend::new(&context, "subclass-field");
         let ptr_ty = context.ptr_type(AddressSpace::default());
@@ -1907,11 +2098,10 @@ mod tests {
                 ifaces: vec![],
             },
         );
-        let found = backend
-            .subclass_declaring_field("Base", "extra")
-            .expect("the unique subclass declaring the field must be found");
-        assert_eq!(found.name, "Sub");
-        assert!(backend.subclass_declaring_field("Base", "missing").is_none());
+        let found = backend.subclass_field_candidates("Base", "extra");
+        assert_eq!(found.len(), 1, "the unique subclass declaring the field must be found");
+        assert_eq!(found[0].name, "Sub");
+        assert!(backend.subclass_field_candidates("Base", "missing").is_empty());
     }
 }
 

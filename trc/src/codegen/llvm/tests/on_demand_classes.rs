@@ -260,3 +260,91 @@ fn field_container_get_alias_writes_back_to_field() {
         ir
     );
 }
+
+// --- Generic functions whose type parameter appears only in the return type ---
+
+const RETURN_ONLY_GENERIC: &str = r#"
+    public class Box<T> {
+        public T value;
+        public fn init() { }
+        public fn get(): T { return this.value; }
+    }
+    public fn empty<T>(tag: int): Box<T> {
+        let b: Box<T> = new Box<T>();
+        return b;
+    }
+    fn first(b: Box<int>): int {
+        return b.get();
+    }
+"#;
+
+/// `let b: Box<int> = Box.empty(0);` must resolve: the argument types cannot
+/// pin a parameter that only appears in the return type, so the VM fills it
+/// with the dynamic `Variant` representation. Native codegen must do the same
+/// instead of leaving the call unresolved.
+#[test]
+fn return_only_type_param_resolves_for_typed_local() {
+    let source = format!(
+        "{}{}",
+        RETURN_ONLY_GENERIC,
+        r#"
+        public fn main(): void {
+            let b: Box<int> = Box.empty(0);
+            let n: int = b.get();
+        }
+        "#
+    );
+    let ir = compile_program_to_ir(&source).expect("compile Box.empty(0)");
+    assert!(
+        ir.contains("@empty__Variant_a1"),
+        "expected empty to resolve with the VM's Variant default:\n{}",
+        ir
+    );
+    assert!(
+        ir.contains("@Box__int_get"),
+        "the typed local must still dispatch Box<int> methods:\n{}",
+        ir
+    );
+}
+
+/// The result flows into a typed parameter: `first(Box.empty(0))`.
+#[test]
+fn return_only_type_param_resolves_for_typed_parameter() {
+    let source = format!(
+        "{}{}",
+        RETURN_ONLY_GENERIC,
+        r#"
+        public fn main(): void {
+            let n: int = first(Box.empty(0));
+        }
+        "#
+    );
+    let ir = compile_program_to_ir(&source).expect("compile first(Box.empty(0))");
+    assert!(
+        ir.contains("@empty__Variant_a1"),
+        "expected empty to resolve with the VM's Variant default:\n{}",
+        ir
+    );
+}
+
+/// Explicit type arguments already select the specialization and must keep
+/// working.
+#[test]
+fn explicit_type_args_select_the_specialization() {
+    let source = format!(
+        "{}{}",
+        RETURN_ONLY_GENERIC,
+        r#"
+        public fn main(): void {
+            let b: Box<int> = Box.empty<int>(0);
+            let n: int = first(b);
+        }
+        "#
+    );
+    let ir = compile_program_to_ir(&source).expect("compile Box.empty<int>(0)");
+    assert!(
+        ir.contains("@empty__int_a1"),
+        "expected a Box<int> specialization of empty:\n{}",
+        ir
+    );
+}

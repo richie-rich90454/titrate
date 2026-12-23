@@ -3,6 +3,7 @@
 use super::types as llvm_types;
 use super::vtable::{
     emit_field_store, field_index, is_container_or_fat_ptr_shape, reshape_container_or_fat_ptr,
+    ClassInfo,
 };
 use super::{native_bridge, ClosureSig, ContainerSlotKey, LlvmBackend};
 use crate::ast::{Expr, Type};
@@ -258,17 +259,30 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let class_info = self.class_infos.get(&class_name).cloned().ok_or_else(|| {
                     format!("codegen: class '{}' not found for field store", class_name)
                 })?;
-                let v = self.compile_expr(value)?;
+                let raw = self.compile_expr(value)?;
                 // Coerce to the declared field type so the store is well-typed.
-                let slot = field_index(&class_info, field).ok_or_else(|| {
-                    format!("field '{}' not found in class '{}'", field, class_name)
-                })?;
-                let field_ty = class_info
-                    .struct_type
-                    .get_field_type_at_index(slot)
-                    .ok_or_else(|| format!("field '{}' has no type slot", field))?;
-                let v = self.cast_value_to_type(v, field_ty)?;
-                emit_field_store(self.context, &self.builder, &class_info, obj_ptr, field, v)?;
+                // A base-typed receiver may hold a subclass that declares the
+                // field: the static class has no slot, so resolve it through
+                // the subclasses (shared slot: one GEP; otherwise vtable
+                // dispatch), mirroring the read path in objects.rs.
+                let v = if let Some(slot) = field_index(&class_info, field) {
+                    let field_ty = class_info
+                        .struct_type
+                        .get_field_type_at_index(slot)
+                        .ok_or_else(|| format!("field '{}' has no type slot", field))?;
+                    let v = self.cast_value_to_type(raw, field_ty)?;
+                    emit_field_store(self.context, &self.builder, &class_info, obj_ptr, field, v)?;
+                    v
+                } else if let Some(v) =
+                    self.emit_subclass_field_store(obj_ptr, &class_name, field, raw)?
+                {
+                    v
+                } else {
+                    return Err(format!(
+                        "field '{}' not found in class '{}'",
+                        field, class_name
+                    ));
+                };
                 // The stdlib `Result` class stores its instance pointer in the
                 // builtin Result payload while the tag stays 0, so `isOk()`
                 // read from the tag would report Ok for every Err value.
@@ -311,6 +325,180 @@ impl<'ctx> LlvmBackend<'ctx> {
             "codegen: unsupported assignment target: {:?}",
             target
         ))
+    }
+
+    /// Whether `class` is `base` or inherits from it, walking the parent chain
+    /// through compiled infos and falling back to declarations for a parent
+    /// that has not been compiled yet. Mirrors objects.rs.
+    fn is_descendant_of(&self, class: &str, base: &str) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut cur = self.class_infos.get(class).and_then(|i| i.parent.clone());
+        while let Some(parent) = cur {
+            if parent == base {
+                return true;
+            }
+            if !seen.insert(parent.clone()) {
+                break;
+            }
+            cur = self
+                .class_infos
+                .get(&parent)
+                .and_then(|p| p.parent.clone())
+                .or_else(|| {
+                    self.class_decls
+                        .get(&parent)
+                        .and_then(|d| d.parent.as_ref())
+                        .map(|t| self.resolve_class_name(t.name()))
+                });
+        }
+        false
+    }
+
+    /// Every compiled subclass of `base` that declares `field`, sorted by name.
+    fn subclass_field_store_candidates(
+        &self,
+        base: &str,
+        field: &str,
+    ) -> Vec<ClassInfo<'ctx>> {
+        let mut out: Vec<ClassInfo<'ctx>> = self
+            .class_infos
+            .values()
+            .filter(|info| {
+                info.name != base
+                    && info.fields.iter().any(|(n, _)| n == field)
+                    && self.is_descendant_of(&info.name, base)
+            })
+            .cloned()
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
+    }
+
+    /// Whether two class infos place a field at the same byte offset: same GEP
+    /// index and an identical struct prefix up to and including that index.
+    fn same_field_store_slot(
+        a: &ClassInfo<'ctx>,
+        ia: u32,
+        b: &ClassInfo<'ctx>,
+        ib: u32,
+    ) -> bool {
+        if ia != ib {
+            return false;
+        }
+        let fa = a.struct_type.get_field_types();
+        let fb = b.struct_type.get_field_types();
+        let end = ia as usize + 1;
+        fa.len() >= end && fb.len() >= end && fa[..end] == fb[..end]
+    }
+
+    /// Store into a field that the static receiver class does not declare but
+    /// its subclasses do, like the VM's dynamic field map. Returns `None` when
+    /// no subclass declares it.
+    fn emit_subclass_field_store(
+        &self,
+        obj_ptr: PointerValue<'ctx>,
+        base: &str,
+        field: &str,
+        value: BasicValueEnum<'ctx>,
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        let candidates = self.subclass_field_store_candidates(base, field);
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let first = &candidates[0];
+        let first_idx = match field_index(first, field) {
+            Some(idx) => idx,
+            None => return Ok(None),
+        };
+        let same_slot = candidates.iter().all(|c| {
+            field_index(c, field)
+                .is_some_and(|idx| Self::same_field_store_slot(first, first_idx, c, idx))
+        });
+        if same_slot {
+            let field_ty = first
+                .struct_type
+                .get_field_type_at_index(first_idx)
+                .ok_or_else(|| format!("field '{}.{}' has no type slot", first.name, field))?;
+            let v = self.cast_value_to_type(value, field_ty)?;
+            emit_field_store(self.context, &self.builder, first, obj_ptr, field, v)?;
+            return Ok(Some(v));
+        }
+        self.emit_vtable_field_store(obj_ptr, field, &candidates, value)
+            .map(Some)
+    }
+
+    /// Runtime field store: compare the object's vtable against each candidate
+    /// subclass and store into the matching layout. No store happens on a
+    /// vtable that matches no candidate (the VM ignores unknown fields).
+    fn emit_vtable_field_store(
+        &self,
+        obj_ptr: PointerValue<'ctx>,
+        field: &str,
+        candidates: &[ClassInfo<'ctx>],
+        value: BasicValueEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: field store dispatch outside a function".to_string())?;
+        let merge = self
+            .context
+            .insert_basic_block_after(current, "field.dyn.store.merge");
+        let vtable = self
+            .builder
+            .build_load(i8_ptr, obj_ptr, "field.dyn.store.vtable")
+            .map_err(|e| format!("field store dispatch vtable load failed: {:?}", e))?
+            .into_pointer_value();
+
+        let mut cur = current;
+        for (i, c) in candidates.iter().enumerate() {
+            let vt = c.vtable_global.ok_or_else(|| {
+                format!(
+                    "codegen: cannot dispatch field store '{}' at runtime: class '{}' has no vtable",
+                    field, c.name
+                )
+            })?;
+            let vt_ptr = vt.as_pointer_value().const_cast(i8_ptr);
+            self.builder.position_at_end(cur);
+            let cmp = self
+                .builder
+                .build_int_compare(
+                    inkwell::IntPredicate::EQ,
+                    vtable,
+                    vt_ptr,
+                    &format!("field.dyn.store.is.{}", c.name),
+                )
+                .map_err(|e| format!("field store dispatch vtable compare failed: {:?}", e))?;
+            let match_bb = self
+                .context
+                .insert_basic_block_after(cur, &format!("field.dyn.store.match.{}", i));
+            let next_bb = self
+                .context
+                .insert_basic_block_after(match_bb, &format!("field.dyn.store.next.{}", i));
+            self.builder
+                .build_conditional_branch(cmp, match_bb, next_bb)
+                .map_err(|e| format!("field store dispatch branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            let idx = field_index(c, field).ok_or_else(|| {
+                format!("codegen: field '{}' missing from candidate '{}'", field, c.name)
+            })?;
+            let field_ty = c.struct_type.get_field_type_at_index(idx).ok_or_else(|| {
+                format!("codegen: field '{}.{}' has no type slot", c.name, field)
+            })?;
+            let cast = self.cast_value_to_type(value, field_ty)?;
+            emit_field_store(self.context, &self.builder, c, obj_ptr, field, cast)?;
+            self.builder
+                .build_unconditional_branch(merge)
+                .map_err(|e| format!("field store dispatch branch to merge failed: {:?}", e))?;
+            cur = next_bb;
+        }
+        self.builder.position_at_end(cur);
+        self.builder
+            .build_unconditional_branch(merge)
+            .map_err(|e| format!("field store dispatch fallback branch failed: {:?}", e))?;
+        self.builder.position_at_end(merge);
+        Ok(value)
     }
 
     /// Reinterpret boxed IEEE-754 bits of a known width as `to_ty`.

@@ -372,6 +372,27 @@ pub fn values_eq(a: &Value, b: &Value) -> bool {
          Value::EnumVariant { enum_name: en2, variant: v2, field_count: c2 }) => {
             en1 == en2 && v1 == v2 && c1 == c2
         }
+        (
+            Value::Closure { func_idx: a, upvalues: au },
+            Value::Closure { func_idx: b, upvalues: bu },
+        ) => {
+            // Same code and the same captured cells (cell identity, not
+            // contents). The native ABI carries a closure's captures as one
+            // opaque `Long` capture-buffer word and rebuilds a fresh cell on
+            // every crossing, so for native closures (code addresses above the
+            // VM's u16 index space) those words compare by value; real VM cells
+            // still require identity.
+            a == b
+                && au.len() == bu.len()
+                && au.iter().zip(bu.iter()).all(|(x, y)| {
+                    Rc::ptr_eq(x, y)
+                        || (*a > u16::MAX as usize
+                            && matches!(
+                                (&*x.borrow(), &*y.borrow()),
+                                (Value::Long(p), Value::Long(q)) if p == q
+                            ))
+                })
+        }
         (Value::Cell(a), Value::Cell(b)) => values_eq(&a.borrow(), &b.borrow()),
         (Value::Cell(rc), other) | (other, Value::Cell(rc)) => {
             values_eq(&rc.borrow(), other)

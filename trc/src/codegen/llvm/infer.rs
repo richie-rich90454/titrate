@@ -486,6 +486,24 @@ impl<'ctx> LlvmBackend<'ctx> {
             // A ternary's type is its then-branch type; both branches share
             // a type in well-formed programs.
             Expr::Ternary { then_expr, .. } => self.infer_expr_type_at_depth(then_expr, depth + 1),
+            // Await: Future yields awaitResult()'s type, Result yields its Ok
+            // type, anything else is the identity.
+            Expr::Await(inner, _) => {
+                let inner_ty = self.infer_expr_type_at_depth(inner, depth + 1);
+                if inner_ty.name() == "Future" || self.is_subclass_of(inner_ty.name(), "Future") {
+                    if let Some(ret) = self.generic_method_return(&inner_ty, "awaitResult") {
+                        return ret;
+                    }
+                    if let Some(ret) = self.resolve_method_return(inner_ty.name(), "awaitResult") {
+                        return ret;
+                    }
+                    return Type::simple("unknown");
+                }
+                if inner_ty.name() == "Result" {
+                    return inner_ty.params().first().cloned().unwrap_or_else(|| Type::simple("unknown"));
+                }
+                inner_ty
+            }
             // Cast: the result type is the cast target type, including its
             // generic arguments (needed to index a cast container result).
             Expr::Cast(_, target, _) => target.clone(),
@@ -969,6 +987,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 ..
             } => self.compile_closure(params, return_type, body, expr.as_deref(), captured_vars),
             Expr::ErrorPropagation(inner, _) => self.compile_error_propagation(inner),
+            Expr::Await(inner, _) => self.compile_await(inner),
             Expr::Tuple(elements, _) => self.compile_tuple(elements),
             Expr::Unit(_) => Ok(self.context.i32_type().const_int(0, false).into()),
             Expr::StaticCall {

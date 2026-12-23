@@ -2078,4 +2078,49 @@ mod tests {
             "_ivtable_RealNumber_LongWrapper"
         ));
     }
+
+    /// A base-typed pointer holding a subclass instance stores a subclass-only
+    /// field at the subclass's slot: the layout embeds the base fields first,
+    /// so the GEP index (not just the base prefix) must come from the subclass.
+    #[test]
+    fn field_store_through_base_pointer_uses_subclass_slot() {
+        let context = Context::create();
+        let module = context.create_module("field_store");
+        let builder = positioned_builder(&context, &module);
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let i32_ty = context.i32_type();
+        let sub_ty = context.struct_type(
+            &[ptr_ty.into(), i32_ty.into(), i32_ty.into()],
+            false,
+        );
+        let sub = ClassInfo {
+            name: "Sub".to_string(),
+            struct_type: sub_ty,
+            fields: vec![
+                ("x".to_string(), i32_ty.into()),
+                ("extra".to_string(), i32_ty.into()),
+            ],
+            method_names: vec![],
+            constructor: None,
+            vtable_global: None,
+            parent: Some("Base".to_string()),
+            ifaces: vec![],
+        };
+        let obj = builder.build_alloca(ptr_ty, "obj").expect("alloca");
+        emit_field_store(
+            &context,
+            &builder,
+            &sub,
+            obj,
+            "extra",
+            i32_ty.const_int(9, false).into(),
+        )
+        .expect("store into subclass field through base pointer");
+        let ir = module.print_to_string().to_string();
+        assert!(
+            ir.contains("extra.store.gep = getelementptr") && ir.contains(", i32 2"),
+            "expected a GEP at the subclass slot index 2:\n{}",
+            ir
+        );
+    }
 }

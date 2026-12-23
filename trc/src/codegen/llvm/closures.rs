@@ -60,6 +60,7 @@ fn scan_capture_expr(
         | Expr::OwnedDeref(x, _)
         | Expr::OwnedBox(_, x, _)
         | Expr::ErrorPropagation(x, _)
+        | Expr::Await(x, _)
         | Expr::Cast(x, _, _)
         | Expr::Is(x, _, _)
         | Expr::RefExpr(x, _, _)
@@ -239,6 +240,7 @@ fn expr_mentions_this(expr: &Expr) -> bool {
         | Expr::OwnedDeref(x, _)
         | Expr::OwnedBox(_, x, _)
         | Expr::ErrorPropagation(x, _)
+        | Expr::Await(x, _)
         | Expr::Cast(x, _, _)
         | Expr::Is(x, _, _)
         | Expr::RefExpr(x, _, _)
@@ -635,9 +637,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .find(|(n, _)| n == name)
                     .map(|(_, t)| t.clone()),
                 Expr::Binary(l, _, r, _) => param_type(params, l).or_else(|| param_type(params, r)),
-                Expr::Unary(_, x, _) | Expr::Cast(x, _, _) | Expr::ErrorPropagation(x, _) => {
-                    param_type(params, x)
-                }
+                Expr::Unary(_, x, _)
+                | Expr::Cast(x, _, _)
+                | Expr::ErrorPropagation(x, _)
+                | Expr::Await(x, _) => param_type(params, x),
                 _ => None,
             }
         }
@@ -1282,21 +1285,9 @@ impl<'ctx> LlvmBackend<'ctx> {
     /// be intercepted by a `try`). If the tag is 0 (Ok), the payload is loaded
     /// from the heap and returned as the unwrapped value.
     pub(super) fn compile_error_propagation(&mut self, inner: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
-        let i32_ty = self.context.i32_type();
-        let _i8_ptr_ty = self.context.ptr_type(AddressSpace::default());
-        let _result_ty = llvm_types::result_type(self.context).into_struct_type();
-
         // The Result constructor heap-allocates the payload with the real T
         // type, so `?` must load and phi it as T rather than always i32.
-        let payload_ty: BasicTypeEnum<'ctx> = {
-            let inner_ty = self.infer_expr_type(inner);
-            let params = inner_ty.params();
-            if inner_ty.name() == "Result" && !params.is_empty() {
-                self.user_param_llvm_type(&params[0])?
-            } else {
-                i32_ty.into()
-            }
-        };
+        let payload_ty = self.result_payload_llvm_type(inner)?;
 
         // Compile the expression to get the Result struct.
         let result_val = self.compile_expr(inner)?;
@@ -1304,6 +1295,62 @@ impl<'ctx> LlvmBackend<'ctx> {
             BasicValueEnum::StructValue(sv) => sv,
             _ => return Err("codegen: `?` operand must be a Result struct".to_string()),
         };
+        self.lower_unwrap_or_propagate(result_struct, payload_ty)
+    }
+
+    /// LLVM type of the Ok payload for a `Result<T, E>` operand: `T` when the
+    /// static type is known, else the VM's default i32 slot.
+    fn result_payload_llvm_type(&self, operand: &Expr) -> Result<BasicTypeEnum<'ctx>, String> {
+        let inner_ty = self.infer_expr_type(operand);
+        let params = inner_ty.params();
+        if inner_ty.name() == "Result" && !params.is_empty() {
+            self.user_param_llvm_type(&params[0])
+        } else {
+            Ok(self.context.i32_type().into())
+        }
+    }
+
+    /// `await` is total; like the VM's bytecode lowering the runtime shape of
+    /// the operand decides:
+    ///  - Future instance: dispatch to `awaitResult()`, which runs a pending
+    ///    task eagerly and yields its value or throws its error.
+    ///  - Result: unwrap Ok, propagate Err like `?`.
+    ///  - anything else: identity (async fns already return their plain value).
+    pub(super) fn compile_await(&mut self, inner: &Expr) -> Result<BasicValueEnum<'ctx>, String> {
+        let inner_ty = self.infer_expr_type(inner);
+        let name = inner_ty.name();
+        if name == "Future" || self.is_subclass_of(name, "Future") {
+            let callee = Expr::MemberAccess(
+                Box::new(inner.clone()),
+                "awaitResult".to_string(),
+                crate::ast::Span::unknown(),
+            );
+            return self.compile_call_member(&callee, &[])?.ok_or_else(|| {
+                "codegen: awaitResult() produced no value".to_string()
+            });
+        }
+
+        // Compile once, then decide Result vs identity from the lowered shape:
+        // `Ok(...)`/`Err(...)` expressions infer as "unknown" but lower to the
+        // Result struct, exactly like a `Result`-typed variable.
+        let value = self.compile_expr(inner)?;
+        if let BasicValueEnum::StructValue(sv) = value {
+            if sv.get_type() == llvm_types::result_type(self.context).into_struct_type() {
+                let payload_ty = self.result_payload_llvm_type(inner)?;
+                return self.lower_unwrap_or_propagate(sv, payload_ty);
+            }
+        }
+        Ok(value)
+    }
+
+    /// Shared `?`/`await` Result lowering: return Err unchanged, yield Ok's
+    /// payload.
+    fn lower_unwrap_or_propagate(
+        &mut self,
+        result_struct: inkwell::values::StructValue<'ctx>,
+        payload_ty: BasicTypeEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let i32_ty = self.context.i32_type();
 
         // Extract the tag (field 0).
         let tag = self

@@ -634,6 +634,21 @@ impl<'ctx> LlvmBackend<'ctx> {
             BasicValueEnum::StructValue(sv) => sv,
             _ => return Err("codegen: clone receiver is not a container".to_string()),
         };
+        // Only a `{ i64, ptr }` container header has a length followed by a data
+        // pointer. A TitrateValue (`{ i32, i32, [16 x i8] }`) or an interface fat
+        // pointer (`{ ptr, ptr }`) has the same struct shape at a glance, and
+        // reading its first word as a length yields a tiny bogus list instead of
+        // an error. Reject anything that is not a real container header.
+        let field_types = sv.get_type().get_field_types();
+        let is_container_header = field_types.len() == 2
+            && field_types[0].is_int_type()
+            && field_types[1].is_pointer_type();
+        if !is_container_header {
+            return Err(format!(
+                "codegen: clone receiver has type '{}', expected a {{ i64, ptr }} container",
+                sv.get_type().print_to_string().to_string()
+            ));
+        }
         let i64_ty = self.context.i64_type();
         let ptr_ty = self.context.ptr_type(AddressSpace::default());
         let len = self

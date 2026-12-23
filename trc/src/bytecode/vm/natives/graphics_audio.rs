@@ -1101,6 +1101,10 @@ mod tests {
             }
             other => panic!("expected a string, got {:?}", other),
         }
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        // With a real device the call may block while the driver opens and
+        // drains the buffer, which is outside the VM's control; the native
+        // itself bounds its wait (clip + 1s). Assert only that the result is
+        // typed and the call completes, plus a generous upper bound.
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
     }
 }

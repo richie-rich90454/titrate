@@ -523,20 +523,27 @@ impl<'ctx> LlvmBackend<'ctx> {
 
     /// Instantiate a generic top-level function with concrete type arguments.
     /// Returns the mangled name. Results are cached; nesting is bounded.
-    pub(super) fn instantiate_llvm_function(
+    ///
+    /// `preferred` is the overload index chosen at the call site. Same-name
+    /// generics from different modules are distinct specializations, so their
+    /// mangled names carry the overload index when the name/arity is ambiguous.
+    pub(super) fn instantiate_llvm_function_at(
         &mut self,
         base: &str,
         args: &[Type],
         arity: usize,
+        preferred: Option<usize>,
     ) -> Result<String, String> {
         use crate::bytecode::compiler::Compiler as BcCompiler;
         let overloads = self.generic_fn_decls.get(base).cloned().ok_or_else(|| {
             format!("codegen: generic function '{}' not found", base)
         })?;
+        let selected = preferred
+            .filter(|i| *i < overloads.len() && overloads[*i].params.len() == arity)
+            .or_else(|| overloads.iter().position(|d| d.params.len() == arity))
+            .unwrap_or(0);
         let decl = overloads
-            .iter()
-            .find(|d| d.params.len() == arity)
-            .or_else(|| overloads.first())
+            .get(selected)
             .cloned()
             .ok_or_else(|| format!("codegen: generic function '{}' not found", base))?;
         let type_param_names: Vec<String> =
@@ -564,11 +571,19 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
-        let mangled = format!(
-            "{}_a{}",
-            BcCompiler::mangle_name(base, args),
-            arity
-        );
+        let same_arity = overloads.iter().filter(|d| d.params.len() == arity).count();
+        let mangled = if same_arity > 1 {
+            // Distinct modules export the same generic name/arity: the
+            // overload index keeps their specializations from sharing a body.
+            format!(
+                "{}_g{}_a{}",
+                BcCompiler::mangle_name(base, args),
+                selected,
+                arity
+            )
+        } else {
+            format!("{}_a{}", BcCompiler::mangle_name(base, args), arity)
+        };
         if self.mono_cache.contains(&mangled) {
             return Ok(mangled);
         }
@@ -810,7 +825,7 @@ mod tests {
         let mangled = mangled_foo_int();
         backend.mono_active.insert(mangled.clone());
         let err = backend
-            .instantiate_llvm_function("foo", &[Type::simple("int")], 1)
+            .instantiate_llvm_function_at("foo", &[Type::simple("int")], 1, None)
             .expect_err("a body-less in-progress specialization must not be handed out");
         assert!(err.contains("before its body was emitted"));
     }
@@ -826,7 +841,7 @@ mod tests {
         context.append_basic_block(fn_val, "entry");
         backend.mono_active.insert(mangled.clone());
         let resolved = backend
-            .instantiate_llvm_function("foo", &[Type::simple("int")], 1)
+            .instantiate_llvm_function_at("foo", &[Type::simple("int")], 1, None)
             .expect("an in-progress specialization with a body is safe to call");
         assert_eq!(resolved, mangled);
     }

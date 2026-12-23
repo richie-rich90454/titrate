@@ -206,3 +206,148 @@ fn generic_fn_field_call_uses_concrete_types() {
         line
     );
 }
+
+/// A module-qualified call must reach the overload declared by that module,
+/// even when its parameter is the dynamic `Variant` and another module has an
+/// exact-typed function of the same name. `String.valueOf(42)` used to bind
+/// `Integer.valueOf(int)` and return the int unchanged.
+#[test]
+fn module_qualified_call_prefers_own_variant_overload() {
+    use crate::ast::{Access, Expr, FnDecl, Literal, Param, Span, Type};
+    use crate::codegen::llvm::LlvmBackend;
+    use inkwell::context::Context;
+
+    let context = Context::create();
+    let mut backend = LlvmBackend::new(&context, "module_scope");
+    let variant_ty = context.struct_type(
+        &[
+            context.i64_type().into(),
+            context.ptr_type(Default::default()).into(),
+        ],
+        false,
+    );
+    let own = backend.module.add_function(
+        "valueOf",
+        variant_ty.fn_type(&[variant_ty.into()], false),
+        None,
+    );
+    let foreign = backend.module.add_function(
+        "valueOf__tint",
+        context.i32_type().fn_type(&[context.i32_type().into()], false),
+        None,
+    );
+    backend.module_fn_typed.insert(
+        (
+            "tt.lang.String".to_string(),
+            "valueOf".to_string(),
+            vec!["Variant".to_string()],
+        ),
+        own,
+    );
+    // The flat bare-name table holds another module's exact int overload.
+    backend
+        .fn_typed
+        .insert(("valueOf".to_string(), vec!["int".to_string()]), foreign);
+    backend.fn_decl_symbols.push((
+        FnDecl {
+            access: Access::Public,
+            name: "valueOf".to_string(),
+            type_params: Vec::new(),
+            params: vec![Param {
+                name: "value".to_string(),
+                typ: Type::simple("Variant"),
+            }],
+            return_type: Some(Type::simple("string")),
+            body: Vec::new(),
+            sugar: false,
+            is_async: false,
+            where_clause: Vec::new(),
+            span: Span::unknown(),
+        },
+        "valueOf".to_string(),
+    ));
+
+    let dummy = backend
+        .module
+        .add_function("dummy", context.void_type().fn_type(&[], false), None);
+    backend
+        .builder
+        .position_at_end(context.append_basic_block(dummy, "entry"));
+    let callee = Expr::MemberAccess(
+        Box::new(Expr::Identifier("String".to_string(), Span::unknown())),
+        "valueOf".to_string(),
+        Span::unknown(),
+    );
+    backend
+        .compile_call(
+            &callee,
+            &[Expr::Literal(Literal::Int(42), Span::unknown())],
+        )
+        .expect("valueOf call should compile");
+    backend.builder.build_return(None).expect("return");
+
+    let ir = backend.module.print_to_string().to_string();
+    assert!(
+        ir.contains("call { i64, ptr } @valueOf("),
+        "the String module's Variant overload must be called:\n{}",
+        ir
+    );
+    assert!(
+        !ir.contains("call i32 @valueOf__tint"),
+        "Integer's int overload must not be selected:\n{}",
+        ir
+    );
+}
+
+/// Function values used as container keys compare by code index and captured
+/// cells. The native bridge reconstructs a closure's captures from one capture
+/// word, so equal upvalue contents must count as the same environment.
+#[test]
+fn closure_map_keys_compare_by_code_and_captured_environment() {
+    use crate::bytecode::value::{values_eq, Value};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    // Native-marshalled closures carry a code address, not a u16 VM index.
+    let code = u16::MAX as usize + 7;
+    let cell = Rc::new(RefCell::new(Value::Long(0x1000)));
+    let a = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![cell.clone()]),
+    };
+    let same = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![cell]),
+    };
+    assert!(values_eq(&a, &same), "same code and cells must be equal");
+
+    let other_code = Value::Closure {
+        func_idx: code + 1,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(0x1000)))]),
+    };
+    assert!(!values_eq(&a, &other_code), "different code must not be equal");
+
+    let other_cell = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(0x2000)))]),
+    };
+    assert!(
+        !values_eq(&a, &other_cell),
+        "different captured cells must not be equal"
+    );
+
+    // A VM closure (u16 code index) keeps strict cell identity even when two
+    // cells hold equal values.
+    let vmA = Value::Closure {
+        func_idx: 3,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(1)))]),
+    };
+    let vmB = Value::Closure {
+        func_idx: 3,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(1)))]),
+    };
+    assert!(
+        !values_eq(&vmA, &vmB),
+        "VM closures must compare captured cells by identity"
+    );
+}

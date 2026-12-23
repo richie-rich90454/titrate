@@ -27,7 +27,7 @@ use super::vtable::{basic_metadata_to_basic_type, emit_direct_call};
 use super::{fn_sig_has_type_param, ClosureSig, LlvmBackend, TcoTrampoline};
 use inkwell::module::Linkage;
 
-use crate::ast::{ClassMember, Expr, Type};
+use crate::ast::{Block, ClassMember, Expr, FnDecl, Span, Stmt, Type};
 use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
 use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue};
 
@@ -239,6 +239,356 @@ impl<'ctx> LlvmBackend<'ctx> {
             })
     }
 
+    /// Span of the callee expression. Call sites are located in the enclosing
+    /// declaration by this span, so the expected type of the result can be
+    /// read from the AST without threading context through every caller.
+    fn callee_span(callee: &Expr) -> Option<Span> {
+        match callee {
+            Expr::Identifier(_, s)
+            | Expr::MemberAccess(_, _, s)
+            | Expr::This(s)
+            | Expr::Super(s)
+            | Expr::Index(_, _, s) => Some(*s),
+            Expr::StaticCall { span, .. } => Some(*span),
+            _ => None,
+        }
+    }
+
+    /// Visit every expression in a block, carrying the type the surrounding
+    /// context expects from it: a typed local's initializer, a returned value.
+    /// `None` means the context imposes no type (an argument, a condition).
+    fn walk_block_ctx(
+        block: &Block,
+        ret: Option<&Type>,
+        f: &mut dyn FnMut(&Expr, Option<&Type>),
+    ) {
+        for stmt in block {
+            Self::walk_stmt_ctx(stmt, ret, f);
+        }
+    }
+
+    fn walk_stmt_ctx(stmt: &Stmt, ret: Option<&Type>, f: &mut dyn FnMut(&Expr, Option<&Type>)) {
+        match stmt {
+            Stmt::VarDecl(d) | Stmt::ConstDecl(d) => {
+                if let Some(init) = &d.init {
+                    Self::walk_expr_ctx(init, d.typ.as_ref(), f);
+                }
+            }
+            Stmt::Return(e) => {
+                if let Some(e) = e {
+                    Self::walk_expr_ctx(e, ret, f);
+                }
+            }
+            Stmt::Expr(e) | Stmt::Throw(e, _) => Self::walk_expr_ctx(e, None, f),
+            Stmt::Block(b) => Self::walk_block_ctx(b, ret, f),
+            Stmt::If(i) => {
+                Self::walk_expr_ctx(&i.condition, None, f);
+                Self::walk_block_ctx(&i.then_branch, ret, f);
+                if let Some(b) = &i.else_branch {
+                    Self::walk_block_ctx(b, ret, f);
+                }
+            }
+            Stmt::While(w) => {
+                Self::walk_expr_ctx(&w.condition, None, f);
+                Self::walk_block_ctx(&w.body, ret, f);
+            }
+            Stmt::DoWhile(d) => {
+                Self::walk_block_ctx(&d.body, ret, f);
+                Self::walk_expr_ctx(&d.condition, None, f);
+            }
+            Stmt::WhileLet(w) => {
+                Self::walk_expr_ctx(&w.expr, None, f);
+                Self::walk_block_ctx(&w.body, ret, f);
+            }
+            Stmt::For(for_stmt) => {
+                Self::walk_expr_ctx(&for_stmt.iterable, None, f);
+                Self::walk_block_ctx(&for_stmt.body, ret, f);
+            }
+            Stmt::CFor(c) => {
+                if let Some(s) = &c.init {
+                    Self::walk_stmt_ctx(s, ret, f);
+                }
+                if let Some(e) = &c.condition {
+                    Self::walk_expr_ctx(e, None, f);
+                }
+                if let Some(e) = &c.increment {
+                    Self::walk_expr_ctx(e, None, f);
+                }
+                Self::walk_block_ctx(&c.body, ret, f);
+            }
+            Stmt::Switch(sw) => {
+                Self::walk_expr_ctx(&sw.expr, None, f);
+                for case in &sw.cases {
+                    Self::walk_block_ctx(&case.body, ret, f);
+                }
+                if let Some(b) = &sw.default {
+                    Self::walk_block_ctx(b, ret, f);
+                }
+            }
+            Stmt::With(w) => {
+                Self::walk_expr_ctx(&w.resource_expr, None, f);
+                Self::walk_block_ctx(&w.body, ret, f);
+            }
+            Stmt::TupleDestructure { expr, .. } => Self::walk_expr_ctx(expr, None, f),
+            Stmt::TryCatch {
+                try_block,
+                catch_block,
+                ..
+            } => {
+                Self::walk_block_ctx(try_block, ret, f);
+                Self::walk_block_ctx(catch_block, ret, f);
+            }
+            Stmt::Break | Stmt::Continue => {}
+        }
+    }
+
+    fn walk_expr_ctx(
+        expr: &Expr,
+        expected: Option<&Type>,
+        f: &mut dyn FnMut(&Expr, Option<&Type>),
+    ) {
+        f(expr, expected);
+        match expr {
+            Expr::Binary(a, _, b, _) | Expr::Range(a, b, _) | Expr::RangeInclusive(a, b, _) => {
+                Self::walk_expr_ctx(a, None, f);
+                Self::walk_expr_ctx(b, None, f);
+            }
+            Expr::Index(a, b, _) => {
+                Self::walk_expr_ctx(a, None, f);
+                Self::walk_expr_ctx(b, None, f);
+            }
+            Expr::Unary(_, a, _)
+            | Expr::OwnedDeref(a, _)
+            | Expr::ErrorPropagation(a, _)
+            | Expr::Await(a, _)
+            | Expr::Cast(a, _, _)
+            | Expr::Is(a, _, _)
+            | Expr::MemberAccess(a, _, _)
+            | Expr::RefExpr(a, _, _) => Self::walk_expr_ctx(a, None, f),
+            Expr::OwnedBox(_, a, _) | Expr::RegionAlloc(_, a, _) => {
+                Self::walk_expr_ctx(a, None, f)
+            }
+            Expr::Call(c, args, _, _) => {
+                Self::walk_expr_ctx(c, None, f);
+                for a in args {
+                    Self::walk_expr_ctx(a, None, f);
+                }
+            }
+            Expr::New(_, args, _) | Expr::StaticCall { args, .. } => {
+                for a in args {
+                    Self::walk_expr_ctx(a, None, f);
+                }
+            }
+            Expr::UnsafeBlock(b, _) | Expr::RegionBlock(b, _) => {
+                Self::walk_block_ctx(b, None, f);
+            }
+            Expr::Assign(a, b, _) => {
+                Self::walk_expr_ctx(a, None, f);
+                Self::walk_expr_ctx(b, None, f);
+            }
+            Expr::Ternary {
+                condition,
+                then_expr,
+                else_expr,
+                ..
+            } => {
+                Self::walk_expr_ctx(condition, None, f);
+                Self::walk_expr_ctx(then_expr, None, f);
+                Self::walk_expr_ctx(else_expr, None, f);
+            }
+            Expr::Tuple(elements, _) => {
+                for e in elements {
+                    Self::walk_expr_ctx(e, None, f);
+                }
+            }
+            Expr::Closure { body, expr, .. } => {
+                Self::walk_block_ctx(body, None, f);
+                if let Some(e) = expr {
+                    Self::walk_expr_ctx(e, None, f);
+                }
+            }
+            Expr::Literal(_, _)
+            | Expr::Identifier(_, _)
+            | Expr::This(_)
+            | Expr::Super(_)
+            | Expr::Unit(_) => {}
+        }
+    }
+
+    /// Declared type the result of this call is expected to have, read from the
+    /// enclosing function's AST (a typed local initializer or a return slot).
+    fn expected_type_for_call(&self, callee: &Expr) -> Option<Type> {
+        let span = Self::callee_span(callee)?;
+        let enclosing = self.enclosing_fn_name();
+        let decl = self
+            .fn_decl_symbols
+            .iter()
+            .find(|(_, s)| s == &enclosing)
+            .map(|(d, _)| d.clone())
+            .or_else(|| self.function_decls.get(&enclosing).cloned())?;
+        let ret_ty = decl
+            .return_type
+            .clone()
+            .or_else(|| self.current_ret_ty.clone());
+        let mut found: Option<Type> = None;
+        Self::walk_block_ctx(&decl.body, ret_ty.as_ref(), &mut |expr, expected| {
+            if found.is_some() {
+                return;
+            }
+            if let (Expr::Call(c, _, _, _), Some(expected)) = (expr, expected) {
+                if Self::callee_span(c) == Some(span) {
+                    found = Some(expected.clone());
+                }
+            }
+        });
+        found
+    }
+
+    /// Best-effort module identity of a generic declaration, recovered from
+    /// the module globals its body references. Generic declarations are stored
+    /// by bare name, so this is the only identity available when the same
+    /// generic name is exported by several modules.
+    fn generic_decl_module(&self, decl: &FnDecl) -> Option<String> {
+        let mut votes: Vec<String> = Vec::new();
+        Self::walk_block_ctx(&decl.body, None, &mut |expr, _| {
+            if let Expr::Identifier(name, _) = expr {
+                for (module, globals) in &self.global_scopes {
+                    if globals.contains_key(name) {
+                        votes.push(module.clone());
+                    }
+                }
+            }
+        });
+        votes.sort();
+        votes.dedup();
+        if votes.len() == 1 {
+            votes.pop()
+        } else {
+            None
+        }
+    }
+
+    /// Whether `module` names (or is named by) `hint`: full identity, stem or
+    /// a trailing `::`/`.` segment all count.
+    fn module_matches_hint(module: &str, hint: &str) -> bool {
+        module == hint
+            || Self::module_stem(module) == hint
+            || module.ends_with(&format!("::{}", hint))
+            || module.ends_with(&format!(".{}", hint))
+    }
+
+    /// Whether a module is visible at the current call site: the module being
+    /// compiled or one of its direct imports (the VM's symbol-table scope).
+    fn module_in_scope(&self, module: &str) -> bool {
+        let Some(current) = &self.current_module else {
+            return false;
+        };
+        let mut scopes = vec![current.clone()];
+        if let Some(imports) = self.module_imports.get(current) {
+            scopes.extend(imports.iter().cloned());
+        }
+        scopes
+            .iter()
+            .any(|s| Self::module_matches_hint(module, s) || Self::module_matches_hint(s, module))
+    }
+
+    /// How well a declared return type matches the type expected at the call
+    /// site. `Variant` is compatible with everything.
+    fn return_type_score(ret: Option<&Type>, expected: &Type) -> i64 {
+        match ret {
+            Some(r) if r.name() == expected.name() => 20,
+            Some(r) if r.name() == "Variant" || expected.name() == "Variant" => 5,
+            Some(r) if fn_sig_has_type_param(r) => 5,
+            None if expected.name() == "void" => 5,
+            _ => -20,
+        }
+    }
+
+    /// Pick the overload of a generic function for this call. Among same-arity
+    /// candidates, a module-qualified call restricts to the declarations of
+    /// that module (or, failing that, the unattributed ones), then the type
+    /// expected at the call site wins, then declarations from modules in
+    /// scope, then declaration order.
+    fn select_generic_overload(
+        &self,
+        overloads: &[FnDecl],
+        args: &[Expr],
+        explicit_type_args: &[Type],
+        expected: Option<&Type>,
+    ) -> Option<usize> {
+        if overloads.is_empty() {
+            return None;
+        }
+        let mut pool: Vec<usize> = overloads
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.params.len() == args.len())
+            .map(|(i, _)| i)
+            .collect();
+        if pool.is_empty() {
+            return Some(0);
+        }
+        if let Some(hint) = &self.call_module_hint {
+            let matching: Vec<usize> = pool
+                .iter()
+                .copied()
+                .filter(|i| {
+                    self.generic_decl_module(&overloads[*i])
+                        .is_some_and(|m| Self::module_matches_hint(&m, hint))
+                })
+                .collect();
+            if !matching.is_empty() {
+                pool = matching;
+            } else {
+                let neutral: Vec<usize> = pool
+                    .iter()
+                    .copied()
+                    .filter(|i| self.generic_decl_module(&overloads[*i]).is_none())
+                    .collect();
+                if !neutral.is_empty() {
+                    pool = neutral;
+                }
+            }
+        }
+        if pool.len() == 1 {
+            return Some(pool[0]);
+        }
+        let actuals: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+        let mut best: Option<(i64, usize)> = None;
+        for &i in &pool {
+            let decl = &overloads[i];
+            let names: Vec<String> = decl.type_params.iter().map(|tp| tp.name.clone()).collect();
+            let formals: Vec<Type> = decl.params.iter().map(|p| p.typ.clone()).collect();
+            let deduced: Option<Vec<Type>> = if !explicit_type_args.is_empty() {
+                Some(explicit_type_args.to_vec())
+            } else {
+                Self::deduce_type_args(&formals, &actuals, &names)
+            };
+            let mut score: i64 = 0;
+            if let Some(expected) = expected.filter(|t| t.name() != "unknown") {
+                let ret = decl.return_type.as_ref().map(|r| match &deduced {
+                    Some(d) if d.len() == names.len() => {
+                        let map: std::collections::HashMap<String, Type> =
+                            names.iter().cloned().zip(d.iter().cloned()).collect();
+                        crate::bytecode::compiler::Compiler::substitute_type(r, &map)
+                    }
+                    _ => r.clone(),
+                });
+                score += Self::return_type_score(ret.as_ref(), expected);
+            }
+            if self.call_module_hint.is_none() {
+                if let Some(m) = self.generic_decl_module(decl) {
+                    score += if self.module_in_scope(&m) { 5 } else { -5 };
+                }
+            }
+            score -= i as i64;
+            if best.map_or(true, |(best_score, _)| score > best_score) {
+                best = Some((score, i));
+            }
+        }
+        best.map(|(_, i)| i).or(Some(pool[0]))
+    }
+
     /// Name of the LLVM function currently being emitted, for diagnostics.
     pub(super) fn enclosing_fn_name(&self) -> String {
         self.builder
@@ -283,17 +633,28 @@ impl<'ctx> LlvmBackend<'ctx> {
         args: &[Expr],
         explicit_type_args: &[Type],
     ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        self.compile_generic_fn_call_at(None, name, args, explicit_type_args)
+    }
+
+    /// [`Self::compile_generic_fn_call`] with the callee expression, used to
+    /// recover the type expected at the call site when several modules export
+    /// a generic with the same name and arity.
+    pub(super) fn compile_generic_fn_call_at(
+        &mut self,
+        callee: Option<&Expr>,
+        name: &str,
+        args: &[Expr],
+        explicit_type_args: &[Type],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
         let overloads = match self.generic_fn_decls.get(name).cloned() {
             Some(o) => o,
             None => return Ok(None),
         };
-        let overload = overloads
-            .iter()
-            .find(|d| d.params.len() == args.len())
-            .or_else(|| overloads.first())
-            .cloned();
-        let decl = match overload {
-            Some(d) => d,
+        let expected = callee.and_then(|c| self.expected_type_for_call(c));
+        let selected =
+            self.select_generic_overload(&overloads, args, explicit_type_args, expected.as_ref());
+        let decl = match selected.and_then(|i| overloads.get(i)) {
+            Some(d) => d.clone(),
             None => return Ok(None),
         };
         let type_param_names: Vec<String> = decl
@@ -310,6 +671,12 @@ impl<'ctx> LlvmBackend<'ctx> {
         } else {
             Self::deduce_type_args(&formals, &actuals, &type_param_names)
                 .or_else(|| Self::deduce_type_args_with_defaults(&formals, &actuals, &type_param_names))
+                // A type parameter that appears only in the return type cannot
+                // be bound from the arguments (`Future.failed("boom")`). The
+                // VM instantiates such calls with `Variant` for every unbound
+                // parameter; do the same instead of leaving the call
+                // unresolved. A genuine type conflict still returns None.
+                .or_else(|| Self::deduce_type_args_unbound_as_variant(&formals, &actuals, &type_param_names))
         };
         // An unresolved type parameter (e.g. `shallowCopyMap(obj)` inside
         // `shallowCopy<T>`, where `obj: T`) is only compiled, never run: the
@@ -328,7 +695,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         // A type argument that is still a generic parameter has no concrete
         // specialization; the template body runs with it erased to Variant.
         let deduced: Vec<Type> = deduced.iter().map(erase_type_params_to_variant).collect();
-        let mangled = self.instantiate_llvm_function(name, &deduced, args.len())?;
+        let mangled = self.instantiate_llvm_function_at(name, &deduced, args.len(), selected)?;
         let fn_val = match self.module.get_function(&mangled) {
             Some(f) => f,
             None => return Ok(None),
@@ -363,6 +730,30 @@ impl<'ctx> LlvmBackend<'ctx> {
         } else {
             Ok(Some(self.context.i32_type().const_int(0, false).into()))
         }
+    }
+
+    /// Deduce type arguments like [`Self::deduce_type_args`], but default every
+    /// still-unbound parameter to `Variant` instead of failing. This mirrors the
+    /// VM's `call_type_args`, which fills parameters that the argument types
+    /// cannot bind (a parameter appearing only in the return type) with the
+    /// dynamic representation. A genuine type conflict still returns `None`.
+    fn deduce_type_args_unbound_as_variant(
+        formals: &[Type],
+        actuals: &[Type],
+        params: &[String],
+    ) -> Option<Vec<Type>> {
+        let mut bound = std::collections::HashMap::new();
+        for (f, a) in formals.iter().zip(actuals.iter()) {
+            if !Self::unify_type_arg(f, a, params, &mut bound) {
+                return None;
+            }
+        }
+        Some(
+            params
+                .iter()
+                .map(|p| bound.get(p).cloned().unwrap_or_else(|| Type::simple("Variant")))
+                .collect(),
+        )
     }
 
     /// Resolve a module-qualified target against the LLVM symbol tables and
@@ -406,12 +797,39 @@ impl<'ctx> LlvmBackend<'ctx> {
         if !target.modules.is_empty() {
             modules.push(target.modules.join("_"));
         }
-        for module in modules {
+        for module in modules.clone() {
             if let Some(f) = self
                 .module_fn_typed
                 .get(&(module, target.name.clone(), type_key.clone()))
                 .copied()
             {
+                return Some(ModuleTargetResolution::Function(f));
+            }
+        }
+        // Same module and arity, but a wider parameter shape: `Variant`
+        // accepts any value. `String.valueOf(42)` must call String's
+        // `valueOf(Variant)`, not another module's `valueOf(int)` that the
+        // global bare-name table happens to hold first.
+        if !target.modules.is_empty() {
+            let module_matches = |m: &str| {
+                modules
+                    .iter()
+                    .any(|module| m == module || m.ends_with(&format!(".{}", module)))
+            };
+            let mut candidates: Vec<FunctionValue<'ctx>> = self
+                .module_fn_typed
+                .iter()
+                .filter(|((m, n, keys), _)| {
+                    n == &target.name
+                        && keys.len() == argc
+                        && module_matches(m)
+                        && Self::type_key_accepts(keys, &type_key)
+                })
+                .map(|(_, f)| *f)
+                .collect();
+            candidates.sort_by_key(|f| f.get_name().to_str().unwrap_or("").to_string());
+            candidates.dedup();
+            if let Some(f) = candidates.into_iter().next() {
                 return Some(ModuleTargetResolution::Function(f));
             }
         }
@@ -557,8 +975,16 @@ impl<'ctx> LlvmBackend<'ctx> {
         arg_types: &[Type],
     ) -> Result<BasicValueEnum<'ctx>, String> {
         let param_types = fv.get_type().get_param_types();
+        // Bind the declaration by the resolved symbol: the bare name can name a
+        // same-arity overload from another module (`valueOf(int)` for
+        // `String.valueOf(Variant)`), whose parameter types would then shape
+        // the arguments into the wrong LLVM signature.
         let decl_params = self
-            .fn_decl_param_types_typed(name, arg_types)
+            .fn_decl_symbols
+            .iter()
+            .find(|(_, s)| s == fv.get_name().to_str().unwrap_or(""))
+            .map(|(d, _)| d.params.iter().map(|p| p.typ.clone()).collect::<Vec<_>>())
+            .or_else(|| self.fn_decl_param_types_typed(name, arg_types))
             .or_else(|| self.fn_decl_param_types_arity(name, args.len()));
         let mut arg_vals = Vec::with_capacity(args.len());
         for (i, arg) in args.iter().enumerate() {
@@ -995,7 +1421,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         if !explicit_type_args.is_empty() {
             if let Expr::Identifier(name, _) = callee {
                 if self.generic_fn_decls.contains_key(name.as_str()) {
-                    if let Some(v) = self.compile_generic_fn_call(name, args, explicit_type_args)? {
+                    if let Some(v) =
+                        self.compile_generic_fn_call_at(Some(callee), name, args, explicit_type_args)?
+                    {
                         return Ok(v);
                     }
                 }
@@ -1318,7 +1746,9 @@ impl<'ctx> LlvmBackend<'ctx> {
         // (Outside the locals block above: a generic name never denotes
         // a local binding.)
         if let Expr::Identifier(name, _) = callee {
-            if let Some(v) = self.compile_generic_fn_call(name, args, explicit_type_args)? {
+            if let Some(v) =
+                self.compile_generic_fn_call_at(Some(callee), name, args, explicit_type_args)?
+            {
                 return Ok(v);
             }
         }
@@ -1371,8 +1801,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                             } else {
                                 args
                             };
-                            let result =
-                                self.compile_generic_fn_call(&name, call_args, explicit_type_args);
+                            let result = self.compile_generic_fn_call_at(
+                                Some(callee),
+                                &name,
+                                call_args,
+                                explicit_type_args,
+                            );
                             self.call_module_hint = saved;
                             if let Some(v) = result? {
                                 return Ok(v);
@@ -2536,4 +2970,9 @@ mod call_arity_regression_tests {
         assert!(ir.contains("@double_it__fnval"), "missing thunk:\n{}", ir);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/generic_module_overload.rs"]
+mod generic_module_overload;
+
 
