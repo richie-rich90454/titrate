@@ -3,6 +3,7 @@
 import tt::util::LinkedList;
 import tt::util::ArrayList;
 import tt::lang::Integer;
+import tt::lang::Iterator;
 
 public fn test_linkedlist_addFirst_addLast(): void {
     let list: LinkedList<int> = new LinkedList<int>();
@@ -205,6 +206,25 @@ public fn test_linkedlist_unique(): void {
     }
 }
 
+public fn test_linkedlist_descendingIterator(): void {
+    let list: LinkedList<int> = new LinkedList<int>();
+    list.addLast(3);
+    list.addLast(4);
+    list.addLast(5);
+    let it: Iterator<int> = list.descendingIterator();
+    // Exercise the return value of next() nested inside another call: the
+    // interface's E must be substituted to int at the call site.
+    let got: string = "";
+    while (it.hasNext()) {
+        got = got + Integer.toString(it.next());
+    }
+    if (got != "543") {
+        io::println("FAIL: LinkedList.descendingIterator got=" + got);
+    } else {
+        io::println("PASS: LinkedList.descendingIterator works");
+    }
+}
+
 public fn run_all_linkedlist_tests(): void {
     io::println("=== LinkedList.tr Tests ===");
     test_linkedlist_addFirst_addLast();
@@ -222,4 +242,5 @@ public fn run_all_linkedlist_tests(): void {
     test_linkedlist_merge();
     test_linkedlist_removeIf();
     test_linkedlist_unique();
+    test_linkedlist_descendingIterator();
 }

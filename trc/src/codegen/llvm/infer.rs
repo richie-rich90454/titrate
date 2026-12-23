@@ -186,6 +186,38 @@ impl<'ctx> LlvmBackend<'ctx> {
                     Expr::MemberAccess(obj, method, _) => {
                         let obj_ty = self.infer_expr_type_at_depth(obj, depth + 1);
                         let type_name = obj_ty.name();
+                        // Interface dispatch shapes calls by the declared
+                        // signature; substitute the interface's type parameters
+                        // from the receiver (`Iterator<int>.next()` returns int,
+                        // not the bare `E`). Mirrors the runtime path in
+                        // compile_call_member.
+                        if self.is_interface_ty(&obj_ty) {
+                            if let Some(sig) = self
+                                .iface_method_sigs
+                                .get(&(type_name.to_string(), method.clone()))
+                            {
+                                if let Some(ret) = sig.ret.as_ref() {
+                                    if let Some(decl) = self
+                                        .interface_decls
+                                        .iter()
+                                        .find(|d| d.name == type_name)
+                                    {
+                                        if !decl.type_params.is_empty()
+                                            && !obj_ty.params().is_empty()
+                                        {
+                                            let map: std::collections::HashMap<String, Type> =
+                                                decl.type_params
+                                                    .iter()
+                                                    .map(|tp| tp.name.clone())
+                                                    .zip(obj_ty.params().iter().cloned())
+                                                    .collect();
+                                            return crate::bytecode::compiler::Compiler::substitute_type(ret, &map);
+                                        }
+                                    }
+                                    return ret.clone();
+                                }
+                            }
+                        }
                         // Concrete generic receivers substitute first: the
                         // bare template return (e.g. T) must never leak out.
                         if !obj_ty.params().is_empty() {
@@ -227,19 +259,6 @@ impl<'ctx> LlvmBackend<'ctx> {
                         }
                         if let Some(ret) = self.resolve_method_return(type_name, method) {
                             return ret;
-                        }
-                        // Interface dispatch shapes calls by the declared
-                        // signature; use its return type (mirrors the
-                        // runtime path in compile_call).
-                        if self.is_interface_ty(&obj_ty) {
-                            if let Some(sig) = self
-                                .iface_method_sigs
-                                .get(&(type_name.to_string(), method.clone()))
-                            {
-                                if let Some(ret) = sig.ret.as_ref() {
-                                    return ret.clone();
-                                }
-                            }
                         }
                         // A module-qualified call (`Math.PI()`) has a module
                         // identifier as its receiver, which is not a local and

@@ -92,7 +92,7 @@ impl Vm {
                     // Numeric coercion fallback
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(x.wrapping_add(y) as i32));
+                            push_int_result(self, x.wrapping_add(y), is_wide(&a) || is_wide(&b));
                         } else {
                             return Err(format!("ADD_I32: type mismatch {:?} + {:?}", a, b));
                         }
@@ -104,7 +104,9 @@ impl Vm {
                 let a = self.pop_unwrapped();
                 match (&a, &b) {
                     (Value::Long(x), Value::Long(y)) => self.push(Value::Long(x.wrapping_add(*y))),
-                    (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_add(*y))),
+                    (Value::Int(x), Value::Int(y)) => {
+                        push_int_result(self, (*x as i64).wrapping_add(*y as i64), false)
+                    }
                     (Value::Int(x), Value::Long(y)) => self.push(Value::Long((*x as i64).wrapping_add(*y))),
                     (Value::Long(x), Value::Int(y)) => self.push(Value::Long(x.wrapping_add(*y as i64))),
                     (Value::Double(x), Value::Double(y)) => self.push(Value::Double(x + y)),
@@ -205,7 +207,7 @@ impl Vm {
                     (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_sub(*y))),
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(x.wrapping_sub(y) as i32));
+                            push_int_result(self, x.wrapping_sub(y), is_wide(&a) || is_wide(&b));
                         } else {
                             return Err(format!("SUB_I32: type mismatch {:?} - {:?}", a, b));
                         }
@@ -217,7 +219,9 @@ impl Vm {
                 let a = self.pop_unwrapped();
                 match (&a, &b) {
                     (Value::Long(x), Value::Long(y)) => self.push(Value::Long(x.wrapping_sub(*y))),
-                    (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_sub(*y))),
+                    (Value::Int(x), Value::Int(y)) => {
+                        push_int_result(self, (*x as i64).wrapping_sub(*y as i64), false)
+                    }
                     (Value::Int(x), Value::Long(y)) => self.push(Value::Long((*x as i64).wrapping_sub(*y))),
                     (Value::Long(x), Value::Int(y)) => self.push(Value::Long(x.wrapping_sub(*y as i64))),
                     (Value::Double(x), Value::Double(y)) => self.push(Value::Double(x - y)),
@@ -278,7 +282,7 @@ impl Vm {
                     (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_mul(*y))),
                     _ => {
                         if let (Some(x), Some(y)) = (a.to_i64(), b.to_i64()) {
-                            self.push(Value::Int(x.wrapping_mul(y) as i32));
+                            push_int_result(self, x.wrapping_mul(y), is_wide(&a) || is_wide(&b));
                         } else {
                             return Err(format!("MUL_I32: type mismatch {:?} * {:?}", a, b));
                         }
@@ -290,7 +294,12 @@ impl Vm {
                 let a = self.pop_unwrapped();
                 match (&a, &b) {
                     (Value::Long(x), Value::Long(y)) => self.push(Value::Long(x.wrapping_mul(*y))),
-                    (Value::Int(x), Value::Int(y)) => self.push(Value::Int(x.wrapping_mul(*y))),
+                    // I64 opcode: the result is 64-bit even when both runtime
+                    // operands happen to be Int (inference saw a wide/unknown
+                    // operand), so never wrap at 32 bits here.
+                    (Value::Int(x), Value::Int(y)) => {
+                        push_int_result(self, (*x as i64).wrapping_mul(*y as i64), false)
+                    }
                     (Value::Int(x), Value::Long(y)) => self.push(Value::Long((*x as i64).wrapping_mul(*y))),
                     (Value::Long(x), Value::Int(y)) => self.push(Value::Long(x.wrapping_mul(*y as i64))),
                     (Value::Double(x), Value::Double(y)) => self.push(Value::Double(x * y)),
@@ -359,7 +368,7 @@ impl Vm {
                             if y == 0 {
                                 return Err("Division by zero (int)".to_string());
                             }
-                            self.push(Value::Int(x.wrapping_div(y) as i32));
+                            push_int_result(self, x.wrapping_div(y), is_wide(&a) || is_wide(&b));
                         } else {
                             return Err(format!("DIV_I32: type mismatch {:?} / {:?}", a, b));
                         }
@@ -380,7 +389,7 @@ impl Vm {
                         return Err("Division by zero (int)".to_string());
                     }
                     (Value::Int(x), Value::Int(y)) => {
-                        self.push(Value::Int(x.wrapping_div(*y)));
+                        push_int_result(self, (*x as i64).wrapping_div(*y as i64), false);
                     }
                     (Value::Int(_), Value::Long(0)) | (Value::Long(_), Value::Int(0)) => {
                         return Err("Division by zero".to_string());
@@ -459,7 +468,7 @@ impl Vm {
                             if y == 0 {
                                 return Err("Remainder division by zero (int)".to_string());
                             }
-                            self.push(Value::Int(x.wrapping_rem(y) as i32));
+                            push_int_result(self, x.wrapping_rem(y), is_wide(&a) || is_wide(&b));
                         } else {
                             return Err(format!("MOD_I32: type mismatch {:?} % {:?}", a, b));
                         }
@@ -480,7 +489,7 @@ impl Vm {
                         return Err("Remainder division by zero (int)".to_string());
                     }
                     (Value::Int(x), Value::Int(y)) => {
-                        self.push(Value::Int(x.wrapping_rem(*y)));
+                        push_int_result(self, (*x as i64).wrapping_rem(*y as i64), false);
                     }
                     (Value::Int(x), Value::Long(y)) => {
                         if *y == 0 {
@@ -560,7 +569,7 @@ impl Vm {
                     Value::Int(x) => self.push(Value::Int(x.wrapping_neg())),
                     other => {
                         if let Some(x) = other.to_i64() {
-                            self.push(Value::Int(x.wrapping_neg() as i32));
+                            push_int_result(self, x.wrapping_neg(), is_wide(&other));
                         } else {
                             return Err(format!("NEG_I32: type mismatch {:?}", other));
                         }
@@ -821,4 +830,21 @@ impl Vm {
                     }
                 }
             }
-            _ => return Err(format!("step_stack_arith: unexpected opcode {:?}", op)),         }          Ok(())     } }
+            _ => return Err(format!("step_stack_arith: unexpected opcode {:?}", op)),         }          Ok(())     }
+}
+
+/// Whether a value is represented at 64-bit width (or wider).
+fn is_wide(v: &Value) -> bool {
+    matches!(v, Value::Long(_) | Value::Vast(_) | Value::Uvast(_))
+}
+
+/// Push the result of an integer computation without silently truncating it to
+/// 32 bits: keep a Long when an operand was already wide or the result does not
+/// fit in an i32.
+fn push_int_result(vm: &mut Vm, result: i64, wide: bool) {
+    if wide || i32::try_from(result).is_err() {
+        vm.push(Value::Long(result));
+    } else {
+        vm.push(Value::Int(result as i32));
+    }
+}

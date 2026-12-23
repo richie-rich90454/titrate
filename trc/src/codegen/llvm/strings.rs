@@ -122,6 +122,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         self.module
             .add_function("titrate_malloc", malloc_fn, Some(Linkage::External));
 
+        // i32 titrate_closure_is_registered(i64 fn_ptr, i64 capture)
+        // The runtime remembers `{fn_ptr, capture}` pairs that crossed the ABI
+        // as TV_CLOSURE, so an erased Variant slot can be classified without
+        // guessing from the pointer.
+        let closure_probe_fn = i32_type.fn_type(&[i64_type.into(), i64_type.into()], false);
+        self.module.add_function(
+            "titrate_closure_is_registered",
+            closure_probe_fn,
+            Some(Linkage::External),
+        );
+
         // Primitive printers.
         let println_int_fn = void_type.fn_type(&[i64_type.into()], false);
         self.module.add_function(
@@ -564,6 +575,36 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // shape word and a bool stores 5; neither is a data pointer.
                 // Dereferencing them as a container would read address 1..5.
                 let (is_marker, width_code) = self.variant_shape_words(shape)?;
+                // A compiled closure erased into a Variant slot is
+                // `{fn_ptr, capture}`, indistinguishable by shape from a
+                // string `{len, ptr}` or an array. The runtime registry holds
+                // the exact pairs that crossed the ABI as TV_CLOSURE, so ask
+                // it instead of inferring from the pointer.
+                let i32_ty = self.context.i32_type();
+                let probe_fn = self.get_function("titrate_closure_is_registered")?;
+                let probed = self
+                    .builder
+                    .build_call(
+                        probe_fn,
+                        &[payload.into(), shape_bits.into()],
+                        "variant.closure.probe",
+                    )
+                    .map_err(|e| format!("variant closure probe call failed: {:?}", e))?;
+                let probed = match probed.try_as_basic_value() {
+                    inkwell::values::ValueKind::Basic(v) => v.into_int_value(),
+                    inkwell::values::ValueKind::Instruction(_) => {
+                        return Err("codegen: closure probe returned void".to_string())
+                    }
+                };
+                let is_closure = self
+                    .builder
+                    .build_int_compare(
+                        inkwell::IntPredicate::NE,
+                        probed,
+                        i32_ty.const_zero(),
+                        "variant.is.closure",
+                    )
+                    .map_err(|e| format!("variant is-closure compare failed: {:?}", e))?;
                 let code_nonzero = self
                     .builder
                     .build_int_compare(
@@ -629,6 +670,17 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_or(is_number, is_float_box, "variant.is.number.float")
                     .map_err(|e| format!("variant is-number float or failed: {:?}", e))?;
+                // A non-capturing closure is `{fn_ptr, null}` and would match
+                // the legacy scalar shape; a registered closure is not a
+                // number even then.
+                let not_closure = self
+                    .builder
+                    .build_not(is_closure, "variant.not.closure")
+                    .map_err(|e| format!("variant not-closure failed: {:?}", e))?;
+                let is_number = self
+                    .builder
+                    .build_and(is_number, not_closure, "variant.is.number.checked")
+                    .map_err(|e| format!("variant is-number checked failed: {:?}", e))?;
                 let as_str = native_bridge::marshal_to_titrate(
                     self.context,
                     &self.builder,
@@ -765,10 +817,57 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .builder
                     .build_and(is_container, known, "variant.is.container")
                     .map_err(|e| format!("variant is container and failed: {:?}", e))?;
+                // Rebuild a registered pair as a `{fn_ptr, capture}` function
+                // value so the bridge tags it TV_CLOSURE and keeps both words.
+                let ptr_ty = self.context.ptr_type(AddressSpace::default());
+                let closure_struct_ty = self
+                    .context
+                    .struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+                let fn_ptr = self
+                    .builder
+                    .build_int_to_ptr(payload, ptr_ty, "variant.closure.fn")
+                    .map_err(|e| format!("variant closure fn inttoptr failed: {:?}", e))?;
+                let closure_struct = self
+                    .builder
+                    .build_insert_value(
+                        closure_struct_ty.const_zero(),
+                        fn_ptr,
+                        0,
+                        "variant.closure.fn.slot",
+                    )
+                    .map_err(|e| format!("variant closure fn insert failed: {:?}", e))?;
+                let closure_struct = self
+                    .builder
+                    .build_insert_value(
+                        closure_struct,
+                        shape,
+                        1,
+                        "variant.closure.capture.slot",
+                    )
+                    .map_err(|e| format!("variant closure capture insert failed: {:?}", e))?;
+                let closure_struct = match closure_struct {
+                    inkwell::values::AggregateValueEnum::StructValue(sv) => sv,
+                    _ => return Err("codegen: closure slot is not a struct".to_string()),
+                };
+                let as_closure = native_bridge::marshal_to_titrate(
+                    self.context,
+                    &self.builder,
+                    closure_struct.into(),
+                    &Type::simple("string"),
+                )?;
                 let non_numeric = self
                     .builder
                     .build_select(is_container, as_arr, as_str, "variant.nonnumeric")
                     .map_err(|e| format!("variant nonnumeric select failed: {:?}", e))?;
+                let non_numeric = self
+                    .builder
+                    .build_select(
+                        is_closure,
+                        as_closure,
+                        non_numeric.into_struct_value(),
+                        "variant.nonnumeric.closure",
+                    )
+                    .map_err(|e| format!("variant closure select failed: {:?}", e))?;
                 // `{ 0, object }` is a class-backed Variant (the object word is
                 // the shape word here). Forward it as a compiled object so the
                 // runtime keeps the instance instead of decoding an empty

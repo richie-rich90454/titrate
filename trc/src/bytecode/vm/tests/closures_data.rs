@@ -740,3 +740,60 @@ use super::vm_with_chunk;
             .collect();
         assert_eq!(values, vec!["1", "2"]);
     }
+
+    // -- 37. closure identity as a HashMap key (native bridge path) -------------
+
+    // A native closure's code address is above the VM's u16 index space.
+    const NATIVE_CODE: usize = u16::MAX as usize + 7;
+
+    fn closure_key(code: usize, capture: i64) -> Value {
+        Value::Closure {
+            func_idx: code,
+            upvalues: Box::new(vec![Rc::new(std::cell::RefCell::new(Value::Long(capture)))]),
+        }
+    }
+
+    fn map_size_after_puts(keys: &[Value]) -> i32 {
+        use crate::bytecode::vm::natives::system_containers::{
+            native_hashmap_new, native_hashmap_put, native_hashmap_size,
+        };
+        let mut map = native_hashmap_new(&[]).expect("new map");
+        for (i, key) in keys.iter().enumerate() {
+            map = native_hashmap_put(&[map, key.clone(), Value::Int(i as i32)]).expect("put");
+        }
+        match native_hashmap_size(&[map]).expect("size") {
+            Value::Int(n) => n,
+            other => panic!("size returned {:?}", other),
+        }
+    }
+
+    #[test]
+    fn same_site_closures_with_equal_capture_values_are_distinct() {
+        // Two instances at one site over equal-valued captures: a small capture
+        // word is a value, not an identity, so they must not collide.
+        assert_eq!(
+            map_size_after_puts(&[closure_key(NATIVE_CODE, 10), closure_key(NATIVE_CODE, 10)]),
+            2
+        );
+    }
+
+    #[test]
+    fn capture_buffer_identity_round_trips() {
+        // A heap capture-buffer address is the closure's identity: crossing the
+        // ABI twice rebuilds the cells but keeps the address, so the key matches.
+        let buffer = 0x1400_0000_1234_i64;
+        assert_eq!(
+            map_size_after_puts(&[
+                closure_key(NATIVE_CODE, buffer),
+                closure_key(NATIVE_CODE, buffer)
+            ]),
+            1
+        );
+    }
+
+    #[test]
+    fn vm_closures_keep_strict_cell_identity() {
+        // VM closures (u16 code index) over equal-valued but distinct cells are
+        // distinct keys.
+        assert_eq!(map_size_after_puts(&[closure_key(3, 1), closure_key(3, 1)]), 2);
+    }

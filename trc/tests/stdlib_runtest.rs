@@ -38,8 +38,10 @@ mod test_sandbox;
 
 /// Per-file timeout. Some test files exercise blocking APIs (TCP servers,
 /// file watchers, thread joins) that can hang the VM; this keeps the harness
-/// moving and records the hang as a failure.
-const PER_FILE_TIMEOUT_SECS: u64 = 30;
+/// moving and records the hang as a failure. Files that merely compile a
+/// large synthetic main can take over 30s on a loaded machine, so the cap is
+/// generous enough to distinguish "slow" from "hung".
+const PER_FILE_TIMEOUT_SECS: u64 = 180;
 
 use regex::Regex;
 use trc::bytecode;

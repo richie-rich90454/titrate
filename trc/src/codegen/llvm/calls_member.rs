@@ -409,6 +409,255 @@ impl<'ctx> LlvmBackend<'ctx> {
         Ok(phi.as_basic_value())
     }
 
+    /// Dispatch a method call on a generic-class receiver by the object's
+    /// runtime vtable.
+    ///
+    /// A generic factory whose type argument is unbound builds `Future<Variant>`
+    /// (the VM's dynamic default), yet the local holding it is declared
+    /// `Future<int>`. Calling the statically resolved specialization then reads
+    /// fields at the wrong offsets. Every specialization of the same generic
+    /// base shares the vtable-pointer-first layout, so match the object's
+    /// vtable against each compiled specialization and call the one that
+    /// actually built the object. Returns `None` when there is nothing to
+    /// disambiguate (a single specialization, or an incompatible ABI), leaving
+    /// the ordinary static dispatch untouched.
+    fn try_dispatch_generic_runtime(
+        &mut self,
+        obj_ptr: PointerValue<'ctx>,
+        class_name: &str,
+        method: &str,
+        args: &[Expr],
+        explicit_type_args: &[Type],
+    ) -> Result<Option<BasicValueEnum<'ctx>>, String> {
+        if !explicit_type_args.is_empty() {
+            return Ok(None);
+        }
+        let leaf = class_name.rsplit(['.', ':']).next().unwrap_or(class_name);
+        let Some((base, _)) = leaf.split_once("__") else {
+            return Ok(None);
+        };
+        let Some((template_key, template_decl)) = self.find_generic_class_decl(base) else {
+            return Ok(None);
+        };
+        // The unbound-factory default is always the Variant specialization, so
+        // make sure it exists even if it was not compiled yet (the callee may be
+        // emitted before its caller). Best effort: a failed instantiation leaves
+        // the existing dispatch path in place.
+        if leaf != format!("{}__Variant", base) {
+            let erased = vec![Type::simple("Variant"); template_decl.type_params.len()];
+            let _ = self.resolve_mono_class(&Type::generic(&template_key, erased));
+        }
+        let prefix = format!("{}__", base);
+        let Some(static_fn) =
+            self.resolve_method_fn_by_arity(&format!("{}_{}", class_name, method), args.len() + 1)
+        else {
+            return Ok(None);
+        };
+        // A method whose signature still names a type parameter needs the
+        // existing call-site specialization path; a vtable switch would skip it.
+        if !self
+            .unresolved_method_type_params(class_name, method)
+            .is_empty()
+        {
+            return Ok(None);
+        }
+        let static_params = static_fn.get_type().get_param_types();
+        let static_ret = static_fn.get_type().get_return_type();
+        let phi_ty: BasicTypeEnum<'ctx> =
+            static_ret.unwrap_or_else(|| self.context.i32_type().into());
+        let i32_ty: BasicTypeEnum<'ctx> = self.context.i32_type().into();
+        let i8_ptr = self.context.ptr_type(Default::default());
+
+        // Gather specializations of the same generic base that declare the
+        // method with an identical native parameter ABI and a coercible return.
+        let infos: Vec<(String, super::ClassInfo<'ctx>)> = self
+            .class_infos
+            .iter()
+            .map(|(n, i)| (n.clone(), i.clone()))
+            .collect();
+        let mut candidates: Vec<(
+            String,
+            super::ClassInfo<'ctx>,
+            inkwell::values::FunctionValue<'ctx>,
+        )> = Vec::new();
+        for (name, info) in infos {
+            let l = name.rsplit(['.', ':']).next().unwrap_or(&name);
+            if !(l == base || l.starts_with(&prefix)) {
+                continue;
+            }
+            if info.vtable_global.is_none() || !info.method_names.iter().any(|m| m == method) {
+                continue;
+            }
+            if !self.unresolved_method_type_params(&name, method).is_empty() {
+                return Ok(None);
+            }
+            let Some(f) =
+                self.resolve_method_fn_by_arity(&format!("{}_{}", name, method), args.len() + 1)
+            else {
+                continue;
+            };
+            let params = f.get_type().get_param_types();
+            if params.len() != static_params.len()
+                || params.iter().zip(static_params.iter()).any(|(a, b)| a != b)
+            {
+                continue;
+            }
+            let coercible = match f.get_type().get_return_type() {
+                None => phi_ty == i32_ty,
+                Some(r) => {
+                    r == phi_ty
+                        || (r.is_int_type() && phi_ty.is_int_type())
+                        || (r.is_float_type() && phi_ty.is_float_type())
+                        || (r.is_int_type() && phi_ty.is_float_type())
+                        || (r.is_float_type() && phi_ty.is_int_type())
+                        || (r.is_struct_type()
+                            && phi_ty.is_int_type()
+                            && r.into_struct_type().count_fields() == 2)
+                }
+            };
+            if !coercible {
+                return Ok(None);
+            }
+            candidates.push((name, info, f));
+        }
+        if candidates.len() < 2 || !candidates.iter().any(|(n, _, _)| n != class_name) {
+            return Ok(None);
+        }
+        candidates.sort_by(|a, b| a.0.cmp(&b.0));
+        let Some(static_info) = self.class_infos.get(class_name).cloned() else {
+            return Ok(None);
+        };
+        let parent = self
+            .builder
+            .get_insert_block()
+            .and_then(|b| b.get_parent())
+            .ok_or_else(|| "generic dispatch outside a function".to_string())?;
+        let merge_bb = self.context.append_basic_block(parent, "gdispatch.merge");
+        let first_check = self.context.append_basic_block(parent, "gdispatch.check");
+        self.builder
+            .build_unconditional_branch(first_check)
+            .map_err(|e| format!("gdispatch entry branch failed: {:?}", e))?;
+        self.builder.position_at_end(first_check);
+        let vt_gep = self
+            .builder
+            .build_struct_gep(static_info.struct_type, obj_ptr, 0, "gdispatch.vt.gep")
+            .map_err(|e| format!("gdispatch vtable gep failed: {:?}", e))?;
+        let vtable = self
+            .builder
+            .build_load(i8_ptr, vt_gep, "gdispatch.vt")
+            .map_err(|e| format!("gdispatch vtable load failed: {:?}", e))?
+            .into_pointer_value();
+
+        let mut incoming: Vec<(BasicValueEnum<'ctx>, inkwell::basic_block::BasicBlock<'ctx>)> =
+            Vec::new();
+        let mut next_bb = first_check;
+        for (idx, (name, info, f)) in candidates.iter().enumerate() {
+            let match_bb = self
+                .context
+                .append_basic_block(parent, &format!("gdispatch.match{}", idx));
+            let skip_bb = self
+                .context
+                .append_basic_block(parent, &format!("gdispatch.skip{}", idx));
+            self.builder.position_at_end(next_bb);
+            let expected = info
+                .vtable_global
+                .expect("candidate vtable checked above")
+                .as_pointer_value()
+                .const_cast(i8_ptr);
+            let same = self
+                .builder
+                .build_int_compare(inkwell::IntPredicate::EQ, vtable, expected, "gdispatch.eq")
+                .map_err(|e| format!("gdispatch vtable compare failed: {:?}", e))?;
+            self.builder
+                .build_conditional_branch(same, match_bb, skip_bb)
+                .map_err(|e| format!("gdispatch branch failed: {:?}", e))?;
+            self.builder.position_at_end(match_bb);
+            // Shape args against this candidate's declaration: a Variant
+            // parameter must receive a self-describing payload (object pointer
+            // or numeric marker), which the plain LLVM-signature path cannot
+            // build for a class instance.
+            let callee_params = self.method_decl_params(&name, method);
+            let llvm_params = f.get_type().get_param_types();
+            let mut arg_vals: Vec<BasicValueEnum> = Vec::with_capacity(args.len());
+            for (ai, arg) in args.iter().enumerate() {
+                let pty = callee_params.as_ref().and_then(|p| p.get(ai));
+                let pllvm = llvm_params
+                    .get(ai + 1)
+                    .copied()
+                    .and_then(super::vtable::basic_metadata_to_basic_type);
+                let v = if pty.is_some() {
+                    Self::meta_to_basic(self.shape_variant_arg(arg, pty, pllvm)?)?
+                } else if pllvm.is_some_and(|t| t.is_pointer_type())
+                    && Self::is_shared_container_ty(&self.infer_expr_type(arg))
+                {
+                    self.container_slot_ptr(arg)?.into()
+                } else {
+                    self.compile_expr(arg)?
+                };
+                arg_vals.push(v);
+            }
+            let value = emit_direct_call(self.context, &self.builder, *f, obj_ptr, &arg_vals)?;
+            let value = if f.get_type().get_return_type().is_none() {
+                phi_ty.const_zero()
+            } else {
+                self.cast_value_to_type(value, phi_ty)?
+            };
+            let pred_bb = self
+                .builder
+                .get_insert_block()
+                .ok_or_else(|| format!("gdispatch lost the block for '{}'", name))?;
+            self.builder
+                .build_unconditional_branch(merge_bb)
+                .map_err(|e| format!("gdispatch merge branch failed: {:?}", e))?;
+            incoming.push((value, pred_bb));
+            next_bb = skip_bb;
+        }
+
+        // No vtable matched: keep the old static behavior (a virtual call
+        // through the object's vtable with the statically declared signature).
+        self.builder.position_at_end(next_bb);
+        // Shape the fallback like the candidates: a Variant parameter needs the
+        // self-describing payload, which the bare LLVM signature cannot build
+        // for a class instance. Other parameters keep their exact coercion.
+        let fallback_params = self.method_decl_params(class_name, method);
+        let fallback_args =
+            self.build_method_call_args(static_fn, fallback_params.as_deref(), args)?;
+        let fallback = emit_virtual_call(
+            self.context,
+            &self.builder,
+            &static_info,
+            obj_ptr,
+            method,
+            &fallback_args,
+            static_ret,
+        )?;
+        let fallback = if static_ret.is_none() {
+            phi_ty.const_zero()
+        } else {
+            self.cast_value_to_type(fallback, phi_ty)?
+        };
+        let pred_bb = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "gdispatch fallback lost its block".to_string())?;
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("gdispatch fallback branch failed: {:?}", e))?;
+        incoming.push((fallback, pred_bb));
+
+        self.builder.position_at_end(merge_bb);
+        let phi = self
+            .builder
+            .build_phi(phi_ty, "gdispatch.result")
+            .map_err(|e| format!("gdispatch phi failed: {:?}", e))?;
+        let refs: Vec<_> = incoming
+            .iter()
+            .map(|(v, b)| (v as &dyn BasicValue, *b))
+            .collect();
+        phi.add_incoming(&refs);
+        Ok(Some(phi.as_basic_value()))
+    }
+
     /// True when `class_name` or any ancestor declares an instance method
     /// named `method`. A fn-valued field must not shadow ordinary dispatch.
     fn class_chain_declares_method(&self, class_name: &str, method: &str) -> bool {
@@ -2518,6 +2767,20 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // runtime decode a string payload as its length word and a
                 // double as an int.
                 let value_ty = self.infer_expr_type(value_expr);
+                // A cast from a numeric source is never null, even when its
+                // payload word is zero: tag it TV_INT so the read side
+                // re-marks it instead of decoding it as a null slot.
+                let numeric_cast = match value_expr {
+                    Expr::Cast(inner, _, _) => matches!(
+                        self.infer_expr_type(inner).name(),
+                        "int" | "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64"
+                            | "size" | "char"
+                    ),
+                    _ => false,
+                };
+                if numeric_cast {
+                    i32_ty.const_int(native_bridge::TV_INT as u64, false)
+                } else {
                 match value_ty.name() {
                     "array" | "ArrayList" | "HashMap" => {
                         i32_ty.const_int(native_bridge::TV_ARRAY as u64, false)
@@ -2622,6 +2885,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                             .into_int_value()
                     }
                     other => i32_ty.const_int(Self::native_tag_for_elem(other) as u64, false),
+                }
                 }
             } else {
                 i32_ty.const_int(native_bridge::TV_INT as u64, false)
@@ -2818,6 +3082,40 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_store(payload_ptr, value)
             .map_err(|e| format!("slot payload store failed: {:?}", e))?;
         Ok(())
+    }
+
+    /// `build_this_call_args` with Variant-aware argument shaping: a class
+    /// instance passed to a `Variant` parameter is boxed as `{ 0, object }`
+    /// instead of failing the pointer -> struct coercion.
+    fn build_method_call_args(
+        &mut self,
+        callee: inkwell::values::FunctionValue<'ctx>,
+        params: Option<&[Type]>,
+        args: &[Expr],
+    ) -> Result<Vec<BasicValueEnum<'ctx>>, String> {
+        let llvm_params = callee.get_type().get_param_types();
+        let mut arg_vals = Vec::with_capacity(args.len());
+        for (i, arg) in args.iter().enumerate() {
+            let declared_llvm = llvm_params
+                .get(i + 1)
+                .copied()
+                .and_then(super::vtable::basic_metadata_to_basic_type);
+            let v = if let Some(ty) = params.and_then(|p| p.get(i)) {
+                Self::meta_to_basic(self.shape_variant_arg(arg, Some(ty), declared_llvm)?)?
+            } else if declared_llvm.is_some_and(|t| t.is_pointer_type())
+                && Self::is_shared_container_ty(&self.infer_expr_type(arg))
+            {
+                self.container_slot_ptr(arg)?.into()
+            } else {
+                self.compile_expr(arg)?
+            };
+            let shaped = match declared_llvm {
+                Some(ty) => super::vtable::coerce_call_arg(self.context, &self.builder, v, ty)?,
+                None => v,
+            };
+            arg_vals.push(shaped);
+        }
+        Ok(arg_vals)
     }
 
     /// Runtime `null` test for a Variant slot: both words zero. A boxed scalar
@@ -5605,6 +5903,18 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let bare = self.resolve_class_name(&resolved);
                 let class_name = bare.as_str();
                 if let Some(class_info) = self.class_infos.get(class_name).cloned() {
+                    // A factory may have built a different specialization than
+                    // the one the receiver is declared as; dispatch by the
+                    // object's runtime vtable when that is possible.
+                    if let Some(v) = self.try_dispatch_generic_runtime(
+                        obj_ptr,
+                        class_name,
+                        method,
+                        args,
+                        explicit_type_args,
+                    )? {
+                        return Ok(Some(v));
+                    }
                     // Statically dispatch only when no subclass overrides
                     // the method; a subclass instance in this variable must
                     // reach its override through dynamic dispatch.
@@ -5657,7 +5967,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                                     if let Some((specialized, params)) = self.instantiate_llvm_method(
                                         class_name, method, &names, &bound,
                                     )? {
-                                        let arg_vals = self.build_this_call_args(
+                                        let arg_vals = self.build_method_call_args(
                                             specialized,
                                             Some(&params),
                                             args,
@@ -5682,7 +5992,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                         if let Some((method_fn, method_params)) =
                             self.resolve_method_overload(class_name, method, &arg_types)
                         {
-                            let arg_vals = self.build_this_call_args(
+                            let arg_vals = self.build_method_call_args(
                                 method_fn,
                                 Some(&method_params),
                                 args,
@@ -5699,7 +6009,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                             self.resolve_method_fn_by_arity(&method_fn_name, args.len() + 1);
                         if let Some(method_fn) = method_fn {
                             let method_params = self.method_decl_params(class_name, method);
-                            let arg_vals = self.build_this_call_args(
+                            let arg_vals = self.build_method_call_args(
                                 method_fn,
                                 method_params.as_deref(),
                                 args,
@@ -5727,7 +6037,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                             let mf = self.resolve_method_fn_by_arity(&cand, args.len() + 1);
                             if let Some(mf) = mf {
                                 let mp = self.method_decl_params(&pname, method);
-                                let arg_vals = self.build_this_call_args(
+                                let arg_vals = self.build_method_call_args(
                                     mf,
                                     mp.as_deref(),
                                     args,
@@ -5785,7 +6095,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 let method_fn_name = format!("{}_{}", class_name, method);
                 if let Some(method_fn) = self.resolve_user_fn(&method_fn_name, args.len() + 1) {
                     let method_params = self.method_decl_params(class_name, method);
-                    let arg_vals = self.build_this_call_args(
+                    let arg_vals = self.build_method_call_args(
                         method_fn,
                         method_params.as_deref(),
                         args,
@@ -5801,7 +6111,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 // Try generic container methods: ArrayList_get, HashMap_get, etc.
                 if let Some(method_fn) = self.module.get_function(&format!("ArrayList_{}", method))
                 {
-                    let arg_vals = self.build_this_call_args(method_fn, None, args)?;
+                    let arg_vals = self.build_method_call_args(method_fn, None, args)?;
                     return (emit_direct_call(
                         self.context,
                         &self.builder,
@@ -5811,7 +6121,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                     )).map(Some);
                 }
                 if let Some(method_fn) = self.module.get_function(&format!("HashMap_{}", method)) {
-                    let arg_vals = self.build_this_call_args(method_fn, None, args)?;
+                    let arg_vals = self.build_method_call_args(method_fn, None, args)?;
                     return (emit_direct_call(
                         self.context,
                         &self.builder,

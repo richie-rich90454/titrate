@@ -171,14 +171,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             }
             // Primitive assignment.
             let v = self.compile_expr(value)?;
-            // A closure literal needs a struct slot; an old pointer-typed
-            // slot (from the opaque `fn` lowering) cannot hold it.
-            if matches!(value, Expr::Closure { .. }) && !var.ty.is_struct_type() {
-                let i8_ptr = self.context.ptr_type(AddressSpace::default());
-                let struct_ty: BasicTypeEnum<'ctx> = self
-                    .context
-                    .struct_type(&[i8_ptr.into(), i8_ptr.into()], false)
-                    .into();
+            // A function value is a `{ fn_ptr, capture }` fat pair. A slot left
+            // as a bare pointer (an erased type parameter or the old opaque
+            // `fn` lowering) cannot hold it: storing through the pointer cast
+            // keeps only the trampoline word and loses the capture environment.
+            // Widen the slot instead, whatever produced the pair (a literal, a
+            // local, a call), and adopt the source binding's fn type so a later
+            // call through this local still resolves its signature.
+            let is_fat_pair = matches!(
+                v,
+                BasicValueEnum::StructValue(sv) if Self::is_closure_pair_type(sv.get_type())
+            );
+            if is_fat_pair && !var.ty.is_struct_type() {
+                let struct_ty = v.get_type();
                 let slot = self
                     .builder
                     .build_alloca(struct_ty, name)
@@ -188,6 +193,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .map_err(|e| format!("build_store closure '{}' failed: {:?}", name, e))?;
                 var.ptr = slot;
                 var.ty = struct_ty;
+                if let Expr::Identifier(src, _) = value {
+                    if let Some(src) = self.locals.get(src).cloned() {
+                        if src.full_type.as_ref().is_some_and(|t| t.name() == "fn") {
+                            var.full_type = src.full_type;
+                            var.titrate_type = src.titrate_type;
+                            var.closure_sig = src.closure_sig;
+                        }
+                    }
+                }
             } else {
                 // Cast to the variable's type if needed.
                 let v = self.cast_value_to_type(v, var.ty)?;
@@ -219,7 +233,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .map_err(|e| format!("build_store assign failed: {:?}", e))?;
             }
             // Rebinding replaces any closure signature (or installs a new one
-            // when the right-hand side is a closure literal).
+            // when the right-hand side is a closure literal or another
+            // fn-valued binding whose signature must survive the copy).
             var.closure_sig = match value {
                 Expr::Closure { params, return_type, body, .. } => Some(ClosureSig {
                     params: params.iter().map(|(_, ty)| ty.clone()).collect(),
@@ -230,8 +245,24 @@ impl<'ctx> LlvmBackend<'ctx> {
                         &mut std::collections::HashSet::new(),
                     ),
                 }),
+                Expr::Identifier(src, _) if is_fat_pair => self
+                    .locals
+                    .get(src)
+                    .and_then(|l| l.closure_sig.clone()),
                 _ => None,
             };
+            if is_fat_pair {
+                if let Expr::Identifier(src, _) = value {
+                    if let Some(src) = self.locals.get(src).cloned() {
+                        if src.full_type.as_ref().is_some_and(|t| t.name() == "fn")
+                            && var.full_type.as_ref().map_or(true, |t| t.name() != "fn")
+                        {
+                            var.full_type = src.full_type;
+                            var.titrate_type = src.titrate_type;
+                        }
+                    }
+                }
+            }
             self.locals.insert(name.clone(), var);
             return Ok(v);
         }
@@ -272,6 +303,10 @@ impl<'ctx> LlvmBackend<'ctx> {
                         .ok_or_else(|| format!("field '{}' has no type slot", field))?;
                     let v = self.cast_value_to_type(raw, field_ty)?;
                     emit_field_store(self.context, &self.builder, &class_info, obj_ptr, field, v)?;
+                    // A container field holds a copy of the header. Remember the
+                    // slot it came from so later mutations through the field write
+                    // the updated header back to the owner.
+                    self.record_field_owner(&class_info, obj_ptr, field, value)?;
                     v
                 } else if let Some(v) =
                     self.emit_subclass_field_store(obj_ptr, &class_name, field, raw)?
@@ -557,6 +592,17 @@ impl<'ctx> LlvmBackend<'ctx> {
         g.set_initializer(&ty.const_zero());
         g.set_constant(true);
         g.as_pointer_value()
+    }
+
+    /// True for the `{ fn_ptr, capture }` fat pair a function value lowers to.
+    fn is_closure_pair_type(ty: inkwell::types::StructType<'ctx>) -> bool {
+        ty.count_fields() == 2
+            && ty
+                .get_field_type_at_index(0)
+                .is_some_and(|t| t.is_pointer_type())
+            && ty
+                .get_field_type_at_index(1)
+                .is_some_and(|t| t.is_pointer_type())
     }
 
     /// True when every field of `from` has a field-wise cast to `to` that
@@ -2310,6 +2356,75 @@ mod tests {
             "Variant assignment must not render the scalar through toString: {}",
             ir
         );
+        assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+
+    /// A fn value assigned into a bare-pointer slot (an erased type parameter)
+    /// must widen the slot to the `{ fn_ptr, capture }` pair. Casting the pair
+    /// down to the pointer keeps only the trampoline word and drops the
+    /// capture environment.
+    #[test]
+    fn assigning_closure_value_widens_pointer_slot() {
+        let context = Context::create();
+        let mut backend = backend_with_block(&context);
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let pair_ty = context.struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+
+        let g_slot = backend.builder.build_alloca(pair_ty, "g").expect("alloca g");
+        let pair = pair_ty.const_named_struct(&[
+            ptr_ty.const_null().into(),
+            ptr_ty.const_null().into(),
+        ]);
+        backend.builder.build_store(g_slot, pair).expect("store g");
+        backend.locals.insert(
+            "g".to_string(),
+            LocalVar {
+                ptr: g_slot,
+                ty: pair_ty.into(),
+                full_type: Some(Type::generic(
+                    "fn",
+                    vec![Type::simple("int"), Type::simple("int")],
+                )),
+                titrate_type: Some("fn".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+
+        let f_slot = backend.builder.build_alloca(ptr_ty, "f").expect("alloca f");
+        backend.locals.insert(
+            "f".to_string(),
+            LocalVar {
+                ptr: f_slot,
+                ty: ptr_ty.into(),
+                full_type: Some(Type::simple("U")),
+                titrate_type: Some("U".to_string()),
+                shared: false,
+                closure_sig: None,
+            },
+        );
+
+        backend
+            .compile_assign(
+                &Expr::Identifier("f".to_string(), Span::unknown()),
+                &Expr::Identifier("g".to_string(), Span::unknown()),
+            )
+            .expect("assign closure value to pointer slot");
+
+        let f = backend.locals.get("f").expect("f binding");
+        assert_eq!(f.ty, pair_ty.into(), "slot must hold the fat pair");
+        assert_eq!(
+            f.full_type.as_ref().map(|t| t.name()),
+            Some("fn"),
+            "the fn type must travel with the value"
+        );
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            !ir.contains("extractvalue { ptr, ptr }"),
+            "the capture word must not be dropped:\n{}",
+            ir
+        );
+        backend.builder.build_return(None).expect("return");
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
     }
 }

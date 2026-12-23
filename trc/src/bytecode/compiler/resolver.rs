@@ -371,6 +371,59 @@ impl Compiler {
         Ok(())
     }
 
+    /// Module names visible to unqualified name resolution in the current
+    /// module: the module itself plus its direct imports (glob imports expand
+    /// to every module under the directory). Matches the scoping rule in
+    /// `docs/guide/modules.md`.
+    ///
+    /// Returns `None` for `<main>`: the root program is not stored as a module,
+    /// and its symbol table already holds exactly its own imports.
+    pub(super) fn current_module_scope(&self) -> Option<HashSet<String>> {
+        let current = &self.current_module;
+        if current.is_empty() || current == "<main>" {
+            return None;
+        }
+        let mut allowed: HashSet<String> = HashSet::new();
+        allowed.insert(current.clone());
+        let program = self
+            .modules
+            .iter()
+            .find(|m| &m.name == current)
+            .and_then(|m| m.program.as_ref());
+        let Some(program) = program else {
+            return Some(allowed);
+        };
+        for import in &program.imports {
+            let path = &import.path;
+            if import.glob || path.last().map(|s| s.as_str()) == Some("*") {
+                let dir = if path.last().map(|s| s.as_str()) == Some("*") {
+                    &path[..path.len() - 1]
+                } else {
+                    path.as_slice()
+                };
+                let dotted_dir = dir.join(".");
+                let prefix = format!("{}.", dotted_dir);
+                for name in self.module_map.keys() {
+                    if name == &dotted_dir || name.starts_with(&prefix) {
+                        allowed.insert(name.clone());
+                    }
+                }
+            } else {
+                let dotted = path.join(".");
+                if self.module_map.contains_key(&dotted) {
+                    allowed.insert(dotted);
+                } else if path.len() > 1 {
+                    // Nested-type import: the file module is the parent path.
+                    let parent = path[..path.len() - 1].join(".");
+                    if self.module_map.contains_key(&parent) {
+                        allowed.insert(parent);
+                    }
+                }
+            }
+        }
+        Some(allowed)
+    }
+
     /// Register all public symbols from a module (by index) into the symbol table.
     pub(super) fn register_public_symbols_from_module_index(&mut self, module_idx: usize) {
         let (prog_data, module_name) = {
@@ -468,16 +521,31 @@ impl Compiler {
         }
     }
 
-    /// All imported function candidates for `short_name`, deduplicated.
+    /// All imported function candidates for `short_name`, deduplicated and
+    /// restricted to the current module's scope (its own declarations plus its
+    /// direct imports).
     ///
-    /// Includes the short-name entry plus every `name#module` entry registered
-    /// by [`register_imported_function_candidate`](Self::register_imported_function_candidate).
+    /// The symbol table is rebuilt per module during normal compilation, but
+    /// generic specializations are instantiated while another module is being
+    /// compiled, so it can still hold that module's imports. Filtering by
+    /// [`current_module_scope`](Self::current_module_scope) keeps unrelated
+    /// modules' imports out of the candidate pool.
     pub(super) fn imported_function_candidates(&self, short_name: &str) -> Vec<super::Symbol> {
         let prefix = format!("{}{}", short_name, IMPORT_CANDIDATE_SEP);
         let mut candidates: Vec<super::Symbol> = Vec::new();
+        let scope = self.current_module_scope();
+        let in_scope = |symbol: &super::Symbol| match &scope {
+            None => true,
+            Some(allowed) => self
+                .candidate_module(symbol)
+                .is_some_and(|module| allowed.contains(&module)),
+        };
 
         let push = |symbol: &super::Symbol, out: &mut Vec<super::Symbol>| {
             if !matches!(symbol, super::Symbol::Function(_) | super::Symbol::GenericFunction(_)) {
+                return;
+            }
+            if !in_scope(symbol) {
                 return;
             }
             let duplicate = out.iter().any(|existing| match (existing, symbol) {
@@ -729,6 +797,9 @@ impl Compiler {
     pub(super) fn compile_module_program(&mut self, program: &ast::Program, module_name: &str) -> Result<(), String> {
         let saved_current_module = self.current_module.clone();
         self.current_module = module_name.to_string();
+        // Overloads share the `<module>.<name>` key, so one slot is matched
+        // per declaration by its parameter signature and never reused.
+        let mut compiled_functions: HashSet<usize> = HashSet::new();
         for decl in &program.declarations {
             match decl {
                 ast::Declaration::Function(fn_decl) => {
@@ -737,17 +808,35 @@ impl Compiler {
                     }
                     // Compile ALL functions (public and private) in the module.
                     // Use the exact mangled name for deterministic lookup.
-                    // For overloaded functions (same name, different arity),
-                    // function_map only stores the last registration, so we
-                    // search self.functions for ALL entries matching the
-                    // mangled name and compile each one.
+                    // Overloads (same name, different parameter types) share
+                    // that name and each got its own slot at registration, so
+                    // match the declared signature and consume one slot per
+                    // declaration. Compiling every same-name/same-arity body
+                    // into every slot produced chunks with mismatched local
+                    // counts (e.g. tt.os.Pty.spawn).
                     let mangled = format!("{}.{}", module_name, fn_decl.name);
                     let target_arity = fn_decl.params.len();
-                    let matching_indices: Vec<u16> = self.functions.iter().enumerate()
-                        .filter(|(_, f)| f.name == mangled && f.arity == target_arity)
-                        .map(|(i, _)| i as u16)
+                    let target_param_types: Vec<String> = fn_decl.params.iter()
+                        .map(|p| p.typ.name().to_string())
                         .collect();
-                    for &fn_idx in &matching_indices {
+                    let mut chosen: Option<usize> = None;
+                    let mut arity_fallback: Option<usize> = None;
+                    for (i, f) in self.functions.iter().enumerate() {
+                        if f.name != mangled || compiled_functions.contains(&i) {
+                            continue;
+                        }
+                        if f.arity == target_arity && f.param_types == target_param_types {
+                            chosen = Some(i);
+                            break;
+                        }
+                        if arity_fallback.is_none() && f.arity == target_arity {
+                            arity_fallback = Some(i);
+                        }
+                    }
+                    let chosen = chosen.or(arity_fallback);
+                    if let Some(fn_idx) = chosen {
+                        compiled_functions.insert(fn_idx);
+                        let fn_idx = fn_idx as u16;
                         let saved_function = self.current_function;
                         let saved_locals = std::mem::take(&mut self.locals);
                         let saved_local_count = self.local_count;

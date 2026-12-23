@@ -336,6 +336,84 @@ fn spawn_isolated(
     }
 }
 
+/// Run a non-capturing native closure (a bare code pointer) on its own OS
+/// thread. The native backend has no bytecode program to rebuild a child VM
+/// from, so the thread runs the compiled trampoline directly, but it still gets
+/// the registry entry and thread-local context a bytecode worker gets:
+/// `CURRENT_HANDLE` is set, so `currentThread()` inside the task resolves to
+/// this thread's record, and the ident mapping is published while it runs.
+fn spawn_native_thread(
+    fn_ptr: i64,
+    requested_name: Option<String>,
+    daemon: bool,
+) -> Result<i64, String> {
+    let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+    let name = requested_name.unwrap_or_else(|| format!("Thread-{}", handle));
+    {
+        let mut registry = super::lock_registry(&THREADS)?;
+        registry.insert(
+            handle,
+            ThreadSlot {
+                join: None,
+                info: ThreadInfo {
+                    ident: 0,
+                    name: name.clone(),
+                    daemon,
+                    target: 0,
+                    alive: true,
+                },
+            },
+        );
+    }
+    ACTIVE_VM_THREADS.fetch_add(1, Ordering::SeqCst);
+
+    let spawned = thread::Builder::new().name(name).spawn(move || {
+        CURRENT_HANDLE.with(|c| c.set(handle));
+        let ident = current_thread_ident();
+        if let Ok(mut registry) = THREADS.lock() {
+            if let Some(slot) = registry.get_mut(&handle) {
+                slot.info.ident = ident;
+            }
+        }
+        if let Ok(mut idents) = IDENT_TO_HANDLE.lock() {
+            idents.insert(ident, handle);
+        }
+        run_closure_sync(Some(&Value::Long(fn_ptr)));
+        if let Ok(mut registry) = THREADS.lock() {
+            if let Some(slot) = registry.get_mut(&handle) {
+                slot.info.alive = false;
+            }
+        }
+        if let Ok(mut idents) = IDENT_TO_HANDLE.lock() {
+            idents.remove(&ident);
+        }
+        CURRENT_HANDLE.with(|c| c.set(0));
+    });
+
+    match spawned {
+        Ok(join_handle) => {
+            let mut registry = super::lock_registry(&THREADS)?;
+            if let Some(slot) = registry.get_mut(&handle) {
+                slot.join = Some(join_handle);
+            }
+            Ok(handle)
+        }
+        Err(e) => {
+            ACTIVE_VM_THREADS.fetch_sub(1, Ordering::SeqCst);
+            if let Ok(mut registry) = THREADS.lock() {
+                registry.remove(&handle);
+            }
+            Err(format!("Thread_spawn: failed to start thread: {}", e))
+        }
+    }
+}
+
+/// True when a `Long` is a native code address rather than a small runnable
+/// handle. Bytecode function indices fit in `u16`; native pointers do not.
+fn is_native_code_pointer(word: i64) -> bool {
+    word > u16::MAX as i64
+}
+
 fn handle_arg(args: &[Value], index: usize, what: &str) -> Result<i64, String> {
     match args.get(index) {
         Some(Value::Long(h)) => Ok(*h),
@@ -380,35 +458,57 @@ pub(crate) fn native_thread_spawn(args: &[Value]) -> Result<Value, String> {
             }
         }
     }
+    // In the native backend a non-capturing closure marshals as a bare code
+    // pointer (a Long). It is Send-safe, so run it on a real OS thread with its
+    // registry context instead of synchronously: the task then sees its own
+    // thread record and two tasks can overlap.
+    if let Some(Value::Long(fn_ptr)) = args.first() {
+        if is_native_code_pointer(*fn_ptr) {
+            let handle = spawn_native_thread(*fn_ptr, name, daemon)?;
+            SPAWN_HANDED_OFF.with(|flag| flag.set(true));
+            return Ok(Value::Long(handle));
+        }
+    }
 
     // Synchronous fallback. In the bytecode VM the closure (args[0]) is executed
     // by call_native_fn in call.rs because Value contains Rc<> which is not
     // Send-safe; the LLVM-compiled runtime has no such hook, so a native-shaped
     // closure is run here. Either way a no-op thread preserves the handle-based
     // join/detach API.
+    //
+    // Register first so the closure observes this thread's name and daemon flag
+    // through `currentThread()`, and set `CURRENT_HANDLE` while it runs.
     SPAWN_HANDED_OFF.with(|flag| flag.set(false));
-    run_closure_sync(args.first());
     let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
+    let name = name.unwrap_or_else(|| format!("Thread-{}", handle));
+    {
+        let mut registry = super::lock_registry(&THREADS)?;
+        registry.insert(
+            handle,
+            ThreadSlot {
+                join: None,
+                info: ThreadInfo {
+                    ident: current_thread_ident(),
+                    name,
+                    daemon,
+                    target: 0,
+                    alive: true,
+                },
+            },
+        );
+    }
     ACTIVE_VM_THREADS.fetch_add(1, Ordering::SeqCst);
+    let previous_handle = CURRENT_HANDLE.with(|c| c.replace(handle));
+    run_closure_sync(args.first());
+    CURRENT_HANDLE.with(|c| c.set(previous_handle));
     let join_handle = thread::spawn(|| {
         // No-op: the task already ran synchronously (run_closure_sync here, or
         // call.rs in the bytecode VM).
     });
-    let name = name.unwrap_or_else(|| format!("Thread-{}", handle));
     let mut registry = super::lock_registry(&THREADS)?;
-    registry.insert(
-        handle,
-        ThreadSlot {
-            join: Some(join_handle),
-            info: ThreadInfo {
-                ident: 0,
-                name,
-                daemon,
-                target: 0,
-                alive: true,
-            },
-        },
-    );
+    if let Some(slot) = registry.get_mut(&handle) {
+        slot.join = Some(join_handle);
+    }
     Ok(Value::Long(handle))
 }
 
@@ -443,6 +543,14 @@ pub(crate) fn native_thread_spawn_runnable(args: &[Value]) -> Result<Value, Stri
             Some(handle) => Ok(Value::Long(handle)),
             None => Ok(Value::Long(-1)),
         },
+        // A non-capturing native closure arrives as a bare code pointer. Spawn
+        // it as a real thread (with registry context) instead of mistaking it
+        // for a runnable handle and starting a no-op thread.
+        Some(Value::Long(fn_ptr)) if is_native_code_pointer(*fn_ptr) => {
+            let handle = spawn_native_thread(*fn_ptr, name, daemon)?;
+            SPAWN_HANDED_OFF.with(|flag| flag.set(true));
+            Ok(Value::Long(handle))
+        }
         Some(Value::Int(_)) | Some(Value::Long(_)) => {
             let handle = THREAD_NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
             ACTIVE_VM_THREADS.fetch_add(1, Ordering::SeqCst);
@@ -827,6 +935,32 @@ public fn main(): void {
             Value::Int(1),
             "capturing closure must have run before Thread_spawn returned"
         );
+    }
+
+    #[test]
+    fn native_code_pointer_spawns_a_running_thread() {
+        // A non-capturing native closure marshals as a bare code pointer (a
+        // Long). It must be recognized as code and run on a real thread with
+        // its registry context, not mistaken for a runnable handle.
+        static RAN: AtomicI64 = AtomicI64::new(0);
+        unsafe extern "C" fn mark(_capture: *mut u8) {
+            RAN.fetch_add(1, Ordering::SeqCst);
+        }
+        let fn_ptr = mark as *const () as i64;
+        if !is_native_code_pointer(fn_ptr) {
+            return; // code address below u16::MAX: nothing to distinguish
+        }
+        let _guard = REGISTRY_TEST_LOCK.lock().unwrap();
+        let before = active_thread_count();
+        let handle = match native_thread_spawn_runnable(&[Value::Long(fn_ptr)]).expect("spawn") {
+            Value::Long(h) => h,
+            other => panic!("expected a handle, got {:?}", other),
+        };
+        assert!(handle >= 0, "code pointer must not fall back to a no-op handle");
+        // The worker publishes its handle, so currentThread resolves to it.
+        native_thread_join(&[Value::Long(handle)]).expect("join");
+        assert_eq!(RAN.load(Ordering::SeqCst), 1, "the task never ran");
+        assert_eq!(active_thread_count(), before, "thread was not cleared on join");
     }
 
     #[test]

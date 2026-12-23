@@ -6,6 +6,18 @@ use super::Vm;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// Keep the parallel `_keys`/`_values` arrays index-compatible.
+///
+/// They are two independent fields, and user code can assign either one
+/// directly, so `_values` may be missing or shorter than `_keys`. Every
+/// method that indexes `values` by a key index must pad first instead of
+/// panicking the host process on a slice index.
+pub(crate) fn pad_values(keys: &[Value], values: &mut Vec<Value>) {
+    if values.len() < keys.len() {
+        values.resize(keys.len(), Value::Null);
+    }
+}
+
 impl Vm {
     // -----------------------------------------------------------------------
     // Built-in HashMap methods
@@ -47,6 +59,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements,
                     _ => vec![],
                 };
+                pad_values(&keys, &mut values);
                 match keys.iter().position(|k| *k == key) {
                     Some(i) => values[i] = value,
                     None => {
@@ -155,6 +168,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements.clone(),
                     _ => return Ok(Value::Null),
                 };
+                pad_values(&keys, &mut values);
                 let mut found_idx = None;
                 for (i, k) in keys.iter().enumerate() {
                     if *k == key {
@@ -286,6 +300,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements.clone(),
                     _ => vec![],
                 };
+                pad_values(&keys, &mut values);
                 for (i, k) in keys.iter().enumerate() {
                     if *k == key {
                         let old = values.get(i).cloned().unwrap_or(Value::Null);
@@ -352,6 +367,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements.clone(),
                     _ => vec![],
                 };
+                pad_values(&keys, &mut values);
                 for (i, k) in other_keys.iter().enumerate() {
                     let v = other_values.get(i).cloned().unwrap_or(Value::Null);
                     let mut found = false;
@@ -382,6 +398,7 @@ impl Vm {
                         Some(Value::Array { elements }) => elements.clone(),
                         _ => return Ok(Value::Null),
                     };
+                    pad_values(&keys, &mut values);
                     for (i, k) in keys.iter().enumerate() {
                         if *k == key {
                             let old_val = values.remove(i);
@@ -403,6 +420,7 @@ impl Vm {
                         Some(Value::Array { elements }) => elements.clone(),
                         _ => return Ok(default_val),
                     };
+                    pad_values(&keys, &mut values);
                     for (i, k) in keys.iter().enumerate() {
                         if *k == key {
                             let old_val = values.remove(i);
@@ -429,6 +447,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements.clone(),
                     _ => return Ok(Value::Null),
                 };
+                pad_values(&keys, &mut values);
                 let key = keys.remove(0);
                 let val = values.remove(0);
                 fields.borrow_mut().insert("_keys".to_string(), Value::Array { elements: keys });
@@ -479,6 +498,7 @@ impl Vm {
                     Some(Value::Array { elements }) => elements.clone(),
                     _ => vec![],
                 };
+                pad_values(&keys, &mut values);
                 for (i, k) in keys.iter().enumerate() {
                     if *k == key {
                         let old_val = values.get(i).cloned().unwrap_or(Value::Null);

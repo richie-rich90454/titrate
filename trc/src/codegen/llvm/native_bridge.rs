@@ -54,6 +54,8 @@ pub const TV_CLASS_INSTANCE: i32 = 14;
 pub const TV_COMPILED_OBJECT: i32 = 23;
 /// Tuple payload: a `TitrateArray` of boxed elements (same layout as TV_ARRAY).
 pub const TV_TUPLE: i32 = 18;
+/// A `{ fn_ptr, capture }` function value carried verbatim in the payload.
+pub const TV_CLOSURE: i32 = 22;
 /// Runtime halves are stored as f32; LLVM lowers `half` to f16.
 pub const TV_HALF: i32 = 19;
 /// Runtime quads are f64 (Value::Quad(f64)); codegen lowers `quad` to f64 too.
@@ -338,6 +340,23 @@ pub fn marshal_to_titrate<'ctx>(
         ));
     }
 
+    // A function value is a `{ fn_ptr, capture }` pair of pointers. When one
+    // crosses a value-typed slot (Variant, or an erased generic element) the
+    // generic string/container marshalling would store the pair as a bogus
+    // `{ len, ptr }` slice: `fn_ptr` becomes the length, the runtime rejects it
+    // as out of range and collapses the closure to an empty string, losing its
+    // identity. Preserve both words as TV_CLOSURE instead; the capture buffer
+    // address is the closure's identity, so two instances at one site stay
+    // distinct while the same closure round-trips unchanged.
+    let is_fn_value_struct = matches!(
+        value,
+        BasicValueEnum::StructValue(sv) if {
+            let fields = sv.get_type().get_field_types();
+            fields.len() == 2
+                && fields.iter().all(|f| matches!(f, BasicTypeEnum::PointerType(_)))
+        }
+    );
+
     let (tag, stored_value): (i32, BasicValueEnum<'ctx>) = match type_name {
         "bool" => (TV_BOOL, value),
         "byte" => (TV_BYTE, value),
@@ -370,7 +389,11 @@ pub fn marshal_to_titrate<'ctx>(
             (TV_QUAD, f64.into())
         }
         "char" => (TV_CHAR, value),
+        "string" if is_fn_value_struct => (TV_CLOSURE, value),
         "string" => (TV_STRING, value),
+        "array" | "ArrayList" | "HashMap" | "Variant" if is_fn_value_struct => {
+            (TV_CLOSURE, value)
+        }
         "array" | "ArrayList" | "HashMap" | "Variant" => {
             // A bare pointer here is an opaque handle to a container (e.g.
             // Json_parse's map cast to HashMap), not the inline {i64, ptr}

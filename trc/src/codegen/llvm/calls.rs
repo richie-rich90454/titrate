@@ -709,7 +709,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             .unwrap_or_default();
         let mut arg_vals = Vec::with_capacity(args.len());
         for (i, arg) in args.iter().enumerate() {
-            arg_vals.push(self.coerce_user_call_arg(arg, decl_params.get(i), None)?);
+            let param_ty = decl_params.get(i);
+            arg_vals.push(self.shape_variant_arg(arg, param_ty, None)?);
         }
         Self::check_call_args(fn_val, &arg_vals, "direct")
             .map_err(|e| self.with_call_context(e))?;
@@ -965,6 +966,104 @@ impl<'ctx> LlvmBackend<'ctx> {
         candidates.first().copied()
     }
 
+    /// Shape an argument for a `Variant` parameter so its payload stays
+    /// self-describing.
+    ///
+    /// A class instance is a bare object pointer; a Variant stores it as
+    /// `{ 0, object }` (the shape the VM's boxed object has). The int ->
+    /// Variant cast lowers a zero payload as `{ 0, null }`, the same shape as a
+    /// true null, so a callee's `== null` or a native marshaller reads it as
+    /// null; a numeric value is never null in the VM, so an int-like zero
+    /// payload gets the shared numeric-box marker.
+    pub(super) fn shape_variant_arg(
+        &mut self,
+        arg: &Expr,
+        param_ty: Option<&Type>,
+        param_llvm: Option<BasicTypeEnum<'ctx>>,
+    ) -> Result<BasicMetadataValueEnum<'ctx>, String> {
+        // Without a source declaration the LLVM signature is the only clue: a
+        // `{ i64, ptr }` struct parameter is a Variant (containers pass by slot
+        // pointer and interfaces as `{ ptr, ptr }`).
+        let is_variant_param = match param_ty {
+            Some(t) => t.name() == "Variant",
+            None => matches!(param_llvm, Some(BasicTypeEnum::StructType(st))
+                if st.count_fields() == 2
+                    && st.get_field_type_at_index(0).is_some_and(|t| t.is_int_type())
+                    && st.get_field_type_at_index(1).is_some_and(|t| t.is_pointer_type())),
+        };
+        if !is_variant_param {
+            return self.coerce_user_call_arg(arg, param_ty, param_llvm);
+        }
+        let arg_ty = self.infer_expr_type(arg);
+        // A cast to Variant keeps the source type of its inner expression; a
+        // numeric zero there is still a number, not null.
+        let shape_ty = match arg {
+            Expr::Cast(inner, _, _) => self.infer_expr_type(inner),
+            _ => arg_ty,
+        };
+        let int_like = matches!(
+            shape_ty.name(),
+            "int" | "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64" | "size" | "char"
+        );
+        let val = self.compile_expr(arg)?;
+        if let BasicValueEnum::PointerValue(p) = val {
+            let variant_ty = llvm_types::llvm_type(self.context, &Type::simple("Variant"))?;
+            if let BasicTypeEnum::StructType(st) = variant_ty {
+                if st.count_fields() == 2 {
+                    let base = st.const_zero();
+                    let with_ptr = self
+                        .builder
+                        .build_insert_value(base, p, 1, "variant.arg.obj")
+                        .map_err(|e| format!("variant arg object insert failed: {:?}", e))?;
+                    if let inkwell::values::AggregateValueEnum::StructValue(sv) = with_ptr {
+                        return Ok(sv.into());
+                    }
+                }
+            }
+        }
+        if !int_like {
+            return Ok(val.into());
+        }
+        let val = if val.is_int_value() {
+            let variant_ty = llvm_types::llvm_type(self.context, &Type::simple("Variant"))?;
+            self.cast_value_to_type(val, variant_ty)?
+        } else {
+            val
+        };
+        let BasicValueEnum::StructValue(sv) = val else {
+            return Ok(val.into());
+        };
+        if sv.get_type().count_fields() != 2
+            || !sv
+                .get_type()
+                .get_field_type_at_index(1)
+                .is_some_and(|t| t.is_pointer_type())
+        {
+            return Ok(val.into());
+        }
+        let data = self
+            .builder
+            .build_extract_value(sv, 1, "variant.arg.data")
+            .map_err(|e| format!("variant arg data extract failed: {:?}", e))?
+            .into_pointer_value();
+        let is_null = self
+            .builder
+            .build_is_null(data, "variant.arg.null")
+            .map_err(|e| format!("variant arg null check failed: {:?}", e))?;
+        let marked = self
+            .builder
+            .build_select(is_null, self.numeric_box_marker(), data, "variant.arg.marked")
+            .map_err(|e| format!("variant arg mark select failed: {:?}", e))?;
+        let out = self
+            .builder
+            .build_insert_value(sv, marked, 1, "variant.arg.boxed")
+            .map_err(|e| format!("variant arg insert failed: {:?}", e))?;
+        match out {
+            inkwell::values::AggregateValueEnum::StructValue(sv) => Ok(sv.into()),
+            _ => Err("codegen: Variant argument is not a struct".to_string()),
+        }
+    }
+
     /// Emit a direct call to a resolved user function, shaping arguments with
     /// the concrete LLVM signature and the source declaration.
     fn emit_resolved_user_call(
@@ -989,11 +1088,8 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut arg_vals = Vec::with_capacity(args.len());
         for (i, arg) in args.iter().enumerate() {
             let pty = param_types.get(i).copied().and_then(basic_metadata_to_basic_type);
-            arg_vals.push(self.coerce_user_call_arg(
-                arg,
-                decl_params.as_ref().and_then(|p| p.get(i)),
-                pty,
-            )?);
+            let param_ty = decl_params.as_ref().and_then(|p| p.get(i));
+            arg_vals.push(self.shape_variant_arg(arg, param_ty, pty)?);
         }
         if let Err(e) = Self::check_call_args(fv, &arg_vals, "module") {
             // A module-qualified call can land on a bare-name function from a
@@ -1492,11 +1588,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     } else {
                         None
                     };
-                    arg_vals.push(self.coerce_user_call_arg(
-                        arg,
-                        decl_params.as_ref().and_then(|p| p.get(i)),
-                        pty,
-                    )?);
+                    let param_ty = decl_params.as_ref().and_then(|p| p.get(i));
+                    arg_vals.push(self.shape_variant_arg(arg, param_ty, pty)?);
                 }
                 Self::check_call_args(fn_val, &arg_vals, "direct")
                     .map_err(|e| self.with_call_context(e))?;
@@ -1610,11 +1703,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     } else {
                         None
                     };
-                    arg_vals.push(self.coerce_user_call_arg(
-                        arg,
-                        decl_params.get(i),
-                        pty,
-                    )?);
+                    let param_ty = decl_params.get(i);
+                    arg_vals.push(self.shape_variant_arg(arg, param_ty, pty)?);
                 }
                 Self::check_call_args(fn_val, &arg_vals, "direct")
                     .map_err(|e| self.with_call_context(e))?;
@@ -1670,11 +1760,8 @@ impl<'ctx> LlvmBackend<'ctx> {
                     } else {
                         None
                     };
-                    arg_vals.push(self.coerce_user_call_arg(
-                        arg,
-                        decl_params.as_ref().and_then(|p| p.get(i)),
-                        pty,
-                    )?);
+                    let param_ty = decl_params.as_ref().and_then(|p| p.get(i));
+                    arg_vals.push(self.shape_variant_arg(arg, param_ty, pty)?);
                 }
                 Self::check_call_args(fn_val, &arg_vals, "direct")
                     .map_err(|e| self.with_call_context(e))?;
@@ -1926,11 +2013,8 @@ impl<'ctx> LlvmBackend<'ctx> {
             } else {
                 None
             };
-            arg_vals.push(self.coerce_user_call_arg(
-                arg,
-                decl_params.as_ref().and_then(|p| p.get(i)),
-                pty,
-            )?);
+            let param_ty = decl_params.as_ref().and_then(|p| p.get(i));
+            arg_vals.push(self.shape_variant_arg(arg, param_ty, pty)?);
         }
         Self::check_call_args(callee_fn, &arg_vals, "tailcall")
             .map_err(|e| self.with_call_context(e))?;
@@ -2045,7 +2129,7 @@ impl<'ctx> LlvmBackend<'ctx> {
             if Self::is_shared_container_ty(param_ty) {
                 return self.emit_plain_self_call(tco, args);
             }
-            let coerced = match self.coerce_user_call_arg(arg, Some(param_ty), None) {
+            let coerced = match self.shape_variant_arg(arg, Some(param_ty), None) {
                 Ok(v) => v,
                 Err(_) => return self.emit_plain_self_call(tco, args),
             };

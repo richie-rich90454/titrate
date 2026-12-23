@@ -811,3 +811,62 @@ use super::vm_with_chunk;
             )))))
         );
     }
+
+    // -- HashMap desynced backing arrays --------------------------------------
+
+    #[test]
+    fn hashmap_put_survives_desynced_values() {
+        // _keys and _values are separate fields that user code can assign
+        // directly, so _values can be missing or shorter than _keys. put used
+        // to index values[i] and panic the host process.
+        let fields: Rc<std::cell::RefCell<HashMap<String, Value>>> =
+            Rc::new(std::cell::RefCell::new(HashMap::new()));
+        fields.borrow_mut().insert(
+            "_keys".to_string(),
+            Value::Array {
+                elements: vec![Value::String(Rc::new("a".to_string()))],
+            },
+        );
+        fields.borrow_mut().insert(
+            "_values".to_string(),
+            Value::Array { elements: vec![] },
+        );
+
+        let mut vm = Vm::new();
+        vm.stack.push(Value::String(Rc::new("a".to_string())));
+        vm.stack.push(Value::Int(5));
+        vm.call_hashmap_method(&fields, "put", 2)
+            .expect("put must not panic when _values is shorter than _keys");
+
+        let stored = fields.borrow().get("_values").cloned();
+        match stored {
+            Some(Value::Array { elements }) => assert_eq!(elements, vec![Value::Int(5)]),
+            other => panic!("_values should be an array, got {:?}", other),
+        }
+    }
+
+    // -- Null receiver -------------------------------------------------------
+
+    #[test]
+    fn invoke_add_on_null_receiver_is_a_vm_error() {
+        // A null container receiver must be a catchable VM error, never a
+        // panic: earlier corpus runs reported "null add" in unrelated suites.
+        let mut chunk = Chunk::new();
+        let name = chunk.add_string("add");
+        chunk.write_opcode(OpCode::PUSH_NULL, 1);
+        chunk.write_opcode(OpCode::PUSH_I32, 1);
+        chunk.code.extend_from_slice(&1i32.to_be_bytes());
+        chunk.source_lines.extend_from_slice(&[1, 1, 1, 1]);
+        chunk.write_opcode(OpCode::INVOKE_VIRTUAL, 1);
+        chunk.write_u16(name, 1);
+        chunk.write_u8(1, 1);
+        chunk.write_opcode(OpCode::RET, 1);
+
+        let mut vm = vm_with_chunk(chunk);
+        let err = vm.run().expect_err("null.add must raise a VM error");
+        assert!(
+            err.contains("cannot invoke 'add' on null"),
+            "unexpected error: {}",
+            err
+        );
+    }

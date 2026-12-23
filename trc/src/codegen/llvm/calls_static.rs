@@ -2,7 +2,7 @@
 
 use super::native_bridge;
 use super::types as llvm_types;
-use super::vtable::check_call_args;
+use super::vtable::{basic_metadata_to_basic_type, check_call_args};
 use super::LlvmBackend;
 use crate::ast::{Expr, Type};
 use inkwell::types::BasicTypeEnum;
@@ -27,6 +27,104 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         check_call_args(fn_val, &arg_vals, name).map_err(|e| self.with_call_context(e))?;
         let call = self.builder.build_call(fn_val, &arg_vals, "call")
+            .map_err(|e| format!("build_call '{}' failed: {:?}", name, e))?;
+        match call.try_as_basic_value() {
+            ValueKind::Basic(v) => Ok(v),
+            _ => Ok(self.context.i32_type().const_zero().into()),
+        }
+    }
+
+    /// Whether a candidate's declared parameter names can accept the inferred
+    /// argument types: exact match, dynamic `Variant`, or one-directional
+    /// numeric widening (an int widens into a float parameter, never the
+    /// reverse). Local mirror of the dispatch helper in `calls.rs`.
+    fn qualified_param_accepts(declared: &[String], actual: &[String]) -> bool {
+        fn int_ty(n: &str) -> bool {
+            matches!(
+                n,
+                "int" | "long" | "byte" | "short" | "vast" | "uvast" | "u8" | "u16"
+                    | "u32" | "u64" | "size"
+            )
+        }
+        fn float_ty(n: &str) -> bool {
+            matches!(n, "double" | "float" | "half" | "quad")
+        }
+        declared.len() == actual.len()
+            && declared.iter().zip(actual.iter()).all(|(d, a)| {
+                d == a
+                    || d == "Variant"
+                    || (int_ty(d) && int_ty(a))
+                    || (float_ty(d) && (float_ty(a) || int_ty(a)))
+            })
+    }
+
+    /// Pick a module function for a qualified call by argument types: an
+    /// exact parameter match wins, then the closest numeric-widening match
+    /// (most exact positions first, then symbol name for determinism).
+    /// Mirrors `resolve_module_call_target`, so `Math.min(int, int)` binds
+    /// `min(double, double)` instead of an unrelated bare-name `min`.
+    fn resolve_qualified_module_fn(
+        &self,
+        module: &str,
+        method: &str,
+        arg_types: &[Type],
+    ) -> Option<(FunctionValue<'ctx>, Vec<String>)> {
+        let type_key = Self::fn_type_key(arg_types);
+        let module_matches = |m: &str| m == module || m.ends_with(&format!(".{}", module));
+        let mut best: Option<(usize, String, FunctionValue<'ctx>, Vec<String>)> = None;
+        for ((m, n, keys), f) in &self.module_fn_typed {
+            if !module_matches(m) || n != method || keys.len() != arg_types.len() {
+                continue;
+            }
+            if keys != &type_key && !Self::qualified_param_accepts(keys, &type_key) {
+                continue;
+            }
+            let exact = keys.iter().zip(type_key.iter()).filter(|(k, a)| k == a).count();
+            let sym = f.get_name().to_str().unwrap_or("").to_string();
+            let better = match &best {
+                Some((best_exact, best_sym, _, _)) => {
+                    exact > *best_exact || (exact == *best_exact && sym < *best_sym)
+                }
+                None => true,
+            };
+            if better {
+                best = Some((exact, sym, *f, keys.clone()));
+            }
+        }
+        best.map(|(_, _, f, keys)| (f, keys))
+    }
+
+    /// Emit a direct call to a module function selected by
+    /// [`Self::resolve_qualified_module_fn`], shaping arguments with the
+    /// callee's declared LLVM signature and source parameter types.
+    fn emit_qualified_overload_call(
+        &mut self,
+        module: &str,
+        method: &str,
+        fv: FunctionValue<'ctx>,
+        param_keys: &[String],
+        args: &[Expr],
+    ) -> Result<BasicValueEnum<'ctx>, String> {
+        let param_types = fv.get_type().get_param_types();
+        let decl_params: Vec<Type> = self
+            .fn_decl_symbols
+            .iter()
+            .find(|(_, sym)| sym == fv.get_name().to_str().unwrap_or(""))
+            .map(|(d, _)| d.params.iter().map(|p| p.typ.clone()).collect())
+            .unwrap_or_else(|| param_keys.iter().map(|k| Type::simple(k)).collect());
+        let mut arg_vals: Vec<BasicMetadataValueEnum<'ctx>> = Vec::with_capacity(args.len());
+        for (i, arg) in args.iter().enumerate() {
+            let pty = param_types
+                .get(i)
+                .copied()
+                .and_then(basic_metadata_to_basic_type);
+            arg_vals.push(self.shape_variant_arg(arg, decl_params.get(i), pty)?);
+        }
+        let name = format!("{}.{}", module, method);
+        check_call_args(fv, &arg_vals, &name).map_err(|e| self.with_call_context(e))?;
+        let call = self
+            .builder
+            .build_call(fv, &arg_vals, "call")
             .map_err(|e| format!("build_call '{}' failed: {:?}", name, e))?;
         match call.try_as_basic_value() {
             ValueKind::Basic(v) => Ok(v),
@@ -186,6 +284,15 @@ impl<'ctx> LlvmBackend<'ctx> {
                         None,
                     );
                 }
+            }
+            // No native of its own: resolve the module's declared overload by
+            // argument types (exact, then numeric widening) instead of letting
+            // the bare-name table bind an unrelated same-arity function.
+            let arg_types: Vec<Type> = args.iter().map(|a| self.infer_expr_type(a)).collect();
+            if let Some((fv, keys)) =
+                self.resolve_qualified_module_fn(class_name, method, &arg_types)
+            {
+                return self.emit_qualified_overload_call(class_name, method, fv, &keys, args);
             }
         }
 
@@ -611,5 +718,213 @@ mod generic_static_call_tests {
             ir
         );
         assert!(backend.module.verify().is_ok(), "invalid IR: {}", ir);
+    }
+}
+
+#[cfg(test)]
+mod math_overload_tests {
+    use super::super::LlvmBackend;
+    use crate::ast::{Expr, Literal, Span};
+    use inkwell::context::Context;
+    use inkwell::types::BasicMetadataTypeEnum;
+
+    fn int(n: i64) -> Expr {
+        Expr::Literal(Literal::Int(n), Span::unknown())
+    }
+
+    fn float(x: f64) -> Expr {
+        Expr::Literal(Literal::Float(x), Span::unknown())
+    }
+
+    fn backend<'ctx>(context: &'ctx Context) -> LlvmBackend<'ctx> {
+        let backend = LlvmBackend::new(context, "math_overload");
+        backend.declare_natives();
+        let dummy =
+            backend
+                .module
+                .add_function("dummy", context.i32_type().fn_type(&[], false), None);
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(dummy, "entry"));
+        backend
+    }
+
+    /// Register a module function `module.method` with the given parameter and
+    /// return type names, so the qualified-call resolver can select it.
+    fn add_overload<'ctx>(
+        backend: &mut LlvmBackend<'ctx>,
+        context: &'ctx Context,
+        module: &str,
+        method: &str,
+        symbol: &str,
+        params: &[&str],
+        ret: &str,
+    ) {
+        let param_tys: Vec<BasicMetadataTypeEnum> = params
+            .iter()
+            .map(|p| match *p {
+                "double" => context.f64_type().into(),
+                _ => context.i32_type().into(),
+            })
+            .collect();
+        let fn_ty = match ret {
+            "double" => context.f64_type().fn_type(&param_tys, false),
+            _ => context.i32_type().fn_type(&param_tys, false),
+        };
+        let f = backend.module.add_function(symbol, fn_ty, None);
+        backend.module_fn_typed.insert(
+            (
+                module.to_string(),
+                method.to_string(),
+                params.iter().map(|p| p.to_string()).collect::<Vec<_>>(),
+            ),
+            f,
+        );
+    }
+
+    /// Int arguments to `Math.min` widen to the declared `min(double, double)`
+    /// overload instead of binding an unrelated bare-name `min`.
+    #[test]
+    fn math_min_int_args_widen_to_double_overload() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        add_overload(
+            &mut backend,
+            &context,
+            "Math",
+            "min",
+            "min_double",
+            &["double", "double"],
+            "double",
+        );
+        backend
+            .compile_static_call("Math", "min", &[int(2), int(3)])
+            .expect("int args must resolve to the double overload");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("call double @min_double("), "{}", ir);
+    }
+
+    /// When an int overload exists, exact argument types win over widening.
+    #[test]
+    fn math_min_exact_int_overload_beats_widening() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        add_overload(
+            &mut backend,
+            &context,
+            "Math",
+            "min",
+            "min_double",
+            &["double", "double"],
+            "double",
+        );
+        add_overload(
+            &mut backend,
+            &context,
+            "Math",
+            "min",
+            "min_int",
+            &["int", "int"],
+            "int",
+        );
+        backend
+            .compile_static_call("Math", "min", &[int(2), int(3)])
+            .expect("exact int overload");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("call i32 @min_int("), "{}", ir);
+        assert!(!ir.contains("call double @min_double"), "{}", ir);
+    }
+
+    /// Double arguments select the double overload without any conversion.
+    #[test]
+    fn math_min_double_args_pick_double_overload() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        add_overload(
+            &mut backend,
+            &context,
+            "Math",
+            "max",
+            "max_double",
+            &["double", "double"],
+            "double",
+        );
+        backend
+            .compile_static_call("Math", "max", &[float(2.0), float(1.0)])
+            .expect("double args");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("call double @max_double("), "{}", ir);
+        assert!(!ir.contains("sitofp"), "{}", ir);
+    }
+
+    /// `MathAdvanced.sqrt` / `pow` keep dispatching to their native bridge
+    /// entry points.
+    #[test]
+    fn mathadvanced_sqrt_and_pow_dispatch_to_natives() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        backend
+            .compile_static_call("MathAdvanced", "sqrt", &[float(2.0)])
+            .expect("sqrt native");
+        backend
+            .compile_static_call("MathAdvanced", "pow", &[float(2.0), float(3.0)])
+            .expect("pow native");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("MathAdvanced_sqrt"), "{}", ir);
+        assert!(ir.contains("MathAdvanced_pow"), "{}", ir);
+    }
+
+    /// Mixed int/double arguments widen to the double overload: the int is
+    /// converted with `sitofp`, not rejected for lacking an exact match.
+    #[test]
+    fn math_max_mixed_numeric_args_widen_to_double() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        add_overload(
+            &mut backend,
+            &context,
+            "Math",
+            "max",
+            "max_double",
+            &["double", "double"],
+            "double",
+        );
+        backend
+            .compile_static_call("Math", "max", &[int(2), float(3.5)])
+            .expect("mixed numeric args must widen to the double overload");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(ir.contains("call double @max_double("), "{}", ir);
+        assert!(!ir.contains("call i32 @max_double"), "{}", ir);
+    }
+
+    /// A numeric argument passed to a `Variant` parameter on the qualified
+    /// overload path is boxed with the numeric marker, matching the user-call
+    /// path. Without it the callee would read the value as null.
+    #[test]
+    fn qualified_overload_boxes_numeric_variant_arg() {
+        let context = Context::create();
+        let mut backend = backend(&context);
+        let i64_ty = context.i64_type();
+        let ptr_ty = context.ptr_type(Default::default());
+        let variant_ty = context.struct_type(&[i64_ty.into(), ptr_ty.into()], false);
+        let fn_ty = context.i32_type().fn_type(&[variant_ty.into()], false);
+        let f = backend.module.add_function("take_variant", fn_ty, None);
+        backend.module_fn_typed.insert(
+            (
+                "Math".to_string(),
+                "take".to_string(),
+                vec!["Variant".to_string()],
+            ),
+            f,
+        );
+        backend
+            .compile_static_call("Math", "take", &[int(0)])
+            .expect("numeric Variant argument must be boxed, not rejected");
+        let ir = backend.module.print_to_string().to_string();
+        assert!(
+            ir.contains("{ i64 0, ptr @.titrate.numeric.box }"),
+            "zero must carry the numeric marker:\n{}",
+            ir
+        );
     }
 }

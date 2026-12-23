@@ -365,9 +365,36 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         self.class_method_returns
             .insert(mangled.to_string(), methods);
-        self.predeclare_class_method_overloads(&specialized)?;
-        let result = self.compile_class_decl(&specialized).and_then(|_| {
-            self.compile_remaining_constructors(&specialized)
+        // A method that still names its own type parameters (`U` in
+        // `Optional<T>.map`) has no valid erased body: its generic return is
+        // emitted as a bare scalar, which cannot satisfy a `Variant` ABI. The
+        // call-site path (`instantiate_llvm_method`) recompiles it with the
+        // deduced concrete types instead, so skip compiling the erased copy.
+        let retained_methods: Vec<String> = specialized
+            .members
+            .iter()
+            .filter_map(|member| match member {
+                ClassMember::Method(m)
+                    if !self.unresolved_method_type_params(mangled, &m.name).is_empty() =>
+                {
+                    Some(m.name.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        let to_compile = if retained_methods.is_empty() {
+            specialized.clone()
+        } else {
+            let mut decl = specialized.clone();
+            decl.members.retain(|member| match member {
+                ClassMember::Method(m) => !retained_methods.contains(&m.name),
+                _ => true,
+            });
+            decl
+        };
+        self.predeclare_class_method_overloads(&to_compile)?;
+        let result = self.compile_class_decl(&to_compile).and_then(|_| {
+            self.compile_remaining_constructors(&to_compile)
         });
         self.locals = saved_locals;
         self.current_this = saved_this;
@@ -571,8 +598,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 }
             }
         }
-        let same_arity = overloads.iter().filter(|d| d.params.len() == arity).count();
-        let mangled = if same_arity > 1 {
+        let same_arity = overloads.iter().filter(|d| d.params.len() == arity).count();        let mangled = if same_arity > 1 {
             // Distinct modules export the same generic name/arity: the
             // overload index keeps their specializations from sharing a body.
             format!(
@@ -664,6 +690,248 @@ impl<'ctx> LlvmBackend<'ctx> {
         }
         result?;
         Ok(mangled)
+    }
+
+    /// Collect single-uppercase-letter type parameter names mentioned in a type.
+    fn collect_type_param_names(ty: &Type, out: &mut Vec<String>) {
+        match ty {
+            Type::Named { name, params } => {
+                if params.is_empty()
+                    && name.len() == 1
+                    && name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && !out.contains(name)
+                {
+                    out.push(name.clone());
+                }
+                for p in params {
+                    Self::collect_type_param_names(p, out);
+                }
+            }
+            Type::Ref(inner) | Type::MutRef(inner) => Self::collect_type_param_names(inner, out),
+            Type::Tuple(items) => {
+                for item in items {
+                    Self::collect_type_param_names(item, out);
+                }
+            }
+        }
+    }
+
+    /// Call-site type of an argument for type deduction. A closure literal is
+    /// inferred as the bare `fn`, losing its signature, so rebuild
+    /// `fn(params): ret` from the literal itself.
+    fn call_arg_type(&self, arg: &crate::ast::Expr) -> Type {
+        match arg {
+            crate::ast::Expr::Closure {
+                params,
+                return_type,
+                ..
+            } => Type::Named {
+                name: "fn".to_string(),
+                params: params
+                    .iter()
+                    .map(|(_, t)| t.clone())
+                    .chain(std::iter::once(return_type.clone()))
+                    .collect(),
+            },
+            _ => self.infer_expr_type(arg),
+        }
+    }
+
+    /// Emit (or reuse) a specialization of an interface default method for a
+    /// concrete implementing class and concrete method type arguments.
+    fn instantiate_interface_default(
+        &mut self,
+        class_name: &str,
+        sig: &crate::ast::MethodSig,
+        names: &[String],
+        bound: &[Type],
+    ) -> Result<Option<(inkwell::values::FunctionValue<'ctx>, Vec<Type>)>, String> {
+        use crate::bytecode::compiler::Compiler as BcCompiler;
+        if names.len() != bound.len() {
+            return Ok(None);
+        }
+        let map: HashMap<String, Type> =
+            names.iter().cloned().zip(bound.iter().cloned()).collect();
+        let base = format!("{}_ifacedef_{}", class_name, sig.name);
+        let fn_name = BcCompiler::mangle_name(&base, bound);
+        let params: Vec<Type> = sig
+            .params
+            .iter()
+            .map(|p| BcCompiler::substitute_type(&p.typ, &map))
+            .collect();
+        if self.mono_cache.contains(&fn_name) {
+            return Ok(self
+                .module
+                .get_function(&fn_name)
+                .filter(|f| f.get_first_basic_block().is_some())
+                .map(|f| (f, params)));
+        }
+        if self.mono_active.contains(&fn_name) {
+            return Ok(None);
+        }
+        let body = match sig.body.as_ref() {
+            Some(b) => b,
+            None => return Ok(None),
+        };
+        let param_decls: Vec<crate::ast::Param> = sig
+            .params
+            .iter()
+            .map(|p| crate::ast::Param {
+                name: p.name.clone(),
+                typ: BcCompiler::substitute_type(&p.typ, &map),
+            })
+            .collect();
+        let return_type = sig
+            .return_type
+            .as_ref()
+            .map(|t| BcCompiler::substitute_type(t, &map));
+        let specialized_body: Vec<crate::ast::Stmt> = body
+            .iter()
+            .map(|s| BcCompiler::substitute_stmt(s, &map))
+            .collect();
+        let msig = crate::ast::MethodSig {
+            name: sig.name.clone(),
+            params: param_decls,
+            return_type,
+            body: None,
+        };
+        self.mono_active.insert(fn_name.clone());
+        let saved_block = self.builder.get_insert_block();
+        let result = self.emit_method_body(&fn_name, class_name, &msig, &specialized_body);
+        if let Some(block) = saved_block {
+            self.builder.position_at_end(block);
+        }
+        self.mono_active.remove(&fn_name);
+        let f = result?;
+        self.mono_cache.insert(fn_name);
+        Ok(Some((f, params)))
+    }
+
+    /// Specialize a call to a generic interface default method at the call
+    /// site, when the erased `ptr` ABI would truncate a two-word argument (a
+    /// closure fat pair) to its first word.
+    ///
+    /// The default is emitted once per (interface, class) with erased `ptr`
+    /// parameters, so a closure bound to `U` loses its capture word at the
+    /// call and the returned value is rebuilt as `{ trampoline, null }`. When
+    /// the method type arguments can be deduced from the call and one of them
+    /// is a function type, dispatch directly to a concrete clone whose
+    /// parameter really is the fat pair. This matches the VM, which passes
+    /// the whole dynamic value through `U`.
+    pub(super) fn try_specialize_interface_default_call(
+        &mut self,
+        init: &crate::ast::Expr,
+    ) -> Result<Option<inkwell::values::BasicValueEnum<'ctx>>, String> {
+        let crate::ast::Expr::Call(callee, args, explicit_type_args, _) = init else {
+            return Ok(None);
+        };
+        let crate::ast::Expr::MemberAccess(recv, method, _) = &**callee else {
+            return Ok(None);
+        };
+        // Only a plain receiver keeps this rewrite side-effect free when a
+        // later check declines it.
+        if !matches!(&**recv, crate::ast::Expr::Identifier(..)) {
+            return Ok(None);
+        }
+        let recv_ty = self.infer_expr_type(recv);
+        if !self.is_interface_ty(&recv_ty) {
+            return Ok(None);
+        }
+        let iface_name = recv_ty.name().to_string();
+        let Some(idecl) = self
+            .interface_decls
+            .iter()
+            .find(|d| d.name == iface_name)
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let Some(sig) = idecl
+            .methods
+            .iter()
+            .find(|m| m.name == *method && m.body.is_some())
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        let mut names = Vec::new();
+        for p in &sig.params {
+            Self::collect_type_param_names(&p.typ, &mut names);
+        }
+        if let Some(ret) = &sig.return_type {
+            Self::collect_type_param_names(ret, &mut names);
+        }
+        if names.is_empty() {
+            return Ok(None);
+        }
+        let bound = if explicit_type_args.len() == names.len() {
+            explicit_type_args.to_vec()
+        } else {
+            let formals: Vec<Type> = sig.params.iter().map(|p| p.typ.clone()).collect();
+            let actuals: Vec<Type> = args.iter().map(|a| self.call_arg_type(a)).collect();
+            match Self::deduce_type_args(&formals, &actuals, &names) {
+                Some(b) => b,
+                None => return Ok(None),
+            }
+        };
+        // Only a two-word type argument is miscompiled by the erased ABI.
+        if !bound.iter().any(|t| t.name() == "fn") || bound.iter().any(fn_sig_has_type_param) {
+            return Ok(None);
+        }
+        // The receiver's concrete class is not carried by the interface type.
+        // Use the sole implementation registered for this interface; with
+        // several, keep the vtable path (which is correct, only ABI-erased).
+        // shortcut: one implementation is assumed when the vtable holds only
+        // one; with several the call stays erased and a closure argument can
+        // still be truncated. Upgrade by carrying the receiver's class.
+        let mut impls: Vec<String> = self
+            .interface_vtables
+            .keys()
+            .filter(|(i, _)| i == &iface_name)
+            .map(|(_, c)| c.clone())
+            .collect();
+        impls.sort();
+        impls.dedup();
+        if impls.len() != 1 {
+            return Ok(None);
+        }
+        let class_name = impls.remove(0);
+        let Some(class_decl) = self.class_decls.get(&class_name) else {
+            return Ok(None);
+        };
+        if !class_decl.type_params.is_empty()
+            || class_decl.members.iter().any(|m| {
+                matches!(m, ClassMember::Method(md) if md.name == *method)
+            })
+        {
+            return Ok(None);
+        }
+        let Some((f, params)) =
+            self.instantiate_interface_default(&class_name, &sig, &names, &bound)?
+        else {
+            return Ok(None);
+        };
+        let recv_val = self.compile_expr(recv)?;
+        let obj_ptr = match recv_val {
+            inkwell::values::BasicValueEnum::StructValue(sv)
+                if sv.get_type().count_fields() == 2 =>
+            {
+                match self
+                    .builder
+                    .build_extract_value(sv, 0, "ifacedef.obj")
+                    .map_err(|e| format!("extract interface object failed: {:?}", e))?
+                {
+                    inkwell::values::BasicValueEnum::PointerValue(p) => p,
+                    _ => return Ok(None),
+                }
+            }
+            inkwell::values::BasicValueEnum::PointerValue(p) => p,
+            _ => return Ok(None),
+        };
+        let arg_vals = self.build_this_call_args(f, Some(&params), args)?;
+        let value =
+            super::vtable::emit_direct_call(self.context, &self.builder, f, obj_ptr, &arg_vals)?;
+        Ok(Some(value))
     }
 
     /// Resolve a possibly-generic class type to its compiled name,

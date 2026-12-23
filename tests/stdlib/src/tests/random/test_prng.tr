@@ -94,11 +94,44 @@ public fn test_xoshiro256_nextInt(): void {
 
 public fn test_xoshiro256_nextDouble_in_range(): void {
     let x: Xoshiro256 = new Xoshiro256(12345L);
-    let v: double = x.nextDouble();
-    if (v < 0.0 || v >= 1.0) {
+    var maxVal: double = 0.0;
+    var ok: bool = true;
+    var i: int = 0;
+    while (i < 5000) {
+        let v: double = x.nextDouble();
+        if (v < 0.0 || v >= 1.0) {
+            ok = false;
+            break;
+        }
+        if (v > maxVal) {
+            maxVal = v;
+        }
+        i = i + 1;
+    }
+    // Strict upper bound: even the maximum sample must be < 1.0.
+    if (!ok || maxVal >= 1.0) {
         io::println("FAIL: Xoshiro256 nextDouble out of [0,1)");
     } else {
-        io::println("PASS: Xoshiro256 nextDouble in [0,1)");
+        io::println("PASS: Xoshiro256 nextDouble in [0,1) over 5000 samples");
+    }
+}
+
+public fn test_xoshiro256_nextDouble_deterministic(): void {
+    let a: Xoshiro256 = new Xoshiro256(777L);
+    let b: Xoshiro256 = new Xoshiro256(777L);
+    var ok: bool = true;
+    var i: int = 0;
+    while (i < 100) {
+        if (a.nextDouble() != b.nextDouble()) {
+            ok = false;
+            break;
+        }
+        i = i + 1;
+    }
+    if (!ok) {
+        io::println("FAIL: Xoshiro256 nextDouble not deterministic for same seed");
+    } else {
+        io::println("PASS: Xoshiro256 nextDouble is deterministic for same seed");
     }
 }
 
@@ -148,6 +181,7 @@ public fn run_all_prng_tests(): void {
     test_xoshiro256_init();
     test_xoshiro256_nextInt();
     test_xoshiro256_nextDouble_in_range();
+    test_xoshiro256_nextDouble_deterministic();
     test_xoshiro256_jump();
     test_xoshiro256_longJump();
     test_mt19937_deterministic();

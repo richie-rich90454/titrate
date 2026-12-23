@@ -593,7 +593,7 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .struct_type(&[i8_ptr.into(), i8_ptr.into()], false)
                 .into()
         } else {
-            match declared_ty {
+            match effective_declared {
                 Some(t) => {
                     // Interface bindings hold the fat pointer so method
                     // calls dispatch (mirrors interface params).
@@ -623,7 +623,10 @@ impl<'ctx> LlvmBackend<'ctx> {
             Expr::Literal(lit, _) => self.compile_literal(lit, declared_ty)?,
             _ => match precompiled {
                 Some(v) => v,
-                None => self.compile_expr(init)?,
+                None => match self.try_specialize_interface_default_call(init)? {
+                    Some(v) => v,
+                    None => self.compile_expr(init)?,
+                },
             },
         };
 

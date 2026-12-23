@@ -142,6 +142,9 @@ impl Compiler {
             (InferredType::F64, _) | (_, InferredType::F64) => InferredType::F64,
             (InferredType::F32, _) | (_, InferredType::F32) => InferredType::F32,
             (InferredType::I64, _) | (_, InferredType::I64) => InferredType::I64,
+            // Unknown may be a long/class value at runtime; never let a
+            // narrow integer operand demote it to 32-bit.
+            (InferredType::Unknown, _) | (_, InferredType::Unknown) => InferredType::I64,
             (InferredType::I32, _) | (_, InferredType::I32) => InferredType::I32,
             (InferredType::I16, _) | (_, InferredType::I16) => InferredType::I16,
             _ => InferredType::I64, // default

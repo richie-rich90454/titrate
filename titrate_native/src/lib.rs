@@ -699,6 +699,58 @@ thread_local! {
     // for a non-object allocation could be misread; addresses are heap-range
     // and only TV_COMPILED_OBJECT inputs are recorded.
     static COMPILED_OBJECTS: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
+    // Compiled `{fn_ptr, capture}` closures that crossed the bridge as
+    // TV_CLOSURE. A closure later erased into a Variant slot has the same
+    // `{i64, ptr}` layout as a string or array, with the trampoline address as
+    // word 0 and the capture buffer as word 1. Remembering the exact pair lets
+    // the marshaller recognise the slot as a closure instead of guessing from
+    // the pointer.
+    // shortcut: thread-local and never pruned; a closure that never crossed as
+    // TV_CLOSURE (or crossed on another thread) is not recognised.
+    static CLOSURE_PAIRS: RefCell<Vec<(i64, i64)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Remember a `{fn_ptr, capture}` closure pair so an erased Variant slot can be
+/// classified as a closure later. Deduplicated; the pair is the identity.
+fn note_closure_pair(fn_ptr: i64, capture: i64) {
+    CLOSURE_PAIRS.with(|pairs| {
+        let mut pairs = pairs.borrow_mut();
+        if !pairs.iter().any(|&(f, c)| f == fn_ptr && c == capture) {
+            pairs.push((fn_ptr, capture));
+        }
+    });
+}
+
+/// True when `{fn_ptr, capture}` is a closure previously seen crossing the ABI.
+fn is_closure_pair(fn_ptr: i64, capture: i64) -> bool {
+    CLOSURE_PAIRS.with(|pairs| pairs.borrow().iter().any(|&(f, c)| f == fn_ptr && c == capture))
+}
+
+/// A closure erased into a two-word slot: word 0 is a trampoline address and
+/// word 1 a capture-buffer pointer. Every real ABI length is bounded by
+/// [`MAX_ABI_LEN`], and a code address is far above that bound, so a slot that
+/// claims a longer length cannot be a string or array. Combined with a
+/// pointer-range word 1 this identifies the erased closure without guessing
+/// from a single pointer.
+fn erased_closure_pair(word0: i64, word1: i64) -> bool {
+    word0 > MAX_ABI_LEN && word1 as usize >= 0x10000
+}
+
+/// Rebuild a closure from an erased `{fn_ptr, capture}` slot, remembering the
+/// pair so later crossings classify it through the registry.
+fn closure_from_pair(fn_ptr: i64, capture: i64) -> Value {
+    note_closure_pair(fn_ptr, capture);
+    Value::Closure {
+        func_idx: fn_ptr as usize,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(capture)))]),
+    }
+}
+
+/// C-ABI query used by the LLVM marshaller to classify a Variant slot: returns
+/// 1 when the `{word0, word1}` pair belongs to a known compiled closure.
+#[no_mangle]
+pub extern "C" fn titrate_closure_is_registered(fn_ptr: i64, capture: i64) -> i32 {
+    is_closure_pair(fn_ptr, capture) as i32
 }
 
 fn note_compiled_object(ptr: i64) {
@@ -929,6 +981,7 @@ pub fn value_to_titrate(v: &Value) -> TitrateValue {
                 Value::Long(c) => *c,
                 _ => unreachable!(),
             };
+            note_closure_pair(*func_idx as i64, capture);
             tv_closure(*func_idx as i64, capture)
         }
         Value::ClassInstance { .. }
@@ -1003,6 +1056,13 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
                     func_idx: l as usize,
                     upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(second)))]),
                 }
+            } else if is_closure_pair(l, second) {
+                // A registered closure with a zero capture word (non-capturing)
+                // arrives as a plain long; restore it instead of a scalar.
+                Value::Closure {
+                    func_idx: l as usize,
+                    upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(second)))]),
+                }
             } else {
                 // A handle stored in a long-typed slot (listener, socket, file)
                 // keeps its namespaced id; resolve it back to the real value.
@@ -1011,9 +1071,11 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
         }
         TV_CLOSURE => {
             let fn_ptr = unsafe { t.payload.long_val };
+            let capture = payload_second_word(t);
+            note_closure_pair(fn_ptr, capture);
             Value::Closure {
                 func_idx: fn_ptr as usize,
-                upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(payload_second_word(t))))]),
+                upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(capture)))]),
             }
         }
         TV_VAST | TV_UVAST => {
@@ -1042,6 +1104,13 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
         }
         TV_STRING => {
             let s = unsafe { t.payload.string };
+            // A closure erased into a Variant slot shares this layout: word 0
+            // is the trampoline address and word 1 the capture buffer. The
+            // exact pair was registered when the closure crossed as
+            // TV_CLOSURE, so restore it instead of decoding a bogus string.
+            if is_closure_pair(s.len, s.ptr as i64) || erased_closure_pair(s.len, s.ptr as i64) {
+                return closure_from_pair(s.len, s.ptr as i64);
+            }
             // A zero-length string may carry a null pointer; from_raw_parts
             // requires a non-null pointer even for an empty slice.
             if s.len <= 0 || !valid_abi_slice(s.ptr, s.len) {
@@ -1054,6 +1123,14 @@ pub fn titrate_to_value(t: &TitrateValue) -> Value {
         }
         TV_ARRAY | TV_TUPLE => {
             let arr = unsafe { t.payload.array };
+            // Same erased-closure shape as TV_STRING: `{fn_ptr, capture}`
+            // decoded as `{len, data}`. Restore a registered closure first.
+            if t.tag == TV_ARRAY
+                && (is_closure_pair(arr.len, arr.data as i64)
+                    || erased_closure_pair(arr.len, arr.data as i64))
+            {
+                return closure_from_pair(arr.len, arr.data as i64);
+            }
             // A container cast through an opaque handle arrives as
             // { len: 0, data: handle_id } (the handle was inttoptr'd into the
             // data word). Resolve it back to the registered container. Real
@@ -1447,6 +1524,37 @@ mod abi_tests {
             other => panic!("expected string, got {:?}", other),
         }
         free_titrate_value(&mut tv);
+    }
+
+    /// A closure erased into a Variant slot arrives as TV_STRING/TV_ARRAY with
+    /// `{fn_ptr, capture}`. Every real ABI length is bounded, so a code address
+    /// in word 0 with a heap pointer in word 1 must decode back to a closure.
+    #[test]
+    fn erased_closure_slot_decodes_as_closure() {
+        let fn_ptr: i64 = 0x1400_0000_1234;
+        let capture: i64 = 0x2b00_0000_5678;
+        let mut tv = TitrateValue {
+            tag: TV_STRING,
+            _pad: 0,
+            payload: TitratePayload { raw: [0u8; 16] },
+        };
+        unsafe {
+            tv.payload.raw[..8].copy_from_slice(&fn_ptr.to_le_bytes());
+            tv.payload.raw[8..].copy_from_slice(&capture.to_le_bytes());
+        }
+        match titrate_to_value(&tv) {
+            Value::Closure { func_idx, upvalues } => {
+                assert_eq!(func_idx as i64, fn_ptr);
+                assert!(matches!(&*upvalues[0].borrow(), Value::Long(c) if *c == capture));
+            }
+            other => panic!("expected closure, got {:?}", other),
+        }
+        // The pair is now registered, so the same slot under TV_ARRAY decodes.
+        tv.tag = TV_ARRAY;
+        assert!(matches!(titrate_to_value(&tv), Value::Closure { .. }));
+        // A genuine short string is unaffected.
+        let real = value_to_titrate(&Value::String(Rc::new("hello".to_string())));
+        assert!(matches!(titrate_to_value(&real), Value::String(s) if s.as_str() == "hello"));
     }
 
     #[test]

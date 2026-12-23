@@ -4,7 +4,7 @@ use super::native_bridge;
 use super::types as llvm_types;
 use super::vtable::{
     basic_metadata_to_basic_type, build_interface_fat_ptr_type, coerce_call_arg,
-    emit_field_slot_ptr, emit_field_store, emit_interface_fat_ptr,
+    emit_field_slot_ptr, emit_field_store, emit_interface_fat_ptr, ClassInfo,
 };
 use super::{body_binds_name, stmt_contains_return, MethodBody};
 use super::{ClosureSig, ContainerAlias, ContainerListAlias, ContainerSlotKey, LlvmBackend, LocalVar};
@@ -13,6 +13,23 @@ use inkwell::AddressSpace;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::{BasicValueEnum, FunctionValue, PointerValue};
+
+/// True for a lowered function value: the `{ fn_ptr, capture }` fat pair.
+fn is_closure_pair(value: BasicValueEnum<'_>) -> bool {
+    match value {
+        BasicValueEnum::StructValue(sv) => {
+            let st = sv.get_type();
+            st.count_fields() == 2
+                && st
+                    .get_field_type_at_index(0)
+                    .is_some_and(|t| t.is_pointer_type())
+                && st
+                    .get_field_type_at_index(1)
+                    .is_some_and(|t| t.is_pointer_type())
+        }
+        _ => false,
+    }
+}
 
 impl<'ctx> LlvmBackend<'ctx> {
     /// Container methods that mutate the container and return the updated
@@ -264,7 +281,19 @@ impl<'ctx> LlvmBackend<'ctx> {
             );
             return Ok(());
         }
-        let llvm_ty = self.user_param_llvm_type(ty)?;
+        let mut llvm_ty = self.user_param_llvm_type(ty)?;
+        // An erased type parameter lowers to a bare pointer, but the incoming
+        // value can still be a `{ fn_ptr, capture }` fat pair. Widening the
+        // slot keeps the capture word: storing the pair through a pointer
+        // would silently drop the environment. Concrete classes and
+        // interfaces keep their declared ABI.
+        if llvm_ty.is_pointer_type()
+            && is_closure_pair(val)
+            && !self.class_decls.contains_key(ty.name())
+            && !self.interface_infos.contains_key(ty.name())
+        {
+            llvm_ty = val.get_type();
+        }
         let alloca = self
             .builder
             .build_alloca(llvm_ty, name)
@@ -857,7 +886,17 @@ impl<'ctx> LlvmBackend<'ctx> {
             if arg_ty.name() == "char" && Self::char_targets_string(ty, param_llvm) {
                 return Ok(self.char_code_to_string_value(v)?.into());
             }
-            let llvm_ty = self.user_param_llvm_type(ty)?;
+            // The resolved callee signature is authoritative for the ABI: a
+            // generic parameter specialized to a function type is the fat
+            // pair even when this call site still names the erased type
+            // parameter (a bare pointer). Preferring the pointer there would
+            // truncate the closure to its trampoline word.
+            let mut llvm_ty = self.user_param_llvm_type(ty)?;
+            if let Some(p) = param_llvm {
+                if llvm_ty.is_pointer_type() && p.is_struct_type() && is_closure_pair(v) {
+                    llvm_ty = p;
+                }
+            }
             let v = if v.get_type() != llvm_ty {
                 self.cast_value_to_type(v, llvm_ty)?
             } else {
@@ -1190,7 +1229,14 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .copied()
                 .and_then(basic_metadata_to_basic_type);
             let v = if let Some(ty) = params.and_then(|p| p.get(i)) {
-                let coerced = self.coerce_user_call_arg(arg, Some(ty), None)?;
+                // A Variant parameter needs the same self-describing shape the
+                // user-call path builds (object boxed as `{ 0, object }`,
+                // numeric zero marked); plain coercion would reject a pointer.
+                let coerced = if ty.name() == "Variant" {
+                    self.shape_variant_arg(arg, Some(ty), declared_llvm)?
+                } else {
+                    self.coerce_user_call_arg(arg, Some(ty), None)?
+                };
                 Self::meta_to_basic(coerced)?
             } else if declared_llvm.is_some_and(|t| t.is_pointer_type())
                 && Self::is_shared_container_ty(&self.infer_expr_type(arg))
@@ -1409,6 +1455,99 @@ impl<'ctx> LlvmBackend<'ctx> {
                 .map(Some)
             }
         }
+    }
+
+    /// Record the slot a container field was copied from. The companion field
+    /// created for every shared-container field stores the owner address (or
+    /// null when the value has no stable slot), so a later mutation through
+    /// the field can write the updated header back.
+    pub(super) fn record_field_owner(
+        &mut self,
+        class_info: &ClassInfo<'ctx>,
+        obj_ptr: PointerValue<'ctx>,
+        field: &str,
+        value_expr: &Expr,
+    ) -> Result<(), String> {
+        let owner_name = Self::container_owner_field_name(field);
+        if !class_info.fields.iter().any(|(n, _)| n == &owner_name) {
+            return Ok(());
+        }
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let owner: PointerValue<'ctx> =
+            if Self::is_shared_container_ty(&self.infer_expr_type(value_expr)) {
+                match self.container_slot_key(value_expr) {
+                    Some(key) => match self.alias_slot_ptr(&key)? {
+                        Some(ptr) => ptr,
+                        None => i8_ptr.const_null(),
+                    },
+                    None => i8_ptr.const_null(),
+                }
+            } else {
+                i8_ptr.const_null()
+            };
+        emit_field_store(
+            self.context,
+            &self.builder,
+            class_info,
+            obj_ptr,
+            &owner_name,
+            owner.into(),
+        )
+    }
+
+    /// Mirror an updated container field header into the slot it was copied
+    /// from. Without this the owner (e.g. the list an iterator walks) keeps the
+    /// stale length after `this.field.add/remove`.
+    pub(super) fn write_back_field_owner(
+        &mut self,
+        class_info: &ClassInfo<'ctx>,
+        obj_ptr: PointerValue<'ctx>,
+        field: &str,
+        value: BasicValueEnum<'ctx>,
+    ) -> Result<(), String> {
+        let owner_name = Self::container_owner_field_name(field);
+        if !class_info.fields.iter().any(|(n, _)| n == &owner_name) {
+            return Ok(());
+        }
+        let owner_slot = emit_field_slot_ptr(
+            self.context,
+            &self.builder,
+            class_info,
+            obj_ptr,
+            &owner_name,
+        )?;
+        let i8_ptr = self.context.ptr_type(AddressSpace::default());
+        let owner = self
+            .builder
+            .build_load(i8_ptr, owner_slot, "field.owner")
+            .map_err(|e| format!("field owner load failed: {:?}", e))?
+            .into_pointer_value();
+        let current = self
+            .builder
+            .get_insert_block()
+            .ok_or_else(|| "codegen: field owner write-back outside a function".to_string())?;
+        let store_bb = self
+            .context
+            .insert_basic_block_after(current, "field.owner.store");
+        let merge_bb = self
+            .context
+            .insert_basic_block_after(store_bb, "field.owner.merge");
+        let is_null = self
+            .builder
+            .build_is_null(owner, "field.owner.null")
+            .map_err(|e| format!("field owner null check failed: {:?}", e))?;
+        self.builder
+            .build_conditional_branch(is_null, merge_bb, store_bb)
+            .map_err(|e| format!("field owner branch failed: {:?}", e))?;
+        self.builder.position_at_end(store_bb);
+        self.builder
+            .build_store(owner, value)
+            .map_err(|e| format!("field owner store failed: {:?}", e))?;
+        self.builder
+            .build_unconditional_branch(merge_bb)
+            .map_err(|e| format!("field owner merge branch failed: {:?}", e))?;
+        self.builder.position_at_end(merge_bb);
+        Ok(())
     }
 
     /// Store `val` into `ptr` right after `ptr`'s alloca in the entry block,
@@ -1940,6 +2079,9 @@ impl<'ctx> LlvmBackend<'ctx> {
                     .map_err(|e| {
                         format!("codegen: store back container field '{}.{}' failed: {:?}", class_name, field, e)
                     })?;
+                    // The field may be a copy of a caller's container: mirror
+                    // the updated header into the owning slot.
+                    self.write_back_field_owner(&class_info, base_ptr, field, result)?;
                     if matches!(&**obj, Expr::This(_)) {
                         self.propagate_container_aliases(
                             &ContainerSlotKey::ThisField(field.clone()),
@@ -2181,6 +2323,89 @@ mod tests {
             })
             .count();
         assert_eq!(placeholders, 1);
+    }
+
+    /// A closure bound to an erased type parameter keeps its fat pair: the
+    /// parameter slot must not be a bare pointer that truncates the capture.
+    #[test]
+    fn fn_param_widens_erased_pointer_slot() {
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "fn_param_slot");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let pair_ty = context.struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[pair_ty.into()], false),
+            None,
+        );
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let val = host.get_nth_param(0).expect("pair param");
+        backend
+            .bind_param("g", &Type::simple("U"), val)
+            .expect("bind fn to erased param");
+        let local = backend.locals.get("g").expect("g binding");
+        assert_eq!(local.ty, pair_ty.into(), "slot must hold the fat pair");
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok());
+    }
+
+    /// The resolved callee signature wins over an erased parameter name: a fn
+    /// argument must not be cast down to a trampoline pointer.
+    #[test]
+    fn fn_call_arg_prefers_resolved_pair_over_erased_param() {
+        use crate::ast::Span;
+
+        let context = inkwell::context::Context::create();
+        let mut backend = LlvmBackend::new(&context, "fn_arg_shape");
+        let ptr_ty = context.ptr_type(AddressSpace::default());
+        let pair_ty = context.struct_type(&[ptr_ty.into(), ptr_ty.into()], false);
+        let host = backend.module.add_function(
+            "host",
+            context.void_type().fn_type(&[], false),
+            None,
+        );
+        backend
+            .builder
+            .position_at_end(context.append_basic_block(host, "entry"));
+        let slot = backend.builder.build_alloca(pair_ty, "g").expect("alloca");
+        backend
+            .builder
+            .build_store(
+                slot,
+                pair_ty.const_named_struct(&[
+                    ptr_ty.const_null().into(),
+                    ptr_ty.const_null().into(),
+                ]),
+            )
+            .expect("store");
+        backend.locals.insert(
+            "g".to_string(),
+            LocalVar {
+                ptr: slot,
+                ty: pair_ty.into(),
+                titrate_type: Some("fn".to_string()),
+                full_type: None,
+                shared: false,
+                closure_sig: None,
+            },
+        );
+
+        let coerced = backend
+            .coerce_user_call_arg(
+                &Expr::Identifier("g".to_string(), Span::unknown()),
+                Some(&Type::simple("U")),
+                Some(pair_ty.into()),
+            )
+            .expect("coerce fn arg");
+        let coerced = match coerced {
+            inkwell::values::BasicMetadataValueEnum::StructValue(sv) => sv,
+            other => panic!("expected the fat pair, got {:?}", other),
+        };
+        assert_eq!(coerced.get_type(), pair_ty);
+        backend.builder.build_return(None).expect("return");
+        assert!(backend.module.verify().is_ok());
     }
 }
 

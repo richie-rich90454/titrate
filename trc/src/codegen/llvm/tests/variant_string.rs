@@ -77,6 +77,48 @@ fn integer_variant_casts_to_double_as_a_number() {
     assert!(ir.contains("cast.variant.num.pick"), "{}", ir);
 }
 
+/// A compiled closure erased into a Variant slot is `{fn_ptr, capture}`, the
+/// same shape as a string or array. The marshaller must ask the runtime
+/// registry for the exact pair and rebuild TV_CLOSURE instead of decoding the
+/// slot as a string/container (which collapsed every closure key to one).
+#[test]
+fn erased_closure_variant_is_marshalled_as_closure() {
+    let ir = compile_program_to_ir(
+        r#"
+        public fn main(): void {
+            let mk = fn(x: int): fn(): int { return fn(): int { return x; }; };
+            let l: ArrayList<Variant> = new ArrayList<Variant>();
+            l.add(mk(1));
+            l.add(mk(2));
+            let c1: Variant = l.get(0);
+            let c2: Variant = l.get(1);
+            let m: HashMap<Variant, int> = new HashMap<Variant, int>();
+            m.put(c1, 1);
+            m.put(c2, 2);
+            m.put("hello", 3);
+            let a: ArrayList<int> = new ArrayList<int>();
+            a.add(7);
+            m.put(a, 4);
+            m.put(5, 5);
+            io::println(Integer.toString(m.size()));
+        }
+    "#,
+    )
+    .expect("IR should succeed");
+    assert!(
+        ir.contains("@titrate_closure_is_registered"),
+        "the runtime closure registry must be consulted:\n{}",
+        ir
+    );
+    assert!(ir.contains("variant.is.closure"), "{}", ir);
+    assert!(ir.contains("variant.nonnumeric.closure"), "{}", ir);
+    assert!(
+        ir.contains("variant.is.number.checked"),
+        "a closure must not take the numeric path:\n{}",
+        ir
+    );
+}
+
 /// A container Variant is `{ len, backing }` whose first element word is a TV
 /// tag. The tag bound must cover the whole tag range (up to
 /// TV_COMPILED_OBJECT = 23), not stop at TV_QUAD, so a container whose first

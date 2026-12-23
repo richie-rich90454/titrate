@@ -115,7 +115,9 @@ public class PCG32 {
 
     public fn nextDouble(): double {
         let val: int = this.nextInt();
-        return (val & 0x7FFFFFFF) as double / 2147483647.0;
+        // 31 bits over 2^31: the largest result is (2^31-1)/2^31 < 1.0.
+        // Dividing by 2^31-1 made the maximum exactly 1.0.
+        return (val & 0x7FFFFFFF) as double / 2147483648.0;
     }
 }
 
@@ -170,7 +172,9 @@ public class Xoshiro256 {
 
     public fn nextDouble(): double {
         let val: long = this.nextInt();
-        return (val & 0x7FFFFFFFFFFFFFFFL) as double / 9223372036854775807.0;
+        // 53 bits is the full mantissa of a double: every value is exact and the
+        // largest is (2^53-1)/2^53, so the result can never reach 1.0.
+        return (val & 0x1FFFFFFFFFFFFFL) as double / 9007199254740992.0;
     }
 
     // Jump is equivalent to 2^128 calls to nextInt

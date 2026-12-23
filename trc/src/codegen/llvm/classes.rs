@@ -20,6 +20,44 @@ impl<'ctx> LlvmBackend<'ctx> {
         llvm_types::llvm_type(self.context, typ)
     }
 
+    /// Hidden companion field stored next to a shared-container field. It
+    /// holds the address of the slot the container was copied from, so a
+    /// mutation through the field can write the updated `{ len, data }`
+    /// header back to the owner. The VM shares the reference; a field only
+    /// holds a by-value copy.
+    pub(super) fn container_owner_field_name(field: &str) -> String {
+        format!("$owner${}", field)
+    }
+
+    /// Append a class field and, for a shared-container field, its hidden
+    /// owner companion. The owner is a plain pointer, zero-initialized by the
+    /// allocation memset, and set whenever a container from another slot is
+    /// stored into the field.
+    fn push_class_field(
+        &self,
+        field: &crate::ast::FieldDecl,
+        field_types: &mut HashMap<String, BasicTypeEnum<'ctx>>,
+        field_decls: &mut Vec<crate::ast::FieldDecl>,
+    ) -> Result<(), String> {
+        field_types.insert(field.name.clone(), self.class_field_llvm_type(&field.typ)?);
+        field_decls.push(field.clone());
+        if Self::is_shared_container_ty(&field.typ) {
+            let owner = Self::container_owner_field_name(&field.name);
+            field_types.insert(
+                owner.clone(),
+                self.context.ptr_type(AddressSpace::default()).into(),
+            );
+            field_decls.push(crate::ast::FieldDecl {
+                access: field.access.clone(),
+                name: owner,
+                typ: field.typ.clone(),
+                init: None,
+                span: field.span,
+            });
+        }
+        Ok(())
+    }
+
     /// Build the LLVM struct type for a class declaration, recursively
     /// embedding parent fields. Used when the parent class is declared after
     /// the child and its ClassInfo is not yet available.
@@ -28,9 +66,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let mut field_decls: Vec<crate::ast::FieldDecl> = Vec::new();
         for member in &class_decl.members {
             if let ClassMember::Field(field) = member {
-                let ft = self.class_field_llvm_type(&field.typ)?;
-                field_types.insert(field.name.clone(), ft);
-                field_decls.push(field.clone());
+                self.push_class_field(field, &mut field_types, &mut field_decls)?;
             }
         }
         let parent_struct_type = if let Some(parent) = &class_decl.parent {
@@ -129,8 +165,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    field_types.insert(field.name.clone(), self.class_field_llvm_type(&field.typ)?);
-                    field_decls.push(field.clone());
+                    self.push_class_field(field, &mut field_types, &mut field_decls)?;
                     self.field_titrate_type_names.insert(
                         format!("{}_{}", class_name, field.name),
                         field.typ.clone(),
@@ -220,9 +255,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         for member in &class_decl.members {
             match member {
                 ClassMember::Field(field) => {
-                    let ft = self.class_field_llvm_type(&field.typ)?;
-                    field_types.insert(field.name.clone(), ft);
-                    field_decls.push(field.clone());
+                    self.push_class_field(field, &mut field_types, &mut field_decls)?;
                     // Cache the Titrate type name for this field so that
                     // infer_expr_type can resolve field types (e.g., this._adj -> HashMap).
                     self.field_titrate_type_names.insert(
@@ -310,6 +343,12 @@ impl<'ctx> LlvmBackend<'ctx> {
                         if let ClassMember::Field(f) = m {
                             let ft = self.class_field_llvm_type(&f.typ)?;
                             fields.push((f.name.clone(), ft));
+                            if Self::is_shared_container_ty(&f.typ) {
+                                fields.push((
+                                    Self::container_owner_field_name(&f.name),
+                                    self.context.ptr_type(AddressSpace::default()).into(),
+                                ));
+                            }
                         }
                     }
                 }

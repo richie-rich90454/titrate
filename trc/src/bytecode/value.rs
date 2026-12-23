@@ -380,8 +380,12 @@ pub fn values_eq(a: &Value, b: &Value) -> bool {
             // contents). The native ABI carries a closure's captures as one
             // opaque `Long` capture-buffer word and rebuilds a fresh cell on
             // every crossing, so for native closures (code addresses above the
-            // VM's u16 index space) those words compare by value; real VM cells
-            // still require identity.
+            // VM's u16 index space) those words compare by value -- but only
+            // when the word is a real identity: a heap address, or zero for a
+            // non-capturing closure. A small word is a captured *value* (an old
+            // ABI or a VM closure that crossed the bridge), not an identity, so
+            // two instances over equal-valued captures stay distinct instead
+            // of colliding. Real VM cells always require identity.
             a == b
                 && au.len() == bu.len()
                 && au.iter().zip(bu.iter()).all(|(x, y)| {
@@ -389,7 +393,8 @@ pub fn values_eq(a: &Value, b: &Value) -> bool {
                         || (*a > u16::MAX as usize
                             && matches!(
                                 (&*x.borrow(), &*y.borrow()),
-                                (Value::Long(p), Value::Long(q)) if p == q
+                                (Value::Long(p), Value::Long(q))
+                                    if p == q && (*p == 0 || *p as u64 >= 0x10000)
                             ))
                 })
         }

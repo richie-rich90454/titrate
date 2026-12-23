@@ -346,6 +346,25 @@ public fn test_thread_name_and_daemon(): void {
     t.join();
 }
 
+// A non-capturing task must actually execute on its worker. Natively the
+// closure arrives as a bare code pointer; a misdispatch used to start a no-op
+// thread instead. The marker travels through the process environment.
+public fn test_thread_task_executes(): void {
+    Os.unsetEnv("TITRATE_THREAD_EXECUTED");
+    let t: Thread = new Thread(fn(): void {
+        Os.setEnv("TITRATE_THREAD_EXECUTED", "1");
+    });
+    t.start();
+    t.join();
+    let ran: string = Os.getEnv("TITRATE_THREAD_EXECUTED");
+    Os.unsetEnv("TITRATE_THREAD_EXECUTED");
+    if (ran == "1") {
+        io::println("PASS: non-capturing task executes");
+    } else {
+        io::println("FAIL: non-capturing task did not run");
+    }
+}
+
 public fn run_all_thread_tests(): void {
     io::println("=== Thread.tr Tests ===");
     test_thread_init();
@@ -371,6 +390,7 @@ public fn run_all_thread_tests(): void {
     test_thread_set_daemon_after_start_throws();
     test_thread_current_set_daemon_throws();
     test_thread_current_thread_in_task();
+    test_thread_task_executes();
     test_thread_active_count_tracks_start_and_join();
     test_thread_name_and_daemon();
 }

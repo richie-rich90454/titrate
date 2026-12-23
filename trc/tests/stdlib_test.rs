@@ -883,7 +883,7 @@ fn test_range_with_expressions_ast() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn test_constant_fold_i64_add() {
+fn test_constant_fold_int_add() {
     // 3 + 4 should compile to just a constant push of 7
     let src = r#"fn f(): int { return 3 + 4; }"#;
     let tokens = lexer::tokenize(src).expect("tokenize should succeed");
@@ -895,21 +895,23 @@ fn test_constant_fold_i64_add() {
     let func = compiled.functions.iter().find(|f| f.name == "f")
         .expect("function 'f' should exist");
 
-    // After constant folding, ADD_I64 should be eliminated
+    // After constant folding, the int add should be eliminated
     assert!(!func.chunk.code.contains(&(OpCode::ADD_I64 as u8)),
-        "ADD_I64 should be folded away for 3+4");
+        "ADD_I64 should not be emitted for int operands");
+    assert!(!func.chunk.code.contains(&(OpCode::ADD_I32 as u8)),
+        "ADD_I32 should be folded away for 3+4");
 
-    // The folded value 7 should be present as a PUSH_I64
-    let push_offset = func.chunk.code.iter().position(|&b| b == OpCode::PUSH_I64 as u8)
-        .expect("should have PUSH_I64 after folding");
-    let val = i64::from_be_bytes(
-        func.chunk.code[push_offset+1..push_offset+9].try_into().unwrap()
+    // The folded value 7 should be present as a PUSH_I32
+    let push_offset = func.chunk.code.iter().position(|&b| b == OpCode::PUSH_I32 as u8)
+        .expect("should have PUSH_I32 after folding");
+    let val = i32::from_be_bytes(
+        func.chunk.code[push_offset+1..push_offset+5].try_into().unwrap()
     );
     assert_eq!(val, 7, "folded value should be 7, got {}", val);
 }
 
 #[test]
-fn test_constant_fold_i64_mul() {
+fn test_constant_fold_int_mul() {
     // 6 * 7 should compile to just a constant push of 42
     let src = r#"fn f(): int { return 6 * 7; }"#;
     let tokens = lexer::tokenize(src).expect("tokenize should succeed");
@@ -921,14 +923,55 @@ fn test_constant_fold_i64_mul() {
         .expect("function 'f' should exist");
 
     assert!(!func.chunk.code.contains(&(OpCode::MUL_I64 as u8)),
-        "MUL_I64 should be folded away for 6*7");
+        "MUL_I64 should not be emitted for int operands");
+    assert!(!func.chunk.code.contains(&(OpCode::MUL_I32 as u8)),
+        "MUL_I32 should be folded away for 6*7");
 
+    let push_offset = func.chunk.code.iter().position(|&b| b == OpCode::PUSH_I32 as u8)
+        .expect("should have PUSH_I32 after folding");
+    let val = i32::from_be_bytes(
+        func.chunk.code[push_offset+1..push_offset+5].try_into().unwrap()
+    );
+    assert_eq!(val, 42, "folded value should be 42, got {}", val);
+}
+
+#[test]
+fn test_int_literal_encoding_width() {
+    // In-range int literal encodes as PUSH_I32 with a 4-byte operand.
+    let in_range = r#"fn f(): int { return 42; }"#;
+    let tokens = lexer::tokenize(in_range).expect("tokenize should succeed");
+    let prog = parser::parse(tokens).expect("parse should succeed");
+    let mut compiler = Compiler::new();
+    let compiled = compiler.compile(&prog).expect("compile should succeed");
+    let func = compiled.functions.iter().find(|f| f.name == "f")
+        .expect("function 'f' should exist");
+
+    assert!(!func.chunk.code.contains(&(OpCode::PUSH_I64 as u8)),
+        "in-range literal must not use PUSH_I64");
+    let push_offset = func.chunk.code.iter().position(|&b| b == OpCode::PUSH_I32 as u8)
+        .expect("in-range literal should use PUSH_I32");
+    let val = i32::from_be_bytes(
+        func.chunk.code[push_offset+1..push_offset+5].try_into().unwrap()
+    );
+    assert_eq!(val, 42, "PUSH_I32 operand should be 42, got {}", val);
+
+    // A literal that does not fit i32 stays PUSH_I64 with an 8-byte operand.
+    let out_of_range = r#"fn f(): long { return 2147483648; }"#;
+    let tokens = lexer::tokenize(out_of_range).expect("tokenize should succeed");
+    let prog = parser::parse(tokens).expect("parse should succeed");
+    let mut compiler = Compiler::new();
+    let compiled = compiler.compile(&prog).expect("compile should succeed");
+    let func = compiled.functions.iter().find(|f| f.name == "f")
+        .expect("function 'f' should exist");
+
+    assert!(!func.chunk.code.contains(&(OpCode::PUSH_I32 as u8)),
+        "out-of-range literal must not use PUSH_I32");
     let push_offset = func.chunk.code.iter().position(|&b| b == OpCode::PUSH_I64 as u8)
-        .expect("should have PUSH_I64 after folding");
+        .expect("out-of-range literal should use PUSH_I64");
     let val = i64::from_be_bytes(
         func.chunk.code[push_offset+1..push_offset+9].try_into().unwrap()
     );
-    assert_eq!(val, 42, "folded value should be 42, got {}", val);
+    assert_eq!(val, 2147483648, "PUSH_I64 operand should be 2147483648, got {}", val);
 }
 
 // ---------------------------------------------------------------------------
@@ -947,10 +990,10 @@ fn test_dead_code_after_return() {
     let func = compiled.functions.iter().find(|f| f.name == "f")
         .expect("function 'f' should exist");
 
-    // Count PUSH_I64 opcodes — should be exactly 1 (the 42), not 2 (42 and 99)
-    let push_count = func.chunk.code.iter().filter(|&&b| b == OpCode::PUSH_I64 as u8).count();
+    // Count PUSH_I32 opcodes — should be exactly 1 (the 42), not 2 (42 and 99)
+    let push_count = func.chunk.code.iter().filter(|&&b| b == OpCode::PUSH_I32 as u8).count();
     assert_eq!(push_count, 1,
-        "dead code after return should be eliminated: expected 1 PUSH_I64, got {}", push_count);
+        "dead code after return should be eliminated: expected 1 PUSH_I32, got {}", push_count);
 }
 
 #[test]
@@ -965,10 +1008,10 @@ fn test_dead_code_after_return_multiple() {
     let func = compiled.functions.iter().find(|f| f.name == "f")
         .expect("function 'f' should exist");
 
-    // Only one PUSH_I64 should remain (the 1)
-    let push_count = func.chunk.code.iter().filter(|&&b| b == OpCode::PUSH_I64 as u8).count();
+    // Only one PUSH_I32 should remain (the 1)
+    let push_count = func.chunk.code.iter().filter(|&&b| b == OpCode::PUSH_I32 as u8).count();
     assert_eq!(push_count, 1,
-        "dead code after return should be eliminated: expected 1 PUSH_I64, got {}", push_count);
+        "dead code after return should be eliminated: expected 1 PUSH_I32, got {}", push_count);
 }
 
 // ---------------------------------------------------------------------------

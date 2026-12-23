@@ -23,6 +23,7 @@ use super::super::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::call_hashmap::pad_values;
 use super::Vm;
 
 /// Base class name of a possibly module-qualified, possibly specialized name:
@@ -534,6 +535,7 @@ impl Vm {
                             Some(Value::Array { elements }) => elements.clone(),
                             _ => vec![],
                         };
+                        pad_values(&keys, &mut values);
                         let mut found = false;
                         for (i, k) in keys.iter().enumerate() {
                             if k == key {

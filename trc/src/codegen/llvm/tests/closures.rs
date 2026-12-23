@@ -301,7 +301,9 @@ fn module_qualified_call_prefers_own_variant_overload() {
 
 /// Function values used as container keys compare by code index and captured
 /// cells. The native bridge reconstructs a closure's captures from one capture
-/// word, so equal upvalue contents must count as the same environment.
+/// word, so a heap-address capture word (the capture buffer's identity) must
+/// count as the same environment, while a word carrying only a captured value
+/// must not make two distinct instances equal.
 #[test]
 fn closure_map_keys_compare_by_code_and_captured_environment() {
     use crate::bytecode::value::{values_eq, Value};
@@ -336,18 +338,97 @@ fn closure_map_keys_compare_by_code_and_captured_environment() {
         "different captured cells must not be equal"
     );
 
+    // Two distinct instances at the same site over equal-valued captures hold
+    // equal small capture words. A small word is a value, not an identity, so
+    // the instances stay distinct instead of colliding in a map.
+    let equal_captures_a = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(10)))]),
+    };
+    let equal_captures_b = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(10)))]),
+    };
+    assert!(
+        !values_eq(&equal_captures_a, &equal_captures_b),
+        "equal-valued captures must not make two closure instances equal"
+    );
+
+    // The capture buffer address is the closure's identity: the same closure
+    // round-tripped through the ABI keeps its address and compares equal.
+    let buffer = 0x1400_0000_1234_i64;
+    let round_trip_a = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(buffer)))]),
+    };
+    let round_trip_b = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(buffer)))]),
+    };
+    assert!(
+        values_eq(&round_trip_a, &round_trip_b),
+        "the same closure round-tripped through the ABI must be equal"
+    );
+
+    // A non-capturing closure keeps a zero capture word; two instances at one
+    // site are equal, matching the VM's empty upvalue list.
+    let noncapturing_a = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(0)))]),
+    };
+    let noncapturing_b = Value::Closure {
+        func_idx: code,
+        upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(0)))]),
+    };
+    assert!(values_eq(&noncapturing_a, &noncapturing_b));
+
     // A VM closure (u16 code index) keeps strict cell identity even when two
     // cells hold equal values.
-    let vmA = Value::Closure {
+    let vm_a = Value::Closure {
         func_idx: 3,
         upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(1)))]),
     };
-    let vmB = Value::Closure {
+    let vm_b = Value::Closure {
         func_idx: 3,
         upvalues: Box::new(vec![Rc::new(RefCell::new(Value::Long(1)))]),
     };
     assert!(
-        !values_eq(&vmA, &vmB),
+        !values_eq(&vm_a, &vm_b),
         "VM closures must compare captured cells by identity"
+    );
+}
+
+/// A `{ fn_ptr, capture }` function value crossing a value-typed slot must keep
+/// both words as TV_CLOSURE. Marshalling it as a string stores `fn_ptr` as the
+/// length, the runtime rejects it and the closure collapses to an empty string
+/// (every closure key then collides).
+#[test]
+fn fn_value_marshals_as_closure_not_string() {
+    use crate::ast::Type;
+    use crate::codegen::llvm::native_bridge;
+    use inkwell::context::Context;
+    use inkwell::AddressSpace;
+
+    let ctx = Context::create();
+    let module = ctx.create_module("closure-marshal");
+    let builder = ctx.create_builder();
+    let f = module.add_function("host", ctx.void_type().fn_type(&[], false), None);
+    builder.position_at_end(ctx.append_basic_block(f, "entry"));
+
+    let ptr = ctx.ptr_type(AddressSpace::default());
+    let pair_ty = ctx.struct_type(&[ptr.into(), ptr.into()], false);
+    let pair = pair_ty.const_named_struct(&[
+        ptr.const_null().into(),
+        ptr.const_null().into(),
+    ]);
+    native_bridge::marshal_to_titrate(&ctx, &builder, pair.into(), &Type::simple("string"))
+        .expect("function value must marshal");
+    builder.build_return(None).expect("return");
+
+    let ir = module.print_to_string().to_string();
+    assert!(
+        ir.contains("{ i32 22, i32 0, [16 x i8] zeroinitializer }"),
+        "function value must marshal as TV_CLOSURE (22), not TV_STRING (12):\n{}",
+        ir
     );
 }
