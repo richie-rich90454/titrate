@@ -1,3 +1,4 @@
+import tt::chem::ForceFieldNonbonded;
 import tt::util::ArrayList;
 import tt::chem::Atom;
 import tt::chem::Molecule;
@@ -178,3 +179,4 @@ public fn kineticTemperature(mol: Molecule, velocities: ArrayList<double>): doub
     let ke: double = kineticEnergy(mol, velocities);
     return 2.0 * ke / (3.0 * nAtoms as double);
 }
+

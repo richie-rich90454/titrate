@@ -4,6 +4,7 @@ import tt::math::MathAdvanced;
 import tt::util::ArrayList;
 import tt::lang::Variant;
 import tt::math::linalg::MatrixProps;
+import tt::math::linalg::Matrix;
 
 // Matrix decompositions: gaussianElimination, luDecompose, choleskyDecompose, inverse, solve
 // Eigenvalue decomposition: eigenvalues, eig, powerIteration
@@ -724,3 +725,4 @@ public fn kron(a: Matrix, b: Matrix): Matrix {
     }
     return result;
 }
+

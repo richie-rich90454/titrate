@@ -61,99 +61,75 @@ Re-run on **2026-12-23** (Windows, pwsh) against the current corpus of
 `cargo test -p trc --test stdlib_runtest --jobs 1 stdlib_runtest_native --
 --exact` with `TITRATE_STDLIB_SHARD=<i>/4`, a per-shard
 `TITRATE_NATIVE_FAILURE_LOG`, and `TRC_BINARY_PATH` pointing at a frozen
-`.local/trc_frozen.exe` built from the tree at the start of the run (including
-the uncommitted codegen fixes) so no concurrent rebuild could contaminate a
-shard. The compiler binary was frozen, but the harness still reads `lib/tt` and
-the test files from disk for every file, so concurrent edits to those could
-affect individual results.
+`.local/trc_frozen.exe` built from the tree at the start of the run. The
+compiler binary was frozen, but the harness still reads `lib/tt` and the test
+files from disk for every file, so concurrent edits to those could affect
+individual results. (The working tree did change in `trc/src/codegen/llvm/`
+during the run; the frozen binary is what compiled every file, so those edits
+did not affect the measurements.)
 
-**670/680 passed, 10 failed (98.5%).** Compared with the previous 667 run,
-7 files recovered and 4 newly fail. Three of the 4 new failures are
-timeout-sensitive: two pass when re-run in isolation and one is a real hang.
-No link failures occurred: `gdi32` is in `WINDOWS_STDLIB_DEPS`.
+**673/680 passed, 7 failed (99.0%).** Compared with the previous 670 run,
+7 files recovered and 4 newly fail. No link failures and no harness timeouts
+occurred.
 
 | Shard | Passed | Failed | Total |
 |---|---|---|---|
-| 0/4 | 162 | 1 | 163 |
-| 1/4 | 149 | 2 | 151 |
-| 2/4 | 165 | 2 | 167 |
-| 3/4 | 194 | 5 | 199 |
-| **Total** | **670** | **10** | **680** |
+| 0/4 | 161 | 2 | 163 |
+| 1/4 | 148 | 3 | 151 |
+| 2/4 | 167 | 0 | 167 |
+| 3/4 | 197 | 2 | 199 |
+| **Total** | **673** | **7** | **680** |
 
 ### Failure classes
 
-- **2 harness timeouts that pass in isolation** (`net_audit/test_audit_regressions`
-  native compile timeout; `xml/test_xmlschema` native run timeout). Re-built
-  with the harness's synthetic main, they compile in 18.5 s and 17.5 s and run
-  in 2.2 s and 0.1 s. The 30 s per-file timeout is too tight for large
-  synthetic mains; this is environmental, not a miscompile.
-- **1 real hang** (`math/test_tensor_ops`): the isolated run is still stuck
-  after 180 s, right after `tensorProduct`, inside `tensorTrace`. Root cause is
-  the `Math.min` misdispatch below (the loop bound becomes garbage).
-- **5 wrong-output miscompiles** (`algorithms/test_algorithms`,
-  `util/test_slice`, `util/test_java_parity_helpers`,
-  `cpython/test_cpython_total_ordering`, `cpython/test_cpython_partial_closers`).
-- **1 runtime-native failure** (thread registry natives,
-  `concurrent/test_thread`).
-- **1 codegen error** (`conformance/conformance_async`, `Await` unsupported).
+- **1 hard crash** (`cpython/test_cpython_partial_closers`): the native binary
+  exits with an access violation (`0xC0000005`, exit `-1073741819`) after four
+  passing `itertools` lines. This file previously failed with FAIL lines only.
+- **2 codegen errors** (`lang/test_result_ext`, `argparse/test_argument_parser`):
+  boxing a non-`{ i64, ptr }` value into a `Variant` (`bad call 'direct' to
+  'of__Variant_a1': arg 0 expected "{ i64, ptr }", got "{ i32, ptr }"` in
+  `transposeResult`; `cannot coerce call arg of type 'i1' to '{ i64, ptr }'` in
+  `OptionParser_parseArgs`).
+- **4 wrong-output miscompiles** (`lang/test_copy_ext`,
+  `cpython/test_cpython_fnmeta`, `util/test_java_parity_helpers`,
+  `cpython/test_cpython_total_ordering`).
 
-The dominant remaining root causes are: (a) module-qualified static calls that
-fall back to bare-name resolution and bind a same-named function from another
-module (`Math.min`); (b) method dispatch through a `Variant` cast to a generic
-receiver emits typed defaults (`ArrayList.equals`, `HashMap.replaceAll`);
-(c) `is`/`==` soundness on boxed `Variant`s (`0 as Variant == null` is true,
-subclass `is` is false); (d) function-valued field dispatch
-(`total_ordering`, `itertools.tee`).
+The dominant remaining root causes are: (a) the `Variant` box ABI only accepts
+`{ i64, ptr }`, so an `i32`/`i1` payload is rejected at codegen; (b) container
+deep-copy of nested elements (`deepCopy`); (c) method dispatch through a
+`Variant` cast to a generic receiver emits typed defaults (`ArrayList.equals`,
+`HashMap.replaceAll`); (d) function-valued field dispatch (`total_ordering`);
+(e) the crash in partial-closer/`itertools` code.
 
 ### Recovered since the previous record (7)
 
-`conformance/conformance_patterns` (float switch), `cpython/test_cpython_fnmeta`,
-`cpython/test_cpython_round6`, `dataframe/test_series`,
-`datastruct/test_avl_tree`, `datastruct/test_interval_tree`, `mail/test_email`.
+`net_audit/test_audit_regressions` and `xml/test_xmlschema` (both harness
+timeouts), `math/test_tensor_ops` (hang), `algorithms/test_algorithms`,
+`util/test_slice`, `concurrent/test_thread`, `conformance/conformance_async`.
 
 ### Full failure inventory
 
 | File | Class | Symptom |
 |---|---|---|
-| `net_audit/test_audit_regressions` | harness timeout (env) | native compile timeout after 30 s; isolated compile 18.5 s, run 2.2 s, all PASS |
-| `xml/test_xmlschema` | harness timeout (env) | native run timeout after 30 s; isolated run 0.1 s, all PASS |
-| `math/test_tensor_ops` | hang | stuck >180 s in `tensorTrace`; `n = Math.min(rows, cols)` is misdispatched (below) |
-| `algorithms/test_algorithms` | miscompile | `FAIL: shuffle basic size`; inside the corpus file `arr.clone()` yields size 0 where a standalone clone yields 5 |
-| `util/test_slice` | miscompile | `Slice.slice ArrayList negative step` size 4 vs 3; `stop = 0` is treated as absent because `0 as Variant == null` is true natively |
-| `util/test_java_parity_helpers` | miscompile | `LinkedList.descendingIterator`; `Iterator.remove` x2; `ArrayList.equals true`; `HashMap.replaceAll`; `HashMap.equals true` |
-| `cpython/test_cpython_total_ordering` | miscompile | `lt/le/gt/ge/eq/ne` through a fn-field comparator |
-| `cpython/test_cpython_partial_closers` | miscompile | `itertools.tee independent iterators` |
-| `concurrent/test_thread` | runtime-native | `currentThread inside task` name mismatch; `Thread.getName` empty |
-| `conformance/conformance_async` | codegen-error | `unsupported expression: Await(...)` |
+| `lang/test_copy_ext` | miscompile | `FAIL: deepCopy arraylist inner content` |
+| `lang/test_result_ext` | codegen-error | `bad call 'direct' to 'of__Variant_a1': arg 0 expected "{ i64, ptr }", got "{ i32, ptr }" (in transposeResult)` |
+| `argparse/test_argument_parser` | codegen-error | `cannot coerce call arg of type 'i1' to '{ i64, ptr }' in function OptionParser_parseArgs` |
+| `cpython/test_cpython_fnmeta` | miscompile | `FAIL: fnmeta registered info is found`; `wraps returns non-null`; `wraps copies name` |
+| `util/test_java_parity_helpers` | miscompile | `FAIL: String.valueOf bool`; `ArrayList.equals true`; `HashMap.replaceAll` |
+| `cpython/test_cpython_partial_closers` | crash | access violation after `itertools` accumulate/permutations/repeat/cycle PASS lines |
+| `cpython/test_cpython_total_ordering` | miscompile | `FAIL: total_ordering lt/le/gt` |
 
 ### Minimal repros for the remaining failures
 
 All pass on the VM and fail natively unless noted. Run the harness with
 `--compat` for corpus parity (`trc <file> [--native] --compat`).
 
-1. **Module-qualified static call binds a same-named function from another
-   module** -- root cause of the `test_tensor_ops` hang:
-   ```
-   import tt::math::Math;
-   import tt::lang::Double;
-   public fn main(): void {
-       let n = Math.min(2.0, 2.0);        // VM: 2.0
-       io::println(Double.toString(n));
-   }
-   // trc --native: codegen: cannot convert value of type 'ptr' to 'double' in function main
-   ```
-   `calls_static.rs` falls back to bare-name resolution (`resolve_user_fn`,
-   around `trc/src/codegen/llvm/calls_static.rs:337`) instead of resolving
-   `Math.min` in module `Math`; several stdlib modules declare a 2-arg `min`.
-2. **`0 as Variant == null` is true natively** (breaks negative-step slicing):
-   ```
-   fn probe(v: Variant): void { io::println("v==null: " + (v == null)); }
-   public fn main(): void { probe(0); probe(null); }
-   // VM: false, true      native: true, true
-   ```
-   The Variant null test at `trc/src/codegen/llvm/calls_member.rs:3044`
-   (`variant_slot_is_null`) treats a boxed `0` as null because both words are
-   zero.
+1. **Boxed-int `Variant` argument ABI** (`test_result_ext`): a call to
+   `of__Variant_a1` passes `{ i32, ptr }` where the callee declares
+   `{ i64, ptr }`. Same shape as the `i1` coercion in `OptionParser_parseArgs`:
+   the box constructor only accepts a 64-bit first word.
+2. **`deepCopy` of nested containers** (`test_copy_ext`): the outer copy is
+   correct but the inner `ArrayList` content is not.
 3. **Dispatch through a `Variant` cast to a generic receiver emits typed
    defaults** (`ArrayList.equals`, `HashMap.replaceAll`):
    ```
@@ -169,40 +145,23 @@ All pass on the VM and fail natively unless noted. Run the harness with
    Native warns `method 'replaceAll' cannot be dispatched on 'HashMap'
    receiver; emitting typed default`. `ArrayList.equals(b)` is false even when
    `b` is the same object, after `other as ArrayList<T>`.
-4. **Overload tie-break differs from the VM for `remove(int)` vs
-   `remove(T = int)`**:
-   ```
-   let list: ArrayList<int> = new ArrayList<int>();  // [1, 2, 3]
-   let it: ArrayListIterator<int> = new ArrayListIterator<int>(list);
-   it.next(); it.remove();
-   // VM: size 2, get(0)=2     native: size 3, get(0)=1 (no-op)
-   ```
-   `ArrayListIterator.remove` (`lib/tt/util/ArrayListIterator.tr:26`) calls the
-   ambiguous `this.list.remove(this.lastIndex)`.
-5. **`LinkedList.descendingIterator()` yields an exhausted iterator**:
-   ```
-   let l: LinkedList<int> = new LinkedList<int>(); l.addLast(3); l.addLast(4); l.addLast(5);
-   let it: Iterator<int> = l.descendingIterator();
-   while (it.hasNext()) { ... }        // VM: 543   native: "" (hasNext false immediately)
-   ```
-6. **Context-sensitive `clone()` / monomorphization**: inside
-   `tests/stdlib/src/tests/algorithms/test_algorithms.tr`, `shuffle<int>` ->
-   `arr.clone()` returns size 0; the same clone in a small file returns 5.
-7. **`Await` is unsupported on the native backend** (`conformance_async.tr`).
-8. **Function-valued field dispatch**: `TotalOrdering` comparators and
-   `itertools.tee` (repros in the previous record still apply).
-9. **Thread registry natives**: `currentThread()` inside a task and
-   `Thread.getName()` do not see the started thread.
+4. **Function-valued field dispatch** (`TotalOrdering` comparators; repro from
+   the previous record still applies).
+5. **`itertools` partial-closer crash**: not yet isolated to a single call;
+   the last passing line is `itertools.cycle endless`.
 
 Historical progression (from `HANDOFF.md` §6): 207/598 at the pre-G1 baseline,
 then 437 → 492 → 526 → 548 → 561 → 579 → 581 → 587 → 598 → 601 → 607 → 608 →
 610 (on 2026-12-19), then 304/680 on 2026-12-22 before the container/Variant
 fixes, **652/680** after them, **667/680** on 2026-12-23 after the closure
 capture, Variant shape/identity, interface-`is`, analyzer typing, `vast` shift,
-mid-block terminator, thread ident and asyncio fixes, and **670/680** on
+mid-block terminator, thread ident and asyncio fixes, **670/680** on
 2026-12-23 after the float-switch, inherited field access, char coercion,
-round6 Variant and closure `toString`/identity fixes. G1 (2026-11-28) reduced
-native hard crashes from 65 to 0; this run has no hard crashes.
+round6 Variant and closure `toString`/identity fixes, and **673/680** on
+2026-12-23 after the long-truncation, `Pty` overload, `HashMap` desync,
+iterator-aliasing, import-scoping, PRNG-range, tensor-hang, descending-iterator
+and algorithm-overload fixes. G1 (2026-11-28) reduced native hard crashes from
+65 to 0; this run has one hard crash again.
 
 ## Refresh the counts
 
@@ -231,82 +190,75 @@ root-cause audit at the time of writing and must be re-verified by a fresh run.
   **Status: Fixed.** The `left string-like struct length field must be i64`
   error did not recur.
 - [ ] **HashMap missing-key sentinels** -- **Status: Open (partial).**
-  `AvlTree` now passes, but the underlying `HashMap<int, int>.get(missing)`
-  sentinel was not re-verified this run.
+  `replaceAll` through a generic receiver still fails in
+  `test_java_parity_helpers`.
 - [x] **Container write with a mutating argument** -- **Status: Fixed.**
-  `datastruct/test_avl_tree` and `datastruct/test_interval_tree` pass in this
-  run.
 - [ ] **Container values across fields and reassignment** -- **Status: Open
   (no regression test yet).**
-- [ ] **`.clone()` / native intrinsic** -- **Status: Open.** Standalone
-  `ArrayList<int>.clone()` now returns the full list, but inside
-  `test_algorithms.tr` it returns an empty list (repro 6), so the
-  monomorphization/dispatch bug is context-sensitive.
+- [ ] **`.clone()` / native intrinsic** -- **Status: Recovered this run**
+  (`test_algorithms` passes); no regression test yet.
 - [ ] **`null` inside `ArrayList<Variant>`** -- **Status: Open, not isolated
   this run.**
-- [ ] **fn-field (function-valued fields)** -- **Status: Open (partial).**
-  `TotalOrdering` and `itertools.tee` still fail; `StopToken` and `TreeMap`
-  live views pass.
+- [ ] **fn-field (function-valued fields)** -- **Status: Open.**
+  `TotalOrdering` still fails.
 - [x] **`is` on a `Variant` is false for `string`/`bool`** -- **Status:
-  Fixed.** `String.equals` and `String.valueOf bool` now PASS.
+  Fixed.** `String.equals` passes, but `String.valueOf bool` still FAILs
+  (`test_java_parity_helpers`).
 - [ ] **`is` on a `Variant` does not see subclasses** -- **Status: Open.**
-  `v is Base` is false for a `Sub` instance (also false on the VM), but native
-  and VM disagree for a `Probe extends ArrayList` boxed through an
-  `ArrayList`-typed variable (`is ArrayListProbe`: VM true, native false).
-- [ ] **`Variant` bool stringifies as `1`/`0`** -- **Status: Open.** A
-  `(v is X)` boolean concatenated into a string still prints `1`/`0` natively.
-- [ ] **`Variant` == null matches boxed `0`** -- **Status: Open.** New this
-  run; repro 2, breaks `test_slice` negative-step.
+- [ ] **`Variant` bool stringifies as `1`/`0`** -- **Status: Open.** Matches the
+  `String.valueOf bool` failure.
+- [ ] **`Variant` == null matches boxed `0`** -- **Status: Recovered this run**
+  (`test_slice` passes); not re-verified directly.
 - [ ] **`Variant` cast arithmetic** -- **Status: Open, not re-verified.**
-- [ ] **Module-qualified static call resolves to a same-named function from
-  another module** -- **Status: Open.** `Math.min` returns `ptr` natively
-  (repro 1); the `test_tensor_ops` hang follows from it.
+- [x] **Module-qualified static call resolves to a same-named function from
+  another module** -- **Status: Fixed.** The `Math.min` repro compiles and
+  `test_tensor_ops` passes.
 - [ ] **Dispatch through a `Variant` cast to a generic receiver** --
-  **Status: Open.** Typed defaults are emitted for `ArrayList.equals` and
-  `HashMap.replaceAll` (repro 3).
-- [ ] **Overload tie-break `remove(int)` vs `remove(T)`** -- **Status: Open.**
-  Native picks the element overload where the VM picks the index overload
-  (repro 4).
-- [ ] **`LinkedList.descendingIterator` returns an exhausted iterator** --
-  **Status: Open.** Repro 5.
+  **Status: Open.** Typed defaults are still emitted for `ArrayList.equals` and
+  `HashMap.replaceAll`.
+- [ ] **Overload tie-break `remove(int)` vs `remove(T)`** -- **Status: Open,
+  not re-verified.** `test_slice` and `descendingIterator` now pass.
+- [x] **`LinkedList.descendingIterator` returns an exhausted iterator** --
+  **Status: Recovered.**
 - [x] **Linecache crash** -- **Status: Recovered.**
-- [ ] **Thread registry natives** -- **Status: Still Open.**
+- [x] **Thread registry natives** -- **Status: Recovered.** `test_thread`
+  passes.
 - [x] **`is` against an interface** -- **Status: Fixed.**
 - [ ] **Cast failures** -- **Status: Not seen this run.**
 - [x] **Stack overflows** -- **Status: Fixed.**
-- [x] **Hard crashes** -- **Status: Fixed in this run.** `cpython_round6`
-  now passes; no access violations were recorded.
+- [ ] **Hard crashes** -- **Status: Regressed.** `test_cpython_partial_closers`
+  now exits with an access violation.
 - [x] **`toString__tint` call ABI** -- **Status: Fixed.**
 - [x] **LLVM module verification: terminator in the middle of a block** --
   **Status: Fixed.**
 - [x] **Compiler panic in `numeric.rs:274`** -- **Status: Fixed.**
-- [ ] **Unsupported `Await` expression on the native backend** --
-  **Status: Open.** `conformance_async.tr`.
+- [x] **Unsupported `Await` expression on the native backend** -- **Status:
+  Recovered.** `conformance_async` passes.
 - [x] **Float scrutinee in `switch`** -- **Status: Fixed.**
-  `conformance_patterns` passes; the former `flow.rs:627` panic is gone.
 - [x] **`E2003` type mismatches on conformance files** -- **Status: Fixed.**
 - [x] **Field dispatch through a subclass** -- **Status: Fixed.**
-  `mail/test_email` passes.
 - [ ] **`unary '!' requires an integer operand`** -- **Status: Open
   (compiles, fails at runtime).** `test_java_parity_helpers` still has
   `equals`/`replaceAll` failures.
 - [x] **View-closure cluster** -- **Status: Fixed.**
-- [ ] **30 s per-file harness timeout** -- **Status: Open (harness).** Two
-  files exceed it only in the shard run and pass in isolation; consider
-  raising `PER_FILE_TIMEOUT_SECS` or making it configurable.
+- [ ] **`Variant` box constructor only accepts `{ i64, ptr }`** -- **Status:
+  Open (new).** `of__Variant_a1` rejects an `i32` payload and an `i1` payload.
+- [ ] **30 s per-file harness timeout** -- **Status: Open (harness).** No
+  timeouts occurred in this run.
 
 ## Mapping to the classifier
 
 | Script category | Audit item(s) |
 |---|---|
 | LNK1120 linker | none in this run |
-| unsupported call target | fn-field (open); static-call bare-name fallback |
-| unsupported expression | `Await` (open) |
+| unsupported call target | fn-field (open) |
+| unsupported expression | none in this run |
 | unsupported assignment target | none in this run |
 | cast failures | Variant cast dispatch (open) |
-| crashes (exit codes) | none; one real hang |
+| crashes (exit codes) | `test_cpython_partial_closers` access violation |
+| container type mismatch | `test_result_ext`, `test_argument_parser` |
 | FAIL lines | wrong-output miscompiles, Variant/container bugs |
-| other | vtable/typed-default cascades, thread registry, harness timeouts |
+| other | fnmeta/wraps, total_ordering, java-parity helpers |
 
 A category dropping to zero confirms the signature is gone from that log; it
 does not prove a fix unless a regression test accompanies it. When an item is

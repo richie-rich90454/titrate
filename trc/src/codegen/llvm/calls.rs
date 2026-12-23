@@ -1004,6 +1004,7 @@ impl<'ctx> LlvmBackend<'ctx> {
         let int_like = matches!(
             shape_ty.name(),
             "int" | "long" | "short" | "byte" | "u8" | "u16" | "u32" | "u64" | "size" | "char"
+                | "bool"
         );
         let val = self.compile_expr(arg)?;
         if let BasicValueEnum::PointerValue(p) = val {

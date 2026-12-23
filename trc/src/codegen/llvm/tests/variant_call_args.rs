@@ -223,3 +223,84 @@ fn arraylist_add_variant_accepts_object_and_zero() {
     .expect("compile arraylist variant adds");
     assert!(ir.contains("slot.add.alloc"), "{}", ir);
 }
+
+/// A bool literal passed to a `Variant` parameter must be boxed with the bool
+/// shape code, not left as a bare i1 (which fails the callee's `{ i64, ptr }`
+/// signature and emits a typed default).
+#[test]
+fn bool_literal_variant_arg_is_boxed_with_bool_code() {
+    let ir = compile_program_to_ir(
+        r#"
+        import tt::lang::Variant;
+        public fn take(v: Variant): bool { return v is bool; }
+        public fn main(): void {
+            io::println(Boolean.toString(take(true)));
+            io::println(Boolean.toString(take(false)));
+        }
+        "#,
+    )
+    .expect("compile bool variant arg");
+    // The bool box keeps the 0/1 payload and the bool shape code (5).
+    assert!(ir.contains("inttoptr (i64 5 to ptr)"), "{}", ir);
+    assert!(ir.contains("@take({ i64, ptr }"), "{}", ir);
+}
+
+/// A `Variant` read from a map through `values()` keeps a bool element's
+/// identity: the TV_BOOL payload is re-tagged with the bool shape code so it
+/// renders as `true`/`false` instead of the int `1` (and `false` as null).
+#[test]
+fn bool_variant_from_map_values_keeps_bool_shape() {
+    let ir = compile_program_to_ir(
+        r#"
+        import tt::util::HashMap;
+        import tt::util::ArrayList;
+        public fn main(): void {
+            let m: HashMap<string, Variant> = new HashMap<string, Variant>();
+            m.put("a", true);
+            let vals: ArrayList<Variant> = m.values();
+            let v: Variant = vals.get(0);
+            io::println(toString(v));
+        }
+        "#,
+    )
+    .expect("compile map values bool variant");
+    assert!(ir.contains("vararr.bool"), "{}", ir);
+    assert!(ir.contains("vararr.tagged.bool"), "{}", ir);
+}
+
+/// A bool stored in `ArrayList<Variant>` and read back stays a bool, not an
+/// int: the element slot carries TV_BOOL and the read side re-tags its shape.
+#[test]
+fn bool_variant_from_list_keeps_bool_shape() {
+    let ir = compile_program_to_ir(
+        r#"
+        import tt::util::ArrayList;
+        public fn main(): void {
+            let l: ArrayList<Variant> = new ArrayList<Variant>();
+            l.add(true);
+            l.add(false);
+            let v: Variant = l.get(0);
+            io::println(toString(v));
+        }
+        "#,
+    )
+    .expect("compile list bool variant");
+    assert!(ir.contains("vararr.tagged.bool"), "{}", ir);
+}
+
+/// A direct `bool as Variant` cast keeps the bool shape code in the box's
+/// second word, so a later `is bool` / toString renders true instead of 1.
+#[test]
+fn direct_bool_to_variant_cast_keeps_bool_shape() {
+    let ir = compile_program_to_ir_compat(
+        r#"
+        import tt::lang::Variant;
+        public fn main(): void {
+            let v: Variant = true as Variant;
+            io::println(toString(v));
+        }
+        "#,
+    )
+    .expect("compile bool to variant cast");
+    assert!(ir.contains("inttoptr (i64 5 to ptr)"), "{}", ir);
+}

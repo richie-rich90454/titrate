@@ -1244,9 +1244,41 @@ impl<'ctx> LlvmBackend<'ctx> {
             .build_insert_value(selected, self.numeric_box_marker(), 1, "vararr.marked")
             .map_err(|e| format!("variant array marker insert failed: {:?}", e))?
             .into_struct_value();
-        self.builder
+        let tagged = self
+            .builder
             .build_select(markable, marked, selected, "vararr.tagged")
-            .map_err(|e| format!("variant array tagged select failed: {:?}", e))
+            .map_err(|e| format!("variant array tagged select failed: {:?}", e))?
+            .into_struct_value();
+        // A TV_BOOL element carries the 0/1 value in its payload and no shape
+        // word. Without the bool shape code it renders as the int 1 (or as
+        // null for false) instead of true/false.
+        let is_bool = self
+            .builder
+            .build_int_compare(
+                inkwell::IntPredicate::EQ,
+                tag,
+                tag_ty.const_int(native_bridge::TV_BOOL as u64, false),
+                "vararr.bool",
+            )
+            .map_err(|e| format!("variant array bool cmp failed: {:?}", e))?;
+        let bool_shape = self
+            .builder
+            .build_int_to_ptr(
+                self.context
+                    .i64_type()
+                    .const_int(super::assign::VARIANT_BOOL_CODE, false),
+                self.context.ptr_type(AddressSpace::default()),
+                "vararr.bool.shape",
+            )
+            .map_err(|e| format!("variant array bool shape failed: {:?}", e))?;
+        let bool_marked = self
+            .builder
+            .build_insert_value(tagged, bool_shape, 1, "vararr.bool.marked")
+            .map_err(|e| format!("variant array bool insert failed: {:?}", e))?
+            .into_struct_value();
+        self.builder
+            .build_select(is_bool, bool_marked, tagged, "vararr.tagged.bool")
+            .map_err(|e| format!("variant array bool select failed: {:?}", e))
     }
 
     /// Read a tuple element stored by the runtime as TV_TUPLE (a TitrateArray
