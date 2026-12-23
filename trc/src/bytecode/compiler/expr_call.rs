@@ -23,10 +23,31 @@ impl Compiler {
         &self,
         name: &str,
         args: &[ast::Expr],
+        type_args: &[ast::Type],
     ) -> Result<Option<Symbol>, String> {
-        let candidates = self.imported_function_candidates(name);
+        let mut candidates = self.imported_function_candidates(name);
         if candidates.is_empty() {
             return Ok(None);
+        }
+        // Explicit call-site type arguments can only bind to a generic
+        // function with that many type parameters; a non-generic overload of
+        // the same name is not a valid target (e.g. `reverse<int>(arr)` must
+        // pick the generic `reverse<T>`, not `Integer.reverse`).
+        if !type_args.is_empty() {
+            let generic: Vec<Symbol> = candidates
+                .iter()
+                .filter(|candidate| match candidate {
+                    Symbol::GenericFunction(idx) => self
+                        .generic_functions
+                        .get(*idx)
+                        .is_some_and(|f| f.type_params.len() == type_args.len()),
+                    _ => false,
+                })
+                .cloned()
+                .collect();
+            if !generic.is_empty() {
+                candidates = generic;
+            }
         }
         if candidates.len() == 1 {
             return Ok(Some(candidates[0].clone()));
@@ -106,8 +127,8 @@ impl Compiler {
         }
     }
 
-    /// Defining module name of a candidate, for diagnostics.
-    fn candidate_module(&self, candidate: &Symbol) -> Option<String> {
+    /// Defining module name of a candidate, for diagnostics and scoping.
+    pub(super) fn candidate_module(&self, candidate: &Symbol) -> Option<String> {
         match candidate {
             Symbol::Function(idx) => self
                 .functions
@@ -351,7 +372,7 @@ impl Compiler {
             // Resolve an unqualified call against every imported module that
             // exports this name. The symbol table keeps one candidate per
             // module, so argument count/types decide instead of import order.
-            if let Some(symbol) = self.resolve_imported_call(name, args)? {
+            if let Some(symbol) = self.resolve_imported_call(name, args, type_args)? {
                 match symbol {
                     Symbol::Function(fn_idx) => {
                         for arg in args {
@@ -379,23 +400,22 @@ impl Compiler {
                 }
             }
 
-            // Try mangled name (for private functions within the current module).
-            // When multiple modules define a function with the same name, prefer:
-            //   1. The current module's version
-            //   2. A candidate whose arity matches the call
-            //   3. The first candidate (fallback)
+            // Try mangled name for private functions within the current module.
+            // Only the current module's own declarations are considered: other
+            // modules' functions are reachable solely through the import scope
+            // handled above, so a bare name must not pick up an unrelated
+            // module's same-named function here.
+            let scope = self.current_module_scope();
+            let in_scope = |k: &str| match &scope {
+                None => false,
+                Some(allowed) => allowed.iter().any(|m| k.starts_with(&format!("{}.", m))),
+            };
             let mangled_candidates: Vec<String> = self.function_map.keys()
-                .filter(|k| k.ends_with(&format!(".{}", name)))
+                .filter(|k| k.ends_with(&format!(".{}", name)) && in_scope(k))
                 .cloned()
                 .collect();
             if !mangled_candidates.is_empty() {
                 let arg_count = args.len();
-                let current_module = &self.current_module;
-                let in_module = |k: &str| {
-                    !current_module.is_empty()
-                        && current_module != "<main>"
-                        && k.starts_with(&format!("{}.", current_module))
-                };
                 let arity_matches = |k: &str| {
                     self.function_map.get(k)
                         .and_then(|&idx| self.functions.get(idx as usize))
@@ -403,9 +423,7 @@ impl Compiler {
                         .unwrap_or(false)
                 };
                 let mangled = mangled_candidates.iter()
-                    .find(|k| in_module(k) && arity_matches(k))
-                    .or_else(|| mangled_candidates.iter().find(|k| in_module(k)))
-                    .or_else(|| mangled_candidates.iter().find(|k| arity_matches(k)))
+                    .find(|k| arity_matches(k))
                     .or_else(|| mangled_candidates.first())
                     .cloned();
                 if let Some(mangled) = mangled {
