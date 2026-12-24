@@ -239,12 +239,13 @@ impl Vm {
         let args: Vec<Value> = self.stack.drain(arg_start..).collect();
         let result = self.invoke_native(native_idx, &args)?;
 
-        // Special handling for Thread_spawn: a capturing closure is executed
-        // synchronously on the calling thread, because Value contains Rc<>
-        // which is not Send-safe. native_thread_spawn already ran a
-        // non-capturing closure on an isolated OS thread and set the hand-off
-        // flag; in that case (or for a native-shaped closure) there is nothing
-        // left to run here.
+        // Special handling for Thread_spawn: when native_thread_spawn could
+        // not hand the closure to an isolated OS thread (no program, an
+        // out-of-range index, or a capture that is not Send-safe) it leaves the
+        // hand-off flag clear and the closure runs synchronously on the calling
+        // thread because Value contains Rc<>. When it did hand the work off
+        // (non-capturing or Send-safe capturing closure) the flag is set and
+        // there is nothing left to run here.
         if ni as u16 == self.thread_spawn_idx
             && !super::natives::thread::take_spawn_handed_off()
         {
