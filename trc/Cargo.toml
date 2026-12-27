@@ -36,7 +36,7 @@ flate2 = "1.0"
 liblzma = { version = "=0.4.9", features = ["static"] }
 lz4_flex = "=0.14.2"
 twox-hash = "=2.1.5"
-zstd = "=0.14.5"
+zstd = "=0.14.6"
 ed25519-dalek = "=3.0.0"
 x25519-dalek = { version = "=3.0.0", features = ["static_secrets"] }
 chacha20poly1305 = "=0.11.0"
